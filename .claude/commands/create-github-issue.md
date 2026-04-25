@@ -1,0 +1,1 @@
+Please use the create-github-issue skill to create a GitHub issue.
