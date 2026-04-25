@@ -1607,23 +1607,37 @@ When a YAML file contains multiple rules, validate the batch against plan limits
 name: CI
 on:
   push:
-    branches: [master]
+    branches: [main]
   pull_request:
-    branches: [master]
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  lint-and-type-check:
+  lint-and-typecheck:
+    name: Lint & Type Check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v2
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
       - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm turbo lint
-      - run: pnpm turbo build  # Type checking happens during build
+      - name: Lint
+        run: pnpm turbo lint
+      - name: Type Check
+        run: pnpm turbo build
 
   test:
+    name: Test
     runs-on: ubuntu-latest
+    needs: lint-and-typecheck
     services:
       postgres:
         image: postgres:16
@@ -1631,16 +1645,34 @@ jobs:
           POSTGRES_DB: tinyops_test
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
-        ports: ['5432:5432']
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
       redis:
         image: redis:7
-        ports: ['6379:6379']
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v2
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
       - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm turbo test
+      - name: Run Tests
+        run: pnpm turbo test
         env:
           DATABASE_URL: postgres://test:test@localhost:5432/tinyops_test
           REDIS_URL: redis://localhost:6379
@@ -1708,7 +1740,7 @@ Minimal docs page (part of Next.js app):
 ### Success Criteria
 
 #### Automated Verification
-- [ ] CI pipeline passes on `master` branch
+- [ ] CI pipeline passes on `main` branch
 - [ ] `turbo build` succeeds for all packages
 - [ ] `turbo test` passes all unit and integration tests
 - [ ] `turbo lint` passes with zero warnings
