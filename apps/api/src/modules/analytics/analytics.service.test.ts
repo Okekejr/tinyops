@@ -13,9 +13,11 @@ vi.mock('@tinyops/db', () => ({
   }),
 }));
 
-const sqlTag = (strings: TemplateStringsArray, ...values: unknown[]) => ({ strings, values });
-sqlTag.raw = (s: string) => ({ raw: s });
-vi.mock('drizzle-orm', () => ({ sql: sqlTag }));
+vi.mock('drizzle-orm', () => {
+  const s = (strings: TemplateStringsArray, ...values: unknown[]) => ({ strings, values });
+  s.raw = (str: string) => ({ raw: str });
+  return { sql: s };
+});
 
 const mockBillingService = {
   getUsage: vi.fn(),
