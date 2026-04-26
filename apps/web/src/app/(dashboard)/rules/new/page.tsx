@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowLeft, ArrowRight, Code, Layers, Check } from 'lucide-react';
 import Link from 'next/link';
@@ -10,6 +11,7 @@ import { TriggerPicker } from '@/components/rule-builder/trigger-picker';
 import { ConditionEditor } from '@/components/rule-builder/condition-editor';
 import { ActionPicker } from '@/components/rule-builder/action-picker';
 import { YamlEditor } from '@/components/rule-builder/yaml-editor';
+import { apiClient } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 
 const steps = [
@@ -56,7 +58,26 @@ export default function NewRulePage() {
   const [action, setAction] = useState({ provider: '', method: '', params: {} as Record<string, string> });
   const [yaml, setYaml] = useState('');
 
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState('');
+  const router = useRouter();
+
   const generatedYaml = buildYaml(name, triggerType, triggerConfig, condition, action, skipCondition);
+
+  const handleCreate = async () => {
+    const yamlToSend = yaml || generatedYaml;
+    if (!name.trim()) { setError('Rule name is required'); return; }
+    setCreating(true);
+    setError('');
+    try {
+      await apiClient.createRule(yamlToSend);
+      router.push('/rules');
+    } catch (e) {
+      setError((e as Error).message || 'Failed to create rule');
+    } finally {
+      setCreating(false);
+    }
+  };
 
   return (
     <PageTransition>
@@ -175,8 +196,8 @@ export default function NewRulePage() {
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Button>
               ) : (
-                <Button size="md">
-                  Create Rule
+                <Button size="md" onClick={handleCreate} disabled={creating}>
+                  {creating ? 'Creating...' : 'Create Rule'}
                 </Button>
               )}
             </div>
@@ -189,8 +210,13 @@ export default function NewRulePage() {
               value={yaml || generatedYaml}
               onChange={setYaml}
             />
+            {error && (
+              <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-xs text-danger mt-3">{error}</motion.p>
+            )}
             <div className="flex justify-end mt-6">
-              <Button size="md">Create Rule</Button>
+              <Button size="md" onClick={handleCreate} disabled={creating}>
+                {creating ? 'Creating...' : 'Create Rule'}
+              </Button>
             </div>
           </motion.div>
         )}

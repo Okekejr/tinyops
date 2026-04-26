@@ -1,8 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
+import { apiClient } from '@/lib/api-client';
 import {
   ArrowLeft,
   Play,
@@ -32,33 +34,82 @@ const statusColors = {
   timeout: 'text-warning',
 };
 
-const mockRule = {
-  id: '1',
-  name: 'Vercel Cost Guard',
-  description: 'Alert when Vercel bill exceeds threshold',
-  enabled: true,
-  triggerType: 'schedule',
-  triggerConfig: { cron: '0 9 * * *' },
-  conditionConfig: { provider: 'vercel', check: 'billing.mtd', operator: 'gt', value: 50 },
-  actionConfig: { provider: 'slack', method: 'send_message', params: { channel: '#alerts', message: 'Vercel bill hit ${{condition.result}}' } },
-  yamlSource: 'name: vercel-cost-guard\ntrigger:\n  type: schedule\n  cron: "0 9 * * *"\ncondition:\n  provider: vercel\n  check: billing.mtd\n  operator: gt\n  value: 50\naction:\n  provider: slack\n  method: send_message\n  params:\n    channel: "#alerts"\n    message: "Vercel bill hit ${{condition.result}}"',
-  runCount: 142,
-  lastRunAt: '2 minutes ago',
-  lastStatus: 'success',
-};
+interface RuleDetail {
+  id: string;
+  name: string;
+  description: string | null;
+  enabled: boolean;
+  triggerType: string;
+  triggerConfig: Record<string, unknown>;
+  yamlSource: string;
+  runCount: number;
+  lastRunAt: string | null;
+  lastStatus: string | null;
+}
 
-const mockExecutions = [
-  { id: 'e1', status: 'success', durationMs: 234, startedAt: '2 min ago', conditionPassed: true },
-  { id: 'e2', status: 'skipped', durationMs: 45, startedAt: '1 hour ago', conditionPassed: false },
-  { id: 'e3', status: 'success', durationMs: 312, startedAt: '1 day ago', conditionPassed: true },
-  { id: 'e4', status: 'failure', durationMs: 1204, startedAt: '2 days ago', conditionPassed: true },
-  { id: 'e5', status: 'timeout', durationMs: 30000, startedAt: '3 days ago', conditionPassed: true },
-];
+interface ExecutionRow {
+  id: string;
+  status: string;
+  durationMs: number;
+  startedAt: string;
+}
+
+function formatTimeAgo(dateStr: string | null): string {
+  if (!dateStr) return 'Never';
+  const diff = Date.now() - new Date(dateStr).getTime();
+  if (diff < 60_000) return 'Just now';
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
+  return `${Math.floor(diff / 86_400_000)}d ago`;
+}
 
 export default function RuleDetailPage() {
-  const [enabled, setEnabled] = useState(mockRule.enabled);
+  const params = useParams();
+  const router = useRouter();
+  const ruleId = params.id as string;
+
+  const [rule, setRule] = useState<RuleDetail | null>(null);
+  const [executions, setExecutions] = useState<ExecutionRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [enabled, setEnabled] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
+
+  useEffect(() => {
+    Promise.all([
+      apiClient.getRule(ruleId),
+      apiClient.getExecutions({ ruleId, pageSize: 10 }),
+    ])
+      .then(([ruleData, execData]) => {
+        const r = ruleData as unknown as RuleDetail;
+        setRule(r);
+        setEnabled(r.enabled);
+        setExecutions((execData.data ?? []).map((e) => ({
+          id: e.id,
+          status: e.status,
+          durationMs: e.durationMs ?? 0,
+          startedAt: e.startedAt ? new Date(e.startedAt).toISOString() : '',
+        })));
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [ruleId]);
+
+  const handleToggle = async () => {
+    const newState = !enabled;
+    setEnabled(newState);
+    try { await apiClient.toggleRule(ruleId); } catch { setEnabled(!newState); }
+  };
+
+  const handleDelete = async () => {
+    try {
+      await apiClient.deleteRule(ruleId);
+      router.push('/rules');
+    } catch { setShowDeleteConfirm(false); }
+  };
+
+  if (loading) return <PageTransition><div className="flex items-center justify-center py-24"><p className="text-sm text-content-tertiary">Loading rule...</p></div></PageTransition>;
+  if (!rule) return <PageTransition><div className="flex items-center justify-center py-24"><p className="text-sm text-content-tertiary">Rule not found</p></div></PageTransition>;
 
   return (
     <PageTransition>
@@ -71,13 +122,13 @@ export default function RuleDetailPage() {
           </Link>
           <div className="flex-1">
             <div className="flex items-center gap-3">
-              <h2 className="text-lg font-semibold text-content-primary tracking-tight">{mockRule.name}</h2>
+              <h2 className="text-lg font-semibold text-content-primary tracking-tight">{rule.name}</h2>
               <Badge variant={enabled ? 'accent' : 'default'}>
                 {enabled ? 'Enabled' : 'Disabled'}
               </Badge>
             </div>
-            {mockRule.description && (
-              <p className="text-xs text-content-tertiary mt-0.5">{mockRule.description}</p>
+            {rule.description && (
+              <p className="text-xs text-content-tertiary mt-0.5">{rule.description}</p>
             )}
           </div>
           <div className="flex items-center gap-2">
@@ -93,7 +144,7 @@ export default function RuleDetailPage() {
               Test Run
             </Button>
             <button
-              onClick={() => setEnabled(!enabled)}
+              onClick={handleToggle}
               className={cn(
                 'relative h-6 w-11 rounded-full transition-colors duration-200',
                 enabled ? 'bg-accent' : 'bg-surface-tertiary',
@@ -124,18 +175,18 @@ export default function RuleDetailPage() {
         <div className="grid grid-cols-3 gap-4 mb-8">
           <div className="rounded-xl border border-edge p-4 bg-surface-secondary/30">
             <p className="text-2xs text-content-tertiary uppercase tracking-wider mb-1">Trigger</p>
-            <p className="text-sm text-content-primary font-medium capitalize">{mockRule.triggerType}</p>
-            <p className="text-xs text-content-tertiary font-mono mt-0.5">{(mockRule.triggerConfig as Record<string,string>).cron}</p>
+            <p className="text-sm text-content-primary font-medium capitalize">{rule.triggerType}</p>
+            <p className="text-xs text-content-tertiary font-mono mt-0.5">{(rule.triggerConfig as Record<string,string>).cron ?? (rule.triggerConfig as Record<string,string>).interval ?? (rule.triggerConfig as Record<string,string>).event ?? ''}</p>
           </div>
           <div className="rounded-xl border border-edge p-4 bg-surface-secondary/30">
             <p className="text-2xs text-content-tertiary uppercase tracking-wider mb-1">Total Runs</p>
-            <p className="text-sm text-content-primary font-medium font-mono">{mockRule.runCount}</p>
-            <p className="text-xs text-content-tertiary mt-0.5">Last: {mockRule.lastRunAt}</p>
+            <p className="text-sm text-content-primary font-medium font-mono">{rule.runCount}</p>
+            <p className="text-xs text-content-tertiary mt-0.5">Last: {formatTimeAgo(rule.lastRunAt)}</p>
           </div>
           <div className="rounded-xl border border-edge p-4 bg-surface-secondary/30">
             <p className="text-2xs text-content-tertiary uppercase tracking-wider mb-1">Last Status</p>
-            <Badge variant={mockRule.lastStatus === 'success' ? 'success' : 'danger'}>
-              {mockRule.lastStatus}
+            <Badge variant={rule.lastStatus === 'success' ? 'success' : 'danger'}>
+              {rule.lastStatus}
             </Badge>
           </div>
         </div>
@@ -145,7 +196,7 @@ export default function RuleDetailPage() {
             <span className="text-xs font-medium text-content-secondary">YAML Definition</span>
           </div>
           <pre className="p-5 text-sm font-mono text-content-secondary leading-relaxed overflow-x-auto">
-            {mockRule.yamlSource}
+            {rule.yamlSource}
           </pre>
         </div>
 
@@ -153,7 +204,7 @@ export default function RuleDetailPage() {
           <h3 className="text-sm font-medium text-content-primary mb-4">Recent Executions</h3>
           <div className="rounded-xl border border-edge overflow-hidden">
             <StaggerList>
-              {mockExecutions.map((exec) => {
+              {executions.map((exec) => {
                 const StatusIcon = statusIcons[exec.status as keyof typeof statusIcons];
                 return (
                   <StaggerItem key={exec.id}>
@@ -165,7 +216,7 @@ export default function RuleDetailPage() {
                       <span className="text-xs text-content-tertiary">{exec.durationMs}ms</span>
                       <span className="text-xs text-content-tertiary ml-auto flex items-center gap-1.5">
                         <Clock className="h-3 w-3" />
-                        {exec.startedAt}
+                        {formatTimeAgo(exec.startedAt)}
                       </span>
                     </div>
                   </StaggerItem>
@@ -191,13 +242,13 @@ export default function RuleDetailPage() {
             >
               <h3 className="text-sm font-semibold text-content-primary mb-2">Delete rule?</h3>
               <p className="text-xs text-content-tertiary mb-6">
-                This will permanently delete &ldquo;{mockRule.name}&rdquo; and all its execution history. This action cannot be undone.
+                This will permanently delete &ldquo;{rule.name}&rdquo; and all its execution history. This action cannot be undone.
               </p>
               <div className="flex items-center justify-end gap-2">
                 <Button variant="ghost" size="sm" onClick={() => setShowDeleteConfirm(false)}>
                   Cancel
                 </Button>
-                <Button variant="danger" size="sm">
+                <Button variant="danger" size="sm" onClick={handleDelete}>
                   <Trash2 className="h-3.5 w-3.5" />
                   Delete
                 </Button>
