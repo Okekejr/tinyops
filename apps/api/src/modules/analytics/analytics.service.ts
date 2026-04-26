@@ -19,21 +19,22 @@ export class AnalyticsService {
   async getDashboard(orgId: string, period: '7d' | '30d'): Promise<DashboardAnalytics> {
     const days = period === '7d' ? 7 : 30;
 
-    const usage = await this.billingService.getUsage(orgId);
+    let currentStats: PeriodStats = { total: 0, successCount: 0, avgDurationMs: 0 };
+    let previousStats: PeriodStats = { total: 0, successCount: 0, avgDurationMs: 0 };
+    let trend: TrendPoint[] = [];
 
-    let currentStats: PeriodStats;
-    let previousStats: PeriodStats;
-    let trend: TrendPoint[];
-    try {
-      currentStats = await this.getOverviewStats(orgId, days, 0);
-      previousStats = await this.getOverviewStats(orgId, days, days);
-      trend = await this.getTrend(orgId, days);
-    } catch (err) {
-      console.error('Analytics query failed, returning zeros:', (err as Error).message);
-      currentStats = { total: 0, successCount: 0, avgDurationMs: 0 };
-      previousStats = { total: 0, successCount: 0, avgDurationMs: 0 };
-      trend = [];
-    }
+    try { currentStats = await this.getOverviewStats(orgId, days, 0); }
+    catch (e) { console.error('analytics: current stats failed', e); }
+
+    try { previousStats = await this.getOverviewStats(orgId, days, days); }
+    catch (e) { console.error('analytics: previous stats failed', e); }
+
+    try { trend = await this.getTrend(orgId, days); }
+    catch (e) { console.error('analytics: trend failed', e); }
+
+    let usage;
+    try { usage = await this.billingService.getUsage(orgId); }
+    catch (e) { console.error('analytics: getUsage failed', e); usage = { plan: 'free' as const, rules: { used: 0, limit: 5 }, executionsPerDay: { used: 0, limit: 100 }, integrations: { used: 0, limit: 2 } }; }
 
     const overview: ExecutionOverview = {
       totalExecutions: currentStats.total,
