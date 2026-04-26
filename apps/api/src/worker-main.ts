@@ -20,7 +20,7 @@ async function registerAllRulesFromDb() {
 
   for (const rule of enabledRules) {
     const triggerConfig = rule.triggerConfig as { type: string; cron?: string; interval?: string };
-    const key = `rule:${rule.id}`;
+    const key = `rule_${rule.id}`;
 
     try {
       if (triggerConfig.type === 'schedule' && triggerConfig.cron) {
