@@ -7,16 +7,22 @@ export * from './schema';
 const connectionString = process.env.DATABASE_URL;
 
 let db: ReturnType<typeof drizzle<typeof schema>>;
+let rawClient: ReturnType<typeof postgres>;
 
 export function getDb() {
   if (!db) {
     if (!connectionString) {
       throw new Error('DATABASE_URL environment variable is required');
     }
-    const client = postgres(connectionString);
-    db = drizzle(client, { schema });
+    rawClient = postgres(connectionString);
+    db = drizzle(rawClient, { schema });
   }
   return db;
+}
+
+export function getRawClient() {
+  if (!rawClient) getDb();
+  return rawClient;
 }
 
 export type Database = ReturnType<typeof getDb>;

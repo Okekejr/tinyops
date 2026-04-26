@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { getDb } from '@tinyops/db';
-import { sql } from 'drizzle-orm';
+import { getRawClient } from '@tinyops/db';
 import type { DashboardAnalytics, ExecutionOverview, TrendPoint } from '@tinyops/shared';
 import { BillingService } from '../billing/billing.service';
 
@@ -55,10 +54,10 @@ export class AnalyticsService {
   }
 
   private async getOverviewStats(orgId: string, windowDays: number, offsetDays: number): Promise<PeriodStats> {
-    const db = getDb();
+    const pg = getRawClient();
 
-    const result = offsetDays > 0
-      ? await db.execute(sql`
+    const rows = offsetDays > 0
+      ? await pg`
           SELECT
             count(*)::int AS total,
             count(*) filter (where status = 'success')::int AS success_count,
@@ -67,8 +66,8 @@ export class AnalyticsService {
           WHERE org_id = ${orgId}
             AND started_at >= now() - make_interval(days => ${windowDays + offsetDays})
             AND started_at < now() - make_interval(days => ${offsetDays})
-        `)
-      : await db.execute(sql`
+        `
+      : await pg`
           SELECT
             count(*)::int AS total,
             count(*) filter (where status = 'success')::int AS success_count,
@@ -76,9 +75,9 @@ export class AnalyticsService {
           FROM executions
           WHERE org_id = ${orgId}
             AND started_at >= now() - make_interval(days => ${windowDays})
-        `);
+        `;
 
-    const row = (result as unknown as Array<{ total: number; success_count: number; avg_duration_ms: number }>)[0];
+    const row = rows[0];
 
     return {
       total: row?.total ?? 0,
@@ -88,9 +87,9 @@ export class AnalyticsService {
   }
 
   private async getTrend(orgId: string, days: number): Promise<TrendPoint[]> {
-    const db = getDb();
+    const pg = getRawClient();
 
-    const rows = await db.execute(sql`
+    const rows = await pg`
       SELECT
         date_trunc('day', started_at)::date::text AS date,
         count(*)::int AS total,
@@ -101,13 +100,13 @@ export class AnalyticsService {
         AND started_at >= now() - make_interval(days => ${days})
       GROUP BY 1
       ORDER BY 1
-    `);
+    `;
 
-    return (rows as unknown as Array<{ date: string; total: number; success: number; failure: number }>).map((r) => ({
-      date: r.date,
-      total: r.total,
-      success: r.success,
-      failure: r.failure,
+    return rows.map((r) => ({
+      date: r.date as string,
+      total: r.total as number,
+      success: r.success as number,
+      failure: r.failure as number,
     }));
   }
 }
