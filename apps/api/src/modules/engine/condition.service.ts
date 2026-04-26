@@ -4,7 +4,16 @@ import type { ConditionConfig, Operator, ConditionResult } from '@tinyops/shared
 @Injectable()
 export class ConditionService {
   evaluate(condition: ConditionConfig, data: unknown): ConditionResult {
-    const value = getNestedValue(data, condition.check);
+    // If data is a plain object, try nested path lookup. If lookup fails, fall
+    // back to data itself (provider may have already resolved the value).
+    // Primitives and arrays are used directly — the provider already resolved them.
+    let value: unknown;
+    if (data != null && typeof data === 'object' && !Array.isArray(data)) {
+      const nested = getNestedValue(data, condition.check);
+      value = nested !== undefined ? nested : data;
+    } else {
+      value = data;
+    }
     const passed = this.compare(value, condition.operator, condition.value);
     return { passed, actualValue: value };
   }
