@@ -18,14 +18,11 @@ export class AnalyticsService {
 
   async getDashboard(orgId: string, period: '7d' | '30d'): Promise<DashboardAnalytics> {
     const days = period === '7d' ? 7 : 30;
-    const now = new Date();
-    const periodStart = new Date(now.getTime() - days * 86_400_000);
-    const previousStart = new Date(now.getTime() - days * 2 * 86_400_000);
 
     const [currentStats, previousStats, trend, usage] = await Promise.all([
-      this.getOverviewStats(orgId, periodStart),
-      this.getOverviewStats(orgId, previousStart, periodStart),
-      this.getTrend(orgId, periodStart),
+      this.getOverviewStats(orgId, days, 0),
+      this.getOverviewStats(orgId, days, days),
+      this.getTrend(orgId, days),
       this.billingService.getUsage(orgId),
     ]);
 
@@ -57,13 +54,10 @@ export class AnalyticsService {
     };
   }
 
-  private async getOverviewStats(orgId: string, from: Date, to?: Date): Promise<PeriodStats> {
+  private async getOverviewStats(orgId: string, windowDays: number, offsetDays: number): Promise<PeriodStats> {
     const db = getDb();
 
-    const fromIso = from.toISOString();
-    const toIso = to?.toISOString();
-
-    const result = toIso
+    const result = offsetDays > 0
       ? await db.execute(sql`
           SELECT
             count(*)::int AS total,
@@ -71,8 +65,8 @@ export class AnalyticsService {
             coalesce(avg(duration_ms), 0)::int AS avg_duration_ms
           FROM executions
           WHERE org_id = ${orgId}
-            AND started_at >= ${fromIso}::timestamptz
-            AND started_at < ${toIso}::timestamptz
+            AND started_at >= now() - make_interval(days => ${windowDays + offsetDays})
+            AND started_at < now() - make_interval(days => ${offsetDays})
         `)
       : await db.execute(sql`
           SELECT
@@ -81,7 +75,7 @@ export class AnalyticsService {
             coalesce(avg(duration_ms), 0)::int AS avg_duration_ms
           FROM executions
           WHERE org_id = ${orgId}
-            AND started_at >= ${fromIso}::timestamptz
+            AND started_at >= now() - make_interval(days => ${windowDays})
         `);
 
     const row = (result as unknown as Array<{ total: number; success_count: number; avg_duration_ms: number }>)[0];
@@ -93,9 +87,8 @@ export class AnalyticsService {
     };
   }
 
-  private async getTrend(orgId: string, from: Date): Promise<TrendPoint[]> {
+  private async getTrend(orgId: string, days: number): Promise<TrendPoint[]> {
     const db = getDb();
-    const fromIso = from.toISOString();
 
     const rows = await db.execute(sql`
       SELECT
@@ -105,7 +98,7 @@ export class AnalyticsService {
         count(*) filter (where status = 'failure')::int AS failure
       FROM executions
       WHERE org_id = ${orgId}
-        AND started_at >= ${fromIso}::timestamptz
+        AND started_at >= now() - make_interval(days => ${days})
       GROUP BY 1
       ORDER BY 1
     `);
