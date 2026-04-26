@@ -18,12 +18,22 @@ export class AnalyticsService {
   async getDashboard(orgId: string, period: '7d' | '30d'): Promise<DashboardAnalytics> {
     const days = period === '7d' ? 7 : 30;
 
-    const [currentStats, previousStats, trend, usage] = await Promise.all([
-      this.getOverviewStats(orgId, days, 0),
-      this.getOverviewStats(orgId, days, days),
-      this.getTrend(orgId, days),
-      this.billingService.getUsage(orgId),
-    ]);
+    let currentStats: PeriodStats;
+    let previousStats: PeriodStats;
+    let trend: TrendPoint[];
+    let usage: Awaited<ReturnType<BillingService['getUsage']>>;
+
+    try { currentStats = await this.getOverviewStats(orgId, days, 0); }
+    catch (err) { console.error('analytics: getOverviewStats current failed:', err); throw err; }
+
+    try { previousStats = await this.getOverviewStats(orgId, days, days); }
+    catch (err) { console.error('analytics: getOverviewStats previous failed:', err); throw err; }
+
+    try { trend = await this.getTrend(orgId, days); }
+    catch (err) { console.error('analytics: getTrend failed:', err); throw err; }
+
+    try { usage = await this.billingService.getUsage(orgId); }
+    catch (err) { console.error('analytics: getUsage failed:', err); throw err; }
 
     const overview: ExecutionOverview = {
       totalExecutions: currentStats.total,
