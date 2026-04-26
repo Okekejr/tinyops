@@ -14,14 +14,19 @@ export function getDb() {
     if (!connectionString) {
       throw new Error('DATABASE_URL environment variable is required');
     }
-    rawClient = postgres(connectionString);
-    db = drizzle(rawClient, { schema });
+    const client = postgres(connectionString);
+    db = drizzle(client, { schema });
   }
   return db;
 }
 
 export function getRawClient() {
-  if (!rawClient) getDb();
+  if (!rawClient) {
+    if (!connectionString) {
+      throw new Error('DATABASE_URL environment variable is required');
+    }
+    rawClient = postgres(connectionString);
+  }
   return rawClient;
 }
 
