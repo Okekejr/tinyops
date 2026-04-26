@@ -64,13 +64,17 @@ function ExpandedDetail({ log }: { log: LogEntry }) {
       className="overflow-hidden"
     >
       <div className="px-5 pb-4 pt-1 grid grid-cols-2 gap-4">
-        <div className="rounded-lg bg-surface-primary p-3 border border-edge">
+        <div className="rounded-lg bg-surface-primary p-3 border border-edge min-w-0">
           <p className="text-2xs text-content-tertiary uppercase tracking-wider mb-2">Trigger Data</p>
-          <pre className="text-xs font-mono text-content-secondary leading-relaxed">
-            {JSON.stringify(log.triggerData, null, 2)}
-          </pre>
+          {log.triggerData != null ? (
+            <pre className="text-xs font-mono text-content-secondary leading-relaxed overflow-auto max-h-64 whitespace-pre-wrap break-all">
+              {JSON.stringify(log.triggerData, null, 2)}
+            </pre>
+          ) : (
+            <p className="text-xs text-content-tertiary">No trigger data</p>
+          )}
         </div>
-        <div className="rounded-lg bg-surface-primary p-3 border border-edge">
+        <div className="rounded-lg bg-surface-primary p-3 border border-edge min-w-0">
           <p className="text-2xs text-content-tertiary uppercase tracking-wider mb-2">Condition Result</p>
           {log.conditionResult ? (
             <div className="space-y-1">
@@ -79,26 +83,28 @@ function ExpandedDetail({ log }: { log: LogEntry }) {
                   {log.conditionResult.passed ? 'Passed' : 'Failed'}
                 </Badge>
               </div>
-              <p className="text-xs text-content-secondary font-mono">
-                Value: {JSON.stringify(log.conditionResult.actualValue)}
-              </p>
+              {log.conditionResult.actualValue != null && (
+                <pre className="text-xs text-content-secondary font-mono leading-relaxed overflow-auto max-h-64 whitespace-pre-wrap break-all">
+                  {JSON.stringify(log.conditionResult.actualValue, null, 2)}
+                </pre>
+              )}
             </div>
           ) : (
             <p className="text-xs text-content-tertiary">No condition evaluated</p>
           )}
         </div>
         {log.actionResult != null && (
-          <div className="rounded-lg bg-surface-primary p-3 border border-edge">
+          <div className="rounded-lg bg-surface-primary p-3 border border-edge col-span-2 min-w-0">
             <p className="text-2xs text-content-tertiary uppercase tracking-wider mb-2">Action Result</p>
-            <pre className="text-xs font-mono text-content-secondary leading-relaxed">
+            <pre className="text-xs font-mono text-content-secondary leading-relaxed overflow-auto max-h-80 whitespace-pre-wrap break-all">
               {JSON.stringify(log.actionResult, null, 2)}
             </pre>
           </div>
         )}
         {log.error && (
-          <div className="rounded-lg bg-danger/5 p-3 border border-danger/20">
+          <div className="rounded-lg bg-danger/5 p-3 border border-danger/20 col-span-2 min-w-0">
             <p className="text-2xs text-danger uppercase tracking-wider mb-2">Error</p>
-            <p className="text-xs text-danger/80 font-mono">{log.error}</p>
+            <p className="text-xs text-danger/80 font-mono break-all">{log.error}</p>
           </div>
         )}
       </div>
@@ -201,7 +207,7 @@ export default function LogsPage() {
       </div>
 
       <div className="rounded-xl border border-edge overflow-hidden">
-        <div className="grid grid-cols-[1fr_90px_80px_120px_32px] gap-4 px-5 py-3 text-2xs font-medium uppercase tracking-wider text-content-tertiary border-b border-edge bg-surface-secondary/50">
+        <div className="grid grid-cols-[1fr_auto_auto_auto_32px] gap-4 px-5 py-3 text-2xs font-medium uppercase tracking-wider text-content-tertiary border-b border-edge bg-surface-secondary/50">
           <span>Rule</span>
           <span>Status</span>
           <span>Duration</span>
@@ -220,7 +226,7 @@ export default function LogsPage() {
                 <div className={cn('border-b border-edge last:border-0 transition-colors', isExpanded && meta.bg)}>
                   <button
                     onClick={() => setExpandedId(isExpanded ? null : log.id)}
-                    className="w-full grid grid-cols-[1fr_90px_80px_120px_32px] gap-4 items-center px-5 py-3.5 hover:bg-surface-secondary/30 transition-colors text-left"
+                    className="w-full grid grid-cols-[1fr_auto_auto_auto_32px] gap-4 items-center px-5 py-3.5 hover:bg-surface-secondary/30 transition-colors text-left"
                   >
                     <div className="flex items-center gap-3">
                       <Icon className={cn('h-4 w-4 shrink-0', meta.color, log.status === 'running' && 'animate-spin')} />
