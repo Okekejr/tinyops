@@ -34,10 +34,10 @@ interface ProviderInfo {
 }
 
 const providers: ProviderInfo[] = [
-  { id: 'github', name: 'GitHub', description: 'PRs, issues, workflows, and webhooks', icon: Github, connected: true, checksCount: 6, actionsCount: 3, connectionType: 'oauth' },
-  { id: 'vercel', name: 'Vercel', description: 'Deployments, billing, and usage metrics', icon: Triangle, connected: false, checksCount: 6, actionsCount: 2, connectionType: 'token', fields: [{ name: 'token', label: 'API Token', placeholder: 'Your Vercel API token', type: 'password' }] },
+  { id: 'github', name: 'GitHub', description: 'PRs, issues, workflows, and webhooks', icon: Github, connected: false, checksCount: 6, actionsCount: 3, connectionType: 'credentials', fields: [{ name: 'token', label: 'Personal Access Token', placeholder: 'ghp_...', type: 'password' }, { name: 'repo', label: 'Repository', placeholder: 'owner/repo (e.g. Okekejr/tinyops)' }] },
+  { id: 'vercel', name: 'Vercel', description: 'Deployments, billing, and usage metrics', icon: Triangle, connected: false, checksCount: 6, actionsCount: 2, connectionType: 'credentials', fields: [{ name: 'token', label: 'API Token', placeholder: 'Your Vercel API token', type: 'password' }] },
   { id: 'supabase', name: 'Supabase', description: 'Database, auth, and storage monitoring', icon: Database, connected: false, checksCount: 5, actionsCount: 0, connectionType: 'credentials', fields: [{ name: 'projectUrl', label: 'Project URL', placeholder: 'https://xxx.supabase.co' }, { name: 'serviceRoleKey', label: 'Service Role Key', placeholder: 'eyJhbGciOiJI...', type: 'password' }] },
-  { id: 'slack', name: 'Slack', description: 'Send messages, DMs, and file uploads', icon: MessageSquare, connected: true, checksCount: 1, actionsCount: 3, connectionType: 'oauth' },
+  { id: 'slack', name: 'Slack', description: 'Send messages, DMs, and file uploads', icon: MessageSquare, connected: false, checksCount: 1, actionsCount: 3, connectionType: 'credentials', fields: [{ name: 'botToken', label: 'Bot Token', placeholder: 'xoxb-...', type: 'password' }] },
   { id: 'email', name: 'Email', description: 'Send transactional emails via Resend', icon: Mail, connected: true, checksCount: 0, actionsCount: 1, connectionType: 'builtin' },
 ];
 
@@ -52,17 +52,19 @@ function ConnectModal({
 }) {
   const [values, setValues] = useState<Record<string, string>>({});
   const [validating, setValidating] = useState(false);
+  const [error, setError] = useState('');
 
-  const handleConnect = () => {
-    if (provider.connectionType === 'oauth') {
-      onConnect();
-      return;
-    }
+  const handleConnect = async () => {
     setValidating(true);
-    setTimeout(() => {
-      setValidating(false);
+    setError('');
+    try {
+      await apiClient.connectIntegration(provider.id, values);
       onConnect();
-    }, 1200);
+    } catch (e) {
+      setError((e as Error).message || 'Failed to connect. Check your credentials.');
+    } finally {
+      setValidating(false);
+    }
   };
 
   return (
@@ -96,18 +98,7 @@ function ConnectModal({
           </button>
         </div>
 
-        {provider.connectionType === 'oauth' ? (
-          <div className="text-center py-4">
-            <p className="text-sm text-content-secondary mb-4">
-              You&apos;ll be redirected to {provider.name} to authorize TinyOps.
-            </p>
-            <Button size="lg" className="w-full" onClick={handleConnect}>
-              <ExternalLink className="h-4 w-4" />
-              Continue to {provider.name}
-            </Button>
-          </div>
-        ) : (
-          <div className="space-y-4">
+        <div className="space-y-4">
             {provider.fields?.map((field) => (
               <div key={field.name} className="space-y-1.5">
                 <label className="text-xs font-medium text-content-secondary">{field.label}</label>
@@ -120,6 +111,11 @@ function ConnectModal({
                 />
               </div>
             ))}
+            {error && (
+              <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-xs text-danger">
+                {error}
+              </motion.p>
+            )}
             <Button
               size="md"
               className="w-full mt-2"
@@ -138,7 +134,6 @@ function ConnectModal({
               )}
             </Button>
           </div>
-        )}
       </motion.div>
     </motion.div>
   );
