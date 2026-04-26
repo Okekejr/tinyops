@@ -54,7 +54,8 @@ describe('SlackProvider', () => {
         json: async () => ({ ok: true, user: 'bot' }),
       } as Response);
 
-      expect(await provider.validateCredentials(creds)).toBe(true);
+      const result = await provider.validateCredentials(creds);
+      expect(result.valid).toBe(true);
     });
   });
 });

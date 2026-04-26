@@ -1,6 +1,7 @@
 'use client';
 
 import { motion } from 'framer-motion';
+import { RepoPickerCombobox } from './repo-picker';
 
 const providers = ['github', 'vercel', 'slack', 'email'];
 
@@ -24,8 +25,9 @@ interface ActionPickerProps {
     provider: string;
     method: string;
     params: Record<string, string>;
+    repo?: string;
   };
-  onChange: (action: { provider: string; method: string; params: Record<string, string> }) => void;
+  onChange: (action: { provider: string; method: string; params: Record<string, string>; repo?: string }) => void;
 }
 
 const inputClass =
@@ -67,6 +69,7 @@ const paramFields: Record<string, { name: string; placeholder: string }[]> = {
 export function ActionPicker({ action, onChange }: ActionPickerProps) {
   const availableActions = action.provider ? providerActions[action.provider] ?? [] : [];
   const fields = action.method ? paramFields[action.method] ?? [] : [];
+  const isGitHub = action.provider === 'github';
 
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-5">
@@ -75,7 +78,7 @@ export function ActionPicker({ action, onChange }: ActionPickerProps) {
           <label className="text-xs font-medium text-content-secondary">Provider</label>
           <select
             value={action.provider}
-            onChange={(e) => onChange({ provider: e.target.value, method: '', params: {} })}
+            onChange={(e) => onChange({ provider: e.target.value, method: '', params: {}, repo: undefined })}
             className={inputClass}
           >
             <option value="">Select provider...</option>
@@ -100,6 +103,16 @@ export function ActionPicker({ action, onChange }: ActionPickerProps) {
           </select>
         </div>
       </div>
+
+      {isGitHub && (
+        <div className="space-y-2">
+          <label className="text-xs font-medium text-content-secondary">Repository</label>
+          <RepoPickerCombobox
+            value={action.repo ?? ''}
+            onChange={(repo) => onChange({ ...action, repo })}
+          />
+        </div>
+      )}
 
       {fields.length > 0 && (
         <div className="space-y-4">

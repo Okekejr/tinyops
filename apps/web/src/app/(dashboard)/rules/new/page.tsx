@@ -24,8 +24,8 @@ function buildYaml(
   name: string,
   triggerType: string,
   triggerConfig: Record<string, string>,
-  condition: { provider: string; check: string; operator: string; value: string },
-  action: { provider: string; method: string; params: Record<string, string> },
+  condition: { provider: string; check: string; operator: string; value: string; repo?: string },
+  action: { provider: string; method: string; params: Record<string, string>; repo?: string },
   skipCondition: boolean,
 ): string {
   let yaml = `name: ${name || 'my-rule'}\ntrigger:\n  type: ${triggerType}\n`;
@@ -36,10 +36,13 @@ function buildYaml(
   if (!skipCondition && condition.provider && condition.check && condition.operator) {
     yaml += `condition:\n  provider: ${condition.provider}\n  check: ${condition.check}\n  operator: ${condition.operator}\n`;
     if (condition.value) yaml += `  value: ${condition.value}\n`;
+    if (condition.repo) yaml += `  repo: ${condition.repo}\n`;
   }
 
   if (action.provider && action.method) {
-    yaml += `action:\n  provider: ${action.provider}\n  method: ${action.method}\n  params:\n`;
+    yaml += `action:\n  provider: ${action.provider}\n  method: ${action.method}\n`;
+    if (action.repo) yaml += `  repo: ${action.repo}\n`;
+    yaml += `  params:\n`;
     for (const [k, v] of Object.entries(action.params)) {
       if (v) yaml += `    ${k}: "${v}"\n`;
     }
@@ -53,9 +56,9 @@ export default function NewRulePage() {
   const [name, setName] = useState('');
   const [triggerType, setTriggerType] = useState('schedule');
   const [triggerConfig, setTriggerConfig] = useState<Record<string, string>>({});
-  const [condition, setCondition] = useState({ provider: '', check: '', operator: '', value: '' });
+  const [condition, setCondition] = useState<{ provider: string; check: string; operator: string; value: string; repo?: string }>({ provider: '', check: '', operator: '', value: '' });
   const [skipCondition, setSkipCondition] = useState(false);
-  const [action, setAction] = useState({ provider: '', method: '', params: {} as Record<string, string> });
+  const [action, setAction] = useState<{ provider: string; method: string; params: Record<string, string>; repo?: string }>({ provider: '', method: '', params: {} });
   const [yaml, setYaml] = useState('');
 
   const [creating, setCreating] = useState(false);

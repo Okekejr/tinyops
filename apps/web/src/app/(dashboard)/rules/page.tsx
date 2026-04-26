@@ -230,12 +230,12 @@ export default function RulesPage() {
       </div>
 
       <div className="rounded-xl border border-edge">
-        <div className="grid grid-cols-[1fr_auto_auto_auto_auto_40px] gap-x-6 px-5 py-3 text-2xs font-medium uppercase tracking-wider text-content-tertiary border-b border-edge bg-surface-secondary/50 rounded-t-xl">
+        <div className="grid grid-cols-[1fr_100px_80px_80px_50px_40px] gap-x-4 px-5 py-3 text-2xs font-medium uppercase tracking-wider text-content-tertiary border-b border-edge bg-surface-secondary/50 rounded-t-xl">
           <span>Name</span>
-          <span>Trigger</span>
-          <span>Status</span>
-          <span>Last run</span>
-          <span>Runs</span>
+          <span className="text-center">Trigger</span>
+          <span className="text-center">Status</span>
+          <span className="text-center">Last run</span>
+          <span className="text-center">Runs</span>
           <span />
         </div>
 
@@ -247,7 +247,7 @@ export default function RulesPage() {
                 <Link
                   href={`/rules/${rule.id}`}
                   className={cn(
-                    'grid grid-cols-[1fr_auto_auto_auto_auto_40px] gap-x-6 items-center px-5 py-3.5 border-b border-edge last:border-0',
+                    'grid grid-cols-[1fr_100px_80px_80px_50px_40px] gap-x-4 items-center px-5 py-3.5 border-b border-edge last:border-0',
                     'hover:bg-surface-secondary/50 transition-colors duration-150 group',
                     !rule.enabled && 'opacity-50',
                   )}
@@ -262,21 +262,25 @@ export default function RulesPage() {
                     </span>
                   </div>
 
-                  <Badge variant={triggerColors[rule.triggerType as keyof typeof triggerColors]}>
-                    <TriggerIcon className="h-3 w-3 mr-1" />
-                    {rule.triggerType}
-                  </Badge>
-
-                  {rule.lastStatus ? (
-                    <Badge variant={statusColors[rule.lastStatus as keyof typeof statusColors]}>
-                      {rule.lastStatus}
+                  <div className="flex justify-center">
+                    <Badge variant={triggerColors[rule.triggerType as keyof typeof triggerColors]}>
+                      <TriggerIcon className="h-3 w-3 mr-1" />
+                      {rule.triggerType}
                     </Badge>
-                  ) : (
-                    <span className="text-2xs text-content-tertiary">—</span>
-                  )}
+                  </div>
 
-                  <span className="text-xs text-content-tertiary whitespace-nowrap">{formatTimeAgo(rule.lastRunAt)}</span>
-                  <span className="text-xs text-content-tertiary font-mono">{rule.runCount}</span>
+                  <div className="flex justify-center">
+                    {rule.lastStatus ? (
+                      <Badge variant={statusColors[rule.lastStatus as keyof typeof statusColors]}>
+                        {rule.lastStatus}
+                      </Badge>
+                    ) : (
+                      <span className="text-2xs text-content-tertiary">—</span>
+                    )}
+                  </div>
+
+                  <span className="text-xs text-content-tertiary whitespace-nowrap text-center">{formatTimeAgo(rule.lastRunAt)}</span>
+                  <span className="text-xs text-content-tertiary font-mono text-center">{rule.runCount}</span>
 
                   <RuleDropdown
                     rule={rule}

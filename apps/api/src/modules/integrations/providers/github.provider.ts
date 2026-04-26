@@ -1,5 +1,5 @@
 import { BaseProvider } from '../base.provider';
-import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult } from '@tinyops/shared';
+import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult, ValidateCredentialsResult, GitHubRepo } from '@tinyops/shared';
 
 export class GitHubProvider extends BaseProvider {
   readonly name = 'github';
@@ -31,64 +31,162 @@ export class GitHubProvider extends BaseProvider {
     };
   }
 
-  async fetchData(creds: IntegrationCredentials, check: string): Promise<unknown> {
-    const repo = creds.repo as string;
-    const h = this.headers(creds);
-
-    switch (check) {
-      case 'repo.open_issues': {
-        const data = await this.httpGet(`https://api.github.com/repos/${repo}`, h) as { open_issues_count: number };
-        return data.open_issues_count;
-      }
-      case 'repo.open_prs': {
-        const data = await this.httpGet(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=1`, h) as unknown[];
-        const linkHeader = ''; // simplified — count from response
-        return Array.isArray(data) ? data.length : 0;
-      }
-      case 'actions.status': {
-        const data = await this.httpGet(`https://api.github.com/repos/${repo}/actions/runs?per_page=1`, h) as { workflow_runs: { conclusion: string }[] };
-        return data.workflow_runs?.[0]?.conclusion ?? 'unknown';
-      }
-      default:
-        throw new Error(`Unsupported check: ${check}`);
-    }
+  private resolveRepo(creds: IntegrationCredentials, context?: { repo?: string }): string {
+    const repo = context?.repo ?? (creds.repo as string | undefined);
+    if (!repo) throw new Error('No repository specified');
+    return repo;
   }
 
-  async executeAction(creds: IntegrationCredentials, method: string, params: Record<string, unknown>): Promise<ActionResult> {
-    const repo = creds.repo as string;
+  async listRepos(
+    creds: IntegrationCredentials,
+    options: { page?: number; perPage?: number; search?: string } = {},
+  ): Promise<{ repos: GitHubRepo[]; hasMore: boolean }> {
+    const { page = 1, perPage = 30, search } = options;
     const h = this.headers(creds);
 
-    switch (method) {
-      case 'pr_comment': {
-        const prNumber = params.pr_number ?? params.number;
-        await this.httpPost(`https://api.github.com/repos/${repo}/issues/${prNumber}/comments`, { body: params.body }, h);
-        return { success: true, data: { commented: true } };
-      }
-      case 'create_issue': {
-        const labels = typeof params.labels === 'string' ? params.labels.split(',').map((l: string) => l.trim()) : [];
-        const data = await this.httpPost(`https://api.github.com/repos/${repo}/issues`, {
-          title: params.title,
-          body: params.body,
-          labels,
-        }, h);
-        return { success: true, data };
-      }
-      case 'add_label': {
-        const issueNumber = params.issue_number ?? params.number;
-        await this.httpPost(`https://api.github.com/repos/${repo}/issues/${issueNumber}/labels`, { labels: [params.label] }, h);
-        return { success: true, data: { labeled: true } };
-      }
-      default:
-        return { success: false, error: `Unknown action: ${method}` };
+    let username = creds._username as string | undefined;
+    if (!username) {
+      const user = await this.httpGet('https://api.github.com/user', h) as { login: string };
+      username = user.login;
     }
+
+    let rawRepos: Array<Record<string, unknown>>;
+
+    if (search) {
+      const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(search)}+in:name+user:${encodeURIComponent(username)}&per_page=${perPage}&page=${page}&sort=updated`;
+      const data = await this.httpGet(url, h) as { items: Array<Record<string, unknown>> };
+      rawRepos = data.items ?? [];
+    } else {
+      const url = `https://api.github.com/user/repos?per_page=${perPage}&page=${page}&sort=updated&affiliation=owner,collaborator,organization_member`;
+      rawRepos = await this.httpGet(url, h) as Array<Record<string, unknown>>;
+    }
+
+    const repos: GitHubRepo[] = rawRepos.map((r) => ({
+      id: r.id as number,
+      fullName: r.full_name as string,
+      name: r.name as string,
+      owner: (r.owner as Record<string, unknown>).login as string,
+      ownerAvatar: (r.owner as Record<string, unknown>).avatar_url as string,
+      private: r.private as boolean,
+      updatedAt: r.updated_at as string,
+    }));
+
+    return { repos, hasMore: rawRepos.length === perPage };
   }
 
-  async validateCredentials(creds: IntegrationCredentials): Promise<boolean> {
+  async validateCredentials(creds: IntegrationCredentials): Promise<ValidateCredentialsResult> {
+    const res = await fetch('https://api.github.com/user', { headers: this.headers(creds) });
+    if (!res.ok) return { valid: false, enriched: creds };
+
+    const scopeHeader = res.headers.get('x-oauth-scopes');
+    const isClassicPat = scopeHeader !== null;
+
+    if (isClassicPat) {
+      const scopes = scopeHeader.split(',').map((s) => s.trim());
+      const hasRepoScope = scopes.some((s) => s === 'repo' || s === 'public_repo');
+      if (!hasRepoScope) throw new Error('Token requires the "repo" scope to access repositories');
+    } else {
+      const testRes = await fetch('https://api.github.com/user/repos?per_page=1', { headers: this.headers(creds) });
+      if (!testRes.ok) throw new Error('Token requires repository access permissions');
+    }
+
+    const user = await res.json() as { login: string; avatar_url: string };
+    return {
+      valid: true,
+      enriched: { ...creds, _username: user.login, _avatarUrl: user.avatar_url },
+    };
+  }
+
+  async fetchData(creds: IntegrationCredentials, check: string, context?: { repo?: string }): Promise<unknown> {
+    const repo = this.resolveRepo(creds, context);
+    const h = this.headers(creds);
+
     try {
-      await this.httpGet('https://api.github.com/user', this.headers(creds));
-      return true;
-    } catch {
-      return false;
+      switch (check) {
+        case 'repo.open_issues': {
+          const data = await this.httpGet(`https://api.github.com/repos/${repo}`, h) as { open_issues_count: number };
+          return data.open_issues_count;
+        }
+        case 'repo.open_prs': {
+          const data = await this.httpGet(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=1`, h) as unknown[];
+          return Array.isArray(data) ? data.length : 0;
+        }
+        case 'actions.status': {
+          const data = await this.httpGet(`https://api.github.com/repos/${repo}/actions/runs?per_page=1`, h) as { workflow_runs: { conclusion: string }[] };
+          return data.workflow_runs?.[0]?.conclusion ?? 'unknown';
+        }
+        case 'pr.files': {
+          const prs = await this.httpGet(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=1&sort=updated`, h) as { number: number }[];
+          if (!prs.length) return [];
+          const files = await this.httpGet(`https://api.github.com/repos/${repo}/pulls/${prs[0].number}/files`, h) as { filename: string }[];
+          return files.map((f) => f.filename);
+        }
+        case 'pr.labels': {
+          const prs = await this.httpGet(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=1&sort=updated`, h) as { labels: { name: string }[] }[];
+          if (!prs.length) return [];
+          return prs[0].labels.map((l) => l.name);
+        }
+        case 'pr.review_status': {
+          const prs = await this.httpGet(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=1&sort=updated`, h) as { number: number }[];
+          if (!prs.length) return 'none';
+          const reviews = await this.httpGet(`https://api.github.com/repos/${repo}/pulls/${prs[0].number}/reviews`, h) as { state: string }[];
+          const approved = reviews.some((r) => r.state === 'APPROVED');
+          return approved ? 'approved' : 'pending';
+        }
+        default:
+          throw new Error(`Unsupported check: ${check}`);
+      }
+    } catch (err) {
+      if ((err as Error).message?.includes('HTTP 404')) {
+        throw new Error(`Repository "${repo}" not found or inaccessible. It may have been deleted or your token's access was revoked.`);
+      }
+      throw err;
+    }
+  }
+
+  async executeAction(creds: IntegrationCredentials, method: string, params: Record<string, unknown>, context?: { repo?: string }): Promise<ActionResult> {
+    const repo = this.resolveRepo(creds, context);
+    const h = this.headers(creds);
+
+    try {
+      switch (method) {
+        case 'pr_comment': {
+          let prNumber = params.pr_number ?? params.number;
+          if (!prNumber) {
+            const prs = await this.httpGet(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=1&sort=updated`, h) as { number: number }[];
+            if (!prs.length) return { success: false, error: 'No open PRs found to comment on' };
+            prNumber = prs[0].number;
+          }
+          await this.httpPost(`https://api.github.com/repos/${repo}/issues/${prNumber}/comments`, { body: params.body }, h);
+          return { success: true, data: { commented: true, pr: prNumber } };
+        }
+        case 'create_issue': {
+          const labels = typeof params.labels === 'string' ? params.labels.split(',').map((l: string) => l.trim()) : [];
+          const data = await this.httpPost(`https://api.github.com/repos/${repo}/issues`, {
+            title: params.title,
+            body: params.body,
+            labels,
+          }, h);
+          return { success: true, data };
+        }
+        case 'add_label': {
+          let issueNumber = params.issue_number ?? params.number;
+          if (!issueNumber) {
+            const prs = await this.httpGet(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=1&sort=updated`, h) as { number: number }[];
+            if (!prs.length) return { success: false, error: 'No open PRs/issues found to label' };
+            issueNumber = prs[0].number;
+          }
+          await this.httpPost(`https://api.github.com/repos/${repo}/issues/${issueNumber}/labels`, { labels: [params.label] }, h);
+          return { success: true, data: { labeled: true, issue: issueNumber } };
+        }
+        default:
+          return { success: false, error: `Unknown action: ${method}` };
+      }
+    } catch (err) {
+      if ((err as Error).message?.includes('HTTP 404')) {
+        return { success: false, error: `Repository "${repo}" not found or inaccessible. It may have been deleted or your token's access was revoked.` };
+      }
+      throw err;
     }
   }
 }

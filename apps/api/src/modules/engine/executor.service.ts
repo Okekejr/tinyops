@@ -18,12 +18,13 @@ export interface StoredRule {
 }
 
 export interface IntegrationBridge {
-  fetchData(orgId: string, provider: string, check: string): Promise<unknown>;
+  fetchData(orgId: string, provider: string, check: string, context?: { repo?: string }): Promise<unknown>;
   executeAction(
     orgId: string,
     provider: string,
     method: string,
     params: Record<string, unknown>,
+    context?: { repo?: string },
   ): Promise<ActionResult>;
 }
 
@@ -66,8 +67,9 @@ export class ExecutorService {
         if (actualRule.conditionConfig && actualRule.triggerType !== 'webhook') {
           const provider = (actualRule.conditionConfig as { provider: string }).provider;
           const check = (actualRule.conditionConfig as { check: string }).check;
+          const repo = (actualRule.conditionConfig as { repo?: string }).repo;
           if (this.integrationBridge) {
-            conditionData = await this.integrationBridge.fetchData(actualRule.orgId, provider, check);
+            conditionData = await this.integrationBridge.fetchData(actualRule.orgId, provider, check, { repo });
           }
         }
 
@@ -87,6 +89,7 @@ export class ExecutorService {
         const actionProvider = (actualRule.actionConfig as { provider: string }).provider;
         const actionMethod = (actualRule.actionConfig as { method: string }).method;
         const actionParams = (actualRule.actionConfig as { params: Record<string, unknown> }).params;
+        const actionRepo = (actualRule.actionConfig as { repo?: string }).repo;
 
         const templateContext: TemplateContext = {
           condition: { result: conditionData },
@@ -105,6 +108,7 @@ export class ExecutorService {
             actionProvider,
             actionMethod,
             resolvedParams,
+            { repo: actionRepo },
           );
         } else {
           actionResult = await this.actionService.executeAction(

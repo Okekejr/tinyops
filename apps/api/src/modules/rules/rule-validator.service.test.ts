@@ -34,14 +34,14 @@ describe('RuleValidatorService', () => {
     it('allows pr.files check with webhook trigger', () => {
       const rule = makeRule({
         trigger: { type: 'webhook', event: 'github.pull_request.opened' },
-        condition: { provider: 'github', check: 'pr.files', operator: 'none_match', value: '*.test.*' },
+        condition: { provider: 'github', check: 'pr.files', operator: 'none_match', value: '*.test.*', repo: 'user/repo' },
       });
       expect(() => validator.validate(rule, 'free')).not.toThrow();
     });
 
     it('allows repo.open_issues check with any trigger', () => {
       const rule = makeRule({
-        condition: { provider: 'github', check: 'repo.open_issues', operator: 'gt', value: 100 },
+        condition: { provider: 'github', check: 'repo.open_issues', operator: 'gt', value: 100, repo: 'user/repo' },
       });
       expect(() => validator.validate(rule, 'free')).not.toThrow();
     });
@@ -66,6 +66,52 @@ describe('RuleValidatorService', () => {
     it('accepts 1m poll for team plan', () => {
       const rule = makeRule({ trigger: { type: 'poll', interval: '1m' } });
       expect(() => validator.validate(rule, 'team')).not.toThrow();
+    });
+  });
+
+  describe('GitHub repo requirement', () => {
+    it('rejects GitHub condition without repo', () => {
+      const rule = makeRule({
+        condition: { provider: 'github', check: 'repo.open_issues', operator: 'gt', value: 10 },
+      });
+      expect(() => validator.validate(rule, 'free')).toThrow(BadRequestException);
+    });
+
+    it('rejects GitHub action without repo', () => {
+      const rule = makeRule({
+        action: { provider: 'github', method: 'create_issue', params: { title: 'Test' } },
+      });
+      expect(() => validator.validate(rule, 'free')).toThrow(BadRequestException);
+    });
+
+    it('accepts GitHub condition with repo', () => {
+      const rule = makeRule({
+        condition: { provider: 'github', check: 'repo.open_issues', operator: 'gt', value: 10, repo: 'user/repo' },
+      });
+      expect(() => validator.validate(rule, 'free')).not.toThrow();
+    });
+
+    it('accepts GitHub action with repo', () => {
+      const rule = makeRule({
+        action: { provider: 'github', method: 'create_issue', params: { title: 'Test' }, repo: 'user/repo' },
+      });
+      expect(() => validator.validate(rule, 'free')).not.toThrow();
+    });
+
+    it('does not require repo for non-GitHub providers', () => {
+      const rule = makeRule({
+        condition: { provider: 'vercel', check: 'billing.mtd', operator: 'gt', value: 50 },
+      });
+      expect(() => validator.validate(rule, 'free')).not.toThrow();
+    });
+
+    it('skips repo requirement for webhook-triggered GitHub rules', () => {
+      const rule = makeRule({
+        trigger: { type: 'webhook', event: 'github.pull_request.opened' },
+        condition: { provider: 'github', check: 'pr.files', operator: 'none_match', value: '*.test.*', repo: 'user/repo' },
+        action: { provider: 'github', method: 'pr_comment', params: { body: 'Add tests' } },
+      });
+      expect(() => validator.validate(rule, 'free')).not.toThrow();
     });
   });
 });

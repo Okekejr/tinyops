@@ -55,8 +55,9 @@ describe('EmailProvider', () => {
   });
 
   describe('validateCredentials', () => {
-    it('always returns true (built-in provider)', async () => {
-      expect(await provider.validateCredentials({})).toBe(true);
+    it('always returns valid (built-in provider)', async () => {
+      const result = await provider.validateCredentials({});
+      expect(result.valid).toBe(true);
     });
   });
 });

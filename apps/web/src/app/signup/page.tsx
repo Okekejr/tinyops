@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { Zap, Github, Mail, ArrowRight, Eye, EyeOff, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -12,16 +13,19 @@ export default function SignupPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const router = useRouter();
 
   const passwordChecks = [
     { label: 'At least 8 characters', met: password.length >= 8 },
     { label: 'Contains a number', met: /\d/.test(password) },
   ];
+  const allChecksMet = passwordChecks.every((c) => c.met);
+  const formValid = email.length > 0 && allChecksMet;
 
   const handleEmailSignup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (password.length < 8) {
-      setError('Password must be at least 8 characters');
+    if (!allChecksMet) {
+      setError('Please meet all password requirements');
       return;
     }
     setLoading(true);
@@ -39,7 +43,7 @@ export default function SignupPage() {
       if (result?.error) {
         setError(result.error === 'CredentialsSignin' ? 'Email already registered' : result.error);
       } else {
-        window.location.href = '/onboarding';
+        router.push('/onboarding');
       }
     } catch {
       setError('Something went wrong. Please try again.');
@@ -152,7 +156,7 @@ export default function SignupPage() {
             </motion.p>
           )}
 
-          <Button type="submit" size="lg" className="w-full" disabled={loading}>
+          <Button type="submit" size="lg" className="w-full" disabled={loading || !formValid}>
             {loading ? 'Creating account...' : 'Create account'}
             {!loading && <ArrowRight className="h-4 w-4" />}
           </Button>

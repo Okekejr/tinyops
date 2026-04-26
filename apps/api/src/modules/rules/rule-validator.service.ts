@@ -8,6 +8,19 @@ export class RuleValidatorService {
   validate(rule: RuleInput, orgPlan: PlanType): void {
     this.validateTriggerConditionCompatibility(rule);
     this.validatePollInterval(rule, orgPlan);
+    this.validateGitHubRepo(rule);
+  }
+
+  private validateGitHubRepo(rule: RuleInput): void {
+    const isWebhook = rule.trigger.type === 'webhook';
+    if (isWebhook) return;
+
+    if (rule.condition?.provider === 'github' && !rule.condition.repo) {
+      throw new BadRequestException('GitHub conditions require a repository to be specified');
+    }
+    if (rule.action.provider === 'github' && !rule.action.repo) {
+      throw new BadRequestException('GitHub actions require a repository to be specified');
+    }
   }
 
   private validateTriggerConditionCompatibility(rule: RuleInput): void {

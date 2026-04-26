@@ -1,5 +1,5 @@
 import { BaseProvider } from '../base.provider';
-import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult } from '@tinyops/shared';
+import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult, ValidateCredentialsResult } from '@tinyops/shared';
 
 export class VercelProvider extends BaseProvider {
   readonly name = 'vercel';
@@ -29,7 +29,7 @@ export class VercelProvider extends BaseProvider {
     return qs ? `${base}?${qs}` : base;
   }
 
-  async fetchData(creds: IntegrationCredentials, check: string): Promise<unknown> {
+  async fetchData(creds: IntegrationCredentials, check: string, _context?: { repo?: string }): Promise<unknown> {
     const h = this.headers(creds);
 
     switch (check) {
@@ -66,7 +66,7 @@ export class VercelProvider extends BaseProvider {
     }
   }
 
-  async executeAction(creds: IntegrationCredentials, method: string, params: Record<string, unknown>): Promise<ActionResult> {
+  async executeAction(creds: IntegrationCredentials, method: string, params: Record<string, unknown>, _context?: { repo?: string }): Promise<ActionResult> {
     const h = this.headers(creds);
 
     switch (method) {
@@ -90,12 +90,12 @@ export class VercelProvider extends BaseProvider {
     }
   }
 
-  async validateCredentials(creds: IntegrationCredentials): Promise<boolean> {
+  async validateCredentials(creds: IntegrationCredentials): Promise<ValidateCredentialsResult> {
     try {
       await this.httpGet('https://api.vercel.com/v2/user', this.headers(creds));
-      return true;
+      return { valid: true, enriched: creds };
     } catch {
-      return false;
+      return { valid: false, enriched: creds };
     }
   }
 }

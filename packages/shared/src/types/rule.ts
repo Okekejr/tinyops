@@ -22,6 +22,7 @@ export interface ConditionConfig {
   check: string;
   operator: Operator;
   value?: string | number | boolean;
+  repo?: string;
 }
 
 export type Operator =
@@ -42,4 +43,5 @@ export interface ActionConfig {
   provider: string;
   method: string;
   params: Record<string, unknown>;
+  repo?: string;
 }

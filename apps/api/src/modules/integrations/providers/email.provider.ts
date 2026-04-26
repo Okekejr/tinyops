@@ -1,5 +1,5 @@
 import { BaseProvider } from '../base.provider';
-import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult } from '@tinyops/shared';
+import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult, ValidateCredentialsResult } from '@tinyops/shared';
 
 export class EmailProvider extends BaseProvider {
   readonly name = 'email';
@@ -14,11 +14,11 @@ export class EmailProvider extends BaseProvider {
     ]},
   ];
 
-  async fetchData(_creds: IntegrationCredentials, check: string): Promise<unknown> {
+  async fetchData(_creds: IntegrationCredentials, check: string, _context?: { repo?: string }): Promise<unknown> {
     throw new Error(`Email provider does not support checks. Received: ${check}`);
   }
 
-  async executeAction(_creds: IntegrationCredentials, method: string, params: Record<string, unknown>): Promise<ActionResult> {
+  async executeAction(_creds: IntegrationCredentials, method: string, params: Record<string, unknown>, _context?: { repo?: string }): Promise<ActionResult> {
     if (method !== 'send') {
       return { success: false, error: `Unknown action: ${method}` };
     }
@@ -47,7 +47,7 @@ export class EmailProvider extends BaseProvider {
     }
   }
 
-  async validateCredentials(_creds: IntegrationCredentials): Promise<boolean> {
-    return true;
+  async validateCredentials(_creds: IntegrationCredentials): Promise<ValidateCredentialsResult> {
+    return { valid: true, enriched: _creds };
   }
 }

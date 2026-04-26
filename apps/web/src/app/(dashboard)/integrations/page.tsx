@@ -11,7 +11,7 @@ import {
   Mail,
   Check,
   X,
-  ExternalLink,
+  Info,
   Unplug,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -31,10 +31,11 @@ interface ProviderInfo {
   actionsCount: number;
   connectionType: 'oauth' | 'token' | 'credentials' | 'builtin';
   fields?: { name: string; label: string; placeholder: string; type?: string }[];
+  scopeHint?: string;
 }
 
 const providers: ProviderInfo[] = [
-  { id: 'github', name: 'GitHub', description: 'PRs, issues, workflows, and webhooks', icon: Github, connected: false, checksCount: 6, actionsCount: 3, connectionType: 'credentials', fields: [{ name: 'token', label: 'Personal Access Token', placeholder: 'ghp_...', type: 'password' }, { name: 'repo', label: 'Repository', placeholder: 'owner/repo (e.g. Okekejr/tinyops)' }] },
+  { id: 'github', name: 'GitHub', description: 'PRs, issues, workflows, and webhooks', icon: Github, connected: false, checksCount: 6, actionsCount: 3, connectionType: 'credentials', fields: [{ name: 'token', label: 'Personal Access Token', placeholder: 'ghp_...', type: 'password' }], scopeHint: 'Requires repo scope' },
   { id: 'vercel', name: 'Vercel', description: 'Deployments, billing, and usage metrics', icon: Triangle, connected: false, checksCount: 6, actionsCount: 2, connectionType: 'credentials', fields: [{ name: 'token', label: 'API Token', placeholder: 'Your Vercel API token', type: 'password' }] },
   { id: 'supabase', name: 'Supabase', description: 'Database, auth, and storage monitoring', icon: Database, connected: false, checksCount: 5, actionsCount: 0, connectionType: 'credentials', fields: [{ name: 'projectUrl', label: 'Project URL', placeholder: 'https://xxx.supabase.co' }, { name: 'serviceRoleKey', label: 'Service Role Key', placeholder: 'eyJhbGciOiJI...', type: 'password' }] },
   { id: 'slack', name: 'Slack', description: 'Send messages, DMs, and file uploads', icon: MessageSquare, connected: false, checksCount: 1, actionsCount: 3, connectionType: 'credentials', fields: [{ name: 'botToken', label: 'Bot Token', placeholder: 'xoxb-...', type: 'password' }] },
@@ -53,13 +54,17 @@ function ConnectModal({
   const [values, setValues] = useState<Record<string, string>>({});
   const [validating, setValidating] = useState(false);
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState<{ username?: string } | null>(null);
 
   const handleConnect = async () => {
     setValidating(true);
     setError('');
     try {
-      await apiClient.connectIntegration(provider.id, values);
-      onConnect();
+      const result = await apiClient.connectIntegration(provider.id, values) as { _username?: string };
+      setSuccess({ username: result._username });
+      setTimeout(() => {
+        onConnect();
+      }, 1500);
     } catch (e) {
       setError((e as Error).message || 'Failed to connect. Check your credentials.');
     } finally {
@@ -98,42 +103,71 @@ function ConnectModal({
           </button>
         </div>
 
-        <div className="space-y-4">
-            {provider.fields?.map((field) => (
-              <div key={field.name} className="space-y-1.5">
-                <label className="text-xs font-medium text-content-secondary">{field.label}</label>
-                <input
-                  type={field.type ?? 'text'}
-                  placeholder={field.placeholder}
-                  value={values[field.name] ?? ''}
-                  onChange={(e) => setValues({ ...values, [field.name]: e.target.value })}
-                  className="w-full h-9 px-3 rounded-lg bg-surface-primary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
-                />
-              </div>
-            ))}
-            {error && (
-              <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-xs text-danger">
-                {error}
-              </motion.p>
-            )}
-            <Button
-              size="md"
-              className="w-full mt-2"
-              disabled={validating || !provider.fields?.every((f) => values[f.name])}
-              onClick={handleConnect}
+        <AnimatePresence mode="wait">
+          {success ? (
+            <motion.div
+              key="success"
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="flex flex-col items-center gap-3 py-8"
             >
-              {validating ? (
-                <>
-                  <motion.div animate={{ rotate: 360 }} transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}>
-                    <Database className="h-3.5 w-3.5" />
-                  </motion.div>
-                  Validating...
-                </>
-              ) : (
-                'Connect'
+              <motion.div
+                initial={{ scale: 0 }}
+                animate={{ scale: 1 }}
+                transition={{ type: 'spring', bounce: 0.5, duration: 0.5 }}
+                className="flex h-12 w-12 items-center justify-center rounded-full bg-success/10"
+              >
+                <Check className="h-6 w-6 text-success" />
+              </motion.div>
+              <p className="text-sm font-medium text-content-primary">
+                Connected{success.username ? ` as @${success.username}` : ''}
+              </p>
+            </motion.div>
+          ) : (
+            <motion.div key="form" className="space-y-4">
+              {provider.fields?.map((field) => (
+                <div key={field.name} className="space-y-1.5">
+                  <label className="text-xs font-medium text-content-secondary">{field.label}</label>
+                  <input
+                    type={field.type ?? 'text'}
+                    placeholder={field.placeholder}
+                    value={values[field.name] ?? ''}
+                    onChange={(e) => setValues({ ...values, [field.name]: e.target.value })}
+                    className="w-full h-9 px-3 rounded-lg bg-surface-primary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
+                  />
+                </div>
+              ))}
+              {provider.scopeHint && (
+                <p className="text-2xs text-content-tertiary flex items-center gap-1.5">
+                  <Info className="h-3 w-3 shrink-0" />
+                  {provider.scopeHint}
+                </p>
               )}
-            </Button>
-          </div>
+              {error && (
+                <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-xs text-danger">
+                  {error}
+                </motion.p>
+              )}
+              <Button
+                size="md"
+                className="w-full mt-2"
+                disabled={validating || !provider.fields?.every((f) => values[f.name])}
+                onClick={handleConnect}
+              >
+                {validating ? (
+                  <>
+                    <motion.div animate={{ rotate: 360 }} transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}>
+                      <Database className="h-3.5 w-3.5" />
+                    </motion.div>
+                    Validating...
+                  </>
+                ) : (
+                  'Connect'
+                )}
+              </Button>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </motion.div>
     </motion.div>
   );
@@ -141,15 +175,20 @@ function ConnectModal({
 
 function DisconnectModal({
   provider,
-  affectedRules,
   onClose,
   onConfirm,
 }: {
   provider: ProviderInfo;
-  affectedRules: string[];
   onClose: () => void;
   onConfirm: () => void;
 }) {
+  const [confirming, setConfirming] = useState(false);
+
+  const handleConfirm = async () => {
+    setConfirming(true);
+    await onConfirm();
+  };
+
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -169,30 +208,14 @@ function DisconnectModal({
         <h3 className="text-sm font-semibold text-content-primary mb-2">
           Disconnect {provider.name}?
         </h3>
-        {affectedRules.length > 0 ? (
-          <div className="mb-6">
-            <p className="text-xs text-content-tertiary mb-3">
-              This will disable {affectedRules.length} rule{affectedRules.length > 1 ? 's' : ''} that depend on {provider.name}:
-            </p>
-            <ul className="space-y-1">
-              {affectedRules.map((name) => (
-                <li key={name} className="text-xs text-content-secondary flex items-center gap-2">
-                  <div className="h-1.5 w-1.5 rounded-full bg-warning" />
-                  {name}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : (
-          <p className="text-xs text-content-tertiary mb-6">
-            No active rules depend on this integration.
-          </p>
-        )}
+        <p className="text-xs text-content-tertiary mb-6">
+          Any active rules that depend on {provider.name} will be automatically disabled.
+        </p>
         <div className="flex items-center justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
-          <Button variant="danger" size="sm" onClick={onConfirm}>
+          <Button variant="danger" size="sm" onClick={handleConfirm} disabled={confirming}>
             <Unplug className="h-3.5 w-3.5" />
-            Disconnect
+            {confirming ? 'Disconnecting...' : 'Disconnect'}
           </Button>
         </div>
       </motion.div>
@@ -206,18 +229,35 @@ export default function IntegrationsPage() {
   const [connectedState, setConnectedState] = useState<Record<string, boolean>>(
     Object.fromEntries(providers.map((p) => [p.id, p.id === 'email'])),
   );
+  const [integrationConfigs, setIntegrationConfigs] = useState<Record<string, Record<string, unknown>>>({});
+  const [healthStatus, setHealthStatus] = useState<Record<string, boolean | undefined>>({});
 
   useEffect(() => {
     apiClient.getIntegrations()
       .then((data) => {
         const state: Record<string, boolean> = { email: true };
-        for (const integration of data as { provider: string }[]) {
+        const configs: Record<string, Record<string, unknown>> = {};
+        for (const integration of data as { provider: string; config?: Record<string, unknown> }[]) {
           state[integration.provider] = true;
+          if (integration.config) configs[integration.provider] = integration.config;
         }
         setConnectedState((prev) => ({ ...prev, ...state }));
+        setIntegrationConfigs(configs);
       })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    const connectedProviders = Object.entries(connectedState)
+      .filter(([id, connected]) => connected && id !== 'email')
+      .map(([id]) => id);
+
+    for (const providerId of connectedProviders) {
+      apiClient.checkIntegrationHealth(providerId)
+        .then((res) => setHealthStatus((prev) => ({ ...prev, [providerId]: res.healthy })))
+        .catch(() => setHealthStatus((prev) => ({ ...prev, [providerId]: false })));
+    }
+  }, [connectedState]);
 
   return (
     <PageTransition>
@@ -229,6 +269,8 @@ export default function IntegrationsPage() {
       <StaggerList className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {providers.map((provider) => {
           const isConnected = connectedState[provider.id];
+          const config = integrationConfigs[provider.id];
+          const hasLegacyRepo = config?.hasLegacyRepo === true;
           return (
             <StaggerItem key={provider.id}>
               <div className={cn(
@@ -243,8 +285,12 @@ export default function IntegrationsPage() {
                   </div>
                   {isConnected && (
                     <Badge variant="accent">
-                      <Check className="h-3 w-3 mr-0.5" />
-                      Connected
+                      <span className={cn(
+                        'h-1.5 w-1.5 rounded-full mr-1',
+                        healthStatus[provider.id] === undefined ? 'bg-content-tertiary' :
+                        healthStatus[provider.id] ? 'bg-success' : 'bg-danger',
+                      )} />
+                      {healthStatus[provider.id] === false ? 'Token Issue' : 'Connected'}
                     </Badge>
                   )}
                 </div>
@@ -257,6 +303,14 @@ export default function IntegrationsPage() {
                     {provider.checksCount > 0 && <span>{provider.checksCount} checks</span>}
                     {provider.checksCount > 0 && provider.actionsCount > 0 && <span className="text-edge-secondary">&middot;</span>}
                     {provider.actionsCount > 0 && <span>{provider.actionsCount} actions</span>}
+                  </div>
+                )}
+
+                {isConnected && hasLegacyRepo && (
+                  <div className="mb-4 rounded-lg bg-accent/5 border border-accent/10 px-3 py-2">
+                    <p className="text-2xs text-content-secondary">
+                      Your GitHub connection has a default repo. You can now select different repos per rule.
+                    </p>
                   </div>
                 )}
 
@@ -297,10 +351,14 @@ export default function IntegrationsPage() {
         {disconnectingProvider && (
           <DisconnectModal
             provider={disconnectingProvider}
-            affectedRules={disconnectingProvider.id === 'github' ? ['PR Without Tests', 'Deploy Notification'] : disconnectingProvider.id === 'slack' ? ['Vercel Cost Guard'] : []}
             onClose={() => setDisconnectingProvider(null)}
-            onConfirm={() => {
+            onConfirm={async () => {
+              try {
+                const result = await apiClient.disconnectIntegration(disconnectingProvider.id) as { disabledRules?: { name: string }[] };
+                void result;
+              } catch {}
               setConnectedState({ ...connectedState, [disconnectingProvider.id]: false });
+              setHealthStatus((prev) => ({ ...prev, [disconnectingProvider.id]: undefined }));
               setDisconnectingProvider(null);
             }}
           />

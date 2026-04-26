@@ -90,9 +90,10 @@ export class RulesController {
       if (conditionConfig) {
         const provider = conditionConfig.provider as string;
         const check = conditionConfig.check as string;
+        const repo = conditionConfig.repo as string | undefined;
         steps.push({ label: `Fetching ${provider}.${check}`, status: 'info' });
         try {
-          conditionData = await this.integrationsService.fetchData(req.user.orgId, provider, check);
+          conditionData = await this.integrationsService.fetchData(req.user.orgId, provider, check, { repo });
           steps.push({ label: `Got value: ${JSON.stringify(conditionData)}`, status: 'success' });
         } catch (e) {
           steps.push({ label: `Failed to fetch data`, status: 'fail', detail: (e as Error).message });
@@ -123,11 +124,13 @@ export class RulesController {
       );
       steps.push({ label: `Calling ${actionConfig.provider}.${actionConfig.method}`, status: 'info' });
 
+      const actionRepo = (actionConfig as { repo?: string }).repo;
       const actionResult = await this.integrationsService.executeAction(
         req.user.orgId,
         actionConfig.provider,
         actionConfig.method,
         resolvedParams,
+        { repo: actionRepo },
       );
 
       const resultData = actionResult as { success?: boolean; data?: unknown };

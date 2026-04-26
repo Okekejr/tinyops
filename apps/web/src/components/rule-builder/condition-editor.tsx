@@ -1,6 +1,7 @@
 'use client';
 
 import { motion } from 'framer-motion';
+import { RepoPickerCombobox } from './repo-picker';
 
 const providers = ['github', 'vercel', 'supabase', 'slack'];
 
@@ -25,8 +26,9 @@ interface ConditionEditorProps {
     check: string;
     operator: string;
     value: string;
+    repo?: string;
   };
-  onChange: (condition: { provider: string; check: string; operator: string; value: string }) => void;
+  onChange: (condition: { provider: string; check: string; operator: string; value: string; repo?: string }) => void;
   onSkip: () => void;
 }
 
@@ -35,6 +37,7 @@ const inputClass =
 
 export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditorProps) {
   const noValue = ['is_empty', 'is_not_empty'].includes(condition.operator);
+  const isGitHub = condition.provider === 'github';
 
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-5">
@@ -45,12 +48,12 @@ export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditor
         </button>
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className={`grid gap-4 ${isGitHub ? 'grid-cols-3' : 'grid-cols-2'}`}>
         <div className="space-y-2">
           <label className="text-xs font-medium text-content-secondary">Provider</label>
           <select
             value={condition.provider}
-            onChange={(e) => onChange({ ...condition, provider: e.target.value, check: '' })}
+            onChange={(e) => onChange({ ...condition, provider: e.target.value, check: '', repo: undefined })}
             className={inputClass}
           >
             <option value="">Select provider...</option>
@@ -59,6 +62,16 @@ export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditor
             ))}
           </select>
         </div>
+
+        {isGitHub && (
+          <div className="space-y-2">
+            <label className="text-xs font-medium text-content-secondary">Repository</label>
+            <RepoPickerCombobox
+              value={condition.repo ?? ''}
+              onChange={(repo) => onChange({ ...condition, repo, check: '' })}
+            />
+          </div>
+        )}
 
         <div className="space-y-2">
           <label className="text-xs font-medium text-content-secondary">Check</label>
