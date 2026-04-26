@@ -7,6 +7,7 @@ import { OrganizationsModule } from './modules/organizations/organizations.modul
 import { SchedulerModule } from './modules/scheduler/scheduler.module';
 import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { BillingModule } from './modules/billing/billing.module';
+import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { HealthController } from './health.controller';
 
 @Module({
@@ -19,6 +20,7 @@ import { HealthController } from './health.controller';
     SchedulerModule,
     IntegrationsModule,
     BillingModule,
+    AnalyticsModule,
   ],
   controllers: [HealthController],
 })

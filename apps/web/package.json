@@ -10,12 +10,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@tinyops/shared": "workspace:*",
     "@tinyops/db": "workspace:*",
-    "next": "^14.2.0",
-    "next-auth": "^4.24.0",
-    "react": "^18.3.0",
-    "react-dom": "^18.3.0",
+    "@tinyops/shared": "workspace:*",
     "bcryptjs": "^2.4.3",
     "clsx": "^2.1.0",
     "drizzle-orm": "^0.36.0",
@@ -23,6 +19,11 @@
     "geist": "^1.3.0",
     "jsonwebtoken": "^9.0.0",
     "lucide-react": "^0.400.0",
+    "next": "^14.2.0",
+    "next-auth": "^4.24.0",
+    "react": "^18.3.0",
+    "react-dom": "^18.3.0",
+    "recharts": "^3.8.1",
     "tailwind-merge": "^2.3.0"
   },
   "devDependencies": {

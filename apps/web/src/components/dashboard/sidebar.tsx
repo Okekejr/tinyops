@@ -4,6 +4,7 @@ import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import {
+  LayoutDashboard,
   Zap,
   ScrollText,
   Plug,
@@ -15,6 +16,7 @@ import { motion } from 'framer-motion';
 import { useSession, signOut } from 'next-auth/react';
 
 const navItems = [
+  { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
   { label: 'Rules', href: '/rules', icon: Zap },
   { label: 'Logs', href: '/logs', icon: ScrollText },
   { label: 'Integrations', href: '/integrations', icon: Plug },

@@ -31,7 +31,7 @@ export default function LoginPage() {
       if (result?.error) {
         setError('Invalid email or password');
       } else {
-        window.location.href = '/rules';
+        window.location.href = '/dashboard';
       }
     } catch {
       setError('Something went wrong. Please try again.');
@@ -42,7 +42,7 @@ export default function LoginPage() {
 
   const handleGitHubLogin = async () => {
     const { signIn } = await import('next-auth/react');
-    signIn('github', { callbackUrl: '/rules' });
+    signIn('github', { callbackUrl: '/dashboard' });
   };
 
   return (

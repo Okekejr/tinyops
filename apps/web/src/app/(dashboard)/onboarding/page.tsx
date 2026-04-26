@@ -247,7 +247,7 @@ export default function OnboardingPage() {
             </div>
             <div className="flex items-center gap-2">
               <span className="text-2xs text-content-tertiary">Step {step} of 3</span>
-              <Link href="/rules" className="text-2xs text-accent hover:text-accent-muted transition-colors ml-3">
+              <Link href="/dashboard" className="text-2xs text-accent hover:text-accent-muted transition-colors ml-3">
                 Skip setup
               </Link>
             </div>
@@ -275,7 +275,7 @@ export default function OnboardingPage() {
                 <Step3
                   templateName={selectedTemplate?.name ?? 'Your rule'}
                   onRun={() => {
-                    window.location.href = '/rules';
+                    window.location.href = '/dashboard';
                   }}
                 />
               )}
