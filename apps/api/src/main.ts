@@ -2,8 +2,11 @@ import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
+import { Queue } from 'bullmq';
+import IORedis from 'ioredis';
 import { AppModule } from './app.module';
 import { GlobalExceptionFilter } from './common/exception-filter';
+import { SchedulerService } from './modules/scheduler/scheduler.service';
 import { logger } from './common/logger';
 
 async function bootstrap() {
@@ -32,6 +35,18 @@ async function bootstrap() {
   );
 
   app.useGlobalFilters(new GlobalExceptionFilter());
+
+  if (process.env.REDIS_URL) {
+    try {
+      const redis = new IORedis(process.env.REDIS_URL, { maxRetriesPerRequest: null });
+      const rulesQueue = new Queue('rules', { connection: redis });
+      const scheduler = app.get(SchedulerService);
+      scheduler.setQueue(rulesQueue);
+      logger.info('BullMQ scheduler connected to Redis');
+    } catch (e) {
+      logger.warn({ error: String(e) }, 'Failed to connect BullMQ — rules will not auto-schedule');
+    }
+  }
 
   const port = process.env.PORT ?? 3001;
   await app.listen(port);
