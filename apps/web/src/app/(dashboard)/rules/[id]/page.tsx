@@ -10,6 +10,7 @@ import {
   Play,
   Trash2,
   Clock,
+  Loader2,
   CheckCircle2,
   XCircle,
   MinusCircle,
@@ -73,7 +74,12 @@ export default function RuleDetailPage() {
   const [loading, setLoading] = useState(true);
   const [enabled, setEnabled] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [testResult, setTestResult] = useState<string | null>(null);
+  const [testResult, setTestResult] = useState<{
+    message: string;
+    steps?: { label: string; status: string; detail?: string }[];
+    success?: boolean;
+    loading?: boolean;
+  } | null>(null);
 
   useEffect(() => {
     Promise.all([
@@ -136,13 +142,16 @@ export default function RuleDetailPage() {
               variant="secondary"
               size="sm"
               onClick={async () => {
-                setTestResult('Running test...');
+                setTestResult({ message: 'Running test...', loading: true });
                 try {
-                  const result = await apiClient.testRule(ruleId) as { message?: string; steps?: string[] };
-                  const steps = result?.steps?.join('\n→ ') ?? '';
-                  setTestResult(`${result?.message ?? 'Done'}${steps ? `\n→ ${steps}` : ''}`);
+                  const result = await apiClient.testRule(ruleId) as {
+                    message: string;
+                    steps?: { label: string; status: string; detail?: string }[];
+                    success?: boolean;
+                  };
+                  setTestResult(result);
                 } catch (e) {
-                  setTestResult(`Test failed: ${(e as Error).message}`);
+                  setTestResult({ message: (e as Error).message, success: false });
                 }
               }}
             >
@@ -172,9 +181,52 @@ export default function RuleDetailPage() {
           <motion.div
             initial={{ opacity: 0, y: -4 }}
             animate={{ opacity: 1, y: 0 }}
-            className="mb-6 rounded-xl border border-accent/30 bg-accent/5 px-4 py-3"
+            className="mb-6 rounded-xl border border-edge overflow-hidden"
           >
-            <p className="text-sm text-accent whitespace-pre-wrap font-mono leading-relaxed">{testResult}</p>
+            <div className="flex items-center gap-1.5 px-4 py-2.5 border-b border-edge bg-surface-secondary/50">
+              <div className="h-2.5 w-2.5 rounded-full bg-content-tertiary/30" />
+              <div className="h-2.5 w-2.5 rounded-full bg-content-tertiary/30" />
+              <div className="h-2.5 w-2.5 rounded-full bg-content-tertiary/30" />
+              <span className="ml-2 text-2xs text-content-tertiary font-mono">Test Run</span>
+              {testResult.success !== undefined && (
+                <span className={cn('ml-auto text-2xs font-medium', testResult.success ? 'text-success' : 'text-danger')}>
+                  {testResult.success ? 'PASSED' : 'FAILED'}
+                </span>
+              )}
+              {testResult.loading && (
+                <span className="ml-auto text-2xs text-accent animate-pulse">RUNNING</span>
+              )}
+            </div>
+            <div className="p-4 bg-surface-primary space-y-2 font-mono text-xs">
+              {testResult.loading && (
+                <div className="flex items-center gap-2 text-content-tertiary">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  <span>Executing rule...</span>
+                </div>
+              )}
+              {testResult.steps?.map((step, i) => (
+                <div key={i} className="flex items-start gap-2">
+                  <span className={cn(
+                    'shrink-0 mt-0.5',
+                    step.status === 'success' && 'text-success',
+                    step.status === 'fail' && 'text-danger',
+                    step.status === 'skip' && 'text-warning',
+                    step.status === 'info' && 'text-content-tertiary',
+                  )}>
+                    {step.status === 'success' ? '✓' : step.status === 'fail' ? '✗' : step.status === 'skip' ? '○' : '›'}
+                  </span>
+                  <div>
+                    <span className="text-content-secondary">{step.label}</span>
+                    {step.detail && (
+                      <p className="text-content-tertiary text-2xs mt-0.5">{step.detail}</p>
+                    )}
+                  </div>
+                </div>
+              ))}
+              {!testResult.loading && !testResult.steps && (
+                <p className="text-content-tertiary">{testResult.message}</p>
+              )}
+            </div>
           </motion.div>
         )}
 
