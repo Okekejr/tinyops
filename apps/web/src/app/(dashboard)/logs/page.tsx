@@ -64,17 +64,17 @@ function ExpandedDetail({ log }: { log: LogEntry }) {
       className="overflow-hidden"
     >
       <div className="px-5 pb-4 pt-1 grid grid-cols-2 gap-4">
-        <div className="rounded-lg bg-surface-primary p-3 border border-edge">
+        <div className="rounded-lg bg-surface-primary p-3 border border-edge min-w-0">
           <p className="text-2xs text-content-tertiary uppercase tracking-wider mb-2">Trigger Data</p>
           {log.triggerData != null ? (
-            <pre className="text-xs font-mono text-content-secondary leading-relaxed">
+            <pre className="text-xs font-mono text-content-secondary leading-relaxed overflow-auto max-h-64 whitespace-pre-wrap break-all">
               {JSON.stringify(log.triggerData, null, 2)}
             </pre>
           ) : (
             <p className="text-xs text-content-tertiary">No trigger data</p>
           )}
         </div>
-        <div className="rounded-lg bg-surface-primary p-3 border border-edge">
+        <div className="rounded-lg bg-surface-primary p-3 border border-edge min-w-0">
           <p className="text-2xs text-content-tertiary uppercase tracking-wider mb-2">Condition Result</p>
           {log.conditionResult ? (
             <div className="space-y-1">
@@ -84,7 +84,7 @@ function ExpandedDetail({ log }: { log: LogEntry }) {
                 </Badge>
               </div>
               {log.conditionResult.actualValue != null && (
-                <pre className="text-xs text-content-secondary font-mono leading-relaxed">
+                <pre className="text-xs text-content-secondary font-mono leading-relaxed overflow-auto max-h-64 whitespace-pre-wrap break-all">
                   {JSON.stringify(log.conditionResult.actualValue, null, 2)}
                 </pre>
               )}
@@ -94,17 +94,17 @@ function ExpandedDetail({ log }: { log: LogEntry }) {
           )}
         </div>
         {log.actionResult != null && (
-          <div className="rounded-lg bg-surface-primary p-3 border border-edge">
+          <div className="rounded-lg bg-surface-primary p-3 border border-edge col-span-2 min-w-0">
             <p className="text-2xs text-content-tertiary uppercase tracking-wider mb-2">Action Result</p>
-            <pre className="text-xs font-mono text-content-secondary leading-relaxed">
+            <pre className="text-xs font-mono text-content-secondary leading-relaxed overflow-auto max-h-80 whitespace-pre-wrap break-all">
               {JSON.stringify(log.actionResult, null, 2)}
             </pre>
           </div>
         )}
         {log.error && (
-          <div className="rounded-lg bg-danger/5 p-3 border border-danger/20">
+          <div className="rounded-lg bg-danger/5 p-3 border border-danger/20 col-span-2 min-w-0">
             <p className="text-2xs text-danger uppercase tracking-wider mb-2">Error</p>
-            <p className="text-xs text-danger/80 font-mono">{log.error}</p>
+            <p className="text-xs text-danger/80 font-mono break-all">{log.error}</p>
           </div>
         )}
       </div>
