@@ -1,0 +1,51 @@
+import { getSession } from 'next-auth/react';
+import type { Rule, Execution, ExecutionFilters, PaginatedResponse } from '@tinyops/shared';
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const session = await getSession();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(options.headers as Record<string, string>),
+  };
+
+  if (session) {
+    headers['Authorization'] = `Bearer ${(session as unknown as { accessToken: string }).accessToken}`;
+  }
+
+  const res = await fetch(`${API_URL}${path}`, { ...options, headers });
+
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({ message: res.statusText }));
+    throw new Error(error.message ?? `Request failed: ${res.status}`);
+  }
+
+  return res.json();
+}
+
+export const apiClient = {
+  getRules: () => request<Rule[]>('/api/rules'),
+  getRule: (id: string) => request<Rule>(`/api/rules/${id}`),
+  createRule: (yaml: string) =>
+    request<Rule>('/api/rules', { method: 'POST', body: JSON.stringify({ yaml }) }),
+  updateRule: (id: string, yaml: string) =>
+    request<Rule>(`/api/rules/${id}`, { method: 'PUT', body: JSON.stringify({ yaml }) }),
+  deleteRule: (id: string) => request<void>(`/api/rules/${id}`, { method: 'DELETE' }),
+  toggleRule: (id: string) => request<Rule>(`/api/rules/${id}/toggle`, { method: 'POST' }),
+  testRule: (id: string) => request<unknown>(`/api/rules/${id}/test`, { method: 'POST' }),
+  getExecutions: (filters?: ExecutionFilters) => {
+    const params = new URLSearchParams();
+    if (filters?.ruleId) params.set('ruleId', filters.ruleId);
+    if (filters?.status) params.set('status', filters.status);
+    if (filters?.page) params.set('page', String(filters.page));
+    if (filters?.pageSize) params.set('pageSize', String(filters.pageSize));
+    return request<PaginatedResponse<Execution>>(`/api/executions?${params}`);
+  },
+  getIntegrations: () => request<unknown[]>('/api/integrations'),
+  connectIntegration: (provider: string, credentials: unknown) =>
+    request<unknown>(`/api/integrations/${provider}/connect`, {
+      method: 'POST',
+      body: JSON.stringify(credentials),
+    }),
+};

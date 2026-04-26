@@ -1,0 +1,211 @@
+'use client';
+
+import { useState } from 'react';
+import Link from 'next/link';
+import { motion } from 'framer-motion';
+import {
+  ArrowLeft,
+  Play,
+  Trash2,
+  Clock,
+  CheckCircle2,
+  XCircle,
+  MinusCircle,
+  AlertTriangle,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
+import { cn } from '@/lib/utils';
+
+const statusIcons = {
+  success: CheckCircle2,
+  failure: XCircle,
+  skipped: MinusCircle,
+  timeout: AlertTriangle,
+};
+
+const statusColors = {
+  success: 'text-success',
+  failure: 'text-danger',
+  skipped: 'text-content-tertiary',
+  timeout: 'text-warning',
+};
+
+const mockRule = {
+  id: '1',
+  name: 'Vercel Cost Guard',
+  description: 'Alert when Vercel bill exceeds threshold',
+  enabled: true,
+  triggerType: 'schedule',
+  triggerConfig: { cron: '0 9 * * *' },
+  conditionConfig: { provider: 'vercel', check: 'billing.mtd', operator: 'gt', value: 50 },
+  actionConfig: { provider: 'slack', method: 'send_message', params: { channel: '#alerts', message: 'Vercel bill hit ${{condition.result}}' } },
+  yamlSource: 'name: vercel-cost-guard\ntrigger:\n  type: schedule\n  cron: "0 9 * * *"\ncondition:\n  provider: vercel\n  check: billing.mtd\n  operator: gt\n  value: 50\naction:\n  provider: slack\n  method: send_message\n  params:\n    channel: "#alerts"\n    message: "Vercel bill hit ${{condition.result}}"',
+  runCount: 142,
+  lastRunAt: '2 minutes ago',
+  lastStatus: 'success',
+};
+
+const mockExecutions = [
+  { id: 'e1', status: 'success', durationMs: 234, startedAt: '2 min ago', conditionPassed: true },
+  { id: 'e2', status: 'skipped', durationMs: 45, startedAt: '1 hour ago', conditionPassed: false },
+  { id: 'e3', status: 'success', durationMs: 312, startedAt: '1 day ago', conditionPassed: true },
+  { id: 'e4', status: 'failure', durationMs: 1204, startedAt: '2 days ago', conditionPassed: true },
+  { id: 'e5', status: 'timeout', durationMs: 30000, startedAt: '3 days ago', conditionPassed: true },
+];
+
+export default function RuleDetailPage() {
+  const [enabled, setEnabled] = useState(mockRule.enabled);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [testResult, setTestResult] = useState<string | null>(null);
+
+  return (
+    <PageTransition>
+      <div className="max-w-3xl mx-auto">
+        <div className="flex items-center gap-3 mb-8">
+          <Link href="/rules">
+            <button className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-surface-tertiary transition-colors">
+              <ArrowLeft className="h-4 w-4 text-content-tertiary" />
+            </button>
+          </Link>
+          <div className="flex-1">
+            <div className="flex items-center gap-3">
+              <h2 className="text-lg font-semibold text-content-primary tracking-tight">{mockRule.name}</h2>
+              <Badge variant={enabled ? 'accent' : 'default'}>
+                {enabled ? 'Enabled' : 'Disabled'}
+              </Badge>
+            </div>
+            {mockRule.description && (
+              <p className="text-xs text-content-tertiary mt-0.5">{mockRule.description}</p>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setTestResult('Running...');
+                setTimeout(() => setTestResult('Condition passed. Slack message sent to #alerts.'), 1500);
+              }}
+            >
+              <Play className="h-3.5 w-3.5" />
+              Test Run
+            </Button>
+            <button
+              onClick={() => setEnabled(!enabled)}
+              className={cn(
+                'relative h-6 w-11 rounded-full transition-colors duration-200',
+                enabled ? 'bg-accent' : 'bg-surface-tertiary',
+              )}
+            >
+              <motion.div
+                className="absolute top-0.5 h-5 w-5 rounded-full bg-white"
+                animate={{ left: enabled ? '22px' : '2px' }}
+                transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+              />
+            </button>
+            <Button variant="danger" size="sm" onClick={() => setShowDeleteConfirm(true)}>
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        </div>
+
+        {testResult && (
+          <motion.div
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="mb-6 rounded-xl border border-accent/30 bg-accent/5 px-4 py-3"
+          >
+            <p className="text-sm text-accent">{testResult}</p>
+          </motion.div>
+        )}
+
+        <div className="grid grid-cols-3 gap-4 mb-8">
+          <div className="rounded-xl border border-edge p-4 bg-surface-secondary/30">
+            <p className="text-2xs text-content-tertiary uppercase tracking-wider mb-1">Trigger</p>
+            <p className="text-sm text-content-primary font-medium capitalize">{mockRule.triggerType}</p>
+            <p className="text-xs text-content-tertiary font-mono mt-0.5">{(mockRule.triggerConfig as Record<string,string>).cron}</p>
+          </div>
+          <div className="rounded-xl border border-edge p-4 bg-surface-secondary/30">
+            <p className="text-2xs text-content-tertiary uppercase tracking-wider mb-1">Total Runs</p>
+            <p className="text-sm text-content-primary font-medium font-mono">{mockRule.runCount}</p>
+            <p className="text-xs text-content-tertiary mt-0.5">Last: {mockRule.lastRunAt}</p>
+          </div>
+          <div className="rounded-xl border border-edge p-4 bg-surface-secondary/30">
+            <p className="text-2xs text-content-tertiary uppercase tracking-wider mb-1">Last Status</p>
+            <Badge variant={mockRule.lastStatus === 'success' ? 'success' : 'danger'}>
+              {mockRule.lastStatus}
+            </Badge>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-edge overflow-hidden bg-surface-secondary/30 mb-8">
+          <div className="flex items-center justify-between px-5 py-3 border-b border-edge">
+            <span className="text-xs font-medium text-content-secondary">YAML Definition</span>
+          </div>
+          <pre className="p-5 text-sm font-mono text-content-secondary leading-relaxed overflow-x-auto">
+            {mockRule.yamlSource}
+          </pre>
+        </div>
+
+        <div>
+          <h3 className="text-sm font-medium text-content-primary mb-4">Recent Executions</h3>
+          <div className="rounded-xl border border-edge overflow-hidden">
+            <StaggerList>
+              {mockExecutions.map((exec) => {
+                const StatusIcon = statusIcons[exec.status as keyof typeof statusIcons];
+                return (
+                  <StaggerItem key={exec.id}>
+                    <div className="flex items-center gap-4 px-5 py-3 border-b border-edge last:border-0">
+                      <StatusIcon className={cn('h-4 w-4', statusColors[exec.status as keyof typeof statusColors])} />
+                      <Badge variant={exec.status === 'success' ? 'success' : exec.status === 'failure' ? 'danger' : exec.status === 'timeout' ? 'warning' : 'default'}>
+                        {exec.status}
+                      </Badge>
+                      <span className="text-xs text-content-tertiary">{exec.durationMs}ms</span>
+                      <span className="text-xs text-content-tertiary ml-auto flex items-center gap-1.5">
+                        <Clock className="h-3 w-3" />
+                        {exec.startedAt}
+                      </span>
+                    </div>
+                  </StaggerItem>
+                );
+              })}
+            </StaggerList>
+          </div>
+        </div>
+
+        {showDeleteConfirm && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+            onClick={() => setShowDeleteConfirm(false)}
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ type: 'spring', bounce: 0.15, duration: 0.3 }}
+              className="w-full max-w-sm rounded-xl border border-edge bg-surface-secondary p-6"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h3 className="text-sm font-semibold text-content-primary mb-2">Delete rule?</h3>
+              <p className="text-xs text-content-tertiary mb-6">
+                This will permanently delete &ldquo;{mockRule.name}&rdquo; and all its execution history. This action cannot be undone.
+              </p>
+              <div className="flex items-center justify-end gap-2">
+                <Button variant="ghost" size="sm" onClick={() => setShowDeleteConfirm(false)}>
+                  Cancel
+                </Button>
+                <Button variant="danger" size="sm">
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete
+                </Button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </div>
+    </PageTransition>
+  );
+}

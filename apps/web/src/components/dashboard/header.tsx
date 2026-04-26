@@ -1,0 +1,28 @@
+'use client';
+
+import { usePathname } from 'next/navigation';
+
+const titles: Record<string, string> = {
+  '/rules': 'Rules',
+  '/rules/new': 'New Rule',
+  '/logs': 'Execution Logs',
+  '/integrations': 'Integrations',
+  '/settings': 'Settings',
+};
+
+function getTitle(pathname: string): string {
+  if (titles[pathname]) return titles[pathname];
+  if (pathname.startsWith('/rules/') && pathname !== '/rules/new') return 'Edit Rule';
+  return 'Dashboard';
+}
+
+export function Header() {
+  const pathname = usePathname();
+  const title = getTitle(pathname);
+
+  return (
+    <header className="sticky top-0 z-20 flex h-14 items-center border-b border-edge glass px-8">
+      <h1 className="text-sm font-medium text-content-primary">{title}</h1>
+    </header>
+  );
+}

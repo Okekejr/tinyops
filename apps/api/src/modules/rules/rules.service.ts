@@ -1,0 +1,251 @@
+import { Injectable, BadRequestException, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { getDb, rules } from '@tinyops/db';
+import { eq, and, sql } from 'drizzle-orm';
+import { randomBytes } from 'crypto';
+import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
+import { RuleParserService } from './rule-parser.service';
+import { RuleValidatorService } from './rule-validator.service';
+import { SchedulerService } from '../scheduler/scheduler.service';
+
+@Injectable()
+export class RulesService {
+  constructor(
+    private readonly parser: RuleParserService,
+    private readonly validator: RuleValidatorService,
+    private readonly scheduler: SchedulerService,
+  ) {}
+
+  async create(orgId: string, yamlSource: string, orgPlan: PlanType) {
+    const parsed = this.parser.parseOne(yamlSource);
+    this.validator.validate(parsed, orgPlan);
+    await this.enforceRuleLimit(orgId, orgPlan);
+
+    const db = getDb();
+    const webhookSecret =
+      parsed.trigger.type === 'webhook' ? randomBytes(32).toString('hex') : null;
+
+    const [rule] = await db
+      .insert(rules)
+      .values({
+        orgId,
+        name: parsed.name,
+        description: parsed.description,
+        yamlSource,
+        parsedRule: parsed,
+        triggerType: parsed.trigger.type,
+        triggerConfig: parsed.trigger,
+        conditionConfig: parsed.condition ?? null,
+        actionConfig: parsed.action,
+        webhookSecret,
+      })
+      .returning();
+
+    try {
+      await this.scheduler.registerRule({
+        id: rule.id,
+        trigger: parsed.trigger,
+      });
+    } catch {
+      // Rule created in DB but scheduler failed — rule will work on next app restart
+    }
+
+    return rule;
+  }
+
+  async createBatch(orgId: string, yamlSource: string, orgPlan: PlanType) {
+    const { rules: parsedRules, errors } = this.parser.parse(yamlSource);
+    if (parsedRules.length === 0) {
+      throw new BadRequestException({ message: 'No valid rules found', errors });
+    }
+
+    for (const parsed of parsedRules) {
+      this.validator.validate(parsed, orgPlan);
+    }
+
+    const limit = PLAN_LIMITS[orgPlan].maxRules;
+    if (limit !== -1) {
+      const currentCount = await this.countByOrg(orgId);
+      if (currentCount + parsedRules.length > limit) {
+        throw new ForbiddenException(
+          `Creating ${parsedRules.length} rules would exceed your ${orgPlan} plan limit (${currentCount}/${limit} used). Upgrade or reduce to ${limit - currentCount} rules.`,
+        );
+      }
+    }
+
+    const created = [];
+    for (const parsed of parsedRules) {
+      const rule = await this.create(orgId, this.serializeRule(parsed), orgPlan);
+      created.push(rule);
+    }
+    return { created, errors };
+  }
+
+  private serializeRule(parsed: ReturnType<typeof this.parser.parseOne>): string {
+    const lines = [`name: ${parsed.name}`];
+    lines.push(`trigger:`);
+    lines.push(`  type: ${parsed.trigger.type}`);
+    if ('cron' in parsed.trigger) lines.push(`  cron: "${parsed.trigger.cron}"`);
+    if ('event' in parsed.trigger) lines.push(`  event: ${parsed.trigger.event}`);
+    if ('interval' in parsed.trigger) lines.push(`  interval: "${parsed.trigger.interval}"`);
+    if (parsed.condition) {
+      lines.push(`condition:`);
+      lines.push(`  provider: ${parsed.condition.provider}`);
+      lines.push(`  check: ${parsed.condition.check}`);
+      lines.push(`  operator: ${parsed.condition.operator}`);
+      if (parsed.condition.value !== undefined) lines.push(`  value: ${parsed.condition.value}`);
+    }
+    lines.push(`action:`);
+    lines.push(`  provider: ${parsed.action.provider}`);
+    lines.push(`  method: ${parsed.action.method}`);
+    lines.push(`  params:`);
+    for (const [k, v] of Object.entries(parsed.action.params)) {
+      lines.push(`    ${k}: "${v}"`);
+    }
+    return lines.join('\n');
+  }
+
+  async update(id: string, orgId: string, yamlSource: string, orgPlan: PlanType) {
+    const existing = await this.findByIdAndOrg(id, orgId);
+    if (!existing) throw new NotFoundException('Rule not found');
+
+    const parsed = this.parser.parseOne(yamlSource);
+    this.validator.validate(parsed, orgPlan);
+
+    const oldTrigger = existing.triggerConfig as { type: string; cron?: string; interval?: string };
+
+    const db = getDb();
+    const [updated] = await db
+      .update(rules)
+      .set({
+        name: parsed.name,
+        description: parsed.description,
+        yamlSource,
+        parsedRule: parsed,
+        triggerType: parsed.trigger.type,
+        triggerConfig: parsed.trigger,
+        conditionConfig: parsed.condition ?? null,
+        actionConfig: parsed.action,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(rules.id, id), eq(rules.orgId, orgId)))
+      .returning();
+
+    if (existing.enabled) {
+      try {
+        await this.scheduler.registerRule(
+          { id: updated.id, trigger: parsed.trigger },
+          {
+            id: existing.id,
+            trigger: oldTrigger as { type: 'schedule' | 'webhook' | 'poll'; cron?: string; interval?: string },
+          },
+        );
+      } catch {
+        // Scheduler failed — rule updated in DB, scheduler state may be stale until restart
+      }
+    }
+
+    return updated;
+  }
+
+  async findByIdAndOrg(id: string, orgId: string) {
+    const db = getDb();
+    const [rule] = await db
+      .select()
+      .from(rules)
+      .where(and(eq(rules.id, id), eq(rules.orgId, orgId)))
+      .limit(1);
+    return rule ?? null;
+  }
+
+  async findById(id: string) {
+    const db = getDb();
+    const [rule] = await db.select().from(rules).where(eq(rules.id, id)).limit(1);
+    return rule ?? null;
+  }
+
+  async findByOrg(orgId: string, page = 1, pageSize = 20) {
+    const db = getDb();
+    const offset = (page - 1) * pageSize;
+    const data = await db
+      .select()
+      .from(rules)
+      .where(eq(rules.orgId, orgId))
+      .limit(pageSize)
+      .offset(offset);
+
+    const [{ count }] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(rules)
+      .where(eq(rules.orgId, orgId));
+
+    return { data, total: count, page, pageSize, totalPages: Math.ceil(count / pageSize) };
+  }
+
+  async delete(id: string, orgId: string) {
+    const existing = await this.findByIdAndOrg(id, orgId);
+    if (!existing) throw new NotFoundException('Rule not found');
+
+    try {
+      await this.scheduler.removeRuleJob({
+        id: existing.id,
+        trigger: existing.triggerConfig as { type: 'schedule' | 'webhook' | 'poll'; cron?: string; interval?: string },
+      });
+    } catch {
+      // Best-effort cleanup — orphaned job will be harmless since rule is deleted
+    }
+
+    const db = getDb();
+    await db.delete(rules).where(and(eq(rules.id, id), eq(rules.orgId, orgId)));
+  }
+
+  async toggle(id: string, orgId: string) {
+    const existing = await this.findByIdAndOrg(id, orgId);
+    if (!existing) throw new NotFoundException('Rule not found');
+
+    const db = getDb();
+    const [updated] = await db
+      .update(rules)
+      .set({ enabled: !existing.enabled, updatedAt: new Date() })
+      .where(and(eq(rules.id, id), eq(rules.orgId, orgId)))
+      .returning();
+
+    try {
+      if (updated.enabled) {
+        await this.scheduler.registerRule({
+          id: updated.id,
+          trigger: updated.triggerConfig as { type: 'schedule' | 'webhook' | 'poll'; cron?: string; interval?: string },
+        });
+      } else {
+        await this.scheduler.removeRuleJob({
+          id: updated.id,
+          trigger: updated.triggerConfig as { type: 'schedule' | 'webhook' | 'poll'; cron?: string; interval?: string },
+        });
+      }
+    } catch {
+      // Scheduler state may be stale until restart
+    }
+
+    return updated;
+  }
+
+  async countByOrg(orgId: string): Promise<number> {
+    const db = getDb();
+    const [{ count }] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(rules)
+      .where(eq(rules.orgId, orgId));
+    return count;
+  }
+
+  private async enforceRuleLimit(orgId: string, orgPlan: PlanType) {
+    const limit = PLAN_LIMITS[orgPlan].maxRules;
+    if (limit === -1) return;
+
+    const currentCount = await this.countByOrg(orgId);
+    if (currentCount >= limit) {
+      throw new ForbiddenException(
+        `You've reached the ${limit}-rule limit on the ${orgPlan} plan. Upgrade to create more rules.`,
+      );
+    }
+  }
+}

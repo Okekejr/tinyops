@@ -1,0 +1,183 @@
+import { AuthOptions } from 'next-auth';
+import CredentialsProvider from 'next-auth/providers/credentials';
+import GitHubProvider from 'next-auth/providers/github';
+import { compare, hash } from 'bcryptjs';
+import { getDb, users, organizations, orgMembers } from '@tinyops/db';
+import { eq } from 'drizzle-orm';
+
+declare module 'next-auth' {
+  interface User {
+    id: string;
+    defaultOrgId?: string;
+    orgRole?: string;
+  }
+
+  interface Session {
+    user: {
+      id: string;
+      orgId: string;
+      orgRole: string;
+      email?: string | null;
+      name?: string | null;
+      image?: string | null;
+    };
+  }
+}
+
+declare module 'next-auth/jwt' {
+  interface JWT {
+    userId: string;
+    orgId: string;
+    orgRole: string;
+  }
+}
+
+function generateSlug(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 100);
+}
+
+async function findOrCreateOrgForUser(userId: string, email: string) {
+  const db = getDb();
+  const existing = await db
+    .select()
+    .from(orgMembers)
+    .where(eq(orgMembers.userId, userId))
+    .limit(1);
+
+  if (existing.length > 0) {
+    const org = await db
+      .select()
+      .from(organizations)
+      .where(eq(organizations.id, existing[0].orgId))
+      .limit(1);
+    return { orgId: org[0].id, orgRole: existing[0].role };
+  }
+
+  const orgName = `${email.split('@')[0]}'s workspace`;
+  const slug = generateSlug(orgName) + '-' + Date.now().toString(36);
+
+  const [org] = await db
+    .insert(organizations)
+    .values({ name: orgName, slug, ownerId: userId })
+    .returning();
+
+  await db.insert(orgMembers).values({
+    orgId: org.id,
+    userId,
+    role: 'owner',
+  });
+
+  return { orgId: org.id, orgRole: 'owner' };
+}
+
+export const authOptions: AuthOptions = {
+  providers: [
+    CredentialsProvider({
+      name: 'credentials',
+      credentials: {
+        email: { label: 'Email', type: 'email' },
+        password: { label: 'Password', type: 'password' },
+        action: { label: 'Action', type: 'text' },
+      },
+      async authorize(credentials) {
+        if (!credentials?.email || !credentials?.password) return null;
+
+        const db = getDb();
+        const [existing] = await db
+          .select()
+          .from(users)
+          .where(eq(users.email, credentials.email))
+          .limit(1);
+
+        if (credentials.action === 'signup') {
+          if (existing) throw new Error('Email already registered');
+          const passwordHash = await hash(credentials.password, 12);
+          const [user] = await db
+            .insert(users)
+            .values({
+              email: credentials.email,
+              passwordHash,
+              name: credentials.email.split('@')[0],
+            })
+            .returning();
+          const { orgId, orgRole } = await findOrCreateOrgForUser(user.id, user.email);
+          return { id: user.id, email: user.email, name: user.name, defaultOrgId: orgId, orgRole };
+        }
+
+        if (!existing || !existing.passwordHash) return null;
+        const valid = await compare(credentials.password, existing.passwordHash);
+        if (!valid) return null;
+
+        const { orgId, orgRole } = await findOrCreateOrgForUser(existing.id, existing.email);
+        return {
+          id: existing.id,
+          email: existing.email,
+          name: existing.name,
+          defaultOrgId: orgId,
+          orgRole,
+        };
+      },
+    }),
+    GitHubProvider({
+      clientId: process.env.GITHUB_CLIENT_ID ?? '',
+      clientSecret: process.env.GITHUB_CLIENT_SECRET ?? '',
+    }),
+  ],
+  session: { strategy: 'jwt' },
+  callbacks: {
+    async jwt({ token, user, account }) {
+      if (user) {
+        token.userId = user.id;
+        if (user.defaultOrgId) {
+          token.orgId = user.defaultOrgId;
+          token.orgRole = user.orgRole ?? 'member';
+        }
+      }
+
+      if (account?.provider === 'github' && account.providerAccountId) {
+        const db = getDb();
+        let [existingUser] = await db
+          .select()
+          .from(users)
+          .where(eq(users.githubId, account.providerAccountId))
+          .limit(1);
+
+        if (!existingUser) {
+          [existingUser] = await db
+            .insert(users)
+            .values({
+              email: token.email!,
+              githubId: account.providerAccountId,
+              name: token.name ?? undefined,
+              avatarUrl: token.picture ?? undefined,
+            })
+            .returning();
+        }
+
+        token.userId = existingUser.id;
+        const { orgId, orgRole } = await findOrCreateOrgForUser(
+          existingUser.id,
+          existingUser.email,
+        );
+        token.orgId = orgId;
+        token.orgRole = orgRole;
+      }
+
+      return token;
+    },
+    async session({ session, token }) {
+      session.user.id = token.userId;
+      session.user.orgId = token.orgId;
+      session.user.orgRole = token.orgRole;
+      return session;
+    },
+  },
+  pages: {
+    signIn: '/login',
+  },
+  secret: process.env.NEXTAUTH_SECRET,
+};

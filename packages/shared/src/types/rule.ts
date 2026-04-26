@@ -1,0 +1,45 @@
+export interface Rule {
+  id: string;
+  orgId: string;
+  name: string;
+  description?: string;
+  yamlSource: string;
+  trigger: TriggerConfig;
+  condition?: ConditionConfig;
+  action: ActionConfig;
+  enabled: boolean;
+}
+
+export interface TriggerConfig {
+  type: 'schedule' | 'webhook' | 'poll';
+  cron?: string;
+  event?: string;
+  interval?: string;
+}
+
+export interface ConditionConfig {
+  provider: string;
+  check: string;
+  operator: Operator;
+  value?: string | number | boolean;
+}
+
+export type Operator =
+  | 'gt'
+  | 'lt'
+  | 'eq'
+  | 'gte'
+  | 'lte'
+  | 'contains'
+  | 'not_contains'
+  | 'matches'
+  | 'none_match'
+  | 'any_match'
+  | 'is_empty'
+  | 'is_not_empty';
+
+export interface ActionConfig {
+  provider: string;
+  method: string;
+  params: Record<string, unknown>;
+}

@@ -1,0 +1,47 @@
+import {
+  pgTable,
+  uuid,
+  varchar,
+  text,
+  jsonb,
+  boolean,
+  integer,
+  timestamp,
+  index,
+} from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { organizations } from './organizations';
+
+export const rules = pgTable(
+  'rules',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .references(() => organizations.id, { onDelete: 'cascade' })
+      .notNull(),
+    name: varchar('name', { length: 255 }).notNull(),
+    description: text('description'),
+    yamlSource: text('yaml_source').notNull(),
+    parsedRule: jsonb('parsed_rule').notNull(),
+    enabled: boolean('enabled').default(true),
+    triggerType: varchar('trigger_type', { length: 20 }).notNull(),
+    triggerConfig: jsonb('trigger_config').notNull(),
+    conditionConfig: jsonb('condition_config'),
+    actionConfig: jsonb('action_config').notNull(),
+    webhookSecret: varchar('webhook_secret', { length: 64 }),
+    lastRunAt: timestamp('last_run_at', { withTimezone: true }),
+    lastStatus: varchar('last_status', { length: 20 }),
+    runCount: integer('run_count').default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
+  },
+  (table) => [
+    index('idx_rules_org_id').on(table.orgId),
+    index('idx_rules_org_enabled')
+      .on(table.orgId, table.enabled)
+      .where(sql`${table.enabled} = true`),
+    index('idx_rules_trigger_type')
+      .on(table.triggerType)
+      .where(sql`${table.enabled} = true`),
+  ],
+);

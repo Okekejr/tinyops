@@ -1,0 +1,49 @@
+import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult } from '@tinyops/shared';
+
+export abstract class BaseProvider {
+  abstract readonly name: string;
+  abstract readonly checks: ProviderCheck[];
+  abstract readonly actions: ProviderAction[];
+
+  abstract fetchData(credentials: IntegrationCredentials, check: string): Promise<unknown>;
+  abstract executeAction(
+    credentials: IntegrationCredentials,
+    method: string,
+    params: Record<string, unknown>,
+  ): Promise<ActionResult>;
+  abstract validateCredentials(credentials: IntegrationCredentials): Promise<boolean>;
+
+  protected async httpGet(url: string, headers: Record<string, string> = {}, timeoutMs = 10_000): Promise<unknown> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { headers, signal: controller.signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+      return res.json();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  protected async httpPost(
+    url: string,
+    body: unknown,
+    headers: Record<string, string> = {},
+    timeoutMs = 10_000,
+  ): Promise<unknown> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+      return res.json();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}

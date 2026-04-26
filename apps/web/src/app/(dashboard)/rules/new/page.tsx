@@ -1,0 +1,200 @@
+'use client';
+
+import { useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { ArrowLeft, ArrowRight, Code, Layers, Check } from 'lucide-react';
+import Link from 'next/link';
+import { Button } from '@/components/ui/button';
+import { PageTransition } from '@/components/ui/motion';
+import { TriggerPicker } from '@/components/rule-builder/trigger-picker';
+import { ConditionEditor } from '@/components/rule-builder/condition-editor';
+import { ActionPicker } from '@/components/rule-builder/action-picker';
+import { YamlEditor } from '@/components/rule-builder/yaml-editor';
+import { cn } from '@/lib/utils';
+
+const steps = [
+  { id: 1, label: 'Trigger', description: 'When should this rule run?' },
+  { id: 2, label: 'Condition', description: 'What should be checked?' },
+  { id: 3, label: 'Action', description: 'What should happen?' },
+];
+
+function buildYaml(
+  name: string,
+  triggerType: string,
+  triggerConfig: Record<string, string>,
+  condition: { provider: string; check: string; operator: string; value: string },
+  action: { provider: string; method: string; params: Record<string, string> },
+  skipCondition: boolean,
+): string {
+  let yaml = `name: ${name || 'my-rule'}\ntrigger:\n  type: ${triggerType}\n`;
+  if (triggerType === 'schedule' && triggerConfig.cron) yaml += `  cron: "${triggerConfig.cron}"\n`;
+  if (triggerType === 'webhook' && triggerConfig.event) yaml += `  event: ${triggerConfig.event}\n`;
+  if (triggerType === 'poll' && triggerConfig.interval) yaml += `  interval: "${triggerConfig.interval}"\n`;
+
+  if (!skipCondition && condition.provider && condition.check && condition.operator) {
+    yaml += `condition:\n  provider: ${condition.provider}\n  check: ${condition.check}\n  operator: ${condition.operator}\n`;
+    if (condition.value) yaml += `  value: ${condition.value}\n`;
+  }
+
+  if (action.provider && action.method) {
+    yaml += `action:\n  provider: ${action.provider}\n  method: ${action.method}\n  params:\n`;
+    for (const [k, v] of Object.entries(action.params)) {
+      if (v) yaml += `    ${k}: "${v}"\n`;
+    }
+  }
+  return yaml;
+}
+
+export default function NewRulePage() {
+  const [step, setStep] = useState(1);
+  const [showYaml, setShowYaml] = useState(false);
+  const [name, setName] = useState('');
+  const [triggerType, setTriggerType] = useState('schedule');
+  const [triggerConfig, setTriggerConfig] = useState<Record<string, string>>({});
+  const [condition, setCondition] = useState({ provider: '', check: '', operator: '', value: '' });
+  const [skipCondition, setSkipCondition] = useState(false);
+  const [action, setAction] = useState({ provider: '', method: '', params: {} as Record<string, string> });
+  const [yaml, setYaml] = useState('');
+
+  const generatedYaml = buildYaml(name, triggerType, triggerConfig, condition, action, skipCondition);
+
+  return (
+    <PageTransition>
+      <div className="max-w-2xl mx-auto">
+        <div className="flex items-center gap-3 mb-8">
+          <Link href="/rules">
+            <button className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-surface-tertiary transition-colors">
+              <ArrowLeft className="h-4 w-4 text-content-tertiary" />
+            </button>
+          </Link>
+          <div>
+            <h2 className="text-lg font-semibold text-content-primary tracking-tight">Create Rule</h2>
+            <p className="text-xs text-content-tertiary">Define a trigger → condition → action workflow</p>
+          </div>
+          <div className="ml-auto flex items-center gap-2">
+            <button
+              onClick={() => setShowYaml(!showYaml)}
+              className={cn(
+                'flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs transition-colors',
+                showYaml ? 'bg-accent/10 text-accent' : 'text-content-tertiary hover:text-content-secondary',
+              )}
+            >
+              {showYaml ? <Layers className="h-3.5 w-3.5" /> : <Code className="h-3.5 w-3.5" />}
+              {showYaml ? 'Visual' : 'YAML'}
+            </button>
+          </div>
+        </div>
+
+        {!showYaml && (
+          <>
+            <div className="flex items-center gap-2 mb-8">
+              {steps.map((s, i) => (
+                <div key={s.id} className="flex items-center gap-2">
+                  <button
+                    onClick={() => setStep(s.id)}
+                    className={cn(
+                      'flex h-8 w-8 items-center justify-center rounded-full text-xs font-medium transition-all duration-200',
+                      step === s.id
+                        ? 'bg-accent text-surface-primary'
+                        : step > s.id
+                          ? 'bg-accent/20 text-accent'
+                          : 'bg-surface-tertiary text-content-tertiary',
+                    )}
+                  >
+                    {step > s.id ? <Check className="h-3.5 w-3.5" /> : s.id}
+                  </button>
+                  <span className={cn(
+                    'text-xs',
+                    step === s.id ? 'text-content-primary font-medium' : 'text-content-tertiary',
+                  )}>
+                    {s.label}
+                  </span>
+                  {i < steps.length - 1 && (
+                    <div className={cn(
+                      'h-px w-12',
+                      step > s.id ? 'bg-accent/30' : 'bg-edge',
+                    )} />
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div className="mb-6">
+              <label className="text-xs font-medium text-content-secondary">Rule Name</label>
+              <input
+                type="text"
+                placeholder="e.g. vercel-cost-guard"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="mt-1.5 w-full h-9 px-3 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
+              />
+            </div>
+
+            <div className="rounded-xl border border-edge p-6 bg-surface-secondary/30">
+              <AnimatePresence mode="wait">
+                {step === 1 && (
+                  <motion.div key="trigger" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} transition={{ duration: 0.2 }}>
+                    <TriggerPicker
+                      triggerType={triggerType}
+                      triggerConfig={triggerConfig}
+                      onChange={(type, config) => { setTriggerType(type); setTriggerConfig(config); }}
+                    />
+                  </motion.div>
+                )}
+                {step === 2 && (
+                  <motion.div key="condition" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} transition={{ duration: 0.2 }}>
+                    <ConditionEditor
+                      condition={condition}
+                      onChange={setCondition}
+                      onSkip={() => { setSkipCondition(true); setStep(3); }}
+                    />
+                  </motion.div>
+                )}
+                {step === 3 && (
+                  <motion.div key="action" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} transition={{ duration: 0.2 }}>
+                    <ActionPicker action={action} onChange={setAction} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+
+            <div className="flex items-center justify-between mt-6">
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={step === 1}
+                onClick={() => setStep(step - 1)}
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Back
+              </Button>
+
+              {step < 3 ? (
+                <Button size="sm" onClick={() => setStep(step + 1)}>
+                  Next
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Button>
+              ) : (
+                <Button size="md">
+                  Create Rule
+                </Button>
+              )}
+            </div>
+          </>
+        )}
+
+        {showYaml && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+            <YamlEditor
+              value={yaml || generatedYaml}
+              onChange={setYaml}
+            />
+            <div className="flex justify-end mt-6">
+              <Button size="md">Create Rule</Button>
+            </div>
+          </motion.div>
+        )}
+      </div>
+    </PageTransition>
+  );
+}

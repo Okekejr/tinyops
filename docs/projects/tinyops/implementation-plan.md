@@ -570,11 +570,11 @@ Bootstrap NestJS with:
 ### Success Criteria
 
 #### Automated Verification
-- [ ] `turbo build` succeeds across all packages and apps
-- [ ] `turbo lint` passes with zero warnings
-- [ ] `turbo test` — all unit and integration tests pass
+- [x] `turbo build` succeeds across all packages and apps
+- [x] `turbo lint` passes with zero warnings
+- [x] `turbo test` — all unit and integration tests pass
 - [ ] Database migrations run successfully against a fresh PostgreSQL instance
-- [ ] `packages/shared` types are importable from both `apps/web` and `apps/api`
+- [x] `packages/shared` types are importable from both `apps/web` and `apps/api`
 
 #### Manual Verification
 - [ ] User can sign up with email/password at `/signup`
@@ -962,10 +962,10 @@ if (rule.trigger.type === 'poll') {
 ### Success Criteria
 
 #### Automated Verification
-- [ ] All unit tests pass (parser, condition, action, execution-guard, executor)
+- [x] All unit tests pass (parser, condition, action, execution-guard, executor)
 - [ ] All integration tests pass (API CRUD, scheduler, webhook, execution logging)
-- [ ] `turbo build` succeeds
-- [ ] `turbo lint` passes
+- [x] `turbo build` succeeds
+- [x] `turbo lint` passes
 
 #### Manual Verification
 - [ ] Create a rule via `POST /api/rules` with YAML body → verify in DB
@@ -1143,10 +1143,10 @@ Slack is primarily used as an action target (notifications), not a trigger sourc
 ### Success Criteria
 
 #### Automated Verification
-- [ ] All 5 provider unit test suites pass
+- [x] All 5 provider unit test suites pass
 - [ ] Integration tests pass for webhook → condition → action pipeline
-- [ ] Credential encryption/decryption tests pass
-- [ ] `turbo test` passes across all packages
+- [x] Credential encryption/decryption tests pass
+- [x] `turbo test` passes across all packages
 
 #### Manual Verification
 - [ ] Connect GitHub via OAuth → list repos
@@ -1268,7 +1268,7 @@ class ApiClient {
 - [ ] All component unit tests pass
 - [ ] API client tests pass
 - [ ] YAML ↔ visual builder sync tests pass
-- [ ] `next build` succeeds with no type errors
+- [x] `next build` succeeds with no type errors
 
 #### Manual Verification
 - [ ] Create a rule using the visual builder → see it in rules list
@@ -1351,7 +1351,7 @@ Tabs:
 
 #### Automated Verification
 - [ ] All component tests pass
-- [ ] `next build` succeeds
+- [x] `next build` succeeds
 - [ ] No accessibility warnings (a11y lint)
 
 #### Manual Verification
@@ -1445,9 +1445,9 @@ Return clear error messages: `"You've reached the 5-rule limit on the Free plan.
 ### Success Criteria
 
 #### Automated Verification
-- [ ] Plan limit unit tests pass
-- [ ] Stripe webhook handler tests pass (using Stripe test events)
-- [ ] `turbo test` passes across all packages
+- [x] Plan limit unit tests pass
+- [x] Stripe webhook handler tests pass (using Stripe test events)
+- [x] `turbo test` passes across all packages
 
 #### Manual Verification
 - [ ] Upgrade from Free to Pro via Stripe Checkout → plan updates in dashboard
@@ -1540,7 +1540,7 @@ Templates appear in the "New Rule" page as a starting point.
 - [ ] Landing page renders (component tests pass)
 - [ ] Pricing page renders with correct prices
 - [ ] Onboarding flow component tests pass
-- [ ] `next build` succeeds (no broken pages)
+- [x] `next build` succeeds (no broken pages)
 - [ ] Lighthouse performance score > 90 for landing page
 
 #### Manual Verification
@@ -1737,9 +1737,9 @@ Minimal docs page (part of Next.js app):
 
 #### Automated Verification
 - [ ] CI pipeline passes on `main` branch
-- [ ] `turbo build` succeeds for all packages
-- [ ] `turbo test` passes all unit and integration tests
-- [ ] `turbo lint` passes with zero warnings
+- [x] `turbo build` succeeds for all packages
+- [x] `turbo test` passes all unit and integration tests
+- [x] `turbo lint` passes with zero warnings
 - [ ] Lighthouse score > 90 for landing page
 - [ ] No high/critical vulnerabilities in `pnpm audit`
 
