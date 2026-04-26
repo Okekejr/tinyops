@@ -1,7 +1,7 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import Stripe from 'stripe';
-import { getDb, organizations, rules, integrations } from '@tinyops/db';
-import { eq, sql, and, desc } from 'drizzle-orm';
+import { getDb, organizations, rules, executions, integrations } from '@tinyops/db';
+import { eq, sql, and, desc, gte } from 'drizzle-orm';
 import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
 
 let stripeInstance: Stripe | null = null;
@@ -86,13 +86,13 @@ export class BillingService {
       .from(rules)
       .where(eq(rules.orgId, orgId));
 
-    const execResult = await db.execute(sql.raw(
-      `SELECT count(*)::int AS exec_today
-       FROM executions
-       WHERE org_id = '${orgId}'
-         AND started_at >= date_trunc('day', now())`
-    ));
-    const execToday = (execResult as unknown as Array<{ exec_today: number }>)[0]?.exec_today ?? 0;
+    const [{ execToday }] = await db
+      .select({ execToday: sql<number>`count(*)::int` })
+      .from(executions)
+      .where(and(
+        eq(executions.orgId, orgId),
+        gte(executions.startedAt, sql`date_trunc('day', now())`),
+      ));
 
     const [{ intCount }] = await db
       .select({ intCount: sql<number>`count(*)::int` })
