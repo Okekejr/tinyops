@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { getDb, executions } from '@tinyops/db';
-import { eq, and, gte, lt, sql } from 'drizzle-orm';
+import { getDb } from '@tinyops/db';
+import { sql } from 'drizzle-orm';
 import type { DashboardAnalytics, ExecutionOverview, TrendPoint } from '@tinyops/shared';
 import { BillingService } from '../billing/billing.service';
 
