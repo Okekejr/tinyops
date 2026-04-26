@@ -1,17 +1,18 @@
-import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult } from '@tinyops/shared';
+import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult, ValidateCredentialsResult } from '@tinyops/shared';
 
 export abstract class BaseProvider {
   abstract readonly name: string;
   abstract readonly checks: ProviderCheck[];
   abstract readonly actions: ProviderAction[];
 
-  abstract fetchData(credentials: IntegrationCredentials, check: string): Promise<unknown>;
+  abstract fetchData(credentials: IntegrationCredentials, check: string, context?: { repo?: string }): Promise<unknown>;
   abstract executeAction(
     credentials: IntegrationCredentials,
     method: string,
     params: Record<string, unknown>,
+    context?: { repo?: string },
   ): Promise<ActionResult>;
-  abstract validateCredentials(credentials: IntegrationCredentials): Promise<boolean>;
+  abstract validateCredentials(credentials: IntegrationCredentials): Promise<ValidateCredentialsResult>;
 
   protected async httpGet(url: string, headers: Record<string, string> = {}, timeoutMs = 10_000): Promise<unknown> {
     const controller = new AbortController();

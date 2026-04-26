@@ -41,3 +41,18 @@ export interface ActionResult {
   data?: unknown;
   error?: string;
 }
+
+export interface ValidateCredentialsResult {
+  valid: boolean;
+  enriched: IntegrationCredentials;
+}
+
+export interface GitHubRepo {
+  id: number;
+  fullName: string;
+  name: string;
+  owner: string;
+  ownerAvatar: string;
+  private: boolean;
+  updatedAt: string;
+}

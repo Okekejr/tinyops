@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Param, Body, UseGuards, Req } from '@nestjs/common';
+import { Controller, Get, Post, Param, Body, Query, UseGuards, Req } from '@nestjs/common';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
 import { IntegrationsService } from './integrations.service';
@@ -35,5 +35,28 @@ export class IntegrationsController {
   @Get(':provider/actions')
   getActions(@Param('provider') provider: string) {
     return this.integrationsService.getActions(provider);
+  }
+
+  @Get(':provider/repos')
+  async listRepos(
+    @Req() req: AuthenticatedRequest,
+    @Param('provider') provider: string,
+    @Query('page') page?: string,
+    @Query('per_page') perPage?: string,
+    @Query('search') search?: string,
+  ) {
+    return this.integrationsService.listRepos(req.user.orgId, provider, {
+      page: page ? parseInt(page, 10) : 1,
+      perPage: perPage ? parseInt(perPage, 10) : 30,
+      search,
+    });
+  }
+
+  @Get(':provider/health')
+  async checkHealth(
+    @Req() req: AuthenticatedRequest,
+    @Param('provider') provider: string,
+  ) {
+    return this.integrationsService.checkHealth(req.user.orgId, provider);
   }
 }

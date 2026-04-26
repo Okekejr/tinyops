@@ -1,5 +1,5 @@
 import { BaseProvider } from '../base.provider';
-import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult } from '@tinyops/shared';
+import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult, ValidateCredentialsResult } from '@tinyops/shared';
 
 export class SupabaseProvider extends BaseProvider {
   readonly name = 'supabase';
@@ -21,7 +21,7 @@ export class SupabaseProvider extends BaseProvider {
     };
   }
 
-  async fetchData(creds: IntegrationCredentials, check: string): Promise<unknown> {
+  async fetchData(creds: IntegrationCredentials, check: string, _context?: { repo?: string }): Promise<unknown> {
     const url = creds.projectUrl as string;
     const h = this.headers(creds);
 
@@ -54,17 +54,17 @@ export class SupabaseProvider extends BaseProvider {
     }
   }
 
-  async executeAction(_creds: IntegrationCredentials, method: string, _params: Record<string, unknown>): Promise<ActionResult> {
+  async executeAction(_creds: IntegrationCredentials, method: string, _params: Record<string, unknown>, _context?: { repo?: string }): Promise<ActionResult> {
     return { success: false, error: `Supabase does not support actions in v1. Received: ${method}` };
   }
 
-  async validateCredentials(creds: IntegrationCredentials): Promise<boolean> {
+  async validateCredentials(creds: IntegrationCredentials): Promise<ValidateCredentialsResult> {
     try {
       const url = creds.projectUrl as string;
       await this.httpGet(`${url}/rest/v1/`, this.headers(creds));
-      return true;
+      return { valid: true, enriched: creds };
     } catch {
-      return false;
+      return { valid: false, enriched: creds };
     }
   }
 }

@@ -1,5 +1,5 @@
 import { getSession } from 'next-auth/react';
-import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics } from '@tinyops/shared';
+import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, GitHubRepo } from '@tinyops/shared';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -53,6 +53,17 @@ export const apiClient = {
     }),
   disconnectIntegration: (provider: string) =>
     request<unknown>(`/api/integrations/${provider}/disconnect`, { method: 'POST' }),
+  getGitHubRepos: (options?: { page?: number; perPage?: number; search?: string }) => {
+    const params = new URLSearchParams();
+    if (options?.page) params.set('page', String(options.page));
+    if (options?.perPage) params.set('per_page', String(options.perPage));
+    if (options?.search) params.set('search', options.search);
+    return request<{ repos: GitHubRepo[]; hasMore: boolean }>(
+      `/api/integrations/github/repos?${params}`,
+    );
+  },
+  checkIntegrationHealth: (provider: string) =>
+    request<{ healthy: boolean }>(`/api/integrations/${provider}/health`),
   getUsage: () => request<unknown>('/api/billing/usage'),
   getDashboardAnalytics: (period: '7d' | '30d' = '7d') =>
     request<DashboardAnalytics>(`/api/analytics/dashboard?period=${period}`),

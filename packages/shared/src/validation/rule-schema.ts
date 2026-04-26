@@ -42,12 +42,14 @@ export const conditionSchema = z.object({
   check: z.string().min(1),
   operator: operatorEnum,
   value: z.union([z.string(), z.number(), z.boolean()]).optional(),
+  repo: z.string().min(1).optional(),
 });
 
 export const actionSchema = z.object({
   provider: z.string().min(1),
   method: z.string().min(1),
   params: z.record(z.unknown()),
+  repo: z.string().min(1).optional(),
 });
 
 export const ruleSchema = z.object({

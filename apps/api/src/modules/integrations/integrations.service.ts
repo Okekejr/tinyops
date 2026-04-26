@@ -13,6 +13,7 @@ import { EmailProvider } from './providers/email.provider';
 @Injectable()
 export class IntegrationsService {
   private providers: Map<string, BaseProvider> = new Map();
+  private healthCache: Map<string, { healthy: boolean; checkedAt: number }> = new Map();
 
   constructor() {
     const providerInstances: BaseProvider[] = [
@@ -35,10 +36,11 @@ export class IntegrationsService {
 
   async connect(orgId: string, providerName: string, credentials: Record<string, unknown>) {
     const provider = this.getProvider(providerName);
-    const valid = await provider.validateCredentials(credentials);
+    const { valid, enriched } = await provider.validateCredentials(credentials);
     if (!valid) throw new BadRequestException('Invalid credentials');
 
-    const encrypted = encryptCredentials(credentials);
+    const encrypted = encryptCredentials(enriched);
+    const config = credentials.repo ? { hasLegacyRepo: true } : {};
     const db = getDb();
 
     const existing = await db
@@ -54,10 +56,10 @@ export class IntegrationsService {
     if (existing.length > 0) {
       const [updated] = await db
         .update(integrations)
-        .set({ credentials: encrypted, status: 'active', updatedAt: new Date() })
+        .set({ credentials: encrypted, config, status: 'active', updatedAt: new Date() })
         .where(eq(integrations.id, existing[0].id))
         .returning();
-      return updated;
+      return { ...updated, _username: enriched._username };
     }
 
     const [created] = await db
@@ -66,10 +68,11 @@ export class IntegrationsService {
         orgId,
         provider: providerName,
         credentials: encrypted,
+        config,
         status: 'active',
       })
       .returning();
-    return created;
+    return { ...created, _username: enriched._username };
   }
 
   async disconnect(orgId: string, providerName: string) {
@@ -119,6 +122,7 @@ export class IntegrationsService {
         id: integrations.id,
         provider: integrations.provider,
         status: integrations.status,
+        config: integrations.config,
         createdAt: integrations.createdAt,
         updatedAt: integrations.updatedAt,
       })
@@ -139,9 +143,9 @@ export class IntegrationsService {
     return decryptCredentials(integration.credentials as string);
   }
 
-  async fetchData(orgId: string, provider: string, check: string): Promise<unknown> {
+  async fetchData(orgId: string, provider: string, check: string, context?: { repo?: string }): Promise<unknown> {
     const creds = await this.getCredentials(orgId, provider);
-    return this.getProvider(provider).fetchData(creds, check);
+    return this.getProvider(provider).fetchData(creds, check, context);
   }
 
   async executeAction(
@@ -149,9 +153,48 @@ export class IntegrationsService {
     provider: string,
     method: string,
     params: Record<string, unknown>,
+    context?: { repo?: string },
   ) {
     const creds = await this.getCredentials(orgId, provider);
-    return this.getProvider(provider).executeAction(creds, method, params);
+    return this.getProvider(provider).executeAction(creds, method, params, context);
+  }
+
+  async listRepos(
+    orgId: string,
+    providerName: string,
+    options: { page?: number; perPage?: number; search?: string },
+  ) {
+    if (providerName !== 'github') {
+      throw new BadRequestException('Repo listing is only supported for GitHub');
+    }
+    const creds = await this.getCredentials(orgId, providerName);
+    const provider = this.getProvider(providerName) as GitHubProvider;
+    return provider.listRepos(creds, options);
+  }
+
+  async checkHealth(orgId: string, providerName: string): Promise<{ healthy: boolean }> {
+    const cacheKey = `${orgId}:${providerName}`;
+    const cached = this.healthCache.get(cacheKey);
+    if (cached && Date.now() - cached.checkedAt < 10 * 60 * 1000) {
+      return { healthy: cached.healthy };
+    }
+
+    try {
+      const creds = await this.getCredentials(orgId, providerName);
+      const provider = this.getProvider(providerName);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3000);
+      try {
+        const { valid } = await provider.validateCredentials(creds);
+        this.healthCache.set(cacheKey, { healthy: valid, checkedAt: Date.now() });
+        return { healthy: valid };
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch {
+      this.healthCache.set(cacheKey, { healthy: false, checkedAt: Date.now() });
+      return { healthy: false };
+    }
   }
 
   getChecks(providerName: string) {

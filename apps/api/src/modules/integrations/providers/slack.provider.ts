@@ -1,5 +1,5 @@
 import { BaseProvider } from '../base.provider';
-import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult } from '@tinyops/shared';
+import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult, ValidateCredentialsResult } from '@tinyops/shared';
 
 export class SlackProvider extends BaseProvider {
   readonly name = 'slack';
@@ -28,7 +28,7 @@ export class SlackProvider extends BaseProvider {
     return { Authorization: `Bearer ${creds.botToken}` };
   }
 
-  async fetchData(creds: IntegrationCredentials, check: string): Promise<unknown> {
+  async fetchData(creds: IntegrationCredentials, check: string, _context?: { repo?: string }): Promise<unknown> {
     const h = this.headers(creds);
 
     switch (check) {
@@ -44,7 +44,7 @@ export class SlackProvider extends BaseProvider {
     }
   }
 
-  async executeAction(creds: IntegrationCredentials, method: string, params: Record<string, unknown>): Promise<ActionResult> {
+  async executeAction(creds: IntegrationCredentials, method: string, params: Record<string, unknown>, _context?: { repo?: string }): Promise<ActionResult> {
     const h = this.headers(creds);
 
     switch (method) {
@@ -81,12 +81,12 @@ export class SlackProvider extends BaseProvider {
     }
   }
 
-  async validateCredentials(creds: IntegrationCredentials): Promise<boolean> {
+  async validateCredentials(creds: IntegrationCredentials): Promise<ValidateCredentialsResult> {
     try {
       const data = await this.httpGet('https://slack.com/api/auth.test', this.headers(creds)) as { ok: boolean };
-      return data.ok === true;
+      return { valid: data.ok === true, enriched: creds };
     } catch {
-      return false;
+      return { valid: false, enriched: creds };
     }
   }
 }

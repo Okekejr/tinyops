@@ -47,7 +47,8 @@ describe('VercelProvider', () => {
         json: async () => ({ user: { uid: 'u1' } }),
       } as Response);
 
-      expect(await provider.validateCredentials(creds)).toBe(true);
+      const result = await provider.validateCredentials(creds);
+      expect(result.valid).toBe(true);
     });
   });
 });

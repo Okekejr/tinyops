@@ -179,4 +179,73 @@ describe('ruleSchema', () => {
       expect(result.success).toBe(false);
     });
   });
+
+  describe('repo field', () => {
+    it('accepts condition with optional repo field', () => {
+      const result = ruleSchema.safeParse({
+        name: 'github-rule',
+        trigger: { type: 'webhook', event: 'github.push' },
+        condition: {
+          provider: 'github',
+          check: 'repo.open_issues',
+          operator: 'gt',
+          value: 10,
+          repo: 'user/my-repo',
+        },
+        action: {
+          provider: 'slack',
+          method: 'send_message',
+          params: { channel: '#alerts', message: 'Issues high' },
+        },
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it('accepts action with optional repo field', () => {
+      const result = ruleSchema.safeParse({
+        name: 'github-action-rule',
+        trigger: { type: 'schedule', cron: '0 9 * * *' },
+        action: {
+          provider: 'github',
+          method: 'create_issue',
+          params: { title: 'Daily check' },
+          repo: 'org/project',
+        },
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it('accepts condition and action without repo (backward compat)', () => {
+      const result = ruleSchema.safeParse({
+        name: 'no-repo-rule',
+        trigger: { type: 'schedule', cron: '0 9 * * *' },
+        condition: {
+          provider: 'vercel',
+          check: 'billing.mtd',
+          operator: 'gt',
+          value: 50,
+        },
+        action: {
+          provider: 'slack',
+          method: 'send_message',
+          params: { channel: '#alerts', message: 'Cost alert' },
+        },
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it('rejects empty repo string', () => {
+      const result = ruleSchema.safeParse({
+        name: 'bad-repo',
+        trigger: { type: 'schedule', cron: '0 9 * * *' },
+        action: {
+          provider: 'github',
+          method: 'create_issue',
+          params: { title: 'Test' },
+          repo: '',
+        },
+      });
+      expect(result.success).toBe(false);
+    });
+  });
 });
