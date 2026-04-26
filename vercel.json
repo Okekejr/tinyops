@@ -1,4 +1,0 @@
-{
-  "buildCommand": "pnpm turbo build --filter=@tinyops/web",
-  "outputDirectory": "apps/web/.next"
-}
