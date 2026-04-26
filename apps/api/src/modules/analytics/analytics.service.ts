@@ -68,23 +68,23 @@ export class AnalyticsService {
     const totalDays = windowDays + offsetDays;
 
     const result = offsetDays > 0
-      ? await db.execute(sql`
-          SELECT count(*)::int AS total,
+      ? await db.execute(sql.raw(
+          `SELECT count(*)::int AS total,
                  count(*) filter (where status = 'success')::int AS success_count,
                  coalesce(avg(duration_ms), 0)::int AS avg_duration_ms
           FROM executions
-          WHERE org_id = ${orgId}
-            AND started_at >= now() - cast(${totalDays + ' days'} as interval)
-            AND started_at < now() - cast(${offsetDays + ' days'} as interval)
-        `)
-      : await db.execute(sql`
-          SELECT count(*)::int AS total,
+          WHERE org_id = '${orgId}'
+            AND started_at >= now() - interval '${totalDays} days'
+            AND started_at < now() - interval '${offsetDays} days'`
+        ))
+      : await db.execute(sql.raw(
+          `SELECT count(*)::int AS total,
                  count(*) filter (where status = 'success')::int AS success_count,
                  coalesce(avg(duration_ms), 0)::int AS avg_duration_ms
           FROM executions
-          WHERE org_id = ${orgId}
-            AND started_at >= now() - cast(${windowDays + ' days'} as interval)
-        `);
+          WHERE org_id = '${orgId}'
+            AND started_at >= now() - interval '${windowDays} days'`
+        ));
 
     const row = (result as unknown as Array<{ total: number; success_count: number; avg_duration_ms: number }>)[0];
 
@@ -98,17 +98,17 @@ export class AnalyticsService {
   private async getTrend(orgId: string, days: number): Promise<TrendPoint[]> {
     const db = getDb();
 
-    const rows = await db.execute(sql`
-      SELECT date_trunc('day', started_at)::date::text AS date,
+    const rows = await db.execute(sql.raw(
+      `SELECT date_trunc('day', started_at)::date::text AS date,
              count(*)::int AS total,
              count(*) filter (where status = 'success')::int AS success,
              count(*) filter (where status = 'failure')::int AS failure
       FROM executions
-      WHERE org_id = ${orgId}
-        AND started_at >= now() - cast(${days + ' days'} as interval)
+      WHERE org_id = '${orgId}'
+        AND started_at >= now() - interval '${days} days'
       GROUP BY 1
-      ORDER BY 1
-    `);
+      ORDER BY 1`
+    ));
 
     return (rows as unknown as Array<{ date: string; total: number; success: number; failure: number }>).map((r) => ({
       date: r.date,
