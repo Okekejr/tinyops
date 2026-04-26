@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { getRawClient } from '@tinyops/db';
+import { getDb } from '@tinyops/db';
+import { sql } from 'drizzle-orm';
 import type { DashboardAnalytics, ExecutionOverview, TrendPoint } from '@tinyops/shared';
 import { BillingService } from '../billing/billing.service';
 
@@ -52,29 +53,29 @@ export class AnalyticsService {
   }
 
   private async getOverviewStats(orgId: string, windowDays: number, offsetDays: number): Promise<PeriodStats> {
-    const pg = getRawClient();
+    const db = getDb();
+    const totalDays = windowDays + offsetDays;
 
-    const query = offsetDays > 0
-      ? `SELECT count(*)::int AS total,
-                count(*) filter (where status = 'success')::int AS success_count,
-                coalesce(avg(duration_ms), 0)::int AS avg_duration_ms
-         FROM executions
-         WHERE org_id = $1
-           AND started_at >= now() - make_interval(days => $2)
-           AND started_at < now() - make_interval(days => $3)`
-      : `SELECT count(*)::int AS total,
-                count(*) filter (where status = 'success')::int AS success_count,
-                coalesce(avg(duration_ms), 0)::int AS avg_duration_ms
-         FROM executions
-         WHERE org_id = $1
-           AND started_at >= now() - make_interval(days => $2)`;
+    const result = offsetDays > 0
+      ? await db.execute(sql`
+          SELECT count(*)::int AS total,
+                 count(*) filter (where status = 'success')::int AS success_count,
+                 coalesce(avg(duration_ms), 0)::int AS avg_duration_ms
+          FROM executions
+          WHERE org_id = ${orgId}
+            AND started_at >= now() - cast(${totalDays + ' days'} as interval)
+            AND started_at < now() - cast(${offsetDays + ' days'} as interval)
+        `)
+      : await db.execute(sql`
+          SELECT count(*)::int AS total,
+                 count(*) filter (where status = 'success')::int AS success_count,
+                 coalesce(avg(duration_ms), 0)::int AS avg_duration_ms
+          FROM executions
+          WHERE org_id = ${orgId}
+            AND started_at >= now() - cast(${windowDays + ' days'} as interval)
+        `);
 
-    const params = offsetDays > 0
-      ? [orgId, String(windowDays + offsetDays), String(offsetDays)]
-      : [orgId, String(windowDays)];
-
-    const rows = await pg.unsafe(query, params);
-    const row = rows[0];
+    const row = (result as unknown as Array<{ total: number; success_count: number; avg_duration_ms: number }>)[0];
 
     return {
       total: row?.total ?? 0,
@@ -84,26 +85,25 @@ export class AnalyticsService {
   }
 
   private async getTrend(orgId: string, days: number): Promise<TrendPoint[]> {
-    const pg = getRawClient();
+    const db = getDb();
 
-    const rows = await pg.unsafe(
-      `SELECT date_trunc('day', started_at)::date::text AS date,
-              count(*)::int AS total,
-              count(*) filter (where status = 'success')::int AS success,
-              count(*) filter (where status = 'failure')::int AS failure
-       FROM executions
-       WHERE org_id = $1
-         AND started_at >= now() - make_interval(days => $2)
-       GROUP BY 1
-       ORDER BY 1`,
-      [orgId, String(days)],
-    );
+    const rows = await db.execute(sql`
+      SELECT date_trunc('day', started_at)::date::text AS date,
+             count(*)::int AS total,
+             count(*) filter (where status = 'success')::int AS success,
+             count(*) filter (where status = 'failure')::int AS failure
+      FROM executions
+      WHERE org_id = ${orgId}
+        AND started_at >= now() - cast(${days + ' days'} as interval)
+      GROUP BY 1
+      ORDER BY 1
+    `);
 
-    return rows.map((r: Record<string, unknown>) => ({
-      date: r.date as string,
-      total: r.total as number,
-      success: r.success as number,
-      failure: r.failure as number,
+    return (rows as unknown as Array<{ date: string; total: number; success: number; failure: number }>).map((r) => ({
+      date: r.date,
+      total: r.total,
+      success: r.success,
+      failure: r.failure,
     }));
   }
 }

@@ -5,17 +5,16 @@ let queryResults: unknown[] = [];
 let queryIndex = 0;
 
 vi.mock('@tinyops/db', () => ({
-  getRawClient: () => {
-    const client = () => {
+  getDb: () => ({
+    execute: () => {
       const result = queryResults[queryIndex++] ?? [];
       return Promise.resolve(result);
-    };
-    client.unsafe = (_query: string, _params?: unknown[]) => {
-      const result = queryResults[queryIndex++] ?? [];
-      return Promise.resolve(result);
-    };
-    return client;
-  },
+    },
+  }),
+}));
+
+vi.mock('drizzle-orm', () => ({
+  sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({ strings, values }),
 }));
 
 const mockBillingService = {
