@@ -179,6 +179,16 @@ export default function NewRulePage() {
               </AnimatePresence>
             </div>
 
+            {error && (
+              <motion.div
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="mt-4 rounded-lg border border-danger/30 bg-danger/5 px-4 py-3"
+              >
+                <p className="text-xs text-danger">{error}</p>
+              </motion.div>
+            )}
+
             <div className="flex items-center justify-between mt-6">
               <Button
                 variant="ghost"
