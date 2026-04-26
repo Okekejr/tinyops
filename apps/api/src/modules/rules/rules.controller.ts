@@ -14,7 +14,10 @@ import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
 import { RulesService } from './rules.service';
 import { OrganizationsService } from '../organizations/organizations.service';
-import type { PlanType } from '@tinyops/shared';
+import { IntegrationsService } from '../integrations/integrations.service';
+import { ConditionService } from '../engine/condition.service';
+import { ActionService } from '../engine/action.service';
+import type { PlanType, ConditionConfig } from '@tinyops/shared';
 
 @Controller('api/rules')
 @UseGuards(JwtGuard, OrgGuard)
@@ -22,6 +25,9 @@ export class RulesController {
   constructor(
     private readonly rulesService: RulesService,
     private readonly organizationsService: OrganizationsService,
+    private readonly integrationsService: IntegrationsService,
+    private readonly conditionService: ConditionService,
+    private readonly actionService: ActionService,
   ) {}
 
   @Post()
@@ -72,7 +78,60 @@ export class RulesController {
   @Post(':id/test')
   async test(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);
-    if (!rule) return null;
-    return { message: 'Dry-run completed', ruleId: id, ruleName: rule.name };
+    if (!rule) return { message: 'Rule not found' };
+
+    const org = await this.organizationsService.findWithOwner(req.user.orgId);
+    const conditionConfig = rule.conditionConfig as Record<string, unknown> | null;
+    const actionConfig = rule.actionConfig as { provider: string; method: string; params: Record<string, unknown> };
+    const steps: string[] = [];
+
+    try {
+      let conditionData: unknown = null;
+      if (conditionConfig) {
+        const provider = conditionConfig.provider as string;
+        const check = conditionConfig.check as string;
+        try {
+          conditionData = await this.integrationsService.fetchData(req.user.orgId, provider, check);
+          steps.push(`Fetched ${provider}.${check} = ${JSON.stringify(conditionData)}`);
+        } catch (e) {
+          steps.push(`Failed to fetch ${provider}.${check}: ${(e as Error).message}`);
+          return { message: 'Test failed at condition check', steps, error: (e as Error).message };
+        }
+
+        const result = this.conditionService.evaluate(conditionConfig as unknown as ConditionConfig, conditionData);
+        steps.push(`Condition ${result.passed ? 'PASSED' : 'FAILED'} (value: ${JSON.stringify(result.actualValue)})`);
+        if (!result.passed) {
+          return { message: 'Condition did not pass — action skipped', steps };
+        }
+      } else {
+        steps.push('No condition — proceeding to action');
+      }
+
+      const templateContext = {
+        condition: { result: conditionData },
+        trigger: { data: {} },
+        org: org ? { owner: { email: org.owner.email } } : undefined,
+        rule: { name: rule.name },
+        now: new Date().toISOString(),
+      };
+      const resolvedParams = this.actionService.resolveTemplates(
+        actionConfig.params,
+        templateContext,
+      );
+      steps.push(`Resolved action params: ${JSON.stringify(resolvedParams)}`);
+
+      const actionResult = await this.integrationsService.executeAction(
+        req.user.orgId,
+        actionConfig.provider,
+        actionConfig.method,
+        resolvedParams,
+      );
+      steps.push(`Action executed: ${JSON.stringify(actionResult)}`);
+
+      return { message: 'Test completed successfully', steps, actionResult };
+    } catch (e) {
+      steps.push(`Error: ${(e as Error).message}`);
+      return { message: `Test failed: ${(e as Error).message}`, steps };
+    }
   }
 }

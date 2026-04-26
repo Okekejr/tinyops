@@ -5,9 +5,11 @@ import { RuleParserService } from './rule-parser.service';
 import { RuleValidatorService } from './rule-validator.service';
 import { SchedulerModule } from '../scheduler/scheduler.module';
 import { OrganizationsModule } from '../organizations/organizations.module';
+import { IntegrationsModule } from '../integrations/integrations.module';
+import { EngineModule } from '../engine/engine.module';
 
 @Module({
-  imports: [SchedulerModule, OrganizationsModule],
+  imports: [SchedulerModule, OrganizationsModule, IntegrationsModule, EngineModule],
   controllers: [RulesController],
   providers: [RulesService, RuleParserService, RuleValidatorService],
   exports: [RulesService, RuleParserService],

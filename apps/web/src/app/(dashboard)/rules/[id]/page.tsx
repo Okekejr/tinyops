@@ -138,8 +138,9 @@ export default function RuleDetailPage() {
               onClick={async () => {
                 setTestResult('Running test...');
                 try {
-                  const result = await apiClient.testRule(ruleId) as { message?: string };
-                  setTestResult(result?.message ?? 'Test completed successfully.');
+                  const result = await apiClient.testRule(ruleId) as { message?: string; steps?: string[] };
+                  const steps = result?.steps?.join('\n→ ') ?? '';
+                  setTestResult(`${result?.message ?? 'Done'}${steps ? `\n→ ${steps}` : ''}`);
                 } catch (e) {
                   setTestResult(`Test failed: ${(e as Error).message}`);
                 }
@@ -173,7 +174,7 @@ export default function RuleDetailPage() {
             animate={{ opacity: 1, y: 0 }}
             className="mb-6 rounded-xl border border-accent/30 bg-accent/5 px-4 py-3"
           >
-            <p className="text-sm text-accent">{testResult}</p>
+            <p className="text-sm text-accent whitespace-pre-wrap font-mono leading-relaxed">{testResult}</p>
           </motion.div>
         )}
 
