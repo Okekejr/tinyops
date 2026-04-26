@@ -19,10 +19,21 @@ export class AnalyticsService {
   async getDashboard(orgId: string, period: '7d' | '30d'): Promise<DashboardAnalytics> {
     const days = period === '7d' ? 7 : 30;
 
-    const currentStats = await this.getOverviewStats(orgId, days, 0);
-    const previousStats = await this.getOverviewStats(orgId, days, days);
-    const trend = await this.getTrend(orgId, days);
     const usage = await this.billingService.getUsage(orgId);
+
+    let currentStats: PeriodStats;
+    let previousStats: PeriodStats;
+    let trend: TrendPoint[];
+    try {
+      currentStats = await this.getOverviewStats(orgId, days, 0);
+      previousStats = await this.getOverviewStats(orgId, days, days);
+      trend = await this.getTrend(orgId, days);
+    } catch (err) {
+      console.error('Analytics query failed, returning zeros:', (err as Error).message);
+      currentStats = { total: 0, successCount: 0, avgDurationMs: 0 };
+      previousStats = { total: 0, successCount: 0, avgDurationMs: 0 };
+      trend = [];
+    }
 
     const overview: ExecutionOverview = {
       totalExecutions: currentStats.total,
