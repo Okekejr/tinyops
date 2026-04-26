@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { getDb } from '@tinyops/db';
-import { sql } from 'drizzle-orm';
+import { getDb, executions } from '@tinyops/db';
+import { eq, and, gte, lt, sql } from 'drizzle-orm';
 import type { DashboardAnalytics, ExecutionOverview, TrendPoint } from '@tinyops/shared';
 import { BillingService } from '../billing/billing.service';
 
@@ -18,21 +18,14 @@ export class AnalyticsService {
 
   async getDashboard(orgId: string, period: '7d' | '30d'): Promise<DashboardAnalytics> {
     const days = period === '7d' ? 7 : 30;
+    const now = new Date();
+    const periodStart = new Date(now.getTime() - days * 86_400_000);
+    const previousStart = new Date(now.getTime() - days * 2 * 86_400_000);
 
-    let currentStats: PeriodStats = { total: 0, successCount: 0, avgDurationMs: 0 };
-    let previousStats: PeriodStats = { total: 0, successCount: 0, avgDurationMs: 0 };
-    let trend: TrendPoint[] = [];
-
-    try { currentStats = await this.getOverviewStats(orgId, days, 0); }
-    catch (e) { console.error('analytics: current stats failed', e); }
-
-    try { previousStats = await this.getOverviewStats(orgId, days, days); }
-    catch (e) { console.error('analytics: previous stats failed', e); }
-
-    try { trend = await this.getTrend(orgId, days); }
-    catch (e) { console.error('analytics: trend failed', e); }
-
-    const usage = { plan: 'free' as const, rules: { used: 0, limit: 5 }, executionsPerDay: { used: 0, limit: 100 }, integrations: { used: 0, limit: 2 } };
+    const currentStats = await this.getOverviewStats(orgId, periodStart);
+    const previousStats = await this.getOverviewStats(orgId, previousStart, periodStart);
+    const trend = await this.getTrend(orgId, periodStart);
+    const usage = await this.billingService.getUsage(orgId);
 
     const overview: ExecutionOverview = {
       totalExecutions: currentStats.total,
@@ -62,54 +55,55 @@ export class AnalyticsService {
     };
   }
 
-  private async getOverviewStats(orgId: string, windowDays: number, offsetDays: number): Promise<PeriodStats> {
+  private async getOverviewStats(orgId: string, from: Date, to?: Date): Promise<PeriodStats> {
     const db = getDb();
-    const totalDays = windowDays + offsetDays;
+    const fromStr = from.toISOString();
 
-    const result = offsetDays > 0
-      ? await db.execute(sql.raw(
-          `SELECT count(*)::int AS total,
-                 count(*) filter (where status = 'success')::int AS success_count,
-                 coalesce(avg(duration_ms), 0)::int AS avg_duration_ms
-          FROM executions
-          WHERE org_id = '${orgId}'
-            AND started_at >= now() - interval '${totalDays} days'
-            AND started_at < now() - interval '${offsetDays} days'`
-        ))
-      : await db.execute(sql.raw(
-          `SELECT count(*)::int AS total,
-                 count(*) filter (where status = 'success')::int AS success_count,
-                 coalesce(avg(duration_ms), 0)::int AS avg_duration_ms
-          FROM executions
-          WHERE org_id = '${orgId}'
-            AND started_at >= now() - interval '${windowDays} days'`
-        ));
+    const conditions = [
+      eq(executions.orgId, orgId),
+      gte(executions.startedAt, sql`${fromStr}::timestamptz`),
+    ];
+    if (to) {
+      const toStr = to.toISOString();
+      conditions.push(lt(executions.startedAt, sql`${toStr}::timestamptz`));
+    }
 
-    const row = (result as unknown as Array<{ total: number; success_count: number; avg_duration_ms: number }>)[0];
+    const [row] = await db
+      .select({
+        total: sql<number>`count(*)::int`,
+        successCount: sql<number>`count(*) filter (where ${executions.status} = 'success')::int`,
+        avgDurationMs: sql<number>`coalesce(avg(${executions.durationMs}), 0)::int`,
+      })
+      .from(executions)
+      .where(and(...conditions));
 
     return {
       total: row?.total ?? 0,
-      successCount: row?.success_count ?? 0,
-      avgDurationMs: row?.avg_duration_ms ?? 0,
+      successCount: row?.successCount ?? 0,
+      avgDurationMs: row?.avgDurationMs ?? 0,
     };
   }
 
-  private async getTrend(orgId: string, days: number): Promise<TrendPoint[]> {
+  private async getTrend(orgId: string, from: Date): Promise<TrendPoint[]> {
     const db = getDb();
+    const fromStr = from.toISOString();
 
-    const rows = await db.execute(sql.raw(
-      `SELECT date_trunc('day', started_at)::date::text AS date,
-             count(*)::int AS total,
-             count(*) filter (where status = 'success')::int AS success,
-             count(*) filter (where status = 'failure')::int AS failure
-      FROM executions
-      WHERE org_id = '${orgId}'
-        AND started_at >= now() - interval '${days} days'
-      GROUP BY 1
-      ORDER BY 1`
-    ));
+    const rows = await db
+      .select({
+        date: sql<string>`date_trunc('day', ${executions.startedAt})::date::text`,
+        total: sql<number>`count(*)::int`,
+        success: sql<number>`count(*) filter (where ${executions.status} = 'success')::int`,
+        failure: sql<number>`count(*) filter (where ${executions.status} = 'failure')::int`,
+      })
+      .from(executions)
+      .where(and(
+        eq(executions.orgId, orgId),
+        gte(executions.startedAt, sql`${fromStr}::timestamptz`),
+      ))
+      .groupBy(sql`1`)
+      .orderBy(sql`1`);
 
-    return (rows as unknown as Array<{ date: string; total: number; success: number; failure: number }>).map((r) => ({
+    return rows.map((r) => ({
       date: r.date,
       total: r.total,
       success: r.success,
