@@ -6,11 +6,15 @@ let queryIndex = 0;
 
 vi.mock('@tinyops/db', () => ({
   getRawClient: () => {
-    const taggedTemplate = () => {
+    const client = () => {
       const result = queryResults[queryIndex++] ?? [];
       return Promise.resolve(result);
     };
-    return taggedTemplate;
+    client.unsafe = (_query: string, _params?: unknown[]) => {
+      const result = queryResults[queryIndex++] ?? [];
+      return Promise.resolve(result);
+    };
+    return client;
   },
 }));
 
