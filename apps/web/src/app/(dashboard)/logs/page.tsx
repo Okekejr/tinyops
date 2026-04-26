@@ -207,7 +207,7 @@ export default function LogsPage() {
       </div>
 
       <div className="rounded-xl border border-edge overflow-hidden">
-        <div className="grid grid-cols-[1fr_90px_80px_120px_32px] gap-4 px-5 py-3 text-2xs font-medium uppercase tracking-wider text-content-tertiary border-b border-edge bg-surface-secondary/50">
+        <div className="grid grid-cols-[1fr_auto_auto_auto_32px] gap-4 px-5 py-3 text-2xs font-medium uppercase tracking-wider text-content-tertiary border-b border-edge bg-surface-secondary/50">
           <span>Rule</span>
           <span>Status</span>
           <span>Duration</span>
@@ -226,7 +226,7 @@ export default function LogsPage() {
                 <div className={cn('border-b border-edge last:border-0 transition-colors', isExpanded && meta.bg)}>
                   <button
                     onClick={() => setExpandedId(isExpanded ? null : log.id)}
-                    className="w-full grid grid-cols-[1fr_90px_80px_120px_32px] gap-4 items-center px-5 py-3.5 hover:bg-surface-secondary/30 transition-colors text-left"
+                    className="w-full grid grid-cols-[1fr_auto_auto_auto_32px] gap-4 items-center px-5 py-3.5 hover:bg-surface-secondary/30 transition-colors text-left"
                   >
                     <div className="flex items-center gap-3">
                       <Icon className={cn('h-4 w-4 shrink-0', meta.color, log.status === 'running' && 'animate-spin')} />
