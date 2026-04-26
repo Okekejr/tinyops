@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { getDb, executions } from '@tinyops/db';
-import { eq, and, gte, sql } from 'drizzle-orm';
+import { eq, and, gte, lt, sql } from 'drizzle-orm';
 import type { DashboardAnalytics, ExecutionOverview, TrendPoint } from '@tinyops/shared';
 import { BillingService } from '../billing/billing.service';
 
@@ -65,17 +65,19 @@ export class AnalyticsService {
       gte(executions.startedAt, from),
     ];
     if (to) {
-      conditions.push(sql`${executions.startedAt} < ${to}` as ReturnType<typeof eq>);
+      conditions.push(lt(executions.startedAt, to));
     }
+
+    const where = and(...conditions)!;
 
     const [row] = await db
       .select({
         total: sql<number>`count(*)::int`,
-        successCount: sql<number>`count(*) filter (where ${executions.status} = 'success')::int`,
-        avgDurationMs: sql<number>`coalesce(avg(${executions.durationMs}), 0)::int`,
+        successCount: sql<number>`count(*) filter (where "status" = 'success')::int`,
+        avgDurationMs: sql<number>`coalesce(avg("duration_ms"), 0)::int`,
       })
       .from(executions)
-      .where(and(...conditions));
+      .where(where);
 
     return {
       total: row?.total ?? 0,
@@ -89,10 +91,10 @@ export class AnalyticsService {
 
     const rows = await db
       .select({
-        date: sql<string>`date_trunc('day', ${executions.startedAt})::date::text`,
+        date: sql<string>`date_trunc('day', "started_at")::date::text`,
         total: sql<number>`count(*)::int`,
-        success: sql<number>`count(*) filter (where ${executions.status} = 'success')::int`,
-        failure: sql<number>`count(*) filter (where ${executions.status} = 'failure')::int`,
+        success: sql<number>`count(*) filter (where "status" = 'success')::int`,
+        failure: sql<number>`count(*) filter (where "status" = 'failure')::int`,
       })
       .from(executions)
       .where(and(
