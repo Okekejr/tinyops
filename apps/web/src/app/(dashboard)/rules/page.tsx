@@ -229,8 +229,8 @@ export default function RulesPage() {
         />
       </div>
 
-      <div className="rounded-xl border border-edge overflow-hidden">
-        <div className="grid grid-cols-[1fr_auto_auto_auto_auto_40px] gap-x-6 px-5 py-3 text-2xs font-medium uppercase tracking-wider text-content-tertiary border-b border-edge bg-surface-secondary/50">
+      <div className="rounded-xl border border-edge">
+        <div className="grid grid-cols-[1fr_auto_auto_auto_auto_40px] gap-x-6 px-5 py-3 text-2xs font-medium uppercase tracking-wider text-content-tertiary border-b border-edge bg-surface-secondary/50 rounded-t-xl">
           <span>Name</span>
           <span>Trigger</span>
           <span>Status</span>

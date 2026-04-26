@@ -40,6 +40,7 @@ vi.mock('drizzle-orm', () => ({
   eq: (...args: unknown[]) => args,
   and: (...args: unknown[]) => args,
   gte: (...args: unknown[]) => args,
+  lt: (...args: unknown[]) => args,
   sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({ strings, values }),
 }));
 
