@@ -66,9 +66,13 @@ function ExpandedDetail({ log }: { log: LogEntry }) {
       <div className="px-5 pb-4 pt-1 grid grid-cols-2 gap-4">
         <div className="rounded-lg bg-surface-primary p-3 border border-edge">
           <p className="text-2xs text-content-tertiary uppercase tracking-wider mb-2">Trigger Data</p>
-          <pre className="text-xs font-mono text-content-secondary leading-relaxed">
-            {JSON.stringify(log.triggerData, null, 2)}
-          </pre>
+          {log.triggerData != null ? (
+            <pre className="text-xs font-mono text-content-secondary leading-relaxed">
+              {JSON.stringify(log.triggerData, null, 2)}
+            </pre>
+          ) : (
+            <p className="text-xs text-content-tertiary">No trigger data</p>
+          )}
         </div>
         <div className="rounded-lg bg-surface-primary p-3 border border-edge">
           <p className="text-2xs text-content-tertiary uppercase tracking-wider mb-2">Condition Result</p>
@@ -79,9 +83,11 @@ function ExpandedDetail({ log }: { log: LogEntry }) {
                   {log.conditionResult.passed ? 'Passed' : 'Failed'}
                 </Badge>
               </div>
-              <p className="text-xs text-content-secondary font-mono">
-                Value: {JSON.stringify(log.conditionResult.actualValue)}
-              </p>
+              {log.conditionResult.actualValue != null && (
+                <pre className="text-xs text-content-secondary font-mono leading-relaxed">
+                  {JSON.stringify(log.conditionResult.actualValue, null, 2)}
+                </pre>
+              )}
             </div>
           ) : (
             <p className="text-xs text-content-tertiary">No condition evaluated</p>
