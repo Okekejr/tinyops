@@ -1,39 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AnalyticsService } from './analytics.service';
 
-let queryResults: unknown[] = [];
-let queryIndex = 0;
-
-function createThenableChain(): unknown {
-  let resolved = false;
-  const getValue = () => {
-    if (!resolved) {
-      resolved = true;
-      return queryResults[queryIndex++] ?? [];
-    }
-    return [];
-  };
-
-  const handler: ProxyHandler<() => void> = {
-    get: (_target, prop) => {
-      if (prop === 'then') {
-        return (resolve: (v: unknown) => void) => {
-          return Promise.resolve(getValue()).then(resolve);
-        };
-      }
-      return () => createThenableChain();
-    },
-    apply: () => createThenableChain(),
-  };
-
-  return new Proxy(() => {}, handler);
-}
+let executeResults: unknown[] = [];
+let executeIndex = 0;
 
 vi.mock('@tinyops/db', () => ({
   getDb: () => ({
-    select: () => createThenableChain(),
+    execute: () => {
+      const result = executeResults[executeIndex++] ?? [];
+      return Promise.resolve(result);
+    },
   }),
-  executions: { orgId: 'orgId', startedAt: 'startedAt', status: 'status', durationMs: 'durationMs' },
+  executions: {},
 }));
 
 vi.mock('drizzle-orm', () => ({
@@ -53,8 +31,8 @@ describe('AnalyticsService', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    queryIndex = 0;
-    queryResults = [];
+    executeIndex = 0;
+    executeResults = [];
     service = new AnalyticsService(mockBillingService as never);
 
     mockBillingService.getUsage.mockResolvedValue({
@@ -66,11 +44,11 @@ describe('AnalyticsService', () => {
   });
 
   function setupQueries(
-    current: { total: number; successCount: number; avgDurationMs: number },
-    previous: { total: number; successCount: number; avgDurationMs: number },
+    current: { total: number; success_count: number; avg_duration_ms: number },
+    previous: { total: number; success_count: number; avg_duration_ms: number },
     trend: Array<{ date: string; total: number; success: number; failure: number }>,
   ) {
-    queryResults = [
+    executeResults = [
       [current],
       [previous],
       trend,
@@ -79,8 +57,8 @@ describe('AnalyticsService', () => {
 
   it('returns correct shape for getDashboard', async () => {
     setupQueries(
-      { total: 50, successCount: 40, avgDurationMs: 250 },
-      { total: 30, successCount: 20, avgDurationMs: 300 },
+      { total: 50, success_count: 40, avg_duration_ms: 250 },
+      { total: 30, success_count: 20, avg_duration_ms: 300 },
       [
         { date: '2026-04-20', total: 10, success: 8, failure: 2 },
         { date: '2026-04-21', total: 15, success: 12, failure: 3 },
@@ -105,8 +83,8 @@ describe('AnalyticsService', () => {
 
   it('handles zero executions gracefully', async () => {
     setupQueries(
-      { total: 0, successCount: 0, avgDurationMs: 0 },
-      { total: 0, successCount: 0, avgDurationMs: 0 },
+      { total: 0, success_count: 0, avg_duration_ms: 0 },
+      { total: 0, success_count: 0, avg_duration_ms: 0 },
       [],
     );
 
@@ -121,8 +99,8 @@ describe('AnalyticsService', () => {
 
   it('uses 30d window when period is 30d', async () => {
     setupQueries(
-      { total: 100, successCount: 90, avgDurationMs: 200 },
-      { total: 80, successCount: 70, avgDurationMs: 220 },
+      { total: 100, success_count: 90, avg_duration_ms: 200 },
+      { total: 80, success_count: 70, avg_duration_ms: 220 },
       [],
     );
 
@@ -135,8 +113,8 @@ describe('AnalyticsService', () => {
 
   it('calculates success rate with 2 decimal precision', async () => {
     setupQueries(
-      { total: 3, successCount: 2, avgDurationMs: 100 },
-      { total: 0, successCount: 0, avgDurationMs: 0 },
+      { total: 3, success_count: 2, avg_duration_ms: 100 },
+      { total: 0, success_count: 0, avg_duration_ms: 0 },
       [],
     );
 
@@ -147,8 +125,8 @@ describe('AnalyticsService', () => {
 
   it('delegates usage to BillingService', async () => {
     setupQueries(
-      { total: 0, successCount: 0, avgDurationMs: 0 },
-      { total: 0, successCount: 0, avgDurationMs: 0 },
+      { total: 0, success_count: 0, avg_duration_ms: 0 },
+      { total: 0, success_count: 0, avg_duration_ms: 0 },
       [],
     );
 
@@ -160,8 +138,8 @@ describe('AnalyticsService', () => {
 
   it('maps billing usage fields to analytics usage shape', async () => {
     setupQueries(
-      { total: 10, successCount: 8, avgDurationMs: 150 },
-      { total: 5, successCount: 3, avgDurationMs: 200 },
+      { total: 10, success_count: 8, avg_duration_ms: 150 },
+      { total: 5, success_count: 3, avg_duration_ms: 200 },
       [],
     );
 
