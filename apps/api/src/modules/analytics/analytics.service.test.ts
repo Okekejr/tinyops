@@ -1,25 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AnalyticsService } from './analytics.service';
 
-let executeResults: unknown[] = [];
-let executeIndex = 0;
+let queryResults: unknown[] = [];
+let queryIndex = 0;
 
 vi.mock('@tinyops/db', () => ({
-  getDb: () => ({
-    execute: () => {
-      const result = executeResults[executeIndex++] ?? [];
+  getRawClient: () => {
+    const taggedTemplate = () => {
+      const result = queryResults[queryIndex++] ?? [];
       return Promise.resolve(result);
-    },
-  }),
-  executions: {},
-}));
-
-vi.mock('drizzle-orm', () => ({
-  eq: (...args: unknown[]) => args,
-  and: (...args: unknown[]) => args,
-  gte: (...args: unknown[]) => args,
-  lt: (...args: unknown[]) => args,
-  sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({ strings, values }),
+    };
+    return taggedTemplate;
+  },
 }));
 
 const mockBillingService = {
@@ -31,8 +23,8 @@ describe('AnalyticsService', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    executeIndex = 0;
-    executeResults = [];
+    queryIndex = 0;
+    queryResults = [];
     service = new AnalyticsService(mockBillingService as never);
 
     mockBillingService.getUsage.mockResolvedValue({
@@ -48,7 +40,7 @@ describe('AnalyticsService', () => {
     previous: { total: number; success_count: number; avg_duration_ms: number },
     trend: Array<{ date: string; total: number; success: number; failure: number }>,
   ) {
-    executeResults = [
+    queryResults = [
       [current],
       [previous],
       trend,
