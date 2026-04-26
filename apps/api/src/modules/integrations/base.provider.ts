@@ -5,7 +5,7 @@ export abstract class BaseProvider {
   abstract readonly checks: ProviderCheck[];
   abstract readonly actions: ProviderAction[];
 
-  abstract fetchData(credentials: IntegrationCredentials, check: string, context?: { repo?: string }): Promise<unknown>;
+  abstract fetchData(credentials: IntegrationCredentials, check: string, context?: { repo?: string; channel?: string }): Promise<unknown>;
   abstract executeAction(
     credentials: IntegrationCredentials,
     method: string,

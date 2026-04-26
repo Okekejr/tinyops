@@ -23,6 +23,7 @@ export interface ConditionConfig {
   operator: Operator;
   value?: string | number | boolean;
   repo?: string;
+  channel?: string;
 }
 
 export type Operator =

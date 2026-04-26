@@ -143,7 +143,7 @@ export class IntegrationsService {
     return decryptCredentials(integration.credentials as string);
   }
 
-  async fetchData(orgId: string, provider: string, check: string, context?: { repo?: string }): Promise<unknown> {
+  async fetchData(orgId: string, provider: string, check: string, context?: { repo?: string; channel?: string }): Promise<unknown> {
     const creds = await this.getCredentials(orgId, provider);
     return this.getProvider(provider).fetchData(creds, check, context);
   }

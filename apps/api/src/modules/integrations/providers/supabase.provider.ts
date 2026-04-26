@@ -6,10 +6,7 @@ export class SupabaseProvider extends BaseProvider {
 
   readonly checks: ProviderCheck[] = [
     { name: 'table.{name}.count', description: 'Row count of a table', returnType: 'number' },
-    { name: 'db.size', description: 'Database size in MB', returnType: 'number' },
     { name: 'auth.users_count', description: 'Total auth users', returnType: 'number' },
-    { name: 'storage.usage', description: 'Storage usage in MB', returnType: 'number' },
-    { name: 'edge_functions.invocations', description: 'Edge function invocation count', returnType: 'number' },
   ];
 
   readonly actions: ProviderAction[] = [];
@@ -48,14 +45,14 @@ export class SupabaseProvider extends BaseProvider {
       case 'db.size':
       case 'storage.usage':
       case 'edge_functions.invocations':
-        return 0;
+        throw new Error(`Check "${check}" is not yet available for Supabase. This requires the Supabase Management API which will be supported in a future update.`);
       default:
         throw new Error(`Unsupported check: ${check}`);
     }
   }
 
   async executeAction(_creds: IntegrationCredentials, method: string, _params: Record<string, unknown>, _context?: { repo?: string }): Promise<ActionResult> {
-    return { success: false, error: `Supabase does not support actions in v1. Received: ${method}` };
+    return { success: false, error: `Supabase does not currently support actions. Received: ${method}` };
   }
 
   async validateCredentials(creds: IntegrationCredentials): Promise<ValidateCredentialsResult> {

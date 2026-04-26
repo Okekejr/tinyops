@@ -83,7 +83,21 @@ export class VercelProvider extends BaseProvider {
         return { success: true, data: result };
       }
       case 'rollback': {
-        return { success: true, data: { message: 'Rollback initiated', project: params.project } };
+        const project = params.project ? String(params.project) : undefined;
+        if (!project) {
+          return { success: false, error: 'Project name is required for rollback' };
+        }
+        const rollbackExtra: Record<string, string> = { limit: '2', project };
+        const rollbackListUrl = this.buildUrl('https://api.vercel.com/v6/deployments', creds, rollbackExtra);
+        const rollbackData = await this.httpGet(rollbackListUrl, h) as { deployments: { uid: string }[] };
+        if (!rollbackData.deployments?.[1]) {
+          return { success: false, error: 'No previous deployment found to rollback to' };
+        }
+        const rollbackUrl = this.buildUrl('https://api.vercel.com/v13/deployments', creds);
+        const rollbackResult = await this.httpPost(rollbackUrl, {
+          deploymentId: rollbackData.deployments[1].uid,
+        }, h);
+        return { success: true, data: rollbackResult };
       }
       default:
         return { success: false, error: `Unknown action: ${method}` };

@@ -1,7 +1,9 @@
 'use client';
 
+import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { RepoPickerCombobox } from './repo-picker';
+import { apiClient } from '@/lib/api-client';
 
 const providers = ['github', 'vercel', 'supabase', 'slack'];
 
@@ -27,8 +29,9 @@ interface ConditionEditorProps {
     operator: string;
     value: string;
     repo?: string;
+    channel?: string;
   };
-  onChange: (condition: { provider: string; check: string; operator: string; value: string; repo?: string }) => void;
+  onChange: (condition: { provider: string; check: string; operator: string; value: string; repo?: string; channel?: string }) => void;
   onSkip: () => void;
 }
 
@@ -38,6 +41,28 @@ const inputClass =
 export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditorProps) {
   const noValue = ['is_empty', 'is_not_empty'].includes(condition.operator);
   const isGitHub = condition.provider === 'github';
+  const needsChannelField = condition.provider === 'slack' && condition.check === 'channel.member_count';
+  const useThreeColGrid = isGitHub || needsChannelField;
+
+  const [availableChecks, setAvailableChecks] = useState<{ name: string; description: string; returnType: string; status?: string }[]>([]);
+  const [checksLoading, setChecksLoading] = useState(false);
+  const [checksError, setChecksError] = useState(false);
+  const [fetchKey, setFetchKey] = useState(0);
+
+  useEffect(() => {
+    if (condition.provider) {
+      setChecksLoading(true);
+      setChecksError(false);
+      apiClient.getProviderChecks(condition.provider)
+        .then((checks) => setAvailableChecks(checks.filter(c => (c.status ?? 'live') === 'live')))
+        .catch(() => { setAvailableChecks([]); setChecksError(true); })
+        .finally(() => setChecksLoading(false));
+    } else {
+      setAvailableChecks([]);
+    }
+  }, [condition.provider, fetchKey]);
+
+  const selectedCheck = availableChecks.find(c => c.name === condition.check);
 
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-5">
@@ -48,12 +73,12 @@ export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditor
         </button>
       </div>
 
-      <div className={`grid gap-4 ${isGitHub ? 'grid-cols-3' : 'grid-cols-2'}`}>
+      <div className={`grid gap-4 ${useThreeColGrid ? 'grid-cols-3' : 'grid-cols-2'}`}>
         <div className="space-y-2">
           <label className="text-xs font-medium text-content-secondary">Provider</label>
           <select
             value={condition.provider}
-            onChange={(e) => onChange({ ...condition, provider: e.target.value, check: '', repo: undefined })}
+            onChange={(e) => onChange({ ...condition, provider: e.target.value, check: '', repo: undefined, channel: undefined })}
             className={inputClass}
           >
             <option value="">Select provider...</option>
@@ -75,14 +100,55 @@ export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditor
 
         <div className="space-y-2">
           <label className="text-xs font-medium text-content-secondary">Check</label>
-          <input
-            type="text"
-            placeholder="e.g. billing.mtd"
-            value={condition.check}
-            onChange={(e) => onChange({ ...condition, check: e.target.value })}
-            className={inputClass}
-          />
+          {checksLoading ? (
+            <div className="h-9 rounded-lg bg-surface-secondary border border-edge animate-pulse" />
+          ) : checksError ? (
+            <div className="flex items-center gap-2 h-9 px-3 rounded-lg bg-danger/5 border border-danger/20">
+              <span className="text-xs text-danger">Could not load checks.</span>
+              <button
+                onClick={() => setFetchKey(k => k + 1)}
+                className="text-xs text-accent hover:underline"
+              >Retry</button>
+            </div>
+          ) : (
+            <select
+              value={condition.check}
+              onChange={(e) => onChange({ ...condition, check: e.target.value, channel: undefined })}
+              className={inputClass}
+              disabled={!condition.provider || availableChecks.length === 0}
+              aria-label="Select a check"
+            >
+              <option value="">
+                {!condition.provider ? 'Select a provider first' : 'Select check...'}
+              </option>
+              {availableChecks.map((c) => (
+                <option key={c.name} value={c.name}>
+                  {c.name} — {c.description}
+                </option>
+              ))}
+            </select>
+          )}
+          {selectedCheck && (
+            <p className="text-2xs text-content-tertiary">{selectedCheck.description}</p>
+          )}
         </div>
+
+        {needsChannelField && (
+          <div className="space-y-2">
+            <label className="text-xs font-medium text-content-secondary">Channel ID</label>
+            <input
+              type="text"
+              placeholder="C01234567"
+              value={condition.channel ?? ''}
+              onChange={(e) => onChange({ ...condition, channel: e.target.value })}
+              className={inputClass}
+              aria-label="Slack Channel ID"
+            />
+            <p className="text-2xs text-content-tertiary">
+              Right-click the channel in Slack &gt; View channel details &gt; find the ID at the bottom.
+            </p>
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-2 gap-4">
