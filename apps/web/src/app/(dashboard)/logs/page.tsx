@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { apiClient } from '@/lib/api-client';
 import {
   CheckCircle2,
   XCircle,
@@ -26,14 +27,17 @@ const statusMeta = {
   running: { icon: Loader2, color: 'text-accent', badge: 'accent' as const, bg: 'bg-accent/5' },
 };
 
-const mockLogs = [
-  { id: 'e1', ruleName: 'Vercel Cost Guard', status: 'success', durationMs: 234, startedAt: '2025-04-25T09:00:00Z', triggerData: { source: 'cron', schedule: '0 9 * * *' }, conditionResult: { passed: true, actualValue: 47.2 }, actionResult: { sent: true, channel: '#alerts' }, error: null },
-  { id: 'e2', ruleName: 'PR Without Tests', status: 'success', durationMs: 187, startedAt: '2025-04-25T08:45:00Z', triggerData: { event: 'pull_request.opened', pr: 42 }, conditionResult: { passed: true, actualValue: ['src/app.ts'] }, actionResult: { commented: true }, error: null },
-  { id: 'e3', ruleName: 'Vercel Cost Guard', status: 'skipped', durationMs: 45, startedAt: '2025-04-24T09:00:00Z', triggerData: { source: 'cron' }, conditionResult: { passed: false, actualValue: 23.5 }, actionResult: null, error: null },
-  { id: 'e4', ruleName: 'Supabase Row Limit', status: 'success', durationMs: 312, startedAt: '2025-04-24T08:00:00Z', triggerData: { source: 'poll' }, conditionResult: { passed: true, actualValue: 15200 }, actionResult: { sent: true, to: 'admin@test.com' }, error: null },
-  { id: 'e5', ruleName: 'Deploy Notification', status: 'failure', durationMs: 1204, startedAt: '2025-04-23T14:30:00Z', triggerData: { event: 'push', ref: 'refs/heads/main' }, conditionResult: null, actionResult: null, error: 'Slack API error: channel_not_found' },
-  { id: 'e6', ruleName: 'Vercel Cost Guard', status: 'timeout', durationMs: 30000, startedAt: '2025-04-22T09:00:00Z', triggerData: { source: 'cron' }, conditionResult: null, actionResult: null, error: 'Rule execution exceeded 30000ms' },
-];
+interface LogEntry {
+  id: string;
+  ruleName: string;
+  status: string;
+  durationMs: number;
+  startedAt: string;
+  triggerData: unknown;
+  conditionResult: { passed: boolean; actualValue: unknown } | null;
+  actionResult: unknown;
+  error: string | null;
+}
 
 function formatTime(iso: string) {
   const d = new Date(iso);
@@ -50,7 +54,7 @@ function formatDuration(ms: number) {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
-function ExpandedDetail({ log }: { log: typeof mockLogs[0] }) {
+function ExpandedDetail({ log }: { log: LogEntry }) {
   return (
     <motion.div
       initial={{ height: 0, opacity: 0 }}
@@ -83,7 +87,7 @@ function ExpandedDetail({ log }: { log: typeof mockLogs[0] }) {
             <p className="text-xs text-content-tertiary">No condition evaluated</p>
           )}
         </div>
-        {log.actionResult && (
+        {log.actionResult != null && (
           <div className="rounded-lg bg-surface-primary p-3 border border-edge">
             <p className="text-2xs text-content-tertiary uppercase tracking-wider mb-2">Action Result</p>
             <pre className="text-xs font-mono text-content-secondary leading-relaxed">
@@ -106,17 +110,39 @@ export default function LogsPage() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [refreshing, setRefreshing] = useState(false);
+  const [logs, setLogs] = useState<LogEntry[]>([]);
+
+  const fetchLogs = useCallback(() => {
+    setRefreshing(true);
+    apiClient.getExecutions({ status: statusFilter === 'all' ? undefined : statusFilter as 'success', pageSize: 50 })
+      .then((res) => {
+        setLogs((res.data ?? []).map((e) => ({
+          id: e.id,
+          ruleName: e.ruleId ?? 'Unknown',
+          status: e.status,
+          durationMs: e.durationMs ?? 0,
+          startedAt: e.startedAt ? new Date(e.startedAt).toISOString() : new Date().toISOString(),
+          triggerData: e.triggerData,
+          conditionResult: e.conditionResult != null ? { passed: Boolean(e.conditionResult), actualValue: null } : null,
+          actionResult: e.actionResult,
+          error: e.error ?? null,
+        })));
+      })
+      .catch(() => setLogs([]))
+      .finally(() => setRefreshing(false));
+  }, [statusFilter]);
+
+  useEffect(() => { fetchLogs(); }, [fetchLogs]);
 
   const statuses = ['all', 'success', 'failure', 'skipped', 'timeout'];
 
   const filtered = statusFilter === 'all'
-    ? mockLogs
-    : mockLogs.filter((l) => l.status === statusFilter);
+    ? logs
+    : logs.filter((l) => l.status === statusFilter);
 
   const handleRefresh = useCallback(() => {
-    setRefreshing(true);
-    setTimeout(() => setRefreshing(false), 800);
-  }, []);
+    fetchLogs();
+  }, [fetchLogs]);
 
   useEffect(() => {
     const interval = setInterval(handleRefresh, 30_000);
@@ -125,7 +151,7 @@ export default function LogsPage() {
 
   const exportCsv = () => {
     const headers = 'Rule,Status,Duration,Time,Error\n';
-    const rows = mockLogs.map((l) =>
+    const rows = logs.map((l) =>
       `"${l.ruleName}","${l.status}","${formatDuration(l.durationMs)}","${l.startedAt}","${l.error ?? ''}"`,
     ).join('\n');
     const blob = new Blob([headers + rows], { type: 'text/csv' });
@@ -142,7 +168,7 @@ export default function LogsPage() {
       <div className="flex items-center justify-between mb-8">
         <div>
           <h2 className="text-xl font-semibold text-content-primary tracking-tight">Execution Logs</h2>
-          <p className="text-sm text-content-tertiary mt-1">{mockLogs.length} executions total</p>
+          <p className="text-sm text-content-tertiary mt-1">{logs.length} executions</p>
         </div>
         <div className="flex items-center gap-2">
           <Button variant="ghost" size="sm" onClick={handleRefresh}>

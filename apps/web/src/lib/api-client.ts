@@ -10,8 +10,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     ...(options.headers as Record<string, string>),
   };
 
-  if (session) {
-    headers['Authorization'] = `Bearer ${(session as unknown as { accessToken: string }).accessToken}`;
+  if (session?.accessToken) {
+    headers['Authorization'] = `Bearer ${session.accessToken}`;
   }
 
   const res = await fetch(`${API_URL}${path}`, { ...options, headers });
@@ -21,11 +21,12 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     throw new Error(error.message ?? `Request failed: ${res.status}`);
   }
 
+  if (res.status === 204) return undefined as T;
   return res.json();
 }
 
 export const apiClient = {
-  getRules: () => request<Rule[]>('/api/rules'),
+  getRules: () => request<{ data: Rule[]; total: number }>('/api/rules'),
   getRule: (id: string) => request<Rule>(`/api/rules/${id}`),
   createRule: (yaml: string) =>
     request<Rule>('/api/rules', { method: 'POST', body: JSON.stringify({ yaml }) }),
@@ -48,4 +49,7 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify(credentials),
     }),
+  disconnectIntegration: (provider: string) =>
+    request<unknown>(`/api/integrations/${provider}/disconnect`, { method: 'POST' }),
+  getUsage: () => request<unknown>('/api/billing/usage'),
 };

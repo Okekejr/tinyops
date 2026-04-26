@@ -21,6 +21,7 @@ declare module 'next-auth' {
       name?: string | null;
       image?: string | null;
     };
+    accessToken: string;
   }
 }
 
@@ -173,6 +174,13 @@ export const authOptions: AuthOptions = {
       session.user.id = token.userId;
       session.user.orgId = token.orgId;
       session.user.orgRole = token.orgRole;
+
+      const { encode } = await import('next-auth/jwt');
+      session.accessToken = await encode({
+        token,
+        secret: process.env.NEXTAUTH_SECRET!,
+      });
+
       return session;
     },
   },

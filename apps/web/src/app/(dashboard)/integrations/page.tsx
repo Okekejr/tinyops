@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { apiClient } from '@/lib/api-client';
 import {
   Github,
   Triangle,
@@ -208,8 +209,20 @@ export default function IntegrationsPage() {
   const [connectingProvider, setConnectingProvider] = useState<ProviderInfo | null>(null);
   const [disconnectingProvider, setDisconnectingProvider] = useState<ProviderInfo | null>(null);
   const [connectedState, setConnectedState] = useState<Record<string, boolean>>(
-    Object.fromEntries(providers.map((p) => [p.id, p.connected])),
+    Object.fromEntries(providers.map((p) => [p.id, p.id === 'email'])),
   );
+
+  useEffect(() => {
+    apiClient.getIntegrations()
+      .then((data) => {
+        const state: Record<string, boolean> = { email: true };
+        for (const integration of data as { provider: string }[]) {
+          state[integration.provider] = true;
+        }
+        setConnectedState((prev) => ({ ...prev, ...state }));
+      })
+      .catch(() => {});
+  }, []);
 
   return (
     <PageTransition>
