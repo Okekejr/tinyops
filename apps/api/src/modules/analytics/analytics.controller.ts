@@ -26,6 +26,11 @@ export class AnalyticsController {
     if (!VALID_PERIODS.includes(period as Period)) {
       throw new BadRequestException(`Invalid period: ${period}. Must be one of: ${VALID_PERIODS.join(', ')}`);
     }
+    const { getDb } = await import('@tinyops/db');
+    const { sql: dsql } = await import('drizzle-orm');
+    const db = getDb();
+    const testResult = await db.execute(dsql.raw(`SELECT 1 AS test`));
+    console.log('TEST RESULT:', JSON.stringify(testResult));
     return this.analyticsService.getDashboard(req.user.orgId, period as Period);
   }
 }
