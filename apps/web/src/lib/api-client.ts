@@ -1,5 +1,5 @@
 import { getSession } from 'next-auth/react';
-import type { Rule, Execution, ExecutionFilters, PaginatedResponse } from '@tinyops/shared';
+import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics } from '@tinyops/shared';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -54,4 +54,6 @@ export const apiClient = {
   disconnectIntegration: (provider: string) =>
     request<unknown>(`/api/integrations/${provider}/disconnect`, { method: 'POST' }),
   getUsage: () => request<unknown>('/api/billing/usage'),
+  getDashboardAnalytics: (period: '7d' | '30d' = '7d') =>
+    request<DashboardAnalytics>(`/api/analytics/dashboard?period=${period}`),
 };

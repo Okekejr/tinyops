@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { motion } from 'framer-motion';
+import { useRouter } from 'next/navigation';
+import { motion, AnimatePresence } from 'framer-motion';
 import { apiClient } from '@/lib/api-client';
 import {
   Plus,
@@ -15,6 +16,9 @@ import {
   Trash2,
   Search,
   Zap,
+  ToggleLeft,
+  ToggleRight,
+  Eye,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -86,12 +90,78 @@ function EmptyState() {
   );
 }
 
+function RuleDropdown({ rule, onToggle, onDelete }: { rule: RuleRow; onToggle: () => void; onDelete: () => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const router = useRouter();
+
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [open]);
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(!open); }}
+        className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-surface-tertiary transition-colors"
+      >
+        <MoreHorizontal className="h-4 w-4 text-content-tertiary" />
+      </button>
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: -4 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: -4 }}
+            transition={{ duration: 0.12 }}
+            className="absolute right-0 top-full mt-1 z-50 w-44 rounded-lg border border-edge bg-surface-secondary shadow-lg py-1"
+          >
+            <button
+              onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(false); router.push(`/rules/${rule.id}`); }}
+              className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-content-secondary hover:bg-surface-tertiary transition-colors"
+            >
+              <Eye className="h-3.5 w-3.5" /> View details
+            </button>
+            <button
+              onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(false); onToggle(); }}
+              className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-content-secondary hover:bg-surface-tertiary transition-colors"
+            >
+              {rule.enabled ? <ToggleLeft className="h-3.5 w-3.5" /> : <ToggleRight className="h-3.5 w-3.5" />}
+              {rule.enabled ? 'Disable' : 'Enable'}
+            </button>
+            <button
+              onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(false); router.push(`/rules/${rule.id}?test=true`); }}
+              className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-content-secondary hover:bg-surface-tertiary transition-colors"
+            >
+              <Play className="h-3.5 w-3.5" /> Test run
+            </button>
+            <div className="my-1 border-t border-edge" />
+            <button
+              onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(false); onDelete(); }}
+              className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-danger hover:bg-danger/5 transition-colors"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Delete
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 export default function RulesPage() {
+  const router = useRouter();
   const [search, setSearch] = useState('');
   const [rules, setRules] = useState<RuleRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [deleteTarget, setDeleteTarget] = useState<RuleRow | null>(null);
 
-  useEffect(() => {
+  const fetchRules = () => {
     apiClient.getRules()
       .then((res) => {
         const mapped = (res.data ?? []).map((r) => ({
@@ -107,7 +177,23 @@ export default function RulesPage() {
       })
       .catch(() => setRules([]))
       .finally(() => setLoading(false));
-  }, []);
+  };
+
+  useEffect(() => { fetchRules(); }, []);
+
+  const handleToggle = async (ruleId: string) => {
+    setRules((prev) => prev.map((r) => r.id === ruleId ? { ...r, enabled: !r.enabled } : r));
+    try { await apiClient.toggleRule(ruleId); } catch { fetchRules(); }
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      await apiClient.deleteRule(deleteTarget.id);
+      setRules((prev) => prev.filter((r) => r.id !== deleteTarget.id));
+    } catch { /* keep rule in list */ }
+    setDeleteTarget(null);
+  };
 
   const showEmpty = !loading && rules.length === 0;
 
@@ -144,7 +230,7 @@ export default function RulesPage() {
       </div>
 
       <div className="rounded-xl border border-edge overflow-hidden">
-        <div className="grid grid-cols-[1fr_100px_80px_100px_80px_40px] gap-4 px-5 py-3 text-2xs font-medium uppercase tracking-wider text-content-tertiary border-b border-edge bg-surface-secondary/50">
+        <div className="grid grid-cols-[1fr_auto_auto_auto_auto_40px] gap-x-6 px-5 py-3 text-2xs font-medium uppercase tracking-wider text-content-tertiary border-b border-edge bg-surface-secondary/50">
           <span>Name</span>
           <span>Trigger</span>
           <span>Status</span>
@@ -161,17 +247,17 @@ export default function RulesPage() {
                 <Link
                   href={`/rules/${rule.id}`}
                   className={cn(
-                    'grid grid-cols-[1fr_100px_80px_100px_80px_40px] gap-4 items-center px-5 py-3.5 border-b border-edge last:border-0',
+                    'grid grid-cols-[1fr_auto_auto_auto_auto_40px] gap-x-6 items-center px-5 py-3.5 border-b border-edge last:border-0',
                     'hover:bg-surface-secondary/50 transition-colors duration-150 group',
                     !rule.enabled && 'opacity-50',
                   )}
                 >
                   <div className="flex items-center gap-3">
                     <div className={cn(
-                      'h-2 w-2 rounded-full',
+                      'h-2 w-2 rounded-full shrink-0',
                       rule.enabled ? 'bg-accent' : 'bg-content-tertiary',
                     )} />
-                    <span className="text-sm font-medium text-content-primary group-hover:text-accent transition-colors">
+                    <span className="text-sm font-medium text-content-primary group-hover:text-accent transition-colors truncate">
                       {rule.name}
                     </span>
                   </div>
@@ -181,25 +267,56 @@ export default function RulesPage() {
                     {rule.triggerType}
                   </Badge>
 
-                  <Badge variant={statusColors[rule.lastStatus as keyof typeof statusColors]}>
-                    {rule.lastStatus}
-                  </Badge>
+                  {rule.lastStatus ? (
+                    <Badge variant={statusColors[rule.lastStatus as keyof typeof statusColors]}>
+                      {rule.lastStatus}
+                    </Badge>
+                  ) : (
+                    <span className="text-2xs text-content-tertiary">—</span>
+                  )}
 
-                  <span className="text-xs text-content-tertiary">{formatTimeAgo(rule.lastRunAt)}</span>
+                  <span className="text-xs text-content-tertiary whitespace-nowrap">{formatTimeAgo(rule.lastRunAt)}</span>
                   <span className="text-xs text-content-tertiary font-mono">{rule.runCount}</span>
 
-                  <button
-                    onClick={(e) => { e.preventDefault(); }}
-                    className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-surface-tertiary transition-colors"
-                  >
-                    <MoreHorizontal className="h-4 w-4 text-content-tertiary" />
-                  </button>
+                  <RuleDropdown
+                    rule={rule}
+                    onToggle={() => handleToggle(rule.id)}
+                    onDelete={() => setDeleteTarget(rule)}
+                  />
                 </Link>
               </StaggerItem>
             );
           })}
         </StaggerList>
       </div>
+
+      {deleteTarget && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+          onClick={() => setDeleteTarget(null)}
+        >
+          <motion.div
+            initial={{ scale: 0.95, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={{ type: 'spring', bounce: 0.15, duration: 0.3 }}
+            className="w-full max-w-sm rounded-xl border border-edge bg-surface-secondary p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-sm font-semibold text-content-primary mb-2">Delete rule?</h3>
+            <p className="text-xs text-content-tertiary mb-6">
+              This will permanently delete &ldquo;{deleteTarget.name}&rdquo; and all its execution history.
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setDeleteTarget(null)}>Cancel</Button>
+              <Button variant="danger" size="sm" onClick={handleDelete}>
+                <Trash2 className="h-3.5 w-3.5" /> Delete
+              </Button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
     </PageTransition>
   );
 }
