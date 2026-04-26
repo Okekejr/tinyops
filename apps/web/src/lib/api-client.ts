@@ -14,9 +14,6 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     headers['Authorization'] = `Bearer ${session.accessToken}`;
   }
 
-  if (typeof window !== 'undefined') {
-    console.log('[API] session:', session ? 'exists' : 'null', 'token:', session?.accessToken ? 'present' : 'missing');
-  }
 
   const res = await fetch(`${API_URL}${path}`, { ...options, headers });
 

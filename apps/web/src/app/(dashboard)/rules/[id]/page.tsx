@@ -135,9 +135,14 @@ export default function RuleDetailPage() {
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => {
-                setTestResult('Running...');
-                setTimeout(() => setTestResult('Condition passed. Slack message sent to #alerts.'), 1500);
+              onClick={async () => {
+                setTestResult('Running test...');
+                try {
+                  const result = await apiClient.testRule(ruleId) as { message?: string };
+                  setTestResult(result?.message ?? 'Test completed successfully.');
+                } catch (e) {
+                  setTestResult(`Test failed: ${(e as Error).message}`);
+                }
               }}
             >
               <Play className="h-3.5 w-3.5" />
