@@ -86,12 +86,12 @@ export class BillingService {
       .from(rules)
       .where(eq(rules.orgId, orgId));
 
-    const execResult = await db.execute(sql`
-      SELECT count(*)::int AS exec_today
-      FROM executions
-      WHERE org_id = ${orgId}
-        AND started_at >= date_trunc('day', now())
-    `);
+    const execResult = await db.execute(sql.raw(
+      `SELECT count(*)::int AS exec_today
+       FROM executions
+       WHERE org_id = '${orgId}'
+         AND started_at >= date_trunc('day', now())`
+    ));
     const execToday = (execResult as unknown as Array<{ exec_today: number }>)[0]?.exec_today ?? 0;
 
     const [{ intCount }] = await db
