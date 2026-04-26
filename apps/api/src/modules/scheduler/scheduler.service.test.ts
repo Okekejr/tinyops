@@ -27,7 +27,7 @@ describe('SchedulerService', () => {
     expect(mockQueue.add).toHaveBeenCalledWith(
       'execute',
       { ruleId: 'r1' },
-      { repeat: { pattern: '0 9 * * *', key: 'rule:r1' } },
+      { repeat: { pattern: '0 9 * * *', key: 'rule_r1' } },
     );
   });
 
@@ -40,7 +40,7 @@ describe('SchedulerService', () => {
     expect(mockQueue.add).toHaveBeenCalledWith(
       'execute',
       { ruleId: 'r2' },
-      { repeat: { every: 3_600_000, key: 'rule:r2' } },
+      { repeat: { every: 3_600_000, key: 'rule_r2' } },
     );
   });
 
@@ -66,12 +66,12 @@ describe('SchedulerService', () => {
 
     expect(mockQueue.removeRepeatable).toHaveBeenCalledWith('execute', {
       pattern: '0 9 * * *',
-      key: 'rule:r1',
+      key: 'rule_r1',
     });
     expect(mockQueue.add).toHaveBeenCalledWith(
       'execute',
       { ruleId: 'r1' },
-      { repeat: { pattern: '0 10 * * *', key: 'rule:r1' } },
+      { repeat: { pattern: '0 10 * * *', key: 'rule_r1' } },
     );
   });
 
@@ -83,7 +83,7 @@ describe('SchedulerService', () => {
     await scheduler.removeRuleJob(rule);
     expect(mockQueue.removeRepeatable).toHaveBeenCalledWith('execute', {
       every: 1_800_000,
-      key: 'rule:r4',
+      key: 'rule_r4',
     });
   });
 
