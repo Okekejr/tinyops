@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
+import { apiClient } from '@/lib/api-client';
 import {
   Plus,
   Clock,
@@ -40,12 +41,24 @@ const statusColors = {
   running: 'accent' as const,
 };
 
-const mockRules = [
-  { id: '1', name: 'Vercel Cost Guard', triggerType: 'schedule', enabled: true, lastStatus: 'success', lastRunAt: '2m ago', runCount: 142 },
-  { id: '2', name: 'PR Without Tests', triggerType: 'webhook', enabled: true, lastStatus: 'success', lastRunAt: '14m ago', runCount: 67 },
-  { id: '3', name: 'Supabase Row Limit', triggerType: 'poll', enabled: true, lastStatus: 'skipped', lastRunAt: '1h ago', runCount: 720 },
-  { id: '4', name: 'Deploy Notification', triggerType: 'webhook', enabled: false, lastStatus: 'failure', lastRunAt: '3d ago', runCount: 23 },
-];
+interface RuleRow {
+  id: string;
+  name: string;
+  triggerType: string;
+  enabled: boolean;
+  lastStatus: string | null;
+  lastRunAt: string | null;
+  runCount: number;
+}
+
+function formatTimeAgo(dateStr: string | null): string {
+  if (!dateStr) return 'Never';
+  const diff = Date.now() - new Date(dateStr).getTime();
+  if (diff < 60_000) return 'Just now';
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
+  return `${Math.floor(diff / 86_400_000)}d ago`;
+}
 
 function EmptyState() {
   return (
@@ -75,8 +88,28 @@ function EmptyState() {
 
 export default function RulesPage() {
   const [search, setSearch] = useState('');
-  const rules = mockRules;
-  const showEmpty = false;
+  const [rules, setRules] = useState<RuleRow[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    apiClient.getRules()
+      .then((res) => {
+        const mapped = (res.data ?? []).map((r) => ({
+          id: r.id,
+          name: r.name,
+          triggerType: (r as unknown as { triggerType: string }).triggerType,
+          enabled: r.enabled,
+          lastStatus: (r as unknown as { lastStatus: string | null }).lastStatus ?? null,
+          lastRunAt: (r as unknown as { lastRunAt: string | null }).lastRunAt ?? null,
+          runCount: (r as unknown as { runCount: number }).runCount ?? 0,
+        }));
+        setRules(mapped);
+      })
+      .catch(() => setRules([]))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const showEmpty = !loading && rules.length === 0;
 
   const filtered = rules.filter((r) =>
     r.name.toLowerCase().includes(search.toLowerCase()),
@@ -152,7 +185,7 @@ export default function RulesPage() {
                     {rule.lastStatus}
                   </Badge>
 
-                  <span className="text-xs text-content-tertiary">{rule.lastRunAt}</span>
+                  <span className="text-xs text-content-tertiary">{formatTimeAgo(rule.lastRunAt)}</span>
                   <span className="text-xs text-content-tertiary font-mono">{rule.runCount}</span>
 
                   <button
