@@ -30,15 +30,15 @@ interface ProviderInfo {
   checksCount: number;
   actionsCount: number;
   connectionType: 'oauth' | 'token' | 'credentials' | 'builtin';
-  fields?: { name: string; label: string; placeholder: string; type?: string }[];
+  fields?: { name: string; label: string; placeholder: string; type?: string; helpUrl?: string; helpText?: string }[];
   scopeHint?: string;
 }
 
 const providers: ProviderInfo[] = [
   { id: 'github', name: 'GitHub', description: 'PRs, issues, workflows, and webhooks', icon: Github, connected: false, checksCount: 6, actionsCount: 3, connectionType: 'credentials', fields: [{ name: 'token', label: 'Personal Access Token', placeholder: 'ghp_...', type: 'password' }], scopeHint: 'Requires repo scope' },
-  { id: 'vercel', name: 'Vercel', description: 'Deployments, billing, and usage metrics', icon: Triangle, connected: false, checksCount: 6, actionsCount: 2, connectionType: 'credentials', fields: [{ name: 'token', label: 'API Token', placeholder: 'Your Vercel API token', type: 'password' }] },
-  { id: 'supabase', name: 'Supabase', description: 'Database, auth, and storage monitoring', icon: Database, connected: false, checksCount: 5, actionsCount: 0, connectionType: 'credentials', fields: [{ name: 'projectUrl', label: 'Project URL', placeholder: 'https://xxx.supabase.co' }, { name: 'serviceRoleKey', label: 'Service Role Key', placeholder: 'eyJhbGciOiJI...', type: 'password' }] },
-  { id: 'slack', name: 'Slack', description: 'Send messages, DMs, and file uploads', icon: MessageSquare, connected: false, checksCount: 1, actionsCount: 3, connectionType: 'credentials', fields: [{ name: 'botToken', label: 'Bot Token', placeholder: 'xoxb-...', type: 'password' }] },
+  { id: 'vercel', name: 'Vercel', description: 'Deployments, billing, and usage metrics', icon: Triangle, connected: false, checksCount: 6, actionsCount: 2, connectionType: 'credentials', fields: [{ name: 'token', label: 'API Token', placeholder: 'Your Vercel API token', type: 'password', helpUrl: 'https://vercel.com/account/tokens', helpText: 'Create a token' }], scopeHint: 'Requires an API token with full account access' },
+  { id: 'supabase', name: 'Supabase', description: 'Database and auth monitoring', icon: Database, connected: false, checksCount: 2, actionsCount: 0, connectionType: 'credentials', fields: [{ name: 'projectUrl', label: 'Project URL', placeholder: 'https://xxx.supabase.co' }, { name: 'serviceRoleKey', label: 'Service Role Key', placeholder: 'eyJhbGciOiJI...', type: 'password', helpText: 'Found in Project Settings > API' }] },
+  { id: 'slack', name: 'Slack', description: 'Send messages, DMs, and file uploads', icon: MessageSquare, connected: false, checksCount: 1, actionsCount: 3, connectionType: 'credentials', fields: [{ name: 'botToken', label: 'Bot Token', placeholder: 'xoxb-...', type: 'password', helpUrl: 'https://api.slack.com/apps', helpText: 'Find in OAuth & Permissions' }], scopeHint: 'Requires a Slack bot with channels:read, chat:write, files:write' },
   { id: 'email', name: 'Email', description: 'Send transactional emails via Resend', icon: Mail, connected: true, checksCount: 0, actionsCount: 1, connectionType: 'builtin' },
 ];
 
@@ -135,6 +135,13 @@ function ConnectModal({
                     onChange={(e) => setValues({ ...values, [field.name]: e.target.value })}
                     className="w-full h-9 px-3 rounded-lg bg-surface-primary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
                   />
+                  {field.helpUrl ? (
+                    <a href={field.helpUrl} target="_blank" rel="noopener noreferrer" className="text-2xs text-accent hover:underline">
+                      {field.helpText ?? 'Where to find this'}
+                    </a>
+                  ) : field.helpText ? (
+                    <p className="text-2xs text-content-tertiary">{field.helpText}</p>
+                  ) : null}
                 </div>
               ))}
               {provider.scopeHint && (

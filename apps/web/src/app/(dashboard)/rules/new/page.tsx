@@ -24,7 +24,7 @@ function buildYaml(
   name: string,
   triggerType: string,
   triggerConfig: Record<string, string>,
-  condition: { provider: string; check: string; operator: string; value: string; repo?: string },
+  condition: { provider: string; check: string; operator: string; value: string; repo?: string; channel?: string },
   action: { provider: string; method: string; params: Record<string, string>; repo?: string },
   skipCondition: boolean,
 ): string {
@@ -37,6 +37,7 @@ function buildYaml(
     yaml += `condition:\n  provider: ${condition.provider}\n  check: ${condition.check}\n  operator: ${condition.operator}\n`;
     if (condition.value) yaml += `  value: ${condition.value}\n`;
     if (condition.repo) yaml += `  repo: ${condition.repo}\n`;
+    if (condition.channel) yaml += `  channel: "${condition.channel}"\n`;
   }
 
   if (action.provider && action.method) {
@@ -56,7 +57,7 @@ export default function NewRulePage() {
   const [name, setName] = useState('');
   const [triggerType, setTriggerType] = useState('schedule');
   const [triggerConfig, setTriggerConfig] = useState<Record<string, string>>({});
-  const [condition, setCondition] = useState<{ provider: string; check: string; operator: string; value: string; repo?: string }>({ provider: '', check: '', operator: '', value: '' });
+  const [condition, setCondition] = useState<{ provider: string; check: string; operator: string; value: string; repo?: string; channel?: string }>({ provider: '', check: '', operator: '', value: '' });
   const [skipCondition, setSkipCondition] = useState(false);
   const [action, setAction] = useState<{ provider: string; method: string; params: Record<string, string>; repo?: string }>({ provider: '', method: '', params: {} });
   const [yaml, setYaml] = useState('');

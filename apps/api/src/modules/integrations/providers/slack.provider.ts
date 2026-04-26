@@ -5,7 +5,7 @@ export class SlackProvider extends BaseProvider {
   readonly name = 'slack';
 
   readonly checks: ProviderCheck[] = [
-    { name: 'channel.member_count', description: 'Members in a channel', returnType: 'number' },
+    { name: 'channel.member_count', description: 'Members in a specific channel (requires channel ID)', returnType: 'number' },
   ];
 
   readonly actions: ProviderAction[] = [
@@ -28,16 +28,21 @@ export class SlackProvider extends BaseProvider {
     return { Authorization: `Bearer ${creds.botToken}` };
   }
 
-  async fetchData(creds: IntegrationCredentials, check: string, _context?: { repo?: string }): Promise<unknown> {
+  async fetchData(creds: IntegrationCredentials, check: string, _context?: { repo?: string; channel?: string }): Promise<unknown> {
     const h = this.headers(creds);
 
     switch (check) {
       case 'channel.member_count': {
-        const data = await this.httpGet('https://slack.com/api/conversations.list?limit=100', h) as {
-          channels: { num_members: number }[];
-        };
-        const total = data.channels?.reduce((sum, ch) => sum + (ch.num_members ?? 0), 0) ?? 0;
-        return total;
+        const channelId = _context?.channel;
+        if (!channelId) {
+          throw new Error('channel.member_count requires a channel parameter. Specify the channel ID in the rule condition.');
+        }
+        const data = await this.httpGet(
+          `https://slack.com/api/conversations.info?channel=${encodeURIComponent(channelId)}&include_num_members=true`,
+          h,
+        ) as { ok: boolean; channel?: { num_members: number }; error?: string };
+        if (!data.ok) throw new Error(data.error ?? 'Failed to fetch channel info');
+        return data.channel?.num_members ?? 0;
       }
       default:
         throw new Error(`Unsupported check: ${check}`);

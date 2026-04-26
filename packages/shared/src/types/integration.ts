@@ -21,6 +21,7 @@ export interface ProviderCheck {
   name: string;
   description: string;
   returnType: 'number' | 'string' | 'boolean' | 'array';
+  status?: 'live' | 'coming_soon' | 'deprecated';
 }
 
 export interface ActionParam {

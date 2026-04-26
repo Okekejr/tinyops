@@ -3,6 +3,16 @@ import { VercelProvider } from './vercel.provider';
 
 const provider = new VercelProvider();
 const creds = { token: 'vercel_test_token' };
+const teamCreds = { token: 'vercel_test_token', teamId: 'team_abc' };
+
+function mockFetch(data: unknown, opts: { ok?: boolean; status?: number } = {}) {
+  return vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+    ok: opts.ok ?? true,
+    status: opts.status ?? 200,
+    statusText: opts.ok === false ? 'Error' : 'OK',
+    json: async () => data,
+  } as Response);
+}
 
 describe('VercelProvider', () => {
   beforeEach(() => {
@@ -19,36 +29,150 @@ describe('VercelProvider', () => {
   });
 
   describe('fetchData', () => {
-    it('fetches deployment.status', async () => {
-      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ deployments: [{ state: 'READY' }] }),
-      } as Response);
+    it('fetches billing.mtd', async () => {
+      mockFetch({ totalAmount: 23.45, projectedAmount: 67.89 });
+      const result = await provider.fetchData(creds, 'billing.mtd');
+      expect(result).toBe(23.45);
+    });
 
+    it('fetches billing.projected', async () => {
+      mockFetch({ totalAmount: 23.45, projectedAmount: 67.89 });
+      const result = await provider.fetchData(creds, 'billing.projected');
+      expect(result).toBe(67.89);
+    });
+
+    it('fetches deployment.status', async () => {
+      mockFetch({ deployments: [{ state: 'READY' }] });
       const result = await provider.fetchData(creds, 'deployment.status');
       expect(result).toBe('READY');
     });
 
     it('returns unknown for empty deployments', async () => {
-      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ deployments: [] }),
-      } as Response);
-
+      mockFetch({ deployments: [] });
       const result = await provider.fetchData(creds, 'deployment.status');
       expect(result).toBe('unknown');
+    });
+
+    it('fetches deployment.domain', async () => {
+      mockFetch({ deployments: [{ url: 'my-app-abc123.vercel.app' }] });
+      const result = await provider.fetchData(creds, 'deployment.domain');
+      expect(result).toBe('my-app-abc123.vercel.app');
+    });
+
+    it('returns empty string for deployment.domain with no deployments', async () => {
+      mockFetch({ deployments: [] });
+      const result = await provider.fetchData(creds, 'deployment.domain');
+      expect(result).toBe('');
+    });
+
+    it('fetches usage.bandwidth and converts bytes to GB', async () => {
+      const bytesValue = 5 * 1024 * 1024 * 1024;
+      mockFetch({ bandwidth: { total: bytesValue } });
+      const result = await provider.fetchData(creds, 'usage.bandwidth');
+      expect(result).toBe(5);
+    });
+
+    it('fetches usage.serverless_invocations', async () => {
+      mockFetch({ serverlessFunctionExecution: { total: 12345 } });
+      const result = await provider.fetchData(creds, 'usage.serverless_invocations');
+      expect(result).toBe(12345);
+    });
+
+    it('includes teamId in URL when present', async () => {
+      const fetchSpy = mockFetch({ deployments: [{ state: 'READY' }] });
+      await provider.fetchData(teamCreds, 'deployment.status');
+      expect(fetchSpy.mock.calls[0][0]).toContain('teamId=team_abc');
+    });
+
+    it('throws on unsupported check', async () => {
+      await expect(provider.fetchData(creds, 'unknown.check')).rejects.toThrow('Unsupported check');
+    });
+
+    it('throws on API error', async () => {
+      mockFetch({}, { ok: false, status: 500 });
+      await expect(provider.fetchData(creds, 'deployment.status')).rejects.toThrow('HTTP 500');
+    });
+  });
+
+  describe('executeAction', () => {
+    it('redeploys successfully', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+      fetchSpy.mockResolvedValueOnce({
+        ok: true, json: async () => ({ deployments: [{ uid: 'dpl_abc' }] }),
+      } as Response);
+      fetchSpy.mockResolvedValueOnce({
+        ok: true, json: async () => ({ id: 'dpl_new' }),
+      } as Response);
+
+      const result = await provider.executeAction(creds, 'redeploy', {});
+      expect(result.success).toBe(true);
+    });
+
+    it('redeploy returns error when no deployment found', async () => {
+      mockFetch({ deployments: [] });
+      const result = await provider.executeAction(creds, 'redeploy', {});
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('No deployment found');
+    });
+
+    it('rollback redeploys the previous deployment via /v13/deployments', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+      fetchSpy.mockResolvedValueOnce({
+        ok: true, json: async () => ({ deployments: [{ uid: 'dpl_current' }, { uid: 'dpl_previous' }] }),
+      } as Response);
+      fetchSpy.mockResolvedValueOnce({
+        ok: true, json: async () => ({ id: 'dpl_rollback' }),
+      } as Response);
+
+      const result = await provider.executeAction(creds, 'rollback', { project: 'my-app' });
+      expect(result.success).toBe(true);
+      expect(fetchSpy.mock.calls[1][0]).toContain('/v13/deployments');
+    });
+
+    it('rollback returns error when no previous deployment', async () => {
+      mockFetch({ deployments: [{ uid: 'dpl_only' }] });
+      const result = await provider.executeAction(creds, 'rollback', { project: 'my-app' });
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('No previous deployment');
+    });
+
+    it('rollback returns error when project param is missing', async () => {
+      const result = await provider.executeAction(creds, 'rollback', {});
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('Project name is required');
+    });
+
+    it('rollback filters by project name', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+      fetchSpy.mockResolvedValueOnce({
+        ok: true, json: async () => ({ deployments: [{ uid: 'a' }, { uid: 'b' }] }),
+      } as Response);
+      fetchSpy.mockResolvedValueOnce({
+        ok: true, json: async () => ({ id: 'new' }),
+      } as Response);
+
+      await provider.executeAction(creds, 'rollback', { project: 'my-app' });
+      expect(fetchSpy.mock.calls[0][0]).toContain('project=my-app');
+    });
+
+    it('returns error for unknown action', async () => {
+      const result = await provider.executeAction(creds, 'unknown', {});
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('Unknown action');
     });
   });
 
   describe('validateCredentials', () => {
     it('returns true for valid token', async () => {
-      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ user: { uid: 'u1' } }),
-      } as Response);
-
+      mockFetch({ user: { uid: 'u1' } });
       const result = await provider.validateCredentials(creds);
       expect(result.valid).toBe(true);
+    });
+
+    it('returns false for invalid token', async () => {
+      mockFetch({}, { ok: false, status: 401 });
+      const result = await provider.validateCredentials(creds);
+      expect(result.valid).toBe(false);
     });
   });
 });

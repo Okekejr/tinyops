@@ -423,6 +423,24 @@ export default function RuleDetailPage() {
                                 </div>
                               )}
 
+                              {exec.error?.includes('requires a channel parameter') && (
+                                <div className="rounded-lg bg-warning/5 border border-warning/20 px-3 py-2 mt-2">
+                                  <p className="text-xs text-content-secondary">
+                                    This rule needs attention: the <code className="text-2xs bg-surface-tertiary px-1 rounded">channel.member_count</code> check now requires a specific channel ID.{' '}
+                                    <a href="/rules/new" className="text-accent hover:underline">Create updated rule</a>
+                                  </p>
+                                </div>
+                              )}
+
+                              {exec.error?.includes('not yet available for Supabase') && (
+                                <div className="rounded-lg bg-warning/5 border border-warning/20 px-3 py-2 mt-2">
+                                  <p className="text-xs text-content-secondary">
+                                    This check is no longer available. It will return in a future update with Supabase Management API support.{' '}
+                                    <a href="/rules/new" className="text-accent hover:underline">Create updated rule</a>
+                                  </p>
+                                </div>
+                              )}
+
                               {exec.status === 'success' && !actionData && !exec.error && (
                                 <div className="rounded-lg bg-surface-primary p-3 border border-edge">
                                   <p className="text-xs text-content-tertiary">No action details recorded for this execution.</p>

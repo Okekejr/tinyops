@@ -48,6 +48,8 @@ export class EmailProvider extends BaseProvider {
   }
 
   async validateCredentials(_creds: IntegrationCredentials): Promise<ValidateCredentialsResult> {
-    return { valid: true, enriched: _creds };
+    // Built-in provider: validity depends on server-side EMAIL_API_KEY, not user credentials
+    const apiKey = process.env.EMAIL_API_KEY;
+    return { valid: !!apiKey, enriched: _creds };
   }
 }

@@ -64,6 +64,14 @@ export const apiClient = {
   },
   checkIntegrationHealth: (provider: string) =>
     request<{ healthy: boolean }>(`/api/integrations/${provider}/health`),
+  getProviderChecks: (provider: string) =>
+    request<{ name: string; description: string; returnType: string; status?: string }[]>(
+      `/api/integrations/${provider}/checks`,
+    ),
+  getProviderActions: (provider: string) =>
+    request<{ name: string; description: string; params: { name: string; description: string; type: string; required: boolean }[] }[]>(
+      `/api/integrations/${provider}/actions`,
+    ),
   getUsage: () => request<unknown>('/api/billing/usage'),
   getDashboardAnalytics: (period: '7d' | '30d' = '7d') =>
     request<DashboardAnalytics>(`/api/analytics/dashboard?period=${period}`),

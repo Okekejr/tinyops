@@ -18,7 +18,7 @@ export interface StoredRule {
 }
 
 export interface IntegrationBridge {
-  fetchData(orgId: string, provider: string, check: string, context?: { repo?: string }): Promise<unknown>;
+  fetchData(orgId: string, provider: string, check: string, context?: { repo?: string; channel?: string }): Promise<unknown>;
   executeAction(
     orgId: string,
     provider: string,
@@ -68,8 +68,9 @@ export class ExecutorService {
           const provider = (actualRule.conditionConfig as { provider: string }).provider;
           const check = (actualRule.conditionConfig as { check: string }).check;
           const repo = (actualRule.conditionConfig as { repo?: string }).repo;
+          const channel = (actualRule.conditionConfig as { channel?: string }).channel;
           if (this.integrationBridge) {
-            conditionData = await this.integrationBridge.fetchData(actualRule.orgId, provider, check, { repo });
+            conditionData = await this.integrationBridge.fetchData(actualRule.orgId, provider, check, { repo, channel });
           }
         }
 
