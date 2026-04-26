@@ -32,9 +32,7 @@ export class AnalyticsService {
     try { trend = await this.getTrend(orgId, days); }
     catch (e) { console.error('analytics: trend failed', e); }
 
-    let usage;
-    try { usage = await this.billingService.getUsage(orgId); }
-    catch (e) { console.error('analytics: getUsage failed', e); usage = { plan: 'free' as const, rules: { used: 0, limit: 5 }, executionsPerDay: { used: 0, limit: 100 }, integrations: { used: 0, limit: 2 } }; }
+    const usage = { plan: 'free' as const, rules: { used: 0, limit: 5 }, executionsPerDay: { used: 0, limit: 100 }, integrations: { used: 0, limit: 2 } };
 
     const overview: ExecutionOverview = {
       totalExecutions: currentStats.total,
