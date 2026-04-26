@@ -9,8 +9,10 @@ import {
   Plug,
   Settings,
   ChevronRight,
+  LogOut,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { useSession, signOut } from 'next-auth/react';
 
 const navItems = [
   { label: 'Rules', href: '/rules', icon: Zap },
@@ -21,6 +23,9 @@ const navItems = [
 
 export function Sidebar() {
   const pathname = usePathname();
+  const { data: session } = useSession();
+  const userName = session?.user?.name ?? session?.user?.email?.split('@')[0] ?? 'User';
+  const userInitial = userName.charAt(0).toUpperCase();
 
   return (
     <aside className="fixed inset-y-0 left-0 z-30 flex w-[240px] flex-col border-r border-edge bg-surface-primary">
@@ -65,16 +70,23 @@ export function Sidebar() {
         })}
       </nav>
 
-      <div className="border-t border-edge px-3 py-3">
+      <div className="border-t border-edge px-3 py-3 space-y-1">
         <div className="flex items-center gap-3 rounded-lg px-3 py-2">
           <div className="flex h-7 w-7 items-center justify-center rounded-full bg-accent/20 text-accent text-xs font-semibold">
-            E
+            {userInitial}
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-xs font-medium text-content-primary truncate">Emmanuel</p>
+            <p className="text-xs font-medium text-content-primary truncate">{userName}</p>
             <p className="text-2xs text-content-tertiary truncate">Free plan</p>
           </div>
         </div>
+        <button
+          onClick={() => signOut({ callbackUrl: '/' })}
+          className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-content-tertiary hover:text-danger hover:bg-danger/5 transition-colors"
+        >
+          <LogOut className="h-3.5 w-3.5" />
+          Sign out
+        </button>
       </div>
     </aside>
   );
