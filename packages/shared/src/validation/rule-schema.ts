@@ -1,0 +1,61 @@
+import { z } from 'zod';
+import { parseIntervalMinutes } from '../constants/limits';
+
+export const triggerSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('schedule'), cron: z.string().min(1) }),
+  z.object({ type: z.literal('webhook'), event: z.string().min(1) }),
+  z.object({
+    type: z.literal('poll'),
+    interval: z
+      .string()
+      .regex(/^\d+[mhd]$/, 'Interval must be like "5m", "1h", or "1d"')
+      .refine(
+        (val) => {
+          try {
+            return parseIntervalMinutes(val) >= 1;
+          } catch {
+            return false;
+          }
+        },
+        { message: 'Poll interval must be at least 1 minute' },
+      ),
+  }),
+]);
+
+export const operatorEnum = z.enum([
+  'gt',
+  'lt',
+  'eq',
+  'gte',
+  'lte',
+  'contains',
+  'not_contains',
+  'matches',
+  'none_match',
+  'any_match',
+  'is_empty',
+  'is_not_empty',
+]);
+
+export const conditionSchema = z.object({
+  provider: z.string().min(1),
+  check: z.string().min(1),
+  operator: operatorEnum,
+  value: z.union([z.string(), z.number(), z.boolean()]).optional(),
+});
+
+export const actionSchema = z.object({
+  provider: z.string().min(1),
+  method: z.string().min(1),
+  params: z.record(z.unknown()),
+});
+
+export const ruleSchema = z.object({
+  name: z.string().min(1).max(255),
+  description: z.string().optional(),
+  trigger: triggerSchema,
+  condition: conditionSchema.optional(),
+  action: actionSchema,
+});
+
+export type RuleInput = z.infer<typeof ruleSchema>;

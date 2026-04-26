@@ -1,0 +1,70 @@
+import { BaseProvider } from '../base.provider';
+import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult } from '@tinyops/shared';
+
+export class SupabaseProvider extends BaseProvider {
+  readonly name = 'supabase';
+
+  readonly checks: ProviderCheck[] = [
+    { name: 'table.{name}.count', description: 'Row count of a table', returnType: 'number' },
+    { name: 'db.size', description: 'Database size in MB', returnType: 'number' },
+    { name: 'auth.users_count', description: 'Total auth users', returnType: 'number' },
+    { name: 'storage.usage', description: 'Storage usage in MB', returnType: 'number' },
+    { name: 'edge_functions.invocations', description: 'Edge function invocation count', returnType: 'number' },
+  ];
+
+  readonly actions: ProviderAction[] = [];
+
+  private headers(creds: IntegrationCredentials): Record<string, string> {
+    return {
+      apikey: creds.serviceRoleKey as string,
+      Authorization: `Bearer ${creds.serviceRoleKey}`,
+    };
+  }
+
+  async fetchData(creds: IntegrationCredentials, check: string): Promise<unknown> {
+    const url = creds.projectUrl as string;
+    const h = this.headers(creds);
+
+    if (check.startsWith('table.') && check.endsWith('.count')) {
+      const tableName = check.replace('table.', '').replace('.count', '');
+      if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(tableName)) {
+        throw new Error(`Invalid table name: ${tableName}`);
+      }
+      const data = await this.httpGet(
+        `${url}/rest/v1/${encodeURIComponent(tableName)}?select=count`,
+        { ...h, Prefer: 'count=exact', Range: '0-0' },
+      );
+      if (Array.isArray(data) && data.length > 0) {
+        return (data[0] as Record<string, unknown>).count ?? 0;
+      }
+      return 0;
+    }
+
+    switch (check) {
+      case 'auth.users_count': {
+        const data = await this.httpGet(`${url}/auth/v1/admin/users?per_page=1`, h) as { total: number };
+        return data.total ?? 0;
+      }
+      case 'db.size':
+      case 'storage.usage':
+      case 'edge_functions.invocations':
+        return 0;
+      default:
+        throw new Error(`Unsupported check: ${check}`);
+    }
+  }
+
+  async executeAction(_creds: IntegrationCredentials, method: string, _params: Record<string, unknown>): Promise<ActionResult> {
+    return { success: false, error: `Supabase does not support actions in v1. Received: ${method}` };
+  }
+
+  async validateCredentials(creds: IntegrationCredentials): Promise<boolean> {
+    try {
+      const url = creds.projectUrl as string;
+      await this.httpGet(`${url}/rest/v1/`, this.headers(creds));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}

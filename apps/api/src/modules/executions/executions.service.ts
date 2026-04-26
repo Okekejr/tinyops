@@ -1,0 +1,135 @@
+import { Injectable } from '@nestjs/common';
+import { getDb, executions } from '@tinyops/db';
+import { eq, and, isNull, lt, desc, sql } from 'drizzle-orm';
+import type { ExecutionStatus } from '@tinyops/shared';
+
+export interface CreateExecutionParams {
+  orgId: string;
+  ruleId: string;
+  triggerData?: unknown;
+  idempotencyKey?: string;
+}
+
+export interface CompleteExecutionData {
+  conditionResult?: boolean;
+  actionResult?: unknown;
+  error?: string;
+}
+
+@Injectable()
+export class ExecutionsService {
+  async create(params: CreateExecutionParams) {
+    const db = getDb();
+    const [execution] = await db
+      .insert(executions)
+      .values({
+        orgId: params.orgId,
+        ruleId: params.ruleId,
+        status: 'running',
+        triggerData: params.triggerData,
+        idempotencyKey: params.idempotencyKey,
+      })
+      .returning();
+    return execution;
+  }
+
+  async complete(id: string, status: ExecutionStatus, data: CompleteExecutionData = {}) {
+    const db = getDb();
+    const startedAt = await this.getStartedAt(id);
+    const durationMs = startedAt ? Date.now() - startedAt.getTime() : undefined;
+
+    await db
+      .update(executions)
+      .set({
+        status,
+        conditionResult: data.conditionResult,
+        actionResult: data.actionResult,
+        error: data.error,
+        durationMs,
+        completedAt: new Date(),
+      })
+      .where(and(eq(executions.id, id), isNull(executions.completedAt)));
+  }
+
+  async findById(id: string) {
+    const db = getDb();
+    const [execution] = await db.select().from(executions).where(eq(executions.id, id)).limit(1);
+    return execution ?? null;
+  }
+
+  async findByIdempotencyKey(key: string) {
+    const db = getDb();
+    const [execution] = await db
+      .select()
+      .from(executions)
+      .where(eq(executions.idempotencyKey, key))
+      .limit(1);
+    return execution ?? null;
+  }
+
+  async findByOrgId(
+    orgId: string,
+    options: { ruleId?: string; status?: string; page?: number; pageSize?: number } = {},
+  ) {
+    const db = getDb();
+    const page = options.page ?? 1;
+    const pageSize = options.pageSize ?? 20;
+    const offset = (page - 1) * pageSize;
+
+    const conditions = [eq(executions.orgId, orgId)];
+    if (options.ruleId) conditions.push(eq(executions.ruleId, options.ruleId));
+    if (options.status) conditions.push(eq(executions.status, options.status));
+
+    const where = conditions.length === 1 ? conditions[0] : and(...conditions)!;
+
+    const data = await db
+      .select()
+      .from(executions)
+      .where(where)
+      .orderBy(desc(executions.startedAt))
+      .limit(pageSize)
+      .offset(offset);
+
+    const [{ count }] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(executions)
+      .where(where);
+
+    return {
+      data,
+      total: count,
+      page,
+      pageSize,
+      totalPages: Math.ceil(count / pageSize),
+    };
+  }
+
+  async markStaleAsTimeout(threshold: Date): Promise<number> {
+    const db = getDb();
+    const result = await db
+      .update(executions)
+      .set({
+        status: 'timeout',
+        completedAt: new Date(),
+        error: 'Worker crashed or timed out',
+      })
+      .where(
+        and(
+          eq(executions.status, 'running'),
+          lt(executions.startedAt, threshold),
+          isNull(executions.completedAt),
+        ),
+      );
+    return (result as unknown as { rowCount: number }).rowCount ?? 0;
+  }
+
+  private async getStartedAt(id: string): Promise<Date | null> {
+    const db = getDb();
+    const [row] = await db
+      .select({ startedAt: executions.startedAt })
+      .from(executions)
+      .where(eq(executions.id, id))
+      .limit(1);
+    return row?.startedAt ?? null;
+  }
+}
