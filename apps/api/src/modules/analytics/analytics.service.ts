@@ -60,51 +60,57 @@ export class AnalyticsService {
   private async getOverviewStats(orgId: string, from: Date, to?: Date): Promise<PeriodStats> {
     const db = getDb();
 
-    const conditions = [
-      eq(executions.orgId, orgId),
-      gte(executions.startedAt, from),
-    ];
-    if (to) {
-      conditions.push(lt(executions.startedAt, to));
-    }
+    const fromIso = from.toISOString();
+    const toIso = to?.toISOString();
 
-    const where = and(...conditions)!;
+    const result = toIso
+      ? await db.execute(sql`
+          SELECT
+            count(*)::int AS total,
+            count(*) filter (where status = 'success')::int AS success_count,
+            coalesce(avg(duration_ms), 0)::int AS avg_duration_ms
+          FROM executions
+          WHERE org_id = ${orgId}
+            AND started_at >= ${fromIso}::timestamptz
+            AND started_at < ${toIso}::timestamptz
+        `)
+      : await db.execute(sql`
+          SELECT
+            count(*)::int AS total,
+            count(*) filter (where status = 'success')::int AS success_count,
+            coalesce(avg(duration_ms), 0)::int AS avg_duration_ms
+          FROM executions
+          WHERE org_id = ${orgId}
+            AND started_at >= ${fromIso}::timestamptz
+        `);
 
-    const [row] = await db
-      .select({
-        total: sql<number>`count(*)::int`,
-        successCount: sql<number>`count(*) filter (where "status" = 'success')::int`,
-        avgDurationMs: sql<number>`coalesce(avg("duration_ms"), 0)::int`,
-      })
-      .from(executions)
-      .where(where);
+    const row = (result as unknown as Array<{ total: number; success_count: number; avg_duration_ms: number }>)[0];
 
     return {
       total: row?.total ?? 0,
-      successCount: row?.successCount ?? 0,
-      avgDurationMs: row?.avgDurationMs ?? 0,
+      successCount: row?.success_count ?? 0,
+      avgDurationMs: row?.avg_duration_ms ?? 0,
     };
   }
 
   private async getTrend(orgId: string, from: Date): Promise<TrendPoint[]> {
     const db = getDb();
+    const fromIso = from.toISOString();
 
-    const rows = await db
-      .select({
-        date: sql<string>`date_trunc('day', "started_at")::date::text`,
-        total: sql<number>`count(*)::int`,
-        success: sql<number>`count(*) filter (where "status" = 'success')::int`,
-        failure: sql<number>`count(*) filter (where "status" = 'failure')::int`,
-      })
-      .from(executions)
-      .where(and(
-        eq(executions.orgId, orgId),
-        gte(executions.startedAt, from),
-      ))
-      .groupBy(sql`1`)
-      .orderBy(sql`1`);
+    const rows = await db.execute(sql`
+      SELECT
+        date_trunc('day', started_at)::date::text AS date,
+        count(*)::int AS total,
+        count(*) filter (where status = 'success')::int AS success,
+        count(*) filter (where status = 'failure')::int AS failure
+      FROM executions
+      WHERE org_id = ${orgId}
+        AND started_at >= ${fromIso}::timestamptz
+      GROUP BY 1
+      ORDER BY 1
+    `);
 
-    return rows.map((r) => ({
+    return (rows as unknown as Array<{ date: string; total: number; success: number; failure: number }>).map((r) => ({
       date: r.date,
       total: r.total,
       success: r.success,
