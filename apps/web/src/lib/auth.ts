@@ -175,11 +175,12 @@ export const authOptions: AuthOptions = {
       session.user.orgId = token.orgId;
       session.user.orgRole = token.orgRole;
 
-      const { encode } = await import('next-auth/jwt');
-      session.accessToken = await encode({
-        token,
-        secret: process.env.NEXTAUTH_SECRET!,
-      });
+      const jwt = await import('jsonwebtoken');
+      session.accessToken = jwt.default.sign(
+        { userId: token.userId, orgId: token.orgId, orgRole: token.orgRole },
+        process.env.NEXTAUTH_SECRET!,
+        { expiresIn: '24h' },
+      );
 
       return session;
     },
