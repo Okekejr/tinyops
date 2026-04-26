@@ -11,6 +11,9 @@ import {
   Trash2,
   Clock,
   Loader2,
+  Pencil,
+  Save,
+  X,
   CheckCircle2,
   XCircle,
   MinusCircle,
@@ -73,6 +76,10 @@ export default function RuleDetailPage() {
   const [executions, setExecutions] = useState<ExecutionRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [enabled, setEnabled] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [editYaml, setEditYaml] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [testResult, setTestResult] = useState<{
     message: string;
@@ -105,6 +112,26 @@ export default function RuleDetailPage() {
     const newState = !enabled;
     setEnabled(newState);
     try { await apiClient.toggleRule(ruleId); } catch { setEnabled(!newState); }
+  };
+
+  const handleEdit = () => {
+    setEditYaml(rule?.yamlSource ?? '');
+    setSaveError('');
+    setEditing(true);
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    setSaveError('');
+    try {
+      const updated = await apiClient.updateRule(ruleId, editYaml) as unknown as RuleDetail;
+      setRule(updated);
+      setEditing(false);
+    } catch (e) {
+      setSaveError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleDelete = async () => {
@@ -157,6 +184,10 @@ export default function RuleDetailPage() {
             >
               <Play className="h-3.5 w-3.5" />
               Test Run
+            </Button>
+            <Button variant="secondary" size="sm" onClick={handleEdit}>
+              <Pencil className="h-3.5 w-3.5" />
+              Edit
             </Button>
             <button
               onClick={handleToggle}
@@ -251,11 +282,45 @@ export default function RuleDetailPage() {
 
         <div className="rounded-xl border border-edge overflow-hidden bg-surface-secondary/30 mb-8">
           <div className="flex items-center justify-between px-5 py-3 border-b border-edge">
-            <span className="text-xs font-medium text-content-secondary">YAML Definition</span>
+            <span className="text-xs font-medium text-content-secondary">
+              {editing ? 'Edit YAML' : 'YAML Definition'}
+            </span>
+            {editing && (
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => { setEditing(false); setSaveError(''); }}
+                >
+                  <X className="h-3.5 w-3.5" />
+                  Cancel
+                </Button>
+                <Button size="sm" onClick={handleSave} disabled={saving}>
+                  <Save className="h-3.5 w-3.5" />
+                  {saving ? 'Saving...' : 'Save'}
+                </Button>
+              </div>
+            )}
           </div>
-          <pre className="p-5 text-sm font-mono text-content-secondary leading-relaxed overflow-x-auto">
-            {rule.yamlSource}
-          </pre>
+          {editing ? (
+            <div className="p-2">
+              <textarea
+                value={editYaml}
+                onChange={(e) => setEditYaml(e.target.value)}
+                className="w-full min-h-[280px] p-3 rounded-lg bg-surface-primary border border-edge text-sm font-mono text-content-secondary leading-relaxed resize-y focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
+                spellCheck={false}
+              />
+              {saveError && (
+                <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-xs text-danger mt-2 px-1">
+                  {saveError}
+                </motion.p>
+              )}
+            </div>
+          ) : (
+            <pre className="p-5 text-sm font-mono text-content-secondary leading-relaxed overflow-x-auto">
+              {rule.yamlSource}
+            </pre>
+          )}
         </div>
 
         <div>
