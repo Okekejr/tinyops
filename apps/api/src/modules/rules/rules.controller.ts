@@ -83,28 +83,31 @@ export class RulesController {
     const org = await this.organizationsService.findWithOwner(req.user.orgId);
     const conditionConfig = rule.conditionConfig as Record<string, unknown> | null;
     const actionConfig = rule.actionConfig as { provider: string; method: string; params: Record<string, unknown> };
-    const steps: string[] = [];
+    const steps: { label: string; status: 'success' | 'fail' | 'skip' | 'info'; detail?: string }[] = [];
 
     try {
       let conditionData: unknown = null;
       if (conditionConfig) {
         const provider = conditionConfig.provider as string;
         const check = conditionConfig.check as string;
+        steps.push({ label: `Fetching ${provider}.${check}`, status: 'info' });
         try {
           conditionData = await this.integrationsService.fetchData(req.user.orgId, provider, check);
-          steps.push(`Fetched ${provider}.${check} = ${JSON.stringify(conditionData)}`);
+          steps.push({ label: `Got value: ${JSON.stringify(conditionData)}`, status: 'success' });
         } catch (e) {
-          steps.push(`Failed to fetch ${provider}.${check}: ${(e as Error).message}`);
-          return { message: 'Test failed at condition check', steps, error: (e as Error).message };
+          steps.push({ label: `Failed to fetch data`, status: 'fail', detail: (e as Error).message });
+          return { message: 'Test failed at condition check', steps, success: false };
         }
 
         const result = this.conditionService.evaluate(conditionConfig as unknown as ConditionConfig, conditionData);
-        steps.push(`Condition ${result.passed ? 'PASSED' : 'FAILED'} (value: ${JSON.stringify(result.actualValue)})`);
-        if (!result.passed) {
-          return { message: 'Condition did not pass — action skipped', steps };
+        if (result.passed) {
+          steps.push({ label: `Condition passed`, status: 'success', detail: `${conditionConfig.check} ${conditionConfig.operator} ${conditionConfig.value ?? ''} → true` });
+        } else {
+          steps.push({ label: `Condition failed — action skipped`, status: 'skip', detail: `Actual value: ${JSON.stringify(result.actualValue)}` });
+          return { message: 'Condition did not pass', steps, success: false };
         }
       } else {
-        steps.push('No condition — proceeding to action');
+        steps.push({ label: 'No condition configured', status: 'info' });
       }
 
       const templateContext = {
@@ -118,7 +121,7 @@ export class RulesController {
         actionConfig.params,
         templateContext,
       );
-      steps.push(`Resolved action params: ${JSON.stringify(resolvedParams)}`);
+      steps.push({ label: `Calling ${actionConfig.provider}.${actionConfig.method}`, status: 'info' });
 
       const actionResult = await this.integrationsService.executeAction(
         req.user.orgId,
@@ -126,12 +129,41 @@ export class RulesController {
         actionConfig.method,
         resolvedParams,
       );
-      steps.push(`Action executed: ${JSON.stringify(actionResult)}`);
 
-      return { message: 'Test completed successfully', steps, actionResult };
+      const resultData = actionResult as { success?: boolean; data?: unknown };
+      if (resultData.success) {
+        steps.push({ label: 'Action completed successfully', status: 'success', detail: this.summarizeAction(actionConfig.provider, actionConfig.method, resultData.data) });
+      } else {
+        steps.push({ label: 'Action failed', status: 'fail', detail: (actionResult as { error?: string }).error });
+      }
+
+      return { message: resultData.success ? 'Test passed' : 'Action failed', steps, success: resultData.success };
     } catch (e) {
-      steps.push(`Error: ${(e as Error).message}`);
-      return { message: `Test failed: ${(e as Error).message}`, steps };
+      steps.push({ label: 'Unexpected error', status: 'fail' as const, detail: (e as Error).message });
+      return { message: `Test failed`, steps, success: false };
     }
+  }
+
+  private summarizeAction(provider: string, method: string, data: unknown): string {
+    const d = data as Record<string, unknown> | undefined;
+    if (provider === 'github' && method === 'create_issue') {
+      return `Created issue #${d?.number ?? '?'} on GitHub`;
+    }
+    if (provider === 'github' && method === 'pr_comment') {
+      return 'Comment posted on PR';
+    }
+    if (provider === 'github' && method === 'add_label') {
+      return 'Label added';
+    }
+    if (provider === 'slack') {
+      return `Message sent to ${d?.channel ?? 'Slack'}`;
+    }
+    if (provider === 'email') {
+      return `Email sent to ${d?.to ?? 'recipient'}`;
+    }
+    if (provider === 'vercel' && method === 'redeploy') {
+      return 'Redeployment triggered';
+    }
+    return `${provider}.${method} executed`;
   }
 }
