@@ -2,13 +2,129 @@ import 'reflect-metadata';
 import { Worker, Queue } from 'bullmq';
 import IORedis from 'ioredis';
 import { logger } from './common/logger';
-import { getDb, rules, executions } from '@tinyops/db';
+import { getDb, rules, executions, integrations } from '@tinyops/db';
 import { eq, and, isNull, lt } from 'drizzle-orm';
+import { parseIntervalMs } from '@tinyops/shared';
+import { decryptCredentials } from './modules/integrations/credential-encryption';
+import { GitHubProvider } from './modules/integrations/providers/github.provider';
+import { VercelProvider } from './modules/integrations/providers/vercel.provider';
+import { SupabaseProvider } from './modules/integrations/providers/supabase.provider';
+import { SlackProvider } from './modules/integrations/providers/slack.provider';
+import { EmailProvider } from './modules/integrations/providers/email.provider';
+import type { BaseProvider } from './modules/integrations/base.provider';
 
 const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
 const connection = new IORedis(redisUrl, { maxRetriesPerRequest: null });
 
 logger.info({ redisUrl: redisUrl.replace(/\/\/.*@/, '//***@') }, 'Worker starting');
+
+const rulesQueue = new Queue('rules', { connection });
+
+const providers = new Map<string, BaseProvider>();
+[new GitHubProvider(), new VercelProvider(), new SupabaseProvider(), new SlackProvider(), new EmailProvider()]
+  .forEach((p) => providers.set(p.name, p));
+
+async function getCredentials(orgId: string, providerName: string): Promise<Record<string, unknown>> {
+  const db = getDb();
+  const [integration] = await db.select().from(integrations)
+    .where(and(eq(integrations.orgId, orgId), eq(integrations.provider, providerName)))
+    .limit(1);
+  if (!integration) throw new Error(`Integration ${providerName} not connected`);
+  return decryptCredentials(integration.credentials as string);
+}
+
+function evaluateCondition(
+  condition: { check: string; operator: string; value: unknown },
+  data: unknown,
+): { passed: boolean; actualValue: unknown } {
+  let value: unknown;
+  if (data != null && typeof data === 'object' && !Array.isArray(data)) {
+    const nested = getNestedValue(data, condition.check);
+    value = nested !== undefined ? nested : data;
+  } else {
+    value = data;
+  }
+  const passed = compare(value, condition.operator, condition.value);
+  return { passed, actualValue: value };
+}
+
+function getNestedValue(data: unknown, path: string): unknown {
+  if (data == null) return undefined;
+  const keys = path.split('.');
+  let current: unknown = data;
+  for (const key of keys) {
+    if (current == null || typeof current !== 'object') return undefined;
+    current = (current as Record<string, unknown>)[key];
+  }
+  return current;
+}
+
+function compare(actual: unknown, operator: string, expected: unknown): boolean {
+  switch (operator) {
+    case 'gt': return Number(actual) > Number(expected);
+    case 'lt': return Number(actual) < Number(expected);
+    case 'eq': return String(actual) === String(expected);
+    case 'gte': return Number(actual) >= Number(expected);
+    case 'lte': return Number(actual) <= Number(expected);
+    case 'contains': return String(actual).includes(String(expected));
+    case 'not_contains': return !String(actual).includes(String(expected));
+    case 'is_empty': return actual == null || String(actual).length === 0;
+    case 'is_not_empty': return actual != null && String(actual).length > 0;
+    default: return false;
+  }
+}
+
+function resolveTemplates(
+  params: Record<string, unknown>,
+  context: Record<string, unknown>,
+): Record<string, unknown> {
+  const resolved: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(params)) {
+    if (typeof val === 'string') {
+      resolved[key] = val.replace(/\{\{([^}]+)\}\}/g, (match, path: string) => {
+        const keys = path.trim().split('.');
+        let current: unknown = context;
+        for (const k of keys) {
+          if (current == null || typeof current !== 'object') return match;
+          current = (current as Record<string, unknown>)[k];
+        }
+        return current !== undefined ? String(current) : match;
+      });
+    } else if (typeof val === 'object' && val !== null && !Array.isArray(val)) {
+      resolved[key] = resolveTemplates(val as Record<string, unknown>, context);
+    } else {
+      resolved[key] = val;
+    }
+  }
+  return resolved;
+}
+
+async function registerAllRulesFromDb() {
+  const db = getDb();
+  const enabledRules = await db.select().from(rules).where(eq(rules.enabled, true));
+  logger.info({ count: enabledRules.length }, 'Re-registering enabled rules from database');
+
+  for (const rule of enabledRules) {
+    const triggerConfig = rule.triggerConfig as { type: string; cron?: string; interval?: string };
+    const key = `rule_${rule.id}`;
+
+    try {
+      if (triggerConfig.type === 'schedule' && triggerConfig.cron) {
+        await rulesQueue.add('execute', { ruleId: rule.id }, {
+          repeat: { pattern: triggerConfig.cron, key },
+        });
+        logger.info({ ruleId: rule.id, name: rule.name, cron: triggerConfig.cron }, 'Registered schedule rule');
+      } else if (triggerConfig.type === 'poll' && triggerConfig.interval) {
+        await rulesQueue.add('execute', { ruleId: rule.id }, {
+          repeat: { every: parseIntervalMs(triggerConfig.interval), key },
+        });
+        logger.info({ ruleId: rule.id, name: rule.name, interval: triggerConfig.interval }, 'Registered poll rule');
+      }
+    } catch (e) {
+      logger.error({ ruleId: rule.id, error: String(e) }, 'Failed to register rule');
+    }
+  }
+}
 
 const ruleWorker = new Worker(
   'rules',
@@ -29,11 +145,66 @@ const ruleWorker = new Worker(
       status: 'running',
     }).returning();
 
+    const startTime = Date.now();
+
     try {
+      const conditionConfig = rule.conditionConfig as { provider: string; check: string; operator: string; value: unknown } | null;
+      const actionConfig = rule.actionConfig as { provider: string; method: string; params: Record<string, unknown> };
+
+      let conditionData: unknown = null;
+      let conditionPassed = true;
+
+      if (conditionConfig) {
+        const provider = providers.get(conditionConfig.provider);
+        if (!provider) throw new Error(`Unknown provider: ${conditionConfig.provider}`);
+        const creds = await getCredentials(rule.orgId, conditionConfig.provider);
+        conditionData = await provider.fetchData(creds, conditionConfig.check);
+        logger.info({ ruleId, provider: conditionConfig.provider, check: conditionConfig.check, value: conditionData }, 'Fetched condition data');
+
+        const result = evaluateCondition(conditionConfig, conditionData);
+        conditionPassed = result.passed;
+        logger.info({ ruleId, passed: result.passed, actualValue: result.actualValue }, 'Condition evaluated');
+
+        if (!conditionPassed) {
+          await db.update(executions).set({
+            status: 'skipped',
+            conditionResult: false,
+            completedAt: new Date(),
+            durationMs: Date.now() - startTime,
+          }).where(and(eq(executions.id, execution.id), isNull(executions.completedAt)));
+
+          await db.update(rules).set({
+            lastRunAt: new Date(),
+            lastStatus: 'skipped',
+            runCount: (rule.runCount ?? 0) + 1,
+          }).where(eq(rules.id, rule.id));
+
+          logger.info({ ruleId, executionId: execution.id }, 'Condition failed — execution skipped');
+          return;
+        }
+      }
+
+      const templateContext = {
+        condition: { result: conditionData },
+        trigger: { data: {} },
+        rule: { name: rule.name },
+        now: new Date().toISOString(),
+      };
+      const resolvedParams = resolveTemplates(actionConfig.params, templateContext);
+      logger.info({ ruleId, provider: actionConfig.provider, method: actionConfig.method, params: resolvedParams }, 'Executing action');
+
+      const actionProvider = providers.get(actionConfig.provider);
+      if (!actionProvider) throw new Error(`Unknown provider: ${actionConfig.provider}`);
+      const actionCreds = await getCredentials(rule.orgId, actionConfig.provider);
+      const actionResult = await actionProvider.executeAction(actionCreds, actionConfig.method, resolvedParams);
+      logger.info({ ruleId, executionId: execution.id, actionResult }, 'Action executed');
+
       await db.update(executions).set({
         status: 'success',
+        conditionResult: conditionPassed,
+        actionResult,
         completedAt: new Date(),
-        durationMs: Date.now() - new Date(execution.startedAt!).getTime(),
+        durationMs: Date.now() - startTime,
       }).where(and(eq(executions.id, execution.id), isNull(executions.completedAt)));
 
       await db.update(rules).set({
@@ -42,18 +213,19 @@ const ruleWorker = new Worker(
         runCount: (rule.runCount ?? 0) + 1,
       }).where(eq(rules.id, rule.id));
 
-      logger.info({ ruleId, executionId: execution.id }, 'Rule execution completed');
+      logger.info({ ruleId, executionId: execution.id, durationMs: Date.now() - startTime }, 'Rule execution completed successfully');
     } catch (error) {
       await db.update(executions).set({
         status: 'failure',
         error: String(error),
         completedAt: new Date(),
-        durationMs: Date.now() - new Date(execution.startedAt!).getTime(),
+        durationMs: Date.now() - startTime,
       }).where(and(eq(executions.id, execution.id), isNull(executions.completedAt)));
 
       await db.update(rules).set({
         lastRunAt: new Date(),
         lastStatus: 'failure',
+        runCount: (rule.runCount ?? 0) + 1,
       }).where(eq(rules.id, rule.id));
 
       logger.error({ ruleId, error: String(error) }, 'Rule execution failed');
@@ -92,6 +264,10 @@ const cleanupWorker = new Worker(
 
 const cleanupQueue = new Queue('cleanup', { connection });
 cleanupQueue.add('stale-check', {}, { repeat: { every: 5 * 60 * 1000 } }).catch(() => {});
+
+registerAllRulesFromDb()
+  .then(() => logger.info('All rules registered — worker fully operational'))
+  .catch((e) => logger.error({ error: String(e) }, 'Failed to register rules from DB'));
 
 logger.info('Workers started — listening for jobs on "rules" and "cleanup" queues');
 

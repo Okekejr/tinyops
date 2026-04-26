@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { apiClient } from '@/lib/api-client';
 import {
   ArrowLeft,
@@ -56,6 +56,9 @@ interface ExecutionRow {
   status: string;
   durationMs: number;
   startedAt: string;
+  conditionResult: boolean | null;
+  actionResult: unknown;
+  error: string | null;
 }
 
 function formatTimeAgo(dateStr: string | null): string {
@@ -81,6 +84,7 @@ export default function RuleDetailPage() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [expandedExecId, setExpandedExecId] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{
     message: string;
     steps?: { label: string; status: string; detail?: string }[];
@@ -102,6 +106,9 @@ export default function RuleDetailPage() {
           status: e.status,
           durationMs: e.durationMs ?? 0,
           startedAt: e.startedAt ? new Date(e.startedAt).toISOString() : '',
+          conditionResult: (e as unknown as { conditionResult: boolean | null }).conditionResult ?? null,
+          actionResult: (e as unknown as { actionResult: unknown }).actionResult ?? null,
+          error: e.error ?? null,
         })));
       })
       .catch(() => {})
@@ -329,18 +336,102 @@ export default function RuleDetailPage() {
             <StaggerList>
               {executions.map((exec) => {
                 const StatusIcon = statusIcons[exec.status as keyof typeof statusIcons];
+                const isExpanded = expandedExecId === exec.id;
+                const actionData = exec.actionResult as { success?: boolean; data?: Record<string, unknown> } | null;
+                const issueData = actionData?.data as { number?: number; html_url?: string; title?: string } | undefined;
+                const hasIssueLink = issueData?.number || issueData?.html_url;
+
                 return (
                   <StaggerItem key={exec.id}>
-                    <div className="flex items-center gap-4 px-5 py-3 border-b border-edge last:border-0">
-                      <StatusIcon className={cn('h-4 w-4', statusColors[exec.status as keyof typeof statusColors])} />
-                      <Badge variant={exec.status === 'success' ? 'success' : exec.status === 'failure' ? 'danger' : exec.status === 'timeout' ? 'warning' : 'default'}>
-                        {exec.status}
-                      </Badge>
-                      <span className="text-xs text-content-tertiary">{exec.durationMs}ms</span>
-                      <span className="text-xs text-content-tertiary ml-auto flex items-center gap-1.5">
-                        <Clock className="h-3 w-3" />
-                        {formatTimeAgo(exec.startedAt)}
-                      </span>
+                    <div className={cn('border-b border-edge last:border-0 transition-colors', isExpanded && 'bg-surface-secondary/30')}>
+                      <button
+                        onClick={() => setExpandedExecId(isExpanded ? null : exec.id)}
+                        className="w-full flex items-center gap-4 px-5 py-3 hover:bg-surface-secondary/20 transition-colors cursor-pointer"
+                      >
+                        <StatusIcon className={cn('h-4 w-4 shrink-0', statusColors[exec.status as keyof typeof statusColors])} />
+                        <Badge variant={exec.status === 'success' ? 'success' : exec.status === 'failure' ? 'danger' : exec.status === 'timeout' ? 'warning' : 'default'}>
+                          {exec.status}
+                        </Badge>
+                        <span className="text-xs text-content-tertiary">{exec.durationMs}ms</span>
+                        <span className="text-xs text-content-tertiary ml-auto flex items-center gap-1.5">
+                          <Clock className="h-3 w-3" />
+                          {formatTimeAgo(exec.startedAt)}
+                        </span>
+                        <motion.div
+                          animate={{ rotate: isExpanded ? 180 : 0 }}
+                          transition={{ duration: 0.2 }}
+                        >
+                          <ArrowLeft className="h-3.5 w-3.5 text-content-tertiary -rotate-90" />
+                        </motion.div>
+                      </button>
+                      <AnimatePresence>
+                        {isExpanded && (
+                          <motion.div
+                            initial={{ height: 0, opacity: 0 }}
+                            animate={{ height: 'auto', opacity: 1 }}
+                            exit={{ height: 0, opacity: 0 }}
+                            transition={{ duration: 0.2 }}
+                            className="overflow-hidden"
+                          >
+                            <div className="px-5 pb-4 space-y-3">
+                              {exec.conditionResult !== null && (
+                                <div className="rounded-lg bg-surface-primary p-3 border border-edge">
+                                  <p className="text-2xs text-content-tertiary uppercase tracking-wider mb-1.5">Condition</p>
+                                  <Badge variant={exec.conditionResult ? 'success' : 'default'}>
+                                    {exec.conditionResult ? 'Passed' : 'Failed'}
+                                  </Badge>
+                                </div>
+                              )}
+
+                              {exec.status === 'success' && actionData && (
+                                <div className="rounded-lg bg-surface-primary p-3 border border-edge">
+                                  <p className="text-2xs text-content-tertiary uppercase tracking-wider mb-1.5">Action Result</p>
+                                  {hasIssueLink ? (
+                                    <div className="space-y-2">
+                                      <div className="flex items-center gap-2">
+                                        <CheckCircle2 className="h-3.5 w-3.5 text-success" />
+                                        <span className="text-sm text-content-primary font-medium">
+                                          Issue #{issueData?.number} created
+                                        </span>
+                                      </div>
+                                      {issueData?.title && (
+                                        <p className="text-xs text-content-secondary">{issueData.title}</p>
+                                      )}
+                                      {issueData?.html_url && (
+                                        <a
+                                          href={issueData.html_url}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-1.5 text-xs text-accent hover:underline"
+                                        >
+                                          View on GitHub →
+                                        </a>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <pre className="text-xs font-mono text-content-secondary leading-relaxed">
+                                      {JSON.stringify(exec.actionResult, null, 2)}
+                                    </pre>
+                                  )}
+                                </div>
+                              )}
+
+                              {exec.error && (
+                                <div className="rounded-lg bg-danger/5 p-3 border border-danger/20">
+                                  <p className="text-2xs text-danger uppercase tracking-wider mb-1.5">Error</p>
+                                  <p className="text-xs text-danger/80 font-mono">{exec.error}</p>
+                                </div>
+                              )}
+
+                              {exec.status === 'success' && !actionData && !exec.error && (
+                                <div className="rounded-lg bg-surface-primary p-3 border border-edge">
+                                  <p className="text-xs text-content-tertiary">No action details recorded for this execution.</p>
+                                </div>
+                              )}
+                            </div>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
                     </div>
                   </StaggerItem>
                 );

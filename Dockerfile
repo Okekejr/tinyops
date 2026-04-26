@@ -33,4 +33,5 @@ COPY --from=builder /app/pnpm-workspace.yaml ./
 
 WORKDIR /app/apps/api
 EXPOSE 3001
-CMD ["node", "dist/main.js"]
+ENV ENTRY_POINT=dist/main.js
+CMD ["sh", "-c", "node $ENTRY_POINT"]

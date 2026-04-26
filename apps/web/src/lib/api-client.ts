@@ -36,6 +36,7 @@ export const apiClient = {
   deleteRule: (id: string) => request<void>(`/api/rules/${id}`, { method: 'DELETE' }),
   toggleRule: (id: string) => request<Rule>(`/api/rules/${id}/toggle`, { method: 'POST' }),
   testRule: (id: string) => request<unknown>(`/api/rules/${id}/test`, { method: 'POST' }),
+  getExecution: (id: string) => request<Execution>(`/api/executions/${id}`),
   getExecutions: (filters?: ExecutionFilters) => {
     const params = new URLSearchParams();
     if (filters?.ruleId) params.set('ruleId', filters.ruleId);

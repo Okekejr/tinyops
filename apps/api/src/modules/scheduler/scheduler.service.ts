@@ -30,14 +30,14 @@ export class SchedulerService {
       await this.rulesQueue.add(
         'execute',
         { ruleId: rule.id },
-        { repeat: { pattern: rule.trigger.cron, key: `rule:${rule.id}` } },
+        { repeat: { pattern: rule.trigger.cron, key: `rule_${rule.id}` } },
       );
     } else if (rule.trigger.type === 'poll' && rule.trigger.interval) {
       const intervalMs = parseIntervalMs(rule.trigger.interval);
       await this.rulesQueue.add(
         'execute',
         { ruleId: rule.id },
-        { repeat: { every: intervalMs, key: `rule:${rule.id}` } },
+        { repeat: { every: intervalMs, key: `rule_${rule.id}` } },
       );
     }
   }
@@ -48,12 +48,12 @@ export class SchedulerService {
     if (rule.trigger.type === 'schedule' && rule.trigger.cron) {
       await this.rulesQueue.removeRepeatable('execute', {
         pattern: rule.trigger.cron,
-        key: `rule:${rule.id}`,
+        key: `rule_${rule.id}`,
       });
     } else if (rule.trigger.type === 'poll' && rule.trigger.interval) {
       await this.rulesQueue.removeRepeatable('execute', {
         every: parseIntervalMs(rule.trigger.interval),
-        key: `rule:${rule.id}`,
+        key: `rule_${rule.id}`,
       });
     }
   }
