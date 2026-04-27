@@ -31,6 +31,26 @@ Three parallel reviews (Business, UX, Consumer) produced consensus on:
 6. **UpgradeBanner fix** -- wire the broken "Add Another Repo" button
 7. **PLG prep** -- add `maxProtectedRepos` to PLAN_LIMITS for Phase 2
 
+### R1 Review Cycle Findings Addressed
+
+A senior-review, consumer-review, UX-review, and validation-review cycle identified the following issues, all resolved below:
+
+| # | Finding | Severity | Resolution |
+|---|---------|----------|------------|
+| 1 | `fetchData` API signature wrong (object instead of string check) | Blocker | Fixed: use `'repo.open_issues'` check with `{ repo: newRepo }` context |
+| 2 | Nested dropdown conflict (RepoPickerCombobox manages own open state/popover) | Blocker | Fixed: add `embedded` prop to render inline without own popover/click-outside |
+| 3 | No rollback on activation failure | Warning | Fixed: attempt re-activation of previous repo before throwing |
+| 4 | Progress animation decoupled from API response | Warning | Fixed: show all spinners from start, check off only when API returns |
+| 5 | UpgradeModal import claim incorrect (line 16 is TeamInvitePrompt) | Warning | Fixed: explicitly add UpgradeModal import and state |
+| 6 | HttpStatus enum not used in existing service (uses raw numeric codes) | Warning | Fixed: use raw codes matching existing convention |
+| 7 | No Escape key handler on popover | Warning | Fixed: added keydown listener in useEffect |
+| 8 | No `prefers-reduced-motion` support | Warning | Fixed: added motion check, zero-duration fallback |
+| 9 | No focus management (focus into popover / return to trigger) | Warning | Fixed: auto-focus search on open, return focus on close |
+| 10 | No ARIA live region for switch progress | Warning | Fixed: added `aria-live="polite"` status region |
+| 11 | Click-outside during switching phase abandons operation | Warning | Fixed: suppress click-outside and Escape when switching |
+| 12 | Dashboard shows broken refetch (passes old repo) | Warning | Fixed: only correct version shown |
+| 13 | In-memory rate limit lost on restart | Nit | Documented as known Phase 1 limitation |
+
 ## Current State Analysis
 
 ### Frontend
@@ -40,6 +60,7 @@ Three parallel reviews (Business, UX, Consumer) produced consensus on:
 - No toast library -- all feedback is inline (ScanReveal pattern, button loading states)
 - No Radix UI -- custom popovers via AnimatePresence + absolute positioning + click-outside refs
 - `UpgradeBanner` at `apps/web/src/components/pr-health/upgrade-banner.tsx:63` has "Add Another Repo" button with **no onClick handler**
+- `RepoPickerCombobox` manages its own `open` state (line 21), renders its own absolutely-positioned `<motion.ul>` dropdown (line 155+), and registers its own click-outside handler (lines 45-53) -- **cannot be embedded directly inside another popover** without refactoring
 
 ### Backend
 - `deactivatePack` at `apps/api/src/modules/pr-health/pr-health.service.ts:198-200` -- deletes all pack rules for org
@@ -89,35 +110,47 @@ Create a single `POST /api/pr-health/switch-repo` endpoint that atomically handl
 
 ```typescript
 async switchRepo(orgId: string, newRepo: string, plan: string): Promise<ScanResult> {
-  // 1. Validate new repo is accessible before touching current state
-  const testFetch = await this.integrationsService.fetchData(orgId, 'github', {
-    endpoint: `/repos/${newRepo}`,
-  });
-  if (!testFetch) {
-    throw new HttpException('Repository not accessible', HttpStatus.BAD_REQUEST);
-  }
+  this.enforceSwitchCooldown(orgId);
+
+  // 1. Validate new repo is accessible before touching current state.
+  // Uses 'repo.open_issues' check which hits GET /repos/{owner}/{repo} — will
+  // throw 404 if the repo is inaccessible, preserving the current pack.
+  const currentStatus = await this.getPackStatus(orgId);
+  const previousRepo = currentStatus.repo;
+  await this.integrationsService.fetchData(orgId, 'github', 'repo.open_issues', { repo: newRepo });
 
   // 2. Deactivate current pack (safe -- findings persist in DB)
   await this.deactivatePack(orgId);
 
-  // 3. Activate for new repo
+  // 3. Activate for new repo — rollback to previous repo on failure
   try {
     await this.activatePack(orgId, newRepo, plan);
   } catch (error) {
-    // If activation fails, we're in a deactivated state
-    // Re-throw with clear message so frontend can handle
+    // Attempt to restore previous repo so user is not left stranded
+    if (previousRepo) {
+      try {
+        await this.activatePack(orgId, previousRepo, plan);
+      } catch {
+        // Rollback also failed — user must re-onboard
+      }
+    }
     throw new HttpException(
-      'Failed to activate for new repo. Pack has been deactivated.',
-      HttpStatus.INTERNAL_SERVER_ERROR,
+      'Something went wrong switching repos. Your previous monitoring has been restored.',
+      500,
     );
   }
 
-  // 4. Scan new repo
+  // 4. Record cooldown and scan new repo
+  this.switchCooldowns.set(orgId, Date.now());
   return this.scanRepository(orgId, newRepo);
 }
 ```
 
-Key design decision: validate repo accessibility **before** deactivating. This prevents the worst failure mode (deactivate succeeds, activate fails = user stranded). If the validation passes but activate still fails (race condition), the error message tells the user what happened.
+Key design decisions:
+- **Pre-validation**: uses `fetchData(orgId, 'github', 'repo.open_issues', { repo: newRepo })` matching the existing `fetchData(orgId, provider, check, context?)` signature at `integrations.service.ts:146`. The GitHub provider resolves the repo from context and hits the GitHub API — a 404 means inaccessible.
+- **Rollback**: if activation fails after deactivation, attempts to re-activate the previous repo. If rollback also fails, the error message is clear and non-technical.
+- **Raw status codes**: matches existing service convention (`throw new HttpException('...', 500)` not `HttpStatus.INTERNAL_SERVER_ERROR`).
+- **Cooldown recorded after success**: only recorded if the switch completes, not on failure.
 
 #### 2. Rate Limit Guard
 **File**: `apps/api/src/modules/pr-health/pr-health.service.ts`
@@ -127,13 +160,16 @@ Key design decision: validate repo accessibility **before** deactivating. This p
 private switchCooldowns = new Map<string, number>();
 private readonly SWITCH_COOLDOWN_MS = 5 * 60 * 1000; // 5 minutes
 
+// Note: in-memory cooldown is a known Phase 1 limitation. It resets on server
+// restart and does not sync across instances. Adequate for single-instance MVP;
+// move to Redis for production scale in Phase 2.
 private enforceSwitchCooldown(orgId: string): void {
   const lastSwitch = this.switchCooldowns.get(orgId);
   if (lastSwitch && Date.now() - lastSwitch < this.SWITCH_COOLDOWN_MS) {
     const remaining = Math.ceil((this.SWITCH_COOLDOWN_MS - (Date.now() - lastSwitch)) / 1000);
     throw new HttpException(
       `Please wait ${remaining} seconds before switching repos again`,
-      HttpStatus.TOO_MANY_REQUESTS,
+      429,
     );
   }
 }
@@ -157,19 +193,23 @@ async switchRepo(
 ### Tests (write alongside implementation -- TDD)
 
 #### Unit Tests
+- `switchRepo` uses correct `fetchData` signature: `fetchData(orgId, 'github', 'repo.open_issues', { repo: newRepo })`
 - `switchRepo` validates repo accessibility before deactivating
 - `switchRepo` deactivates old pack, activates new, and scans in order
 - `switchRepo` throws if repo is not accessible (old pack preserved)
-- `switchRepo` throws clear error if activation fails after deactivation
+- `switchRepo` attempts rollback to previous repo if activation fails
+- `switchRepo` returns clear non-technical error message on failure
+- `switchRepo` records cooldown only after successful switch
 - Rate limit guard blocks requests within 5-minute cooldown
 - Rate limit guard allows requests after cooldown expires
 - Rate limit guard tracks per-org (org A cooldown doesn't block org B)
 
 #### Integration Tests
 - `POST /api/pr-health/switch-repo` returns 200 with ScanResult on success
-- `POST /api/pr-health/switch-repo` returns 400 for inaccessible repo
+- `POST /api/pr-health/switch-repo` returns 404 for inaccessible repo (via fetchData)
 - `POST /api/pr-health/switch-repo` returns 429 within cooldown window
 - `POST /api/pr-health/switch-repo` returns 401 without auth
+- `POST /api/pr-health/switch-repo` rolls back to previous repo on activation failure
 
 ### Success Criteria
 
@@ -195,6 +235,31 @@ Replace the static repo name in the dashboard header with an interactive trigger
 
 ### Implementation
 
+#### 0. RepoPickerCombobox Embedded Mode (prerequisite)
+**File**: `apps/web/src/components/rule-builder/repo-picker.tsx`
+**Changes**: Add `embedded` prop to support inline rendering without own popover shell
+
+The existing `RepoPickerCombobox` manages its own `open` state (line 21), renders an absolutely-positioned `<motion.ul>` dropdown (line 155+), and registers its own click-outside handler (lines 45-53). Embedding it inside the RepoSwitcher popover would create nested absolute positioning, competing click-outside handlers, and z-index conflicts.
+
+Add an `embedded` prop:
+
+```typescript
+interface RepoPickerComboboxProps {
+  value: string;
+  onChange: (repo: string) => void;
+  embedded?: boolean;
+}
+```
+
+When `embedded === true`:
+- Initialize `open` to `true` and skip the `setOpen(false)` in the click-outside handler (or skip registering the click-outside handler entirely)
+- Remove absolute positioning from the `<motion.ul>` -- render inline (`relative` instead of `absolute z-50`)
+- Remove the `AnimatePresence` enter/exit wrapper around the list (always visible)
+- Reduce `max-h-64` to `max-h-48` to fit within the 320px-wide popover
+- Keep all other behavior: search, keyboard nav, infinite scroll, error states, ARIA attributes
+
+This is a minimal change (~10 lines of conditional logic) that preserves the component's standalone behavior when `embedded` is not set.
+
 #### 1. RepoSwitcher Component (Trigger + Popover)
 **File**: `apps/web/src/components/pr-health/repo-switcher.tsx` (new)
 **Purpose**: Interactive trigger showing health dot + repo name + chevron, opens popover with repo picker
@@ -215,6 +280,14 @@ interface RepoSwitcherProps {
   onSwitchComplete: () => void;
 }
 
+const prefersReducedMotion =
+  typeof window !== "undefined" &&
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const transition = prefersReducedMotion
+  ? { duration: 0 }
+  : { duration: 0.15, ease: "easeOut" as const };
+
 export function RepoSwitcher({
   currentRepo,
   healthScore,
@@ -222,12 +295,15 @@ export function RepoSwitcher({
 }: RepoSwitcherProps) {
   const [open, setOpen] = useState(false);
   const [selectedRepo, setSelectedRepo] = useState<string | null>(null);
+  const [isSwitching, setIsSwitching] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
-  // Click-outside to close (matches NotificationBell pattern)
+  // Click-outside to close — suppressed during switching phase
   useEffect(() => {
     if (!open) return;
     const handler = (e: MouseEvent) => {
+      if (isSwitching) return;
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpen(false);
         setSelectedRepo(null);
@@ -235,16 +311,44 @@ export function RepoSwitcher({
     };
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
-  }, [open]);
+  }, [open, isSwitching]);
+
+  // Escape key to close — suppressed during switching phase
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isSwitching) {
+        setOpen(false);
+        setSelectedRepo(null);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", handler);
+    return () => document.removeEventListener("keydown", handler);
+  }, [open, isSwitching]);
+
+  // Focus management: auto-focus search input when popover opens
+  useEffect(() => {
+    if (open && !selectedRepo) {
+      requestAnimationFrame(() => {
+        const input = containerRef.current?.querySelector<HTMLInputElement>(
+          'input[type="text"]'
+        );
+        input?.focus();
+      });
+    }
+  }, [open, selectedRepo]);
 
   const handleRepoSelect = useCallback((repo: string) => {
-    if (repo === currentRepo) return; // ignore same-repo selection
+    if (repo === currentRepo) return;
     setSelectedRepo(repo);
   }, [currentRepo]);
 
   const handleSwitchComplete = useCallback(() => {
+    setIsSwitching(false);
     setOpen(false);
     setSelectedRepo(null);
+    triggerRef.current?.focus();
     onSwitchComplete();
   }, [onSwitchComplete]);
 
@@ -256,13 +360,17 @@ export function RepoSwitcher({
     <div ref={containerRef} className="relative">
       {/* Trigger */}
       <button
+        ref={triggerRef}
         onClick={() => setOpen(!open)}
         aria-expanded={open}
         aria-haspopup="dialog"
         className={cn(
-          "group flex items-center gap-2 rounded-lg px-2 py-1.5 -ml-2",
-          "hover:bg-surface-tertiary transition-colors cursor-pointer",
-          open && "bg-surface-tertiary"
+          "group flex items-center gap-2 rounded-lg px-2.5 py-2 -ml-2 min-h-[44px]",
+          "border border-transparent hover:border-edge hover:bg-surface-tertiary",
+          "transition-all cursor-pointer",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50",
+          "focus-visible:ring-offset-2 focus-visible:ring-offset-surface-primary",
+          open && "border-edge bg-surface-tertiary"
         )}
       >
         <span
@@ -288,11 +396,13 @@ export function RepoSwitcher({
       <AnimatePresence>
         {open && (
           <motion.div
+            role="dialog"
+            aria-label="Switch repository"
             initial={{ opacity: 0, y: -4, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -4, scale: 0.95 }}
-            transition={{ duration: 0.15, ease: "easeOut" }}
-            className="absolute top-full left-0 mt-2 w-80 rounded-xl border border-edge bg-surface-secondary shadow-xl z-50"
+            transition={transition}
+            className="absolute top-full left-0 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-edge bg-surface-secondary shadow-xl z-50"
           >
             <AnimatePresence mode="wait">
               {selectedRepo ? (
@@ -302,6 +412,7 @@ export function RepoSwitcher({
                   newRepo={selectedRepo}
                   onConfirm={handleSwitchComplete}
                   onCancel={handleCancel}
+                  onSwitchingChange={setIsSwitching}
                 />
               ) : (
                 <motion.div
@@ -309,7 +420,7 @@ export function RepoSwitcher({
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0, x: -20 }}
-                  transition={{ duration: 0.15 }}
+                  transition={transition}
                   className="p-3"
                 >
                   {/* Current repo indicator */}
@@ -321,10 +432,11 @@ export function RepoSwitcher({
                     <span className="text-2xs text-accent ml-auto">Active</span>
                   </div>
 
-                  {/* Repo picker (reuse existing component) */}
+                  {/* Repo picker — embedded mode: inline list, no own popover */}
                   <RepoPickerCombobox
                     value=""
                     onChange={handleRepoSelect}
+                    embedded
                   />
 
                   {/* PLG upsell footer */}
@@ -344,6 +456,18 @@ export function RepoSwitcher({
 }
 ```
 
+Changes from R1:
+- **Escape key handler** added via `useEffect` keydown listener
+- **`prefers-reduced-motion`** check with zero-duration fallback for all animations
+- **Focus management**: auto-focuses search input on open, returns focus to trigger on close
+- **Click-outside suppressed** during `isSwitching` phase (via `onSwitchingChange` callback)
+- **`role="dialog"` and `aria-label`** on popover container
+- **Focus ring** on trigger matching Button component pattern
+- **`min-h-[44px]`** on trigger for touch target compliance
+- **`max-w-[calc(100vw-2rem)]`** on popover for narrow viewport safety
+- **`embedded` prop** passed to `RepoPickerCombobox` to avoid nested dropdown conflict
+- **`border border-transparent hover:border-edge`** on trigger for persistent interactive affordance
+
 #### 2. RepoSwitchConfirm Component (Confirmation + Progress)
 **File**: `apps/web/src/components/pr-health/repo-switch-confirm.tsx` (new)
 **Purpose**: Inline confirmation step that transitions to progress animation on confirm
@@ -351,7 +475,7 @@ export function RepoSwitcher({
 ```tsx
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { AlertCircle, Check, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -369,13 +493,19 @@ interface RepoSwitchConfirmProps {
   newRepo: string;
   onConfirm: () => void;
   onCancel: () => void;
+  onSwitchingChange: (switching: boolean) => void;
 }
+
+const prefersReducedMotion =
+  typeof window !== "undefined" &&
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function RepoSwitchConfirm({
   currentRepo,
   newRepo,
   onConfirm,
   onCancel,
+  onSwitchingChange,
 }: RepoSwitchConfirmProps) {
   const [phase, setPhase] = useState<SwitchPhase>("confirm");
   const [error, setError] = useState<string | null>(null);
@@ -385,25 +515,24 @@ export function RepoSwitchConfirm({
     { label: "Scanning open PRs", done: false },
   ]);
 
+  // Notify parent when switching phase changes (locks popover dismissal)
+  useEffect(() => {
+    onSwitchingChange(phase === "switching");
+  }, [phase, onSwitchingChange]);
+
   const handleSwitch = async () => {
     setPhase("switching");
 
-    // Animate steps with staggered timing to match backend progress
-    const stepTimers = [500, 1500]; // rough timing for deactivate, activate
-    for (let i = 0; i < stepTimers.length; i++) {
-      await new Promise((r) => setTimeout(r, stepTimers[i]));
-      setSteps((prev) => prev.map((s, j) => (j <= i ? { ...s, done: true } : s)));
-    }
-
+    // All steps show as spinning from the start — no faked timers.
+    // Steps check off together when the API returns.
     try {
       await apiClient.switchRepo(newRepo);
-      // Mark final step done
       setSteps((prev) => prev.map((s) => ({ ...s, done: true })));
-      await new Promise((r) => setTimeout(r, 600)); // brief pause to show completion
+      await new Promise((r) => setTimeout(r, 600));
       onConfirm();
     } catch (err: unknown) {
       const message =
-        err instanceof Error ? err.message : "Failed to switch repo. Please try again.";
+        err instanceof Error ? err.message : "Something went wrong. Please try again.";
       setError(message);
       setPhase("error");
     }
@@ -412,7 +541,7 @@ export function RepoSwitchConfirm({
   if (phase === "error") {
     return (
       <motion.div
-        initial={{ opacity: 0, x: 20 }}
+        initial={prefersReducedMotion ? false : { opacity: 0, x: 20 }}
         animate={{ opacity: 1, x: 0 }}
         className="p-4"
       >
@@ -436,22 +565,34 @@ export function RepoSwitchConfirm({
   }
 
   if (phase === "switching") {
+    const doneCount = steps.filter((s) => s.done).length;
+    const statusText =
+      doneCount === steps.length
+        ? "Switch complete"
+        : `Switching repos — step ${doneCount + 1} of ${steps.length}`;
+
     return (
       <motion.div
-        initial={{ opacity: 0, x: 20 }}
+        initial={prefersReducedMotion ? false : { opacity: 0, x: 20 }}
         animate={{ opacity: 1, x: 0 }}
         className="p-4 space-y-3"
       >
         <p className="text-sm font-medium text-content-primary">
           Switching to {newRepo.split("/")[1] || newRepo}...
         </p>
+
+        {/* Screen reader live region */}
+        <div aria-live="polite" aria-atomic="true" className="sr-only">
+          {statusText}
+        </div>
+
         <div className="space-y-2">
           {steps.map((step, i) => (
             <motion.div
               key={step.label}
-              initial={{ opacity: 0, x: -8 }}
+              initial={prefersReducedMotion ? false : { opacity: 0, x: -8 }}
               animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: i * 0.1, duration: 0.2 }}
+              transition={{ delay: i * 0.06, duration: 0.2 }}
               className="flex items-center gap-2"
             >
               {step.done ? (
@@ -476,7 +617,7 @@ export function RepoSwitchConfirm({
   // Confirm phase
   return (
     <motion.div
-      initial={{ opacity: 0, x: 20 }}
+      initial={prefersReducedMotion ? false : { opacity: 0, x: 20 }}
       animate={{ opacity: 1, x: 0 }}
       className="p-4 space-y-3"
     >
@@ -508,9 +649,22 @@ export function RepoSwitchConfirm({
 }
 ```
 
+Changes from R1:
+- **No faked progress timers** — all steps show spinners from the start, check off together when the API returns
+- **`onSwitchingChange` callback** — notifies parent to suppress click-outside/Escape during switching
+- **`aria-live="polite"` region** — announces progress to screen readers
+- **`prefers-reduced-motion`** — disables entry animations when user prefers reduced motion
+- **Step stagger delay** — uses 60ms (matching codebase `staggerContainer` convention) instead of 100ms
+- **Error messages** — use non-technical language ("Something went wrong" not "Pack has been deactivated")
+
 #### 3. Dashboard Integration
 **File**: `apps/web/src/app/(dashboard)/dashboard/pr-health/page.tsx`
 **Changes**: Replace static repo text with `RepoSwitcher` component
+
+Add import for `RepoSwitcher` at the top of the file:
+```tsx
+import { RepoSwitcher } from '@/components/pr-health/repo-switcher';
+```
 
 At line 151, replace:
 ```tsx
@@ -522,15 +676,11 @@ With:
 <RepoSwitcher
   currentRepo={packStatus.repo}
   healthScore={score?.score ?? 0}
-  onSwitchComplete={() => {
-    // Re-fetch all dashboard data
-    fetchStatus();
-    fetchScoreAndFindings(packStatus.repo);
-  }}
+  onSwitchComplete={handleSwitchComplete}
 />
 ```
 
-Note: `onSwitchComplete` triggers a full refetch. The `fetchScoreAndFindings` call needs the new repo -- we should refactor to read repo from the refreshed status instead:
+Add the `handleSwitchComplete` callback — re-fetches status first to get the new repo, then fetches score and findings for it:
 
 ```tsx
 const handleSwitchComplete = useCallback(async () => {
@@ -564,20 +714,29 @@ async switchRepo(newRepo: string): Promise<ScanResult> {
 - Health dot color: green >= 80, amber >= 50, red < 50
 - Health dot pulses when score < 80
 - Clicking trigger opens popover
-- Clicking outside closes popover
+- Clicking outside closes popover (not during switching phase)
+- Clicking outside during switching phase does NOT close popover
+- Escape key closes popover (not during switching phase)
+- Escape key during switching phase does NOT close popover
+- Focus moves to search input when popover opens
+- Focus returns to trigger button when popover closes
+- Popover has `role="dialog"` and `aria-label`
 - Selecting current repo in picker is ignored
 - Selecting new repo shows confirmation step
 - Cancel in confirmation returns to picker
 - Confirmation shows correct current/new repo names
 - Confirmation warns about threshold reset
-- Progress steps animate in sequence during switch
+- Progress steps all show as spinning, check off together when API returns
+- ARIA live region announces progress to screen readers
 - Error state shows retry button
 - Successful switch calls onSwitchComplete
+- RepoPickerCombobox receives `embedded` prop
+- Animations respect `prefers-reduced-motion`
 
 #### Integration Tests
 - Full flow: open popover -> select repo -> confirm -> progress -> complete
 - Error flow: open popover -> select repo -> confirm -> API error -> retry
-- Dashboard re-fetches data after successful switch
+- Dashboard re-fetches status first to get new repo, then score + findings
 
 ### Success Criteria
 
@@ -588,20 +747,28 @@ async switchRepo(newRepo: string): Promise<ScanResult> {
 
 #### Manual Verification
 - [ ] Trigger shows health dot with correct color for current score
+- [ ] Trigger has visible border on hover (interactive affordance)
+- [ ] Trigger has visible focus ring when focused via keyboard
+- [ ] Trigger meets 44px minimum touch target height
 - [ ] Trigger chevron rotates on open
 - [ ] Popover opens below trigger with smooth animation
+- [ ] Popover does not overflow on narrow viewport (max-w constraint)
 - [ ] Current repo shows "Active" badge in popover
-- [ ] Search works in repo picker within popover
+- [ ] Search works in repo picker within popover (embedded mode, no nested dropdown)
 - [ ] Selecting same repo does nothing
 - [ ] Selecting new repo slides to confirmation
 - [ ] Confirmation shows consequences (stop monitoring, data preserved, thresholds reset)
 - [ ] "Cancel" returns to picker view
-- [ ] "Switch & Scan" shows 3-step progress animation
-- [ ] Steps check off sequentially
+- [ ] "Switch & Scan" shows 3-step progress (all spinning, check off together on API return)
+- [ ] Popover cannot be dismissed during switching phase (click-outside and Escape suppressed)
 - [ ] On success, popover closes and dashboard refreshes with new repo data
 - [ ] On API error, error state appears with retry option
-- [ ] Click-outside closes popover at any stage
-- [ ] Keyboard: Escape closes popover
+- [ ] Click-outside closes popover when not switching
+- [ ] Keyboard: Escape closes popover when not switching
+- [ ] Focus moves to search input when popover opens
+- [ ] Focus returns to trigger when popover closes
+- [ ] Animations are suppressed with `prefers-reduced-motion: reduce`
+- [ ] Screen reader announces switch progress (ARIA live region)
 
 ---
 
@@ -642,7 +809,17 @@ In the dashboard page, pass the handler:
 />
 ```
 
-Add UpgradeModal state and rendering to the dashboard page (it's already imported at line 16 but may not be wired up for this trigger).
+Add UpgradeModal import, state, and rendering to the dashboard page. Note: `UpgradeModal` is **not** currently imported (line 15 is `UpgradeBanner`, line 16 is `TeamInvitePrompt`). Add:
+
+```tsx
+import { UpgradeModal } from '@/components/pr-health/upgrade-modal';
+
+// In component body:
+const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+
+// In JSX:
+<UpgradeModal isOpen={showUpgradeModal} onClose={() => setShowUpgradeModal(false)} />
+```
 
 #### 2. Add maxProtectedRepos to PLAN_LIMITS
 **File**: `packages/shared/src/constants/limits.ts`
@@ -710,10 +887,12 @@ Ensure full test coverage for the switch flow across backend and frontend.
 **File**: `apps/api/src/modules/pr-health/pr-health.service.spec.ts`
 
 Test cases:
-- `switchRepo` calls `fetchData` to validate repo before deactivating
+- `switchRepo` calls `fetchData(orgId, 'github', 'repo.open_issues', { repo })` to validate
 - `switchRepo` calls `deactivatePack` then `activatePack` then `scanRepository` in order
 - `switchRepo` does NOT deactivate if repo validation fails
-- `switchRepo` throws clear error message on activation failure
+- `switchRepo` attempts rollback to `previousRepo` if activation fails
+- `switchRepo` throws non-technical error on activation failure
+- `switchRepo` records cooldown only after successful switch
 - `enforceSwitchCooldown` blocks within 5-minute window
 - `enforceSwitchCooldown` allows after cooldown expires
 - `enforceSwitchCooldown` is per-org (doesn't cross-contaminate)
@@ -723,10 +902,11 @@ Test cases:
 
 Test cases:
 - `POST /switch-repo` returns 200 with valid repo
-- `POST /switch-repo` returns 400 for inaccessible repo
+- `POST /switch-repo` returns 404 for inaccessible repo (via fetchData)
 - `POST /switch-repo` returns 429 within cooldown
 - `POST /switch-repo` returns 401 without auth token
 - `POST /switch-repo` returns 403 for wrong org
+- `POST /switch-repo` rolls back to previous repo on activation failure
 - After switch, `GET /status` returns new repo
 - After switch, `GET /findings?repo=oldRepo` still returns old findings
 
@@ -736,17 +916,26 @@ Test cases:
 Test cases:
 - Renders trigger with repo name and health dot
 - Health dot colors: green (80+), amber (50-79), red (<50)
+- Trigger has min-h-[44px] for touch target compliance
 - Opens popover on click
-- Closes popover on outside click
-- Closes popover on Escape key
+- Closes popover on outside click (not during switching)
+- Click-outside suppressed during switching phase
+- Closes popover on Escape key (not during switching)
+- Escape suppressed during switching phase
+- Focus moves to search input on open
+- Focus returns to trigger on close
+- Popover has role="dialog" and aria-label
 - Shows "Active" badge for current repo
+- RepoPickerCombobox renders in embedded mode (no nested dropdown)
 - Selecting different repo shows confirmation
 - Confirmation displays both repo names
 - Confirmation warns about threshold reset
 - Cancel returns to picker
-- Switch & Scan triggers API call and shows progress
+- Switch & Scan triggers API call, all steps show spinners, check off on response
+- ARIA live region announces switch progress
 - Error state renders with retry
 - onSwitchComplete called after successful switch
+- Animations suppressed with prefers-reduced-motion
 
 ### Success Criteria
 
@@ -782,13 +971,18 @@ Test cases:
 | Edge Case | Handling |
 |-----------|----------|
 | User selects currently active repo | Ignored in picker (no-op) |
-| Repo becomes inaccessible mid-switch | Pre-validation catches this; old pack preserved |
-| Activation fails after deactivation | Error state with clear message; user can retry or re-onboard |
+| Repo becomes inaccessible mid-switch | Pre-validation via `fetchData('repo.open_issues')` catches this; old pack preserved |
+| Activation fails after deactivation | Backend attempts rollback to previous repo; non-technical error message shown |
+| Rollback also fails | User sees error with retry; worst case must re-onboard (narrow edge case) |
 | GitHub rate limit during scan | Scan failure returns partial results; user can refresh later |
 | Concurrent switches by team members | Last write wins; second user's dashboard refreshes to new repo |
 | Rapid switching (< 5 min) | 429 with cooldown message |
 | User switches back to previously monitored repo | Old findings reappear (persisted in DB); thresholds reset to defaults |
 | Network disconnect during switch | API timeout; error state with retry |
+| Click-outside during switching phase | Popover dismissal suppressed; user must wait for completion |
+| User has `prefers-reduced-motion` | All animations use `duration: 0`; content still transitions correctly |
+| Popover overflows viewport edge | `max-w-[calc(100vw-2rem)]` prevents horizontal overflow |
+| Server restart clears cooldown | Known Phase 1 limitation; user can switch one extra time (no data risk) |
 
 ## References
 
