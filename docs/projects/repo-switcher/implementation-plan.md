@@ -997,6 +997,345 @@ Test cases:
 
 ---
 
+## Phase 5: Polish — Nice-to-Haves & Nit Fixes
+
+### Overview
+Accumulated from R1 and R2 review cycles across senior, consumer, UX, and validation reviews. These are not required for shipping but improve the experience from "works correctly" to "feels premium." Implement after Phases 1-4 are merged and stable.
+
+### 5A. Accessibility Polish
+
+#### 1. Suppress `animate-spin` and `animate-pulse` under `prefers-reduced-motion`
+**File**: `apps/web/tailwind.config.ts`
+**Source**: UX R2 Finding #5
+
+Tailwind's `animate-spin` (on `Loader2` during switching) and `animate-pulse` (on the health dot) are not gated by the reduced-motion media query. Users who request reduced motion still see continuous spinning/pulsing.
+
+```css
+/* Add to global CSS or tailwind plugin */
+@media (prefers-reduced-motion: reduce) {
+  .animate-spin, .animate-pulse { animation: none; }
+}
+```
+
+#### 2. Focus trap during modal-like switching phase
+**File**: `apps/web/src/components/pr-health/repo-switcher.tsx`
+**Source**: UX R2 Finding #6
+
+During the switching phase, click-outside and Escape are suppressed — the popover acts as a modal. But there is no focus trap, so users can Tab out into the dashboard behind it. Add a lightweight focus trap (loop Tab between first and last focusable elements in the popover, or use a small util) during `isSwitching === true`.
+
+#### 3. Use `useId()` for ARIA ID namespacing in embedded mode
+**File**: `apps/web/src/components/rule-builder/repo-picker.tsx`
+**Source**: UX R2 Finding #3
+
+The combobox uses static `id="repo-listbox"` and `id="repo-option-${i}"`. If multiple instances exist on the same page (e.g., during React transitions or future multi-repo mode), these IDs collide, breaking ARIA linkage. Replace with `useId()` from React 18+:
+
+```tsx
+const instanceId = useId();
+// Then: id={`repo-listbox-${instanceId}`}
+```
+
+#### 4. Refine `aria-haspopup` semantics
+**File**: `apps/web/src/components/pr-health/repo-switcher.tsx`
+**Source**: UX R2 Finding #2
+
+The trigger uses `aria-haspopup="dialog"` but the popover primarily functions as a combobox-driven picker. Consider changing to `aria-haspopup="listbox"` to better match the primary interaction pattern, or keep `dialog` and ensure the first focusable element inside is clearly labeled for screen reader users.
+
+### 5B. UX Enhancements
+
+#### 5. Keyboard shortcut to open switcher
+**File**: `apps/web/src/components/pr-health/repo-switcher.tsx`
+**Source**: UX R1 Opportunity #11, Business R1
+
+Register a global keyboard listener for `Cmd+Shift+R` (Mac) / `Ctrl+Shift+R` (Windows) that opens the popover. Power users who switch frequently will appreciate the shortcut.
+
+```tsx
+useEffect(() => {
+  const handler = (e: KeyboardEvent) => {
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === 'r') {
+      e.preventDefault();
+      setOpen(true);
+    }
+  };
+  document.addEventListener('keydown', handler);
+  return () => document.removeEventListener('keydown', handler);
+}, []);
+```
+
+#### 6. "Repo Pulse" transition on switch completion
+**File**: `apps/web/src/components/pr-health/repo-switcher.tsx`
+**Source**: UX R1 "Unique Touch"
+
+When a switch completes, morph the health dot from its current color to a brief neutral gray pulse, then transition to the new score's color as fresh data loads. This creates a visceral "recalibrating" moment that:
+- Provides feedback that something changed
+- Bridges the gap while new data loads
+- Draws the eye back to the trigger, reinforcing the repo context
+
+```tsx
+// After switch completes, before closing popover:
+setHealthDotState('transitioning'); // gray pulse
+await new Promise(r => setTimeout(r, 400));
+onSwitchComplete(); // triggers data refetch
+// In trigger: healthDotState === 'transitioning' && "bg-content-tertiary animate-pulse"
+```
+
+#### 7. Smooth popover height transition between picker and confirmation
+**File**: `apps/web/src/components/pr-health/repo-switcher.tsx`
+**Source**: UX R1 Opportunity #12
+
+The picker view (tall, with scrollable list) and the confirmation view (short, ~120px) have different heights. The current `AnimatePresence mode="wait"` creates a jarring height snap. Add a `layout` prop to the popover container for smooth height animation:
+
+```tsx
+<motion.div layout transition={{ duration: 0.2 }}>
+```
+
+#### 8. "Switch back" shortcut for recent switches
+**File**: `apps/web/src/components/pr-health/repo-switcher.tsx`
+**Source**: UX R1 Opportunity #13, Consumer R2
+
+When a user opens the picker after a recent switch, show a "Recently monitored: owner/repo (switch back)" item pinned at the top of the list. Reduces a wrong-repo switch recovery from the full 3-step flow to 2 clicks. Can use the `recentRepos` localStorage data from `useGitHubRepos`.
+
+#### 9. Success confirmation after switch
+**File**: `apps/web/src/app/(dashboard)/dashboard/pr-health/page.tsx`
+**Source**: Consumer R1, Consumer R2 Finding #1
+
+After the popover closes, show a brief inline success banner at the top of the dashboard for 4-5 seconds: "Now monitoring owner/new-repo" with a checkmark icon. Auto-dismisses. Follows the existing inline feedback pattern (no toast library needed).
+
+```tsx
+{switchedRepo && (
+  <motion.div
+    initial={{ opacity: 0, y: -8 }}
+    animate={{ opacity: 1, y: 0 }}
+    exit={{ opacity: 0 }}
+    className="flex items-center gap-2 rounded-lg bg-success/10 border border-success/20 px-4 py-2 mb-4"
+  >
+    <Check className="h-4 w-4 text-success" />
+    <span className="text-sm text-content-secondary">
+      Now monitoring {switchedRepo}
+    </span>
+  </motion.div>
+)}
+```
+
+#### 10. Repo health preview on hover (Phase 2 prep)
+**Source**: UX R1 Opportunity #14
+
+In multi-repo mode (Phase 2), hovering a repo in the dropdown shows a mini health score badge. Lets users see at a glance which repos need attention without switching to each one. Defer until Phase 2 when multiple repos have active scores.
+
+### 5C. Error & Edge Case Polish
+
+#### 11. Contextual cooldown message
+**File**: `apps/api/src/modules/pr-health/pr-health.service.ts`
+**Source**: Consumer R2 Finding #2
+
+The current 429 message is: "Please wait X seconds before switching repos again." Users don't understand WHY. Change to: "You recently switched repos. To prevent GitHub rate limits, please wait X seconds before switching again."
+
+Also add a subtle note in the confirmation dialog: "You can switch repos once every 5 minutes."
+
+#### 12. Cooldown undo exemption
+**File**: `apps/api/src/modules/pr-health/pr-health.service.ts`
+**Source**: Consumer R2 Finding #3
+
+Allow switching back to the immediately-previous repo within 30 seconds without triggering the cooldown. Track `previousRepo` and `switchedAt` in the cooldown map:
+
+```typescript
+private switchCooldowns = new Map<string, { at: number; previousRepo: string }>();
+
+private enforceSwitchCooldown(orgId: string, targetRepo: string): void {
+  const last = this.switchCooldowns.get(orgId);
+  if (!last) return;
+  const elapsed = Date.now() - last.at;
+  // Allow undo (switch back to previous repo) within 30 seconds
+  if (targetRepo === last.previousRepo && elapsed < 30_000) return;
+  if (elapsed < this.SWITCH_COOLDOWN_MS) {
+    const remaining = Math.ceil((this.SWITCH_COOLDOWN_MS - elapsed) / 1000);
+    throw new HttpException(
+      `You recently switched repos. To prevent GitHub rate limits, please wait ${remaining} seconds before switching again.`,
+      429,
+    );
+  }
+}
+```
+
+#### 13. Neutral health dot during score loading
+**File**: `apps/web/src/app/(dashboard)/dashboard/pr-health/page.tsx`
+**Source**: Consumer R2 Finding #7
+
+Pass a `loading` prop or `null` score to `RepoSwitcher` so the health dot shows a neutral gray during the brief window after switching when the new score hasn't loaded yet. Prevents a flash of red (score=0 fallback).
+
+```tsx
+<RepoSwitcher
+  currentRepo={packStatus.repo}
+  healthScore={score?.score ?? null}
+  onSwitchComplete={handleSwitchComplete}
+/>
+```
+
+In the component, when `healthScore === null`:
+```tsx
+healthScore === null ? "bg-content-tertiary" : healthScore >= 80 ? "bg-success" : ...
+```
+
+#### 14. Guard localStorage writes against QuotaExceededError
+**File**: `apps/web/src/components/pr-health/repo-switcher.tsx`
+**Source**: Senior R2 Nit #3
+
+The localStorage analytics tracking can throw `QuotaExceededError` in private browsing mode on some browsers. Wrap in try/catch:
+
+```typescript
+try {
+  localStorage.setItem('tinyops:last-repo-switch', new Date().toISOString());
+  const switchCount = parseInt(localStorage.getItem('tinyops:repo-switch-count') || '0', 10);
+  localStorage.setItem('tinyops:repo-switch-count', String(switchCount + 1));
+} catch {
+  // localStorage unavailable (private browsing, quota exceeded)
+}
+```
+
+### 5D. Visual & Interaction Polish
+
+#### 15. Popover vertical overflow detection
+**File**: `apps/web/src/components/pr-health/repo-switcher.tsx`
+**Source**: UX R2 Finding #4
+
+The popover opens below the trigger with no vertical bounds check. On short viewports (mobile landscape, low dashboard position), the repo list clips below screen. Add a simple collision check:
+
+```tsx
+useEffect(() => {
+  if (!open || !containerRef.current) return;
+  const rect = containerRef.current.getBoundingClientRect();
+  const popover = containerRef.current.querySelector<HTMLElement>('[role="dialog"]');
+  if (popover && rect.bottom + popover.offsetHeight > window.innerHeight) {
+    popover.style.bottom = '100%';
+    popover.style.top = 'auto';
+    popover.style.marginBottom = '0.5rem';
+    popover.style.marginTop = '0';
+  }
+}, [open]);
+```
+
+Or adopt `@floating-ui/react-dom` (~3.5kB) for robust collision-aware positioning.
+
+#### 16. Disable trigger during switching
+**File**: `apps/web/src/components/pr-health/repo-switcher.tsx`
+**Source**: UX R2 Finding #8
+
+When `isSwitching` is true, the trigger button behind the popover remains fully interactive. Add `aria-disabled="true"` and visual dimming:
+
+```tsx
+<button
+  ref={triggerRef}
+  onClick={() => !isSwitching && setOpen(!open)}
+  aria-expanded={open}
+  aria-haspopup="dialog"
+  aria-disabled={isSwitching}
+  className={cn(
+    // ...existing classes...
+    isSwitching && "opacity-50 pointer-events-none"
+  )}
+>
+```
+
+#### 17. Reduce celebration delay under `prefers-reduced-motion`
+**File**: `apps/web/src/components/pr-health/repo-switch-confirm.tsx`
+**Source**: UX R2 Finding #9
+
+The 600ms pause after all steps complete lets users see the checkmarks. Under `prefers-reduced-motion`, the decorative pause is unnecessary — reduce to 100ms or remove:
+
+```tsx
+await new Promise((r) => setTimeout(r, prefersReducedMotion ? 100 : 600));
+```
+
+#### 18. Body scroll lock on mobile when popover is open
+**File**: `apps/web/src/components/pr-health/repo-switcher.tsx`
+**Source**: Consumer R2 Finding #9
+
+On mobile, scrolling through the repo picker can inadvertently scroll the page behind the popover. Add `overflow: hidden` to body when open on mobile:
+
+```tsx
+useEffect(() => {
+  if (!open) return;
+  const isMobile = window.innerWidth < 640;
+  if (!isMobile) return;
+  document.body.style.overflow = 'hidden';
+  return () => { document.body.style.overflow = ''; };
+}, [open]);
+```
+
+#### 19. Match `useCallback` style to existing page conventions
+**File**: `apps/web/src/app/(dashboard)/dashboard/pr-health/page.tsx`
+**Source**: Senior R2 Nit #2
+
+The existing dashboard page uses plain function declarations for handlers (`loadData`, `handleRefresh`, `handleSnooze`), not `useCallback`. For consistency, use the same pattern for `handleSwitchComplete`:
+
+```tsx
+async function handleSwitchComplete() {
+  const newStatus = await apiClient.getPrHealthStatus();
+  setPackStatus(newStatus);
+  if (newStatus.activated && newStatus.repo) {
+    const [newScore, newFindings] = await Promise.all([
+      apiClient.getPrHealthScore(newStatus.repo),
+      apiClient.getPrHealthFindings(newStatus.repo),
+    ]);
+    setScore(newScore);
+    setFindings(newFindings);
+  }
+}
+```
+
+#### 20. PLG upsell link in popover footer
+**File**: `apps/web/src/components/pr-health/repo-switcher.tsx`
+**Source**: Consumer R2 Finding #1 (friction)
+
+The popover footer says "Free plan: 1 repo at a time" but has no action path. Add an "Upgrade" link:
+
+```tsx
+<div className="border-t border-edge mt-3 pt-3 flex items-center gap-2 px-1">
+  <span className="text-2xs text-content-tertiary">
+    Free plan: 1 repo at a time
+  </span>
+  <button
+    onClick={() => { setOpen(false); onUpgradeClick?.(); }}
+    className="text-2xs text-accent hover:text-accent-muted ml-auto transition-colors"
+  >
+    Upgrade
+  </button>
+</div>
+```
+
+Requires adding `onUpgradeClick?: () => void` to `RepoSwitcherProps` and wiring it to `setShowUpgradeModal(true)` in the dashboard page.
+
+### 5E. Future Enhancements (Not Phase 1)
+
+These emerged from the reviews but are explicitly Phase 2+ scope:
+
+- **Threshold preference preservation**: store per-repo threshold presets separately from rule instances so switching back restores customizations
+- **Historical findings indicator**: show a clock icon or "Has history" badge next to repos the user has previously monitored
+- **Concurrent switch detection**: real-time notification when another team member switches the org's monitored repo
+- **Backend analytics**: track switch events server-side (increment counter on org record) instead of relying on localStorage
+
+### Success Criteria (Phase 5)
+
+#### Automated Verification
+- [ ] `animate-spin`/`animate-pulse` suppressed under `prefers-reduced-motion` (CSS media query test)
+- [ ] `useId()` generates unique ARIA IDs per instance
+- [ ] localStorage writes wrapped in try/catch (no uncaught exceptions)
+- [ ] TypeScript compiles without errors
+
+#### Manual Verification
+- [ ] Keyboard shortcut `Cmd+Shift+R` opens the switcher
+- [ ] Health dot transitions gray -> new color on switch completion
+- [ ] Popover height animates smoothly between picker and confirmation
+- [ ] "Now monitoring" success banner appears for ~4 seconds after switch
+- [ ] Cooldown allows immediate switch-back within 30 seconds
+- [ ] Cooldown message explains the GitHub rate limit reason
+- [ ] Health dot is neutral gray during score loading (not red)
+- [ ] Popover flips above trigger when near bottom of viewport
+- [ ] Trigger is visually disabled during switching
+- [ ] No body scroll on mobile when popover is open
+- [ ] "Upgrade" link in popover footer opens UpgradeModal
+
+---
+
 ## Performance Considerations
 
 - **Repo picker fetching**: `useGitHubRepos` has 5-min cache + localStorage recents. No additional caching needed for the popover.
