@@ -1,0 +1,66 @@
+import type { ConditionConfig } from './rule';
+
+export type PolicyType = 'pr' | 'deploy' | 'org';
+export type EnforcementLevel = 'advisory' | 'warn' | 'block';
+
+export interface PolicyConditionGroup {
+  logic: 'and' | 'or';
+  conditions: ConditionConfig[];
+}
+
+export interface Policy {
+  id: string;
+  orgId: string;
+  name: string;
+  slug: string;
+  description?: string;
+  type: PolicyType;
+  enforcementLevel: EnforcementLevel;
+  conditions: PolicyConditionGroup;
+  repos: string[];
+  message?: string;
+  templateId?: string;
+  isActive: boolean;
+  advisoryStartedAt?: string;
+  evaluationCount: number;
+  passCount: number;
+  failCount: number;
+  lastEvaluatedAt?: string;
+  circuitBreakerTrippedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PolicyEvaluation {
+  id: string;
+  policyId: string;
+  repo: string;
+  prNumber: number;
+  sha: string;
+  passed: boolean;
+  enforcementLevel: EnforcementLevel;
+  conditionResults: ConditionEvalResult[];
+  statusPosted?: string;
+  violationMessage?: string;
+  overrideBy?: string;
+  overrideReason?: string;
+  durationMs?: number;
+  evaluatedAt: string;
+}
+
+export interface ConditionEvalResult {
+  condition: ConditionConfig;
+  passed: boolean;
+  actualValue: unknown;
+  message: string;
+}
+
+export interface PolicyTemplate {
+  id: string;
+  name: string;
+  description: string;
+  type: PolicyType;
+  conditions: PolicyConditionGroup;
+  message: string;
+  requiredIntegrations: string[];
+}

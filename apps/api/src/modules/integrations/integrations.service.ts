@@ -153,7 +153,7 @@ export class IntegrationsService {
     provider: string,
     method: string,
     params: Record<string, unknown>,
-    context?: { repo?: string },
+    context?: ProviderContext,
   ) {
     const creds = await this.getCredentials(orgId, provider);
     return this.getProvider(provider).executeAction(creds, method, params, context);

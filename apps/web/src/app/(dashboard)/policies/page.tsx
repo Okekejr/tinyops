@@ -1,0 +1,274 @@
+'use client';
+
+import { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Shield, Plus, MoreHorizontal, Trash2, Eye, Pause, Play } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { EnforcementBadge } from '@/components/ui/enforcement-badge';
+import { PageTransition } from '@/components/ui/motion';
+import { Skeleton } from '@/components/ui/skeleton';
+import { apiClient } from '@/lib/api-client';
+import { cn } from '@/lib/utils';
+import type { Policy } from '@tinyops/shared';
+
+type FilterType = 'all' | 'pr' | 'active' | 'advisory';
+
+function ComplianceBar({ pass, total }: { pass: number; total: number }) {
+  if (total === 0) return <span className="text-2xs text-content-tertiary">No data</span>;
+  const pct = Math.round((pass / total) * 100);
+  return (
+    <div className="flex items-center gap-2">
+      <div className="h-1 w-16 rounded-full bg-surface-tertiary overflow-hidden">
+        <div
+          className="h-full rounded-full bg-accent transition-all duration-500"
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      <span className="text-2xs text-content-secondary">{pct}%</span>
+    </div>
+  );
+}
+
+function StatusDot({ policy }: { policy: Policy }) {
+  if (!policy.isActive) return <div className="h-2 w-2 rounded-full bg-content-tertiary" aria-label="Paused" />;
+  const failRate = policy.evaluationCount > 0 ? policy.failCount / policy.evaluationCount : 0;
+  if (policy.enforcementLevel === 'block' && failRate > 0.5)
+    return <div className="h-2 w-2 rounded-full bg-danger" aria-label="Requires action" />;
+  if (failRate > 0.2)
+    return <div className="h-2 w-2 rounded-full bg-warning" aria-label="Warning" />;
+  return <div className="h-2 w-2 rounded-full bg-success" aria-label="Active" />;
+}
+
+export default function PoliciesPage() {
+  const [policies, setPolicies] = useState<Policy[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState<FilterType>('all');
+
+  useEffect(() => {
+    apiClient.getPolicies().then((data) => {
+      setPolicies(data);
+      setLoading(false);
+    }).catch(() => setLoading(false));
+  }, []);
+
+  const filtered = policies.filter((p) => {
+    if (filter === 'pr') return p.type === 'pr';
+    if (filter === 'active') return p.isActive;
+    if (filter === 'advisory') return p.enforcementLevel === 'advisory';
+    return true;
+  });
+
+  const stats = {
+    total: policies.length,
+    active: policies.filter((p) => p.isActive).length,
+    warnings: policies.filter((p) => p.enforcementLevel === 'warn' && p.failCount > 0).length,
+    repos: new Set(policies.flatMap((p) => p.repos.length > 0 ? p.repos : ['all'])).size,
+  };
+
+  const handleDelete = async (id: string) => {
+    await apiClient.deletePolicy(id);
+    setPolicies((prev) => prev.filter((p) => p.id !== id));
+  };
+
+  const handleToggle = async (policy: Policy) => {
+    const updated = policy.isActive
+      ? await apiClient.deactivatePolicy(policy.id)
+      : await apiClient.activatePolicy(policy.id);
+    setPolicies((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+  };
+
+  return (
+    <PageTransition>
+      <div className="max-w-5xl mx-auto">
+        <div className="flex items-center justify-between mb-6">
+          <div>
+            <h1 className="text-lg font-semibold text-content-primary tracking-tight">Policies</h1>
+            <p className="text-xs text-content-tertiary mt-0.5">Protect your repos with merge requirements</p>
+          </div>
+          <Link href="/policies/new">
+            <Button size="sm">
+              <Plus className="h-3.5 w-3.5" />
+              Create Policy
+            </Button>
+          </Link>
+        </div>
+
+        {!loading && policies.length > 0 && (
+          <div className="grid grid-cols-4 gap-3 mb-6">
+            {[
+              { label: 'Total', value: stats.total },
+              { label: 'Active', value: stats.active },
+              { label: 'Warnings', value: stats.warnings },
+              { label: 'Repos', value: stats.repos },
+            ].map((s) => (
+              <div key={s.label} className="rounded-xl border border-edge bg-surface-secondary/30 p-4">
+                <p className="text-2xs text-content-tertiary uppercase tracking-wide">{s.label}</p>
+                <p className="text-xl font-semibold text-content-primary mt-1">{s.value}</p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {!loading && policies.length > 0 && (
+          <div className="flex gap-1.5 mb-4" role="radiogroup" aria-label="Filter policies">
+            {([
+              { key: 'all', label: 'All' },
+              { key: 'pr', label: 'PR Policies' },
+              { key: 'active', label: 'Active' },
+              { key: 'advisory', label: 'Observing' },
+            ] as const).map((f) => (
+              <button
+                key={f.key}
+                role="radio"
+                aria-checked={filter === f.key}
+                onClick={() => setFilter(f.key)}
+                className={cn(
+                  'rounded-lg px-3 py-1.5 text-xs transition-colors',
+                  filter === f.key
+                    ? 'bg-accent/10 text-accent font-medium'
+                    : 'text-content-tertiary hover:text-content-secondary hover:bg-surface-secondary',
+                )}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {loading && (
+          <div className="space-y-2">
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-16 rounded-xl" />
+            ))}
+          </div>
+        )}
+
+        {!loading && policies.length === 0 && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="flex flex-col items-center justify-center py-20 text-center"
+          >
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-accent/10 mb-4">
+              <Shield className="h-7 w-7 text-accent" />
+            </div>
+            <h2 className="text-base font-semibold text-content-primary mb-1">No policies yet</h2>
+            <p className="text-sm text-content-tertiary mb-6 max-w-md">
+              Policies protect your repos by requiring conditions to pass before PRs can merge.
+              Start with a template or create a custom policy.
+            </p>
+            <div className="flex gap-3">
+              <Link href="/policies/new">
+                <Button size="md">Create your first policy</Button>
+              </Link>
+              <Link href="/policies/new?tab=templates">
+                <Button variant="secondary" size="md">Browse templates</Button>
+              </Link>
+            </div>
+          </motion.div>
+        )}
+
+        {!loading && filtered.length > 0 && (
+          <div role="list" className="space-y-1">
+            <AnimatePresence mode="popLayout">
+              {filtered.map((policy, index) => (
+                <motion.div
+                  key={policy.id}
+                  role="listitem"
+                  layout
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0, transition: { delay: index * 0.03, duration: 0.2 } }}
+                  exit={{ opacity: 0, scale: 0.98 }}
+                  className="group grid grid-cols-[1fr_80px_80px_100px_40px] items-center gap-3 rounded-xl border border-edge px-4 py-3 hover:bg-surface-secondary/50 transition-colors"
+                >
+                  <Link href={`/policies/${policy.id}`} className="flex items-center gap-3 min-w-0">
+                    <StatusDot policy={policy} />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-content-primary truncate">{policy.name}</p>
+                      {policy.description && (
+                        <p className="text-2xs text-content-tertiary truncate">{policy.description}</p>
+                      )}
+                      <div className="flex items-center gap-2 mt-0.5 md:hidden">
+                        <Badge variant="default">{policy.type}</Badge>
+                        <EnforcementBadge level={policy.enforcementLevel} />
+                      </div>
+                    </div>
+                  </Link>
+                  <div className="hidden md:block">
+                    <Badge variant="default">{policy.type}</Badge>
+                  </div>
+                  <div className="hidden md:block">
+                    <EnforcementBadge level={policy.enforcementLevel} />
+                  </div>
+                  <div className="hidden md:block">
+                    <ComplianceBar pass={policy.passCount} total={policy.evaluationCount} />
+                  </div>
+                  <div className="relative">
+                    <PolicyActions
+                      policy={policy}
+                      onDelete={() => handleDelete(policy.id)}
+                      onToggle={() => handleToggle(policy)}
+                    />
+                  </div>
+                </motion.div>
+              ))}
+            </AnimatePresence>
+          </div>
+        )}
+      </div>
+    </PageTransition>
+  );
+}
+
+function PolicyActions({
+  policy,
+  onDelete,
+  onToggle,
+}: {
+  policy: Policy;
+  onDelete: () => void;
+  onToggle: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className="relative">
+      <button
+        onClick={() => setOpen(!open)}
+        className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-surface-tertiary transition-colors"
+        aria-label="Policy actions"
+      >
+        <MoreHorizontal className="h-4 w-4 text-content-tertiary" />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div className="absolute right-0 top-full z-50 mt-1 w-40 rounded-lg border border-edge bg-surface-primary py-1 shadow-lg">
+            <Link
+              href={`/policies/${policy.id}`}
+              className="flex items-center gap-2 px-3 py-2 text-xs text-content-secondary hover:bg-surface-secondary"
+              onClick={() => setOpen(false)}
+            >
+              <Eye className="h-3.5 w-3.5" /> View details
+            </Link>
+            <button
+              onClick={() => { onToggle(); setOpen(false); }}
+              className="flex w-full items-center gap-2 px-3 py-2 text-xs text-content-secondary hover:bg-surface-secondary"
+            >
+              {policy.isActive ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+              {policy.isActive ? 'Pause' : 'Activate'}
+            </button>
+            <button
+              onClick={() => { onDelete(); setOpen(false); }}
+              className="flex w-full items-center gap-2 px-3 py-2 text-xs text-danger hover:bg-danger/5"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Delete
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

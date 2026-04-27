@@ -1,5 +1,5 @@
 import { getSession } from 'next-auth/react';
-import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule } from '@tinyops/shared';
+import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate } from '@tinyops/shared';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -174,4 +174,49 @@ export const apiClient = {
     request<FreezeWindow>('/api/schedules/freeze-windows/quick', { method: 'POST', body: JSON.stringify({ durationMinutes, reason }) }),
   getFreezeStatus: () =>
     request<{ frozen: boolean; activeWindow: { id: string; name: string; endsAt: string } | null }>('/api/schedules/freeze-windows/status'),
+
+  // Policies
+  getPolicies: () => request<Policy[]>('/api/policies'),
+  getPolicy: (id: string) => request<Policy & { readyToPromote: boolean }>(`/api/policies/${id}`),
+  createPolicy: (input: Record<string, unknown>) =>
+    request<Policy>('/api/policies', { method: 'POST', body: JSON.stringify(input) }),
+  updatePolicy: (id: string, input: Record<string, unknown>) =>
+    request<Policy>(`/api/policies/${id}`, { method: 'PUT', body: JSON.stringify(input) }),
+  deletePolicy: (id: string) => request<void>(`/api/policies/${id}`, { method: 'DELETE' }),
+  activatePolicy: (id: string) => request<Policy>(`/api/policies/${id}/activate`, { method: 'POST' }),
+  deactivatePolicy: (id: string) => request<Policy>(`/api/policies/${id}/deactivate`, { method: 'POST' }),
+  promotePolicy: (id: string) => request<Policy>(`/api/policies/${id}/promote`, { method: 'POST' }),
+  getPolicyEvaluations: (id: string, page = 1, pageSize = 20) =>
+    request<PolicyEvaluation[]>(`/api/policies/${id}/evaluations?page=${page}&pageSize=${pageSize}`),
+  getPolicyTemplates: () => request<PolicyTemplate[]>('/api/policies/templates'),
+  pauseAllPolicies: () => request<{ paused: boolean }>('/api/policies/pause-all', { method: 'POST' }),
+  resumeAllPolicies: () => request<{ resumed: boolean }>('/api/policies/resume-all', { method: 'POST' }),
+
+  // Violations (public)
+  getViolation: (evaluationId: string) =>
+    request<{
+      evaluation: {
+        id: string;
+        repo: string;
+        prNumber: number;
+        sha: string;
+        passed: boolean;
+        enforcementLevel: string;
+        conditionResults: Array<{ condition: Record<string, unknown>; passed: boolean; actualValue: unknown; message: string }>;
+        statusPosted: string;
+        violationMessage: string | null;
+        durationMs: number | null;
+        evaluatedAt: string;
+      };
+      policy: {
+        id: string;
+        name: string;
+        slug: string;
+        description: string | null;
+        type: string;
+        enforcementLevel: string;
+        enforcementLabel: string;
+        message: string | null;
+      } | null;
+    }>(`/api/violations/${evaluationId}`),
 };

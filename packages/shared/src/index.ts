@@ -12,4 +12,6 @@ export * from './constants/cost-guard-pack';
 export * from './constants/deploy-safety-pack';
 export * from './constants/packs';
 export * from './types/freeze-window';
+export * from './types/policy';
 export * from './utils/schedule-guard';
+export * from './constants/policy-templates';

@@ -1,6 +1,8 @@
 import { BaseProvider, type ProviderContext } from '../base.provider';
 import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult, ValidateCredentialsResult, GitHubRepo } from '@tinyops/shared';
 
+type GitHubContext = ProviderContext;
+
 export class GitHubProvider extends BaseProvider {
   readonly name = 'github';
 
@@ -24,6 +26,13 @@ export class GitHubProvider extends BaseProvider {
       { name: 'labels', description: 'Comma-separated labels', type: 'string', required: false },
     ]},
     { name: 'add_label', description: 'Add label to issue/PR', params: [{ name: 'label', description: 'Label name', type: 'string', required: true }] },
+    { name: 'set_commit_status', description: 'Set commit status check on a PR', params: [
+      { name: 'sha', description: 'Commit SHA to set status on', type: 'string', required: true },
+      { name: 'state', description: 'pending | success | failure | error', type: 'string', required: true },
+      { name: 'context', description: 'Status check name (e.g. TinyOps/require-tests)', type: 'string', required: true },
+      { name: 'description', description: 'Short description shown in GitHub', type: 'string', required: true },
+      { name: 'target_url', description: 'URL for "Details" link', type: 'string', required: false },
+    ]},
   ];
 
   private headers(creds: IntegrationCredentials): Record<string, string> {
@@ -219,7 +228,7 @@ export class GitHubProvider extends BaseProvider {
     return prs.length > 0 ? prs[0].number : null;
   }
 
-  async executeAction(creds: IntegrationCredentials, method: string, params: Record<string, unknown>, context?: { repo?: string }): Promise<ActionResult> {
+  async executeAction(creds: IntegrationCredentials, method: string, params: Record<string, unknown>, context?: GitHubContext): Promise<ActionResult> {
     const repo = this.resolveRepo(creds, context);
     const h = this.headers(creds);
 
@@ -253,6 +262,25 @@ export class GitHubProvider extends BaseProvider {
           }
           await this.httpPost(`https://api.github.com/repos/${repo}/issues/${issueNumber}/labels`, { labels: [params.label] }, h);
           return { success: true, data: { labeled: true, issue: issueNumber } };
+        }
+        case 'set_commit_status': {
+          const sha = (params.sha as string) ?? context?.sha;
+          if (!sha) return { success: false, error: 'No commit SHA provided' };
+          const validStates = ['pending', 'success', 'failure', 'error'];
+          const state = params.state as string;
+          if (!validStates.includes(state)) return { success: false, error: `Invalid state: ${state}` };
+          const desc = String(params.description ?? '');
+          await this.httpPost(
+            `https://api.github.com/repos/${repo}/statuses/${sha}`,
+            {
+              state,
+              context: params.context ?? 'TinyOps',
+              description: desc.length > 140 ? desc.slice(0, 137) + '...' : desc,
+              target_url: params.target_url ?? undefined,
+            },
+            h,
+          );
+          return { success: true, data: { statusSet: true, sha, state } };
         }
         default:
           return { success: false, error: `Unknown action: ${method}` };
