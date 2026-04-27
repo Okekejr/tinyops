@@ -1,0 +1,130 @@
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Delete,
+  Param,
+  Body,
+  UseGuards,
+  Req,
+  BadRequestException,
+} from '@nestjs/common';
+import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
+import { OrgGuard } from '../auth/guards/org.guard';
+import { BusinessHoursService } from './business-hours.service';
+import { FreezeWindowService } from './freeze-window.service';
+import type { BusinessHoursSchedule } from '@tinyops/shared';
+
+@Controller('api/schedules')
+@UseGuards(JwtGuard, OrgGuard)
+export class SchedulesController {
+  constructor(
+    private readonly businessHoursService: BusinessHoursService,
+    private readonly freezeWindowService: FreezeWindowService,
+  ) {}
+
+  @Get('business-hours')
+  async getBusinessHours(@Req() req: AuthenticatedRequest) {
+    const bh = await this.businessHoursService.getByOrgId(req.user.orgId);
+    return bh ?? { schedule: null, isEnabled: false };
+  }
+
+  @Put('business-hours')
+  async upsertBusinessHours(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { schedule: BusinessHoursSchedule },
+  ) {
+    if (!body.schedule) throw new BadRequestException('schedule is required');
+    return this.businessHoursService.upsert(req.user.orgId, body.schedule);
+  }
+
+  @Get('business-hours/status')
+  async getBusinessHoursStatus(@Req() req: AuthenticatedRequest) {
+    const isBusinessHours = await this.businessHoursService.isCurrentlyBusinessHours(req.user.orgId);
+    return { isBusinessHours };
+  }
+
+  @Get('timezone')
+  async getTimezone(@Req() req: AuthenticatedRequest) {
+    const timezone = await this.businessHoursService.getOrgTimezone(req.user.orgId);
+    return { timezone };
+  }
+
+  @Put('timezone')
+  async setTimezone(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { timezone: string },
+  ) {
+    if (!body.timezone) throw new BadRequestException('timezone is required');
+    try {
+      Intl.DateTimeFormat(undefined, { timeZone: body.timezone });
+    } catch {
+      throw new BadRequestException(`Invalid timezone: ${body.timezone}`);
+    }
+    return this.businessHoursService.setOrgTimezone(req.user.orgId, body.timezone);
+  }
+
+  @Get('freeze-windows')
+  async listFreezeWindows(@Req() req: AuthenticatedRequest) {
+    return this.freezeWindowService.findByOrg(req.user.orgId);
+  }
+
+  @Post('freeze-windows')
+  async createFreezeWindow(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { name: string; description?: string; startsAt: string; endsAt: string; isRecurring?: boolean; recurrenceRule?: unknown },
+  ) {
+    if (!body.name) throw new BadRequestException('name is required');
+    if (!body.startsAt || !body.endsAt) throw new BadRequestException('startsAt and endsAt are required');
+    return this.freezeWindowService.create(req.user.orgId, body as Parameters<FreezeWindowService['create']>[1], req.user.userId);
+  }
+
+  @Get('freeze-windows/status')
+  async getFreezeStatus(@Req() req: AuthenticatedRequest) {
+    return this.freezeWindowService.getFreezeStatus(req.user.orgId);
+  }
+
+  @Get('freeze-windows/:id')
+  async getFreezeWindow(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    const window = await this.freezeWindowService.findById(id);
+    if (!window || window.orgId !== req.user.orgId) throw new BadRequestException('Freeze window not found');
+    return window;
+  }
+
+  @Put('freeze-windows/:id')
+  async updateFreezeWindow(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.freezeWindowService.update(id, req.user.orgId, body as Parameters<FreezeWindowService['update']>[2]);
+  }
+
+  @Delete('freeze-windows/:id')
+  async deleteFreezeWindow(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    await this.freezeWindowService.delete(id, req.user.orgId);
+    return { success: true };
+  }
+
+  @Post('freeze-windows/:id/end')
+  async endFreezeWindowEarly(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    return this.freezeWindowService.endEarly(id, req.user.orgId);
+  }
+
+  @Post('freeze-windows/quick')
+  async quickFreeze(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { durationMinutes: number; reason?: string },
+  ) {
+    if (!body.durationMinutes || body.durationMinutes <= 0) {
+      throw new BadRequestException('durationMinutes must be a positive number');
+    }
+    return this.freezeWindowService.quickFreeze(
+      req.user.orgId,
+      body.durationMinutes,
+      body.reason,
+      req.user.userId,
+    );
+  }
+}

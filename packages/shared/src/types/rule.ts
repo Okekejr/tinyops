@@ -9,6 +9,7 @@ export interface Rule {
   trigger: TriggerConfig;
   condition?: ConditionConfig;
   action: ActionConfig;
+  scheduleGuard?: ScheduleGuard;
   mode: RuleMode;
 }
 
@@ -48,4 +49,23 @@ export interface ActionConfig {
   method: string;
   params: Record<string, unknown>;
   repo?: string;
+}
+
+export interface ScheduleGuard {
+  duringBusinessHours?: boolean;
+  excludeFreezeWindows?: boolean;
+  daysOfWeek?: number[];
+}
+
+export interface ScheduleGuardResult {
+  allowed: boolean;
+  reason?: string;
+}
+
+export interface BusinessHoursSchedule {
+  [day: string]: {
+    enabled: boolean;
+    start: string;
+    end: string;
+  };
 }

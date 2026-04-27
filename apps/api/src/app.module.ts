@@ -11,6 +11,7 @@ import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { PrHealthModule } from './modules/pr-health/pr-health.module';
 import { PacksModule } from './modules/packs/packs.module';
 import { WebhookModule } from './modules/webhooks/webhook.module';
+import { SchedulesModule } from './modules/schedules/schedules.module';
 import { RedisModule } from './redis.module';
 import { HealthController } from './health.controller';
 
@@ -29,6 +30,7 @@ import { HealthController } from './health.controller';
     PrHealthModule,
     PacksModule,
     WebhookModule,
+    SchedulesModule,
   ],
   controllers: [HealthController],
 })

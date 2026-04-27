@@ -1,0 +1,211 @@
+'use client';
+
+import { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { CalendarOff, Plus, Zap, MoreVertical, Clock } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { apiClient } from '@/lib/api-client';
+import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
+import type { FreezeWindow, FreezeWindowStatus } from '@tinyops/shared';
+import { FreezeWindowForm } from './freeze-window-form';
+import { QuickFreezePopover } from './quick-freeze-popover';
+
+const statusBadge: Record<FreezeWindowStatus, { variant: 'warning' | 'accent' | 'default'; label: string }> = {
+  active: { variant: 'warning', label: 'Active' },
+  scheduled: { variant: 'accent', label: 'Scheduled' },
+  expired: { variant: 'default', label: 'Expired' },
+  ended_early: { variant: 'default', label: 'Ended Early' },
+};
+
+function formatTimeRange(w: FreezeWindow, timezone: string): string {
+  const opts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: timezone };
+  const start = new Date(w.startsAt).toLocaleString('en-US', opts);
+  const end = new Date(w.endsAt).toLocaleString('en-US', opts);
+  return `${start} — ${end}`;
+}
+
+function timeUntil(date: Date): string {
+  const ms = new Date(date).getTime() - Date.now();
+  if (ms <= 0) return 'now';
+  const hours = Math.floor(ms / 3_600_000);
+  const mins = Math.floor((ms % 3_600_000) / 60_000);
+  if (hours > 24) return `${Math.floor(hours / 24)}d ${hours % 24}h`;
+  if (hours > 0) return `${hours}h ${mins}m`;
+  return `${mins}m`;
+}
+
+export function FreezeWindowList() {
+  const [windows, setWindows] = useState<FreezeWindow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [showForm, setShowForm] = useState(false);
+  const [showQuickFreeze, setShowQuickFreeze] = useState(false);
+  const [menuOpen, setMenuOpen] = useState<string | null>(null);
+  const [orgTimezone, setOrgTimezone] = useState('UTC');
+  const [affectedRuleCount, setAffectedRuleCount] = useState(0);
+
+  const refresh = async () => {
+    try {
+      const [data, tz, rulesRes] = await Promise.all([
+        apiClient.getFreezeWindows(),
+        apiClient.getTimezone(),
+        apiClient.getRules(),
+      ]);
+      setWindows(data);
+      setOrgTimezone(tz.timezone);
+      const count = (rulesRes.data ?? []).filter((r) => {
+        const guard = (r as unknown as { scheduleGuard: Record<string, unknown> | null }).scheduleGuard;
+        return guard?.excludeFreezeWindows;
+      }).length;
+      setAffectedRuleCount(count);
+    } catch { /* ignore */ } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { refresh(); }, []);
+
+  const handleEndEarly = async (id: string) => {
+    try {
+      await apiClient.endFreezeWindowEarly(id);
+      toast.success('Freeze window ended.');
+      refresh();
+    } catch (e) {
+      toast.error(`Failed: ${(e as Error).message}`);
+    }
+    setMenuOpen(null);
+  };
+
+  const handleDelete = async (id: string) => {
+    try {
+      await apiClient.deleteFreezeWindow(id);
+      toast.success('Freeze window deleted.');
+      refresh();
+    } catch (e) {
+      toast.error(`Failed: ${(e as Error).message}`);
+    }
+    setMenuOpen(null);
+  };
+
+  if (loading) {
+    return (
+      <div className="space-y-3">
+        {[1, 2].map((i) => (
+          <div key={i} className="h-24 rounded-xl bg-surface-secondary animate-pulse" />
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-2">
+        <Button size="sm" onClick={() => setShowForm(true)}>
+          <Plus className="h-3.5 w-3.5" /> New Freeze Window
+        </Button>
+        <div className="relative">
+          <Button size="sm" variant="secondary" onClick={() => setShowQuickFreeze(!showQuickFreeze)}>
+            <Zap className="h-3.5 w-3.5" /> Quick Freeze
+          </Button>
+          {showQuickFreeze && (
+            <QuickFreezePopover
+              onClose={() => setShowQuickFreeze(false)}
+              onCreated={() => { setShowQuickFreeze(false); refresh(); }}
+            />
+          )}
+        </div>
+      </div>
+
+      {windows.length === 0 ? (
+        <div className="flex flex-col items-center justify-center py-16 text-center">
+          <CalendarOff className="h-10 w-10 text-content-tertiary mb-3" />
+          <p className="text-sm text-content-secondary mb-1">No freeze windows yet</p>
+          <p className="text-xs text-content-tertiary">Create one to pause rules during sensitive times.</p>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <AnimatePresence>
+            {windows.map((w) => {
+              const status = w.computedStatus ?? 'scheduled';
+              const badge = statusBadge[status];
+              return (
+                <motion.div
+                  key={w.id}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  className={cn(
+                    'rounded-xl border border-edge p-4 transition-all',
+                    status === 'active' && 'border-warning/30 bg-warning/5',
+                  )}
+                >
+                  <div className="flex items-start justify-between">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-medium text-content-primary">{w.name}</span>
+                        <Badge variant={badge.variant}>
+                          {status === 'active' && <span className="mr-1 h-1.5 w-1.5 rounded-full bg-warning animate-pulse inline-block" />}
+                          {badge.label}
+                        </Badge>
+                        {w.isRecurring && <Badge variant="accent">Recurring</Badge>}
+                      </div>
+                      <p className="text-xs text-content-tertiary">{formatTimeRange(w, orgTimezone)}</p>
+                      {status === 'scheduled' && (
+                        <p className="text-2xs text-accent flex items-center gap-1">
+                          <Clock className="h-3 w-3" /> Starts in {timeUntil(w.startsAt)}
+                        </p>
+                      )}
+                      {status === 'active' && affectedRuleCount > 0 && (
+                        <p className="text-2xs text-warning/80">Affects {affectedRuleCount} rule{affectedRuleCount !== 1 ? 's' : ''}</p>
+                      )}
+                      {w.description && (
+                        <p className="text-xs text-content-tertiary mt-1">{w.description}</p>
+                      )}
+                      {w.createdBy && (
+                        <p className="text-2xs text-content-tertiary">Created by {w.createdBy}</p>
+                      )}
+                    </div>
+                    <div className="relative">
+                      <button
+                        onClick={() => setMenuOpen(menuOpen === w.id ? null : w.id)}
+                        className="p-1 rounded hover:bg-surface-tertiary text-content-tertiary"
+                      >
+                        <MoreVertical className="h-4 w-4" />
+                      </button>
+                      {menuOpen === w.id && (
+                        <div className="absolute right-0 top-8 z-10 w-36 rounded-lg border border-edge bg-surface-secondary py-1 shadow-lg">
+                          {status === 'active' && (
+                            <button
+                              onClick={() => handleEndEarly(w.id)}
+                              className="w-full px-3 py-1.5 text-left text-xs text-warning hover:bg-surface-tertiary"
+                            >
+                              End Early
+                            </button>
+                          )}
+                          <button
+                            onClick={() => handleDelete(w.id)}
+                            className="w-full px-3 py-1.5 text-left text-xs text-danger hover:bg-surface-tertiary"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </motion.div>
+              );
+            })}
+          </AnimatePresence>
+        </div>
+      )}
+
+      {showForm && (
+        <FreezeWindowForm
+          onClose={() => setShowForm(false)}
+          onCreated={() => { setShowForm(false); refresh(); }}
+        />
+      )}
+    </div>
+  );
+}

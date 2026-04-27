@@ -39,6 +39,7 @@ export const rules = pgTable(
     lastRunAt: timestamp('last_run_at', { withTimezone: true }),
     lastStatus: varchar('last_status', { length: 20 }),
     runCount: integer('run_count').default(0),
+    scheduleGuard: jsonb('schedule_guard'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
   },

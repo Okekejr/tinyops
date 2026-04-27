@@ -1,5 +1,5 @@
 import { getSession } from 'next-auth/react';
-import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, GitHubRepo, WebhookDelivery } from '@tinyops/shared';
+import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule } from '@tinyops/shared';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -144,4 +144,34 @@ export const apiClient = {
   deactivatePack: (packId: string) =>
     request<{ deleted: number }>(`/api/packs/${packId}/deactivate`, { method: 'POST' }),
   getDashboardSummary: () => request<unknown>('/api/analytics/dashboard-summary'),
+
+  // Schedules
+  getBusinessHours: () =>
+    request<{ schedule: BusinessHoursSchedule | null; isEnabled: boolean }>('/api/schedules/business-hours'),
+  upsertBusinessHours: (schedule: BusinessHoursSchedule) =>
+    request<unknown>('/api/schedules/business-hours', { method: 'PUT', body: JSON.stringify({ schedule }) }),
+  getBusinessHoursStatus: () =>
+    request<{ isBusinessHours: boolean }>('/api/schedules/business-hours/status'),
+  getTimezone: () =>
+    request<{ timezone: string }>('/api/schedules/timezone'),
+  setTimezone: (timezone: string) =>
+    request<unknown>('/api/schedules/timezone', { method: 'PUT', body: JSON.stringify({ timezone }) }),
+
+  // Freeze Windows
+  getFreezeWindows: () =>
+    request<FreezeWindow[]>('/api/schedules/freeze-windows'),
+  createFreezeWindow: (data: { name: string; description?: string; startsAt: string; endsAt: string; isRecurring?: boolean; recurrenceRule?: unknown }) =>
+    request<FreezeWindow>('/api/schedules/freeze-windows', { method: 'POST', body: JSON.stringify(data) }),
+  getFreezeWindow: (id: string) =>
+    request<FreezeWindow>(`/api/schedules/freeze-windows/${id}`),
+  updateFreezeWindow: (id: string, data: Record<string, unknown>) =>
+    request<FreezeWindow>(`/api/schedules/freeze-windows/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteFreezeWindow: (id: string) =>
+    request<void>(`/api/schedules/freeze-windows/${id}`, { method: 'DELETE' }),
+  endFreezeWindowEarly: (id: string) =>
+    request<FreezeWindow>(`/api/schedules/freeze-windows/${id}/end`, { method: 'POST' }),
+  quickFreeze: (durationMinutes: number, reason?: string) =>
+    request<FreezeWindow>('/api/schedules/freeze-windows/quick', { method: 'POST', body: JSON.stringify({ durationMinutes, reason }) }),
+  getFreezeStatus: () =>
+    request<{ frozen: boolean; activeWindow: { id: string; name: string; endsAt: string } | null }>('/api/schedules/freeze-windows/status'),
 };

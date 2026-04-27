@@ -36,6 +36,20 @@
       "when": 1777263523032,
       "tag": "0004_lame_moira_mactaggert",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1777306605404,
+      "tag": "0005_wild_skrulls",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1777308108260,
+      "tag": "0006_complete_wallow",
+      "breakpoints": true
     }
   ]
 }

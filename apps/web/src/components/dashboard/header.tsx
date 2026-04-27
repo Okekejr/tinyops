@@ -1,6 +1,7 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
+import { TimeAwarenessIndicator } from '@/components/schedules/time-awareness-indicator';
 
 const titles: Record<string, string> = {
   '/dashboard': 'Dashboard',
@@ -11,6 +12,7 @@ const titles: Record<string, string> = {
   '/logs': 'Execution Logs',
   '/integrations': 'Integrations',
   '/settings': 'Settings',
+  '/schedules': 'Schedules',
 };
 
 function getTitle(pathname: string): string {
@@ -25,8 +27,9 @@ export function Header() {
   const title = getTitle(pathname);
 
   return (
-    <header className="sticky top-0 z-20 flex h-14 items-center border-b border-edge glass px-8">
+    <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-edge glass px-8">
       <h1 className="text-sm font-medium text-content-primary">{title}</h1>
+      <TimeAwarenessIndicator />
     </header>
   );
 }

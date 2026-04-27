@@ -27,6 +27,8 @@ import { Badge } from '@/components/ui/badge';
 import { PageTransition } from '@/components/ui/motion';
 import { cn } from '@/lib/utils';
 
+import { describeScheduleGuard, getScheduleLabel } from '@/lib/schedule-utils';
+
 const triggerIcons = {
   schedule: Clock,
   webhook: Webhook,
@@ -60,6 +62,7 @@ interface RuleRow {
   lastWebhookReceivedAt?: string | null;
   conditionRepo: string | null;
   actionRepo: string | null;
+  scheduleGuard: unknown;
 }
 
 function getRuleRepo(rule: RuleRow): string | null {
@@ -269,6 +272,7 @@ function RulesPageContent() {
           packId: (r as unknown as { packId: string | null }).packId ?? null,
           conditionRepo: ((r as unknown as { conditionConfig: { repo?: string } | null }).conditionConfig?.repo) ?? null,
           actionRepo: ((r as unknown as { actionConfig: { repo?: string } }).actionConfig?.repo) ?? null,
+          scheduleGuard: (r as unknown as { scheduleGuard: unknown }).scheduleGuard ?? null,
         }));
         setRules(mapped);
 
@@ -514,6 +518,14 @@ function RulesPageContent() {
                       <RepoBadge rule={rule} onFilter={updateRepoFilter} getLabel={getChipLabel} />
                       {rule.mode === 'shadow' && (
                         <Badge variant="shadow">Shadow</Badge>
+                      )}
+                      {!!rule.scheduleGuard && (
+                        <span title={describeScheduleGuard(rule.scheduleGuard as Record<string, unknown>)}>
+                          <Badge variant="accent" className="gap-1">
+                            <Clock className="h-3 w-3" />
+                            {getScheduleLabel(rule.scheduleGuard as Record<string, unknown>)}
+                          </Badge>
+                        </span>
                       )}
                       {rule.packId && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-accent/10 px-2 py-0.5 text-2xs text-accent font-medium shrink-0">

@@ -11,6 +11,7 @@ export const organizations = pgTable('organizations', {
   plan: varchar('plan', { length: 20 }).default('free').notNull(),
   stripeCustomerId: varchar('stripe_customer_id', { length: 255 }),
   stripeSubscriptionId: varchar('stripe_subscription_id', { length: 255 }),
+  timezone: varchar('timezone', { length: 64 }).notNull().default('UTC'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 });

@@ -36,6 +36,11 @@ export class RulesService {
         triggerConfig: parsed.trigger,
         conditionConfig: parsed.condition ?? null,
         actionConfig: parsed.action,
+        scheduleGuard: parsed.schedule_guard ? {
+          duringBusinessHours: parsed.schedule_guard.during_business_hours,
+          excludeFreezeWindows: parsed.schedule_guard.exclude_freeze_windows,
+          daysOfWeek: parsed.schedule_guard.days_of_week,
+        } : null,
         webhookSecret,
       })
       .returning();
@@ -82,6 +87,18 @@ export class RulesService {
 
   private serializeRule(parsed: ReturnType<typeof this.parser.parseOne>): string {
     const lines = [`name: ${parsed.name}`];
+    if (parsed.schedule_guard) {
+      lines.push(`schedule_guard:`);
+      if (parsed.schedule_guard.during_business_hours !== undefined) {
+        lines.push(`  during_business_hours: ${parsed.schedule_guard.during_business_hours}`);
+      }
+      if (parsed.schedule_guard.exclude_freeze_windows !== undefined) {
+        lines.push(`  exclude_freeze_windows: ${parsed.schedule_guard.exclude_freeze_windows}`);
+      }
+      if (parsed.schedule_guard.days_of_week) {
+        lines.push(`  days_of_week: [${parsed.schedule_guard.days_of_week.join(', ')}]`);
+      }
+    }
     lines.push(`trigger:`);
     lines.push(`  type: ${parsed.trigger.type}`);
     if ('cron' in parsed.trigger) lines.push(`  cron: "${parsed.trigger.cron}"`);
@@ -125,6 +142,11 @@ export class RulesService {
         triggerConfig: parsed.trigger,
         conditionConfig: parsed.condition ?? null,
         actionConfig: parsed.action,
+        scheduleGuard: parsed.schedule_guard ? {
+          duringBusinessHours: parsed.schedule_guard.during_business_hours,
+          excludeFreezeWindows: parsed.schedule_guard.exclude_freeze_windows,
+          daysOfWeek: parsed.schedule_guard.days_of_week,
+        } : null,
         updatedAt: new Date(),
       })
       .where(and(eq(rules.id, id), eq(rules.orgId, orgId)))
@@ -324,6 +346,11 @@ export class RulesService {
           triggerConfig: parsed.trigger,
           conditionConfig: parsed.condition ?? null,
           actionConfig: parsed.action,
+          scheduleGuard: parsed.schedule_guard ? {
+            duringBusinessHours: parsed.schedule_guard.during_business_hours,
+            excludeFreezeWindows: parsed.schedule_guard.exclude_freeze_windows,
+            daysOfWeek: parsed.schedule_guard.days_of_week,
+          } : null,
           webhookSecret: parsed.trigger.type === 'webhook' ? randomBytes(32).toString('hex') : null,
           packId,
         })

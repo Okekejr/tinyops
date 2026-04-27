@@ -11,3 +11,5 @@ export * from './constants/pr-health-pack';
 export * from './constants/cost-guard-pack';
 export * from './constants/deploy-safety-pack';
 export * from './constants/packs';
+export * from './types/freeze-window';
+export * from './utils/schedule-guard';

@@ -2,9 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { ConditionService } from './condition.service';
 import { ActionService, type TemplateContext } from './action.service';
 import { ExecutionGuardService, TimeoutError } from './execution-guard.service';
+import { ScheduleGuardService } from './schedule-guard.service';
 import { ExecutionsService } from '../executions/executions.service';
 import { OrganizationsService } from '../organizations/organizations.service';
-import type { ActionResult } from '@tinyops/shared';
+import type { ActionResult, ScheduleGuard } from '@tinyops/shared';
 import { getDb, rules } from '@tinyops/db';
 import { eq, sql } from 'drizzle-orm';
 
@@ -17,6 +18,7 @@ export interface StoredRule {
   triggerConfig: Record<string, unknown>;
   conditionConfig: Record<string, unknown> | null;
   actionConfig: Record<string, unknown>;
+  scheduleGuard?: ScheduleGuard | null;
 }
 
 export interface IntegrationBridge {
@@ -38,6 +40,7 @@ export class ExecutorService {
     private readonly conditionService: ConditionService,
     private readonly actionService: ActionService,
     private readonly executionGuardService: ExecutionGuardService,
+    private readonly scheduleGuardService: ScheduleGuardService,
     private readonly executionsService: ExecutionsService,
     private readonly organizationsService: OrganizationsService,
   ) {}
@@ -62,6 +65,17 @@ export class ExecutorService {
     });
 
     const org = await this.organizationsService.findWithOwner(actualRule.orgId);
+
+    if (actualRule.scheduleGuard) {
+      const guardResult = await this.scheduleGuardService.evaluate(actualRule, actualRule.orgId);
+      if (!guardResult.allowed) {
+        await this.executionsService.complete(execution.id, 'skipped', {
+          conditionData: { timeSkipReason: guardResult.reason },
+          conditionResult: false,
+        });
+        return;
+      }
+    }
 
     try {
       await this.executionGuardService.execute(async () => {

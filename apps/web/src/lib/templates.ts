@@ -103,4 +103,64 @@ action:
     subject: "TinyOps Daily Digest - {{now}}"
     body: "Your rules ran successfully yesterday. Check your dashboard for details."`,
   },
+  {
+    id: 'friday-deploy-guard',
+    name: 'Friday Deploy Guard',
+    description: 'Warn on deploys after 4 PM Friday — prevent risky weekend pushes',
+    provider: 'github',
+    yaml: `name: friday-deploy-guard
+schedule_guard:
+  during_business_hours: true
+  days_of_week: [1, 2, 3, 4, 5]
+trigger:
+  type: webhook
+  event: github.push
+action:
+  provider: slack
+  method: send_message
+  params:
+    channel: "#alerts"
+    message: "Deploy by {{trigger.data.pusher.name}} outside business hours — review needed"`,
+  },
+  {
+    id: 'weekend-safety',
+    name: 'Weekend Safety',
+    description: 'Pause non-critical alerts on weekends to reduce noise',
+    provider: 'slack',
+    yaml: `name: weekend-safety
+schedule_guard:
+  days_of_week: [1, 2, 3, 4, 5]
+trigger:
+  type: schedule
+  cron: "0 */6 * * *"
+condition:
+  provider: vercel
+  check: billing.mtd
+  operator: gt
+  value: 100
+action:
+  provider: slack
+  method: send_message
+  params:
+    channel: "#ops"
+    message: "Vercel spend: \${{condition.result}} — weekday check only"`,
+  },
+  {
+    id: 'freeze-aware-deploy',
+    name: 'Freeze-Aware Deploy Alert',
+    description: 'Deploy notifications that respect freeze windows automatically',
+    provider: 'github',
+    yaml: `name: freeze-aware-deploy
+schedule_guard:
+  exclude_freeze_windows: true
+trigger:
+  type: webhook
+  event: github.push
+action:
+  provider: slack
+  method: send_message
+  params:
+    channel: "#deploys"
+    message: "Deploy detected: {{trigger.data.pusher.name}} pushed to main"`,
+  },
 ];
