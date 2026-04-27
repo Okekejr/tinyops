@@ -13,6 +13,7 @@ import {
   BarChart3,
   Plug,
   Settings,
+  CalendarClock,
   ChevronRight,
   LogOut,
 } from 'lucide-react';
@@ -50,6 +51,7 @@ const sections: NavSection[] = [
     title: 'Tools',
     items: [
       { label: 'All Rules', href: '/rules', icon: Zap },
+      { label: 'Schedules', href: '/schedules', icon: CalendarClock },
       { label: 'Activity', href: '/logs', icon: ScrollText },
       { label: 'Analytics', href: '/dashboard/analytics', icon: BarChart3 },
     ],

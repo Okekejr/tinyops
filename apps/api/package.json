@@ -18,6 +18,7 @@
     "@tinyops/shared": "workspace:*",
     "bullmq": "^5.0.0",
     "crypto": "^1.0.1",
+    "date-fns-tz": "^3.2.0",
     "drizzle-orm": "^0.36.0",
     "express-rate-limit": "^7.4.0",
     "helmet": "^8.0.0",

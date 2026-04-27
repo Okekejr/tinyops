@@ -2,9 +2,9 @@ import 'reflect-metadata';
 import { Worker, Queue } from 'bullmq';
 import IORedis from 'ioredis';
 import { logger } from './common/logger';
-import { getDb, rules, executions, integrations, webhookDeliveries } from '@tinyops/db';
+import { getDb, rules, executions, integrations, webhookDeliveries, businessHours, organizations, freezeWindows } from '@tinyops/db';
 import { eq, and, isNull, lt, sql } from 'drizzle-orm';
-import { parseIntervalMs } from '@tinyops/shared';
+import { parseIntervalMs, evaluateScheduleGuard, isInRecurringFreezeWindow, type ScheduleGuard, type BusinessHoursSchedule } from '@tinyops/shared';
 import { decryptCredentials } from './modules/integrations/credential-encryption';
 import { GitHubProvider } from './modules/integrations/providers/github.provider';
 import { VercelProvider } from './modules/integrations/providers/vercel.provider';
@@ -149,6 +149,55 @@ const ruleWorker = new Worker(
     }).returning();
 
     const startTime = Date.now();
+
+    const scheduleGuard = rule.scheduleGuard as ScheduleGuard | null;
+    if (scheduleGuard) {
+      const [bh] = await db.select().from(businessHours).where(eq(businessHours.orgId, rule.orgId)).limit(1);
+      const [org] = await db.select({ timezone: organizations.timezone }).from(organizations).where(eq(organizations.id, rule.orgId)).limit(1);
+      const schedule = (bh?.isEnabled ? bh.schedule : null) as BusinessHoursSchedule | null;
+      const timezone = org?.timezone ?? 'UTC';
+
+      let activeFreezeWindow: { name: string; endsAt: Date } | null = null;
+      if (scheduleGuard.excludeFreezeWindows) {
+        const now = new Date();
+        const activeWindows = await db.select().from(freezeWindows)
+          .where(and(eq(freezeWindows.orgId, rule.orgId), eq(freezeWindows.isActive, true)));
+        for (const w of activeWindows) {
+          if (w.isRecurring && w.recurrenceRule) {
+            const recRule = w.recurrenceRule as { daysOfWeek: number[]; startTime: string; endTime: string };
+            if (isInRecurringFreezeWindow(recRule, timezone, now)) {
+              activeFreezeWindow = { name: w.name, endsAt: w.endsAt };
+              break;
+            }
+          } else {
+            if (now >= w.startsAt && now < w.endsAt) {
+              activeFreezeWindow = { name: w.name, endsAt: w.endsAt };
+              break;
+            }
+          }
+        }
+      }
+
+      const guardResult = evaluateScheduleGuard(scheduleGuard, schedule, timezone, new Date(), activeFreezeWindow);
+      if (!guardResult.allowed) {
+        await db.update(executions).set({
+          status: 'skipped',
+          conditionResult: false,
+          conditionData: { timeSkipReason: guardResult.reason },
+          completedAt: new Date(),
+          durationMs: Date.now() - startTime,
+        }).where(and(eq(executions.id, execution.id), isNull(executions.completedAt)));
+
+        await db.update(rules).set({
+          lastRunAt: new Date(),
+          lastStatus: 'skipped',
+          runCount: sql`run_count + 1`,
+        }).where(eq(rules.id, rule.id));
+
+        logger.info({ ruleId, executionId: execution.id, reason: guardResult.reason }, 'Schedule guard blocked — execution skipped');
+        return;
+      }
+    }
 
     try {
       const conditionConfig = rule.conditionConfig as { provider: string; check: string; operator: string; value: unknown } | null;

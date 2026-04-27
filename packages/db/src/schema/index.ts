@@ -5,3 +5,5 @@ export { rules } from './rules';
 export { executions } from './executions';
 export { findings } from './findings';
 export { webhookDeliveries } from './webhook-deliveries';
+export { businessHours } from './business-hours';
+export { freezeWindows } from './freeze-windows';

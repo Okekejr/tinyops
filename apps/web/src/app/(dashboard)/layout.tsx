@@ -1,6 +1,8 @@
 import { Sidebar } from '@/components/dashboard/sidebar';
 import { Header } from '@/components/dashboard/header';
+import { ActiveFreezeBanner } from '@/components/schedules/active-freeze-banner';
 import { Providers } from './providers';
+import { Toaster } from 'sonner';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -9,9 +11,21 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <Sidebar />
         <div className="pl-[240px]">
           <Header />
+          <ActiveFreezeBanner />
           <main className="px-8 py-8">{children}</main>
         </div>
       </div>
+      <Toaster
+        theme="dark"
+        position="bottom-right"
+        toastOptions={{
+          style: {
+            background: 'rgb(24 24 27)',
+            border: '1px solid rgb(39 39 42)',
+            color: 'rgb(250 250 250)',
+          },
+        }}
+      />
     </Providers>
   );
 }

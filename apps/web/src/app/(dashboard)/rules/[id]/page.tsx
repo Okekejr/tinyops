@@ -30,6 +30,7 @@ import { WebhookUrlDisplay } from '@/components/rules/webhook-url-display';
 import { WebhookDeliveryLog } from '@/components/rules/webhook-delivery-log';
 import { WebhookPayloadExplorer } from '@/components/rules/webhook-payload-explorer';
 import { WebhookListeningIndicator } from '@/components/rules/webhook-listening-indicator';
+import { TimeConstraintsEditor } from '@/components/rule-builder/time-constraints-editor';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
 import { cn } from '@/lib/utils';
 
@@ -56,6 +57,7 @@ interface RuleDetail {
   triggerConfig: Record<string, unknown>;
   conditionConfig: Record<string, unknown> | null;
   actionConfig: Record<string, unknown>;
+  scheduleGuard?: Record<string, unknown> | null;
   yamlSource: string;
   runCount: number;
   lastRunAt: string | null;
@@ -106,6 +108,8 @@ const operatorLabels: Record<string, string> = {
   is_not_empty: 'is not empty',
   matches: 'matches',
 };
+
+import { describeScheduleGuard } from '@/lib/schedule-utils';
 
 function describeRule(rule: { triggerType: string; triggerConfig: Record<string, unknown>; conditionConfig: Record<string, unknown> | null; actionConfig: Record<string, unknown> }): string {
   const parts: string[] = [];
@@ -192,6 +196,7 @@ export default function RuleDetailPage() {
   const [deliveryCount, setDeliveryCount] = useState<number | null>(null);
   const [testingWebhook, setTestingWebhook] = useState(false);
   const [testWebhookResult, setTestWebhookResult] = useState<string | null>(null);
+  const [editGuard, setEditGuard] = useState({ duringBusinessHours: false, excludeFreezeWindows: false, daysOfWeek: [] as number[] });
 
   useEffect(() => {
     Promise.all([
@@ -276,6 +281,12 @@ export default function RuleDetailPage() {
   const handleEdit = () => {
     setEditYaml(rule?.yamlSource ?? '');
     setSaveError('');
+    const guard = rule?.scheduleGuard as Record<string, unknown> | null | undefined;
+    setEditGuard({
+      duringBusinessHours: !!guard?.duringBusinessHours,
+      excludeFreezeWindows: !!guard?.excludeFreezeWindows,
+      daysOfWeek: (guard?.daysOfWeek as number[] | undefined) ?? [],
+    });
     setEditing(true);
   };
 
@@ -283,7 +294,32 @@ export default function RuleDetailPage() {
     setSaving(true);
     setSaveError('');
     try {
-      const updated = await apiClient.updateRule(ruleId, editYaml) as unknown as RuleDetail;
+      const hasGuard = editGuard.duringBusinessHours || editGuard.excludeFreezeWindows || editGuard.daysOfWeek.length > 0;
+      let parsed: Record<string, unknown>;
+      try {
+        const yaml = await import('js-yaml');
+        const loaded = yaml.load(editYaml);
+        if (!loaded || typeof loaded !== 'object' || Array.isArray(loaded)) {
+          throw new Error('Invalid YAML: must be a valid rule definition');
+        }
+        parsed = loaded as Record<string, unknown>;
+      } catch (parseErr) {
+        setSaveError((parseErr as Error).message || 'Invalid YAML format');
+        setSaving(false);
+        return;
+      }
+      if (hasGuard) {
+        const guard: Record<string, unknown> = {};
+        if (editGuard.duringBusinessHours) guard.during_business_hours = true;
+        if (editGuard.excludeFreezeWindows) guard.exclude_freeze_windows = true;
+        if (editGuard.daysOfWeek.length > 0) guard.days_of_week = editGuard.daysOfWeek;
+        parsed.schedule_guard = guard;
+      } else {
+        delete parsed.schedule_guard;
+      }
+      const yaml = await import('js-yaml');
+      const yamlToSave = yaml.dump(parsed, { lineWidth: -1, noRefs: true, quotingType: '"' });
+      const updated = await apiClient.updateRule(ruleId, yamlToSave) as unknown as RuleDetail;
       setRule(updated);
       setEditing(false);
     } catch (e) {
@@ -614,6 +650,12 @@ export default function RuleDetailPage() {
             <p className="text-sm text-content-secondary leading-relaxed">
               {describeRule(rule)}
             </p>
+            {rule.scheduleGuard && (
+              <p className="text-xs text-accent mt-2 flex items-center gap-1.5">
+                <Clock className="h-3.5 w-3.5" />
+                {describeScheduleGuard(rule.scheduleGuard)}
+              </p>
+            )}
           </div>
         )}
 
@@ -641,6 +683,9 @@ export default function RuleDetailPage() {
           </div>
           {editing ? (
             <div className="p-2">
+              <div className="px-3 pb-3">
+                <TimeConstraintsEditor value={editGuard} onChange={setEditGuard} />
+              </div>
               <textarea
                 value={editYaml}
                 onChange={(e) => setEditYaml(e.target.value)}

@@ -18,6 +18,7 @@ export interface Organization {
   slug: string;
   ownerId: string;
   plan: PlanType;
+  timezone: string;
   stripeCustomerId?: string;
   stripeSubscriptionId?: string;
   createdAt: Date;

@@ -56,9 +56,18 @@ export const actionSchema = z.object({
   repo: z.string().min(1).optional(),
 });
 
+export const scheduleGuardSchema = z
+  .object({
+    during_business_hours: z.boolean().optional(),
+    exclude_freeze_windows: z.boolean().optional(),
+    days_of_week: z.array(z.number().int().min(0).max(6)).optional(),
+  })
+  .optional();
+
 export const ruleSchema = z.object({
   name: z.string().min(1).max(255),
   description: z.string().optional(),
+  schedule_guard: scheduleGuardSchema,
   trigger: triggerSchema,
   condition: conditionSchema.optional(),
   action: actionSchema,

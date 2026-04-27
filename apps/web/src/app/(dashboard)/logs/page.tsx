@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Filter,
   Eye,
+  Clock,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -37,6 +38,7 @@ interface LogEntry {
   startedAt: string;
   triggerData: unknown;
   conditionResult: { passed: boolean; actualValue: unknown } | null;
+  conditionData: unknown;
   actionResult: unknown;
   error: string | null;
 }
@@ -134,6 +136,7 @@ export default function LogsPage() {
           startedAt: e.startedAt ? new Date(e.startedAt).toISOString() : new Date().toISOString(),
           triggerData: e.triggerData,
           conditionResult: e.conditionResult != null ? { passed: Boolean(e.conditionResult), actualValue: null } : null,
+          conditionData: (e as unknown as { conditionData: unknown }).conditionData ?? null,
           actionResult: e.actionResult,
           error: e.error ?? null,
         })));
@@ -257,6 +260,11 @@ export default function LogsPage() {
                     </div>
                     {isShadow ? (
                       <Badge variant="shadow">shadow</Badge>
+                    ) : log.status === 'skipped' && (log.conditionData as Record<string, unknown>)?.timeSkipReason ? (
+                      <Badge variant="warning" className="gap-1">
+                        <Clock className="h-3 w-3" />
+                        schedule
+                      </Badge>
                     ) : (
                       <Badge variant={meta.badge}>{log.status}</Badge>
                     )}

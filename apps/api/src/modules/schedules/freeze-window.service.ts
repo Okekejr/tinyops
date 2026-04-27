@@ -1,0 +1,200 @@
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { getDb, freezeWindows, organizations } from '@tinyops/db';
+import { isInRecurringFreezeWindow } from '@tinyops/shared';
+import { eq, and } from 'drizzle-orm';
+import type { FreezeWindowStatus, RecurrenceRule } from '@tinyops/shared';
+
+interface CreateFreezeWindowDto {
+  name: string;
+  description?: string;
+  startsAt: string;
+  endsAt: string;
+  isRecurring?: boolean;
+  recurrenceRule?: RecurrenceRule;
+}
+
+interface UpdateFreezeWindowDto {
+  name?: string;
+  description?: string;
+  startsAt?: string;
+  endsAt?: string;
+  isRecurring?: boolean;
+  recurrenceRule?: RecurrenceRule;
+}
+
+@Injectable()
+export class FreezeWindowService {
+  private readonly MAX_WINDOWS_PER_ORG = 50;
+
+  async create(orgId: string, data: CreateFreezeWindowDto, userId?: string) {
+    const db = getDb();
+    const existing = await db.select().from(freezeWindows).where(eq(freezeWindows.orgId, orgId));
+    if (existing.length >= this.MAX_WINDOWS_PER_ORG) {
+      throw new BadRequestException(`Maximum of ${this.MAX_WINDOWS_PER_ORG} freeze windows per organization. Delete expired windows to create new ones.`);
+    }
+    const [window] = await db
+      .insert(freezeWindows)
+      .values({
+        orgId,
+        name: data.name,
+        description: data.description,
+        startsAt: new Date(data.startsAt),
+        endsAt: new Date(data.endsAt),
+        isRecurring: data.isRecurring ?? false,
+        recurrenceRule: data.recurrenceRule ?? null,
+        createdBy: userId ?? null,
+      })
+      .returning();
+    return this.withComputedStatus(window);
+  }
+
+  async findByOrg(orgId: string) {
+    const db = getDb();
+    const windows = await db
+      .select()
+      .from(freezeWindows)
+      .where(eq(freezeWindows.orgId, orgId));
+    return windows.map((w) => this.withComputedStatus(w));
+  }
+
+  async findById(id: string) {
+    const db = getDb();
+    const [window] = await db
+      .select()
+      .from(freezeWindows)
+      .where(eq(freezeWindows.id, id))
+      .limit(1);
+    return window ? this.withComputedStatus(window) : null;
+  }
+
+  async update(id: string, orgId: string, data: UpdateFreezeWindowDto) {
+    const existing = await this.findByIdAndOrg(id, orgId);
+    if (!existing) throw new NotFoundException('Freeze window not found');
+
+    const db = getDb();
+    const updates: Record<string, unknown> = { updatedAt: new Date() };
+    if (data.name !== undefined) updates.name = data.name;
+    if (data.description !== undefined) updates.description = data.description;
+    if (data.startsAt !== undefined) updates.startsAt = new Date(data.startsAt);
+    if (data.endsAt !== undefined) updates.endsAt = new Date(data.endsAt);
+    if (data.isRecurring !== undefined) updates.isRecurring = data.isRecurring;
+    if (data.recurrenceRule !== undefined) updates.recurrenceRule = data.recurrenceRule;
+
+    const [updated] = await db
+      .update(freezeWindows)
+      .set(updates)
+      .where(and(eq(freezeWindows.id, id), eq(freezeWindows.orgId, orgId)))
+      .returning();
+    return this.withComputedStatus(updated);
+  }
+
+  async delete(id: string, orgId: string) {
+    const existing = await this.findByIdAndOrg(id, orgId);
+    if (!existing) throw new NotFoundException('Freeze window not found');
+
+    const db = getDb();
+    await db
+      .delete(freezeWindows)
+      .where(and(eq(freezeWindows.id, id), eq(freezeWindows.orgId, orgId)));
+  }
+
+  async endEarly(id: string, orgId: string) {
+    const existing = await this.findByIdAndOrg(id, orgId);
+    if (!existing) throw new NotFoundException('Freeze window not found');
+
+    const db = getDb();
+    const [updated] = await db
+      .update(freezeWindows)
+      .set({ endsAt: new Date(), isActive: false, updatedAt: new Date() })
+      .where(and(eq(freezeWindows.id, id), eq(freezeWindows.orgId, orgId)))
+      .returning();
+    return this.withComputedStatus(updated);
+  }
+
+  async quickFreeze(orgId: string, durationMinutes: number, reason?: string, userId?: string) {
+    if (durationMinutes <= 0) throw new BadRequestException('Duration must be positive');
+
+    const now = new Date();
+    const endsAt = new Date(now.getTime() + durationMinutes * 60_000);
+
+    return this.create(orgId, {
+      name: reason || `Quick freeze (${this.formatDuration(durationMinutes)})`,
+      description: reason ? undefined : 'Created via Quick Freeze',
+      startsAt: now.toISOString(),
+      endsAt: endsAt.toISOString(),
+    }, userId);
+  }
+
+  async isCurrentlyFrozen(orgId: string): Promise<{ frozen: boolean; activeWindow?: { id: string; name: string; endsAt: Date } }> {
+    const db = getDb();
+    const now = new Date();
+
+    const [org] = await db
+      .select({ timezone: organizations.timezone })
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1);
+    const timezone = org?.timezone ?? 'UTC';
+
+    const activeWindows = await db
+      .select()
+      .from(freezeWindows)
+      .where(and(eq(freezeWindows.orgId, orgId), eq(freezeWindows.isActive, true)));
+
+    for (const w of activeWindows) {
+      if (w.isRecurring && w.recurrenceRule) {
+        const rule = w.recurrenceRule as RecurrenceRule;
+        if (isInRecurringFreezeWindow(rule, timezone, now)) {
+          return { frozen: true, activeWindow: { id: w.id, name: w.name, endsAt: w.endsAt } };
+        }
+      } else {
+        if (now >= w.startsAt && now < w.endsAt) {
+          return { frozen: true, activeWindow: { id: w.id, name: w.name, endsAt: w.endsAt } };
+        }
+      }
+    }
+
+    return { frozen: false };
+  }
+
+  async getFreezeStatus(orgId: string) {
+    const { frozen, activeWindow } = await this.isCurrentlyFrozen(orgId);
+    return { frozen, activeWindow: activeWindow ?? null };
+  }
+
+  private async findByIdAndOrg(id: string, orgId: string) {
+    const db = getDb();
+    const [window] = await db
+      .select()
+      .from(freezeWindows)
+      .where(and(eq(freezeWindows.id, id), eq(freezeWindows.orgId, orgId)))
+      .limit(1);
+    return window ?? null;
+  }
+
+  private withComputedStatus<T extends { isActive: boolean; startsAt: Date; endsAt: Date }>(
+    window: T,
+  ): T & { computedStatus: FreezeWindowStatus } {
+    const now = new Date();
+    let computedStatus: FreezeWindowStatus;
+
+    if (!window.isActive) {
+      computedStatus = 'ended_early';
+    } else if (window.endsAt < now) {
+      computedStatus = 'expired';
+    } else if (window.startsAt <= now && window.endsAt > now) {
+      computedStatus = 'active';
+    } else {
+      computedStatus = 'scheduled';
+    }
+
+    return { ...window, computedStatus };
+  }
+
+  private formatDuration(minutes: number): string {
+    if (minutes < 60) return `${minutes}m`;
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    return m > 0 ? `${h}h ${m}m` : `${h}h`;
+  }
+}

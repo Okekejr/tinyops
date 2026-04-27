@@ -10,6 +10,7 @@ import { PageTransition } from '@/components/ui/motion';
 import { TriggerPicker } from '@/components/rule-builder/trigger-picker';
 import { ConditionEditor } from '@/components/rule-builder/condition-editor';
 import { ActionPicker } from '@/components/rule-builder/action-picker';
+import { TimeConstraintsEditor } from '@/components/rule-builder/time-constraints-editor';
 import { YamlEditor } from '@/components/rule-builder/yaml-editor';
 import { apiClient } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
@@ -20,6 +21,12 @@ const steps = [
   { id: 3, label: 'Action', description: 'What should happen?' },
 ];
 
+interface ScheduleGuardState {
+  duringBusinessHours: boolean;
+  excludeFreezeWindows: boolean;
+  daysOfWeek: number[];
+}
+
 function buildYaml(
   name: string,
   triggerType: string,
@@ -27,8 +34,18 @@ function buildYaml(
   condition: { provider: string; check: string; operator: string; value: string; repo?: string; channel?: string },
   action: { provider: string; method: string; params: Record<string, string>; repo?: string },
   skipCondition: boolean,
+  scheduleGuard?: ScheduleGuardState,
 ): string {
-  let yaml = `name: ${name || 'my-rule'}\ntrigger:\n  type: ${triggerType}\n`;
+  let yaml = `name: ${name || 'my-rule'}\n`;
+
+  if (scheduleGuard && (scheduleGuard.duringBusinessHours || scheduleGuard.excludeFreezeWindows || scheduleGuard.daysOfWeek.length > 0)) {
+    yaml += `schedule_guard:\n`;
+    if (scheduleGuard.duringBusinessHours) yaml += `  during_business_hours: true\n`;
+    if (scheduleGuard.excludeFreezeWindows) yaml += `  exclude_freeze_windows: true\n`;
+    if (scheduleGuard.daysOfWeek.length > 0) yaml += `  days_of_week: [${scheduleGuard.daysOfWeek.join(', ')}]  # 0=Sun, 1=Mon, 2=Tue, 3=Wed, 4=Thu, 5=Fri, 6=Sat\n`;
+  }
+
+  yaml += `trigger:\n  type: ${triggerType}\n`;
   if (triggerType === 'schedule' && triggerConfig.cron) yaml += `  cron: "${triggerConfig.cron}"\n`;
   if (triggerType === 'webhook' && triggerConfig.event) {
     yaml += `  event: ${triggerConfig.event}\n`;
@@ -64,12 +81,13 @@ export default function NewRulePage() {
   const [skipCondition, setSkipCondition] = useState(false);
   const [action, setAction] = useState<{ provider: string; method: string; params: Record<string, string>; repo?: string }>({ provider: '', method: '', params: {} });
   const [yaml, setYaml] = useState('');
+  const [scheduleGuard, setScheduleGuard] = useState<ScheduleGuardState>({ duringBusinessHours: false, excludeFreezeWindows: false, daysOfWeek: [] });
 
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
   const router = useRouter();
 
-  const generatedYaml = buildYaml(name, triggerType, triggerConfig, condition, action, skipCondition);
+  const generatedYaml = buildYaml(name, triggerType, triggerConfig, condition, action, skipCondition, scheduleGuard);
 
   const isTriggerValid =
     (triggerType === 'schedule' && !!triggerConfig.cron) ||
@@ -200,6 +218,7 @@ export default function NewRulePage() {
                     onChange={setCondition}
                     onSkip={() => { setSkipCondition(true); setStep(3); }}
                   />
+                  <TimeConstraintsEditor value={scheduleGuard} onChange={setScheduleGuard} />
                 </motion.div>
               )}
               {step === 3 && (

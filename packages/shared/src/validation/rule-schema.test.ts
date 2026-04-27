@@ -233,6 +233,96 @@ describe('ruleSchema', () => {
     });
   });
 
+  describe('schedule_guard field', () => {
+    const baseRule = {
+      name: 'guarded-rule',
+      trigger: { type: 'schedule' as const, cron: '0 9 * * *' },
+      action: { provider: 'slack', method: 'send_message', params: { channel: '#alerts' } },
+    };
+
+    it('accepts rule with valid schedule_guard', () => {
+      const result = ruleSchema.safeParse({
+        ...baseRule,
+        schedule_guard: {
+          during_business_hours: true,
+          exclude_freeze_windows: true,
+          days_of_week: [1, 2, 3, 4, 5],
+        },
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.schedule_guard).toBeDefined();
+        expect(result.data.schedule_guard?.during_business_hours).toBe(true);
+        expect(result.data.schedule_guard?.days_of_week).toEqual([1, 2, 3, 4, 5]);
+      }
+    });
+
+    it('accepts rule without schedule_guard (optional)', () => {
+      const result = ruleSchema.safeParse(baseRule);
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.schedule_guard).toBeUndefined();
+      }
+    });
+
+    it('accepts partial schedule_guard (only business hours)', () => {
+      const result = ruleSchema.safeParse({
+        ...baseRule,
+        schedule_guard: { during_business_hours: true },
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it('accepts empty schedule_guard object', () => {
+      const result = ruleSchema.safeParse({
+        ...baseRule,
+        schedule_guard: {},
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it('rejects days_of_week with invalid day number (8)', () => {
+      const result = ruleSchema.safeParse({
+        ...baseRule,
+        schedule_guard: { days_of_week: [1, 8] },
+      });
+      expect(result.success).toBe(false);
+    });
+
+    it('rejects days_of_week with negative number', () => {
+      const result = ruleSchema.safeParse({
+        ...baseRule,
+        schedule_guard: { days_of_week: [-1] },
+      });
+      expect(result.success).toBe(false);
+    });
+
+    it('rejects days_of_week with non-integer', () => {
+      const result = ruleSchema.safeParse({
+        ...baseRule,
+        schedule_guard: { days_of_week: [1.5] },
+      });
+      expect(result.success).toBe(false);
+    });
+
+    it('preserves schedule_guard through parse (not stripped)', () => {
+      const result = ruleSchema.safeParse({
+        ...baseRule,
+        schedule_guard: {
+          during_business_hours: true,
+          exclude_freeze_windows: false,
+          days_of_week: [0, 6],
+        },
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.schedule_guard?.during_business_hours).toBe(true);
+        expect(result.data.schedule_guard?.exclude_freeze_windows).toBe(false);
+        expect(result.data.schedule_guard?.days_of_week).toEqual([0, 6]);
+      }
+    });
+  });
+
   describe('repo field', () => {
     it('accepts condition with optional repo field', () => {
       const result = ruleSchema.safeParse({
