@@ -2,7 +2,7 @@ import { Injectable, BadRequestException, NotFoundException, ForbiddenException,
 import { getDb, rules } from '@tinyops/db';
 import { eq, and, sql, isNull } from 'drizzle-orm';
 import { randomBytes } from 'crypto';
-import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
+import { PLAN_LIMITS, type PlanType, type RuleMode } from '@tinyops/shared';
 import { RuleParserService } from './rule-parser.service';
 import { RuleValidatorService } from './rule-validator.service';
 import { SchedulerService } from '../scheduler/scheduler.service';
@@ -130,7 +130,7 @@ export class RulesService {
       .where(and(eq(rules.id, id), eq(rules.orgId, orgId)))
       .returning();
 
-    if (existing.enabled) {
+    if (existing.mode !== 'disabled') {
       try {
         await this.scheduler.registerRule(
           { id: updated.id, trigger: parsed.trigger },
@@ -201,22 +201,40 @@ export class RulesService {
   async toggle(id: string, orgId: string) {
     const existing = await this.findByIdAndOrg(id, orgId);
     if (!existing) throw new NotFoundException('Rule not found');
+    const newMode: RuleMode = existing.mode === 'disabled' ? 'live' : 'disabled';
+    return this.setMode(id, orgId, newMode);
+  }
+
+  async setMode(id: string, orgId: string, mode: RuleMode) {
+    const existing = await this.findByIdAndOrg(id, orgId);
+    if (!existing) throw new NotFoundException('Rule not found');
 
     const db = getDb();
+    const updates: Record<string, unknown> = {
+      mode,
+      enabled: mode !== 'disabled',
+      updatedAt: new Date(),
+    };
+
+    if (mode === 'shadow') {
+      updates.shadowSuccessCount = 0;
+      updates.shadowEvaluationCount = 0;
+    }
+
     const [updated] = await db
       .update(rules)
-      .set({ enabled: !existing.enabled, updatedAt: new Date() })
+      .set(updates)
       .where(and(eq(rules.id, id), eq(rules.orgId, orgId)))
       .returning();
 
     try {
-      if (updated.enabled) {
-        await this.scheduler.registerRule({
+      if (mode === 'disabled') {
+        await this.scheduler.removeRuleJob({
           id: updated.id,
           trigger: updated.triggerConfig as { type: 'schedule' | 'webhook' | 'poll'; cron?: string; interval?: string },
         });
       } else {
-        await this.scheduler.removeRuleJob({
+        await this.scheduler.registerRule({
           id: updated.id,
           trigger: updated.triggerConfig as { type: 'schedule' | 'webhook' | 'poll'; cron?: string; interval?: string },
         });

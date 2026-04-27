@@ -7,9 +7,10 @@ import { SchedulerModule } from '../scheduler/scheduler.module';
 import { OrganizationsModule } from '../organizations/organizations.module';
 import { IntegrationsModule } from '../integrations/integrations.module';
 import { EngineModule } from '../engine/engine.module';
+import { ExecutionsModule } from '../executions/executions.module';
 
 @Module({
-  imports: [SchedulerModule, OrganizationsModule, IntegrationsModule, EngineModule],
+  imports: [SchedulerModule, OrganizationsModule, IntegrationsModule, EngineModule, ExecutionsModule],
   controllers: [RulesController],
   providers: [RulesService, RuleParserService, RuleValidatorService],
   exports: [RulesService, RuleParserService],

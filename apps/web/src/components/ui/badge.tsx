@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils';
 
-type BadgeVariant = 'default' | 'success' | 'warning' | 'danger' | 'accent';
+type BadgeVariant = 'default' | 'success' | 'warning' | 'danger' | 'accent' | 'shadow';
 
 const variants: Record<BadgeVariant, string> = {
   default: 'bg-surface-tertiary text-content-secondary',
@@ -8,6 +8,7 @@ const variants: Record<BadgeVariant, string> = {
   warning: 'bg-warning/10 text-warning',
   danger: 'bg-danger/10 text-danger',
   accent: 'bg-accent/10 text-accent',
+  shadow: 'bg-purple-500/10 text-purple-300',
 };
 
 export function Badge({

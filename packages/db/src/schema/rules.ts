@@ -24,6 +24,9 @@ export const rules = pgTable(
     yamlSource: text('yaml_source').notNull(),
     parsedRule: jsonb('parsed_rule').notNull(),
     enabled: boolean('enabled').default(true),
+    mode: varchar('mode', { length: 10 }).notNull().default('live'),
+    shadowSuccessCount: integer('shadow_success_count').default(0),
+    shadowEvaluationCount: integer('shadow_evaluation_count').default(0),
     triggerType: varchar('trigger_type', { length: 20 }).notNull(),
     triggerConfig: jsonb('trigger_config').notNull(),
     conditionConfig: jsonb('condition_config'),
@@ -41,8 +44,11 @@ export const rules = pgTable(
     index('idx_rules_org_enabled')
       .on(table.orgId, table.enabled)
       .where(sql`${table.enabled} = true`),
+    index('idx_rules_org_mode')
+      .on(table.orgId, table.mode)
+      .where(sql`${table.mode} != 'disabled'`),
     index('idx_rules_trigger_type')
       .on(table.triggerType)
-      .where(sql`${table.enabled} = true`),
+      .where(sql`${table.mode} != 'disabled'`),
   ],
 );

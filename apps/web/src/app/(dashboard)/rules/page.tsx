@@ -50,7 +50,7 @@ interface RuleRow {
   id: string;
   name: string;
   triggerType: string;
-  enabled: boolean;
+  mode: string;
   lastStatus: string | null;
   lastRunAt: string | null;
   runCount: number;
@@ -133,8 +133,8 @@ function RuleDropdown({ rule, onToggle, onDelete }: { rule: RuleRow; onToggle: (
               onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(false); onToggle(); }}
               className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-content-secondary hover:bg-surface-tertiary transition-colors"
             >
-              {rule.enabled ? <ToggleLeft className="h-3.5 w-3.5" /> : <ToggleRight className="h-3.5 w-3.5" />}
-              {rule.enabled ? 'Disable' : 'Enable'}
+              {rule.mode !== 'disabled' ? <ToggleLeft className="h-3.5 w-3.5" /> : <ToggleRight className="h-3.5 w-3.5" />}
+              {rule.mode !== 'disabled' ? 'Disable' : 'Enable'}
             </button>
             <button
               onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(false); router.push(`/rules/${rule.id}?test=true`); }}
@@ -170,7 +170,7 @@ export default function RulesPage() {
           id: r.id,
           name: r.name,
           triggerType: (r as unknown as { triggerType: string }).triggerType,
-          enabled: r.enabled,
+          mode: (r as unknown as { mode: string }).mode ?? 'live',
           lastStatus: (r as unknown as { lastStatus: string | null }).lastStatus ?? null,
           lastRunAt: (r as unknown as { lastRunAt: string | null }).lastRunAt ?? null,
           runCount: (r as unknown as { runCount: number }).runCount ?? 0,
@@ -185,7 +185,9 @@ export default function RulesPage() {
   useEffect(() => { fetchRules(); }, []);
 
   const handleToggle = async (ruleId: string) => {
-    setRules((prev) => prev.map((r) => r.id === ruleId ? { ...r, enabled: !r.enabled } : r));
+    const current = rules.find((r) => r.id === ruleId);
+    const newMode = current?.mode === 'disabled' ? 'live' : 'disabled';
+    setRules((prev) => prev.map((r) => r.id === ruleId ? { ...r, mode: newMode } : r));
     try { await apiClient.toggleRule(ruleId); } catch { fetchRules(); }
   };
 
@@ -257,17 +259,20 @@ export default function RulesPage() {
                   className={cn(
                     'grid grid-cols-[1fr_100px_80px_80px_50px_40px] gap-x-4 items-center px-5 py-3.5 border-b border-edge last:border-0',
                     'hover:bg-surface-secondary/50 transition-colors duration-150 group',
-                    !rule.enabled && 'opacity-50',
+                    rule.mode === 'disabled' && 'opacity-50',
                   )}
                 >
                   <div className="flex items-center gap-3">
                     <div className={cn(
                       'h-2 w-2 rounded-full shrink-0',
-                      rule.enabled ? 'bg-accent' : 'bg-content-tertiary',
+                      rule.mode === 'live' ? 'bg-accent' : rule.mode === 'shadow' ? 'bg-purple-400' : 'bg-content-tertiary',
                     )} />
                     <span className="text-sm font-medium text-content-primary group-hover:text-accent transition-colors truncate">
                       {rule.name}
                     </span>
+                    {rule.mode === 'shadow' && (
+                      <Badge variant="shadow">Shadow</Badge>
+                    )}
                     {rule.packId && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-accent/10 px-2 py-0.5 text-2xs text-accent font-medium shrink-0">
                         <ShieldCheck className="h-2.5 w-2.5" />

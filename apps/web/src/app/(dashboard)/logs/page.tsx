@@ -13,6 +13,7 @@ import {
   Download,
   RefreshCw,
   Filter,
+  Eye,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -31,6 +32,7 @@ interface LogEntry {
   id: string;
   ruleName: string;
   status: string;
+  mode: string;
   durationMs: number;
   startedAt: string;
   triggerData: unknown;
@@ -115,6 +117,7 @@ function ExpandedDetail({ log }: { log: LogEntry }) {
 export default function LogsPage() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [showShadow, setShowShadow] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [logs, setLogs] = useState<LogEntry[]>([]);
 
@@ -126,6 +129,7 @@ export default function LogsPage() {
           id: e.id,
           ruleName: e.ruleId ?? 'Unknown',
           status: e.status,
+          mode: (e as unknown as { mode: string }).mode ?? 'live',
           durationMs: e.durationMs ?? 0,
           startedAt: e.startedAt ? new Date(e.startedAt).toISOString() : new Date().toISOString(),
           triggerData: e.triggerData,
@@ -142,9 +146,9 @@ export default function LogsPage() {
 
   const statuses = ['all', 'success', 'failure', 'skipped', 'timeout'];
 
-  const filtered = statusFilter === 'all'
-    ? logs
-    : logs.filter((l) => l.status === statusFilter);
+  const filtered = logs
+    .filter((l) => showShadow || l.mode !== 'shadow')
+    .filter((l) => statusFilter === 'all' || l.status === statusFilter);
 
   const handleRefresh = useCallback(() => {
     fetchLogs();
@@ -204,6 +208,20 @@ export default function LogsPage() {
             {s}
           </button>
         ))}
+        <div className="ml-auto">
+          <button
+            onClick={() => setShowShadow(!showShadow)}
+            className={cn(
+              'flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs transition-colors',
+              showShadow
+                ? 'bg-purple-500/10 text-purple-300 border border-purple-500/30'
+                : 'text-content-tertiary hover:text-content-secondary hover:bg-surface-secondary',
+            )}
+          >
+            <Eye className="h-3 w-3" />
+            Shadow runs
+          </button>
+        </div>
       </div>
 
       <div className="rounded-xl border border-edge overflow-hidden">
@@ -217,22 +235,31 @@ export default function LogsPage() {
 
         <StaggerList>
           {filtered.map((log) => {
+            const isShadow = log.mode === 'shadow';
             const meta = statusMeta[log.status as keyof typeof statusMeta];
-            const Icon = meta.icon;
+            const Icon = isShadow ? Eye : meta.icon;
             const isExpanded = expandedId === log.id;
 
             return (
               <StaggerItem key={log.id}>
-                <div className={cn('border-b border-edge last:border-0 transition-colors', isExpanded && meta.bg)}>
+                <div className={cn(
+                  'border-b border-edge last:border-0 transition-colors',
+                  isExpanded && meta.bg,
+                  isShadow && 'border-l-2 border-l-purple-500/30',
+                )}>
                   <button
                     onClick={() => setExpandedId(isExpanded ? null : log.id)}
                     className="w-full grid grid-cols-[1fr_auto_auto_auto_32px] gap-4 items-center px-5 py-3.5 hover:bg-surface-secondary/30 transition-colors text-left"
                   >
                     <div className="flex items-center gap-3">
-                      <Icon className={cn('h-4 w-4 shrink-0', meta.color, log.status === 'running' && 'animate-spin')} />
+                      <Icon className={cn('h-4 w-4 shrink-0', isShadow ? 'text-purple-300' : meta.color, log.status === 'running' && 'animate-spin')} />
                       <span className="text-sm text-content-primary truncate">{log.ruleName}</span>
                     </div>
-                    <Badge variant={meta.badge}>{log.status}</Badge>
+                    {isShadow ? (
+                      <Badge variant="shadow">shadow</Badge>
+                    ) : (
+                      <Badge variant={meta.badge}>{log.status}</Badge>
+                    )}
                     <span className="text-xs text-content-tertiary font-mono">{formatDuration(log.durationMs)}</span>
                     <span className="text-xs text-content-tertiary">{formatTime(log.startedAt)}</span>
                     <ChevronDown className={cn(

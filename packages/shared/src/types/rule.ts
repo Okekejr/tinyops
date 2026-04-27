@@ -1,3 +1,5 @@
+export type RuleMode = 'disabled' | 'shadow' | 'live';
+
 export interface Rule {
   id: string;
   orgId: string;
@@ -7,7 +9,7 @@ export interface Rule {
   trigger: TriggerConfig;
   condition?: ConditionConfig;
   action: ActionConfig;
-  enabled: boolean;
+  mode: RuleMode;
 }
 
 export interface TriggerConfig {
