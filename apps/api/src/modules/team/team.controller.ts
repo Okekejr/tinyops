@@ -1,0 +1,219 @@
+import {
+  Controller,
+  Get,
+  Post,
+  Patch,
+  Delete,
+  Param,
+  Body,
+  Query,
+  UseGuards,
+  Req,
+} from '@nestjs/common';
+import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
+import { OrgGuard } from '../auth/guards/org.guard';
+import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { TeamService } from './team.service';
+import { OrganizationsService } from '../organizations/organizations.service';
+import { getDb, users } from '@tinyops/db';
+import { eq } from 'drizzle-orm';
+import type { PlanType } from '@tinyops/shared';
+
+@Controller('api/team')
+@UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
+export class TeamController {
+  constructor(
+    private readonly teamService: TeamService,
+    private readonly organizationsService: OrganizationsService,
+  ) {}
+
+  @Get('members')
+  async listMembers(@Req() req: AuthenticatedRequest) {
+    return this.teamService.listMembers(req.user.orgId);
+  }
+
+  @Post('invitations')
+  @Roles('owner', 'admin')
+  async sendInvitation(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { email: string; role: string },
+  ) {
+    const org = await this.organizationsService.findById(req.user.orgId);
+    return this.teamService.sendInvitation(
+      req.user.orgId,
+      body.email,
+      body.role,
+      req.user.userId,
+      (org?.plan ?? 'free') as PlanType,
+    );
+  }
+
+  @Get('invitations')
+  @Roles('owner', 'admin')
+  async listInvitations(
+    @Req() req: AuthenticatedRequest,
+    @Query('status') status?: string,
+  ) {
+    return this.teamService.listInvitations(req.user.orgId, status);
+  }
+
+  @Post('invitations/:id/resend')
+  @Roles('owner', 'admin')
+  async resendInvitation(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ) {
+    return this.teamService.resendInvitation(req.user.orgId, id);
+  }
+
+  @Delete('invitations/:id')
+  @Roles('owner', 'admin')
+  async revokeInvitation(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ) {
+    return this.teamService.revokeInvitation(req.user.orgId, id);
+  }
+
+  @Post('invitations/accept')
+  async acceptInvitation(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { token: string },
+  ) {
+    const db = getDb();
+    const [user] = await db
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, req.user.userId))
+      .limit(1);
+
+    return this.teamService.acceptInvitation(
+      body.token,
+      req.user.userId,
+      user?.email ?? '',
+    );
+  }
+
+  @Patch('members/:id/role')
+  @Roles('owner', 'admin')
+  async changeRole(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: { role: string },
+  ) {
+    return this.teamService.changeRole(
+      req.user.orgId,
+      id,
+      body.role,
+      req.user.userId,
+      req.user.orgRole,
+    );
+  }
+
+  @Delete('members/:id')
+  @Roles('owner', 'admin')
+  async removeMember(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ) {
+    return this.teamService.removeMember(
+      req.user.orgId,
+      id,
+      req.user.userId,
+    );
+  }
+
+  @Post('transfer-ownership')
+  @Roles('owner')
+  async transferOwnership(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { newOwnerId: string },
+  ) {
+    return this.teamService.transferOwnership(
+      req.user.orgId,
+      body.newOwnerId,
+      req.user.userId,
+    );
+  }
+
+  @Get('approval-settings')
+  @Roles('owner', 'admin')
+  async getApprovalSettings(@Req() req: AuthenticatedRequest) {
+    return this.teamService.getApprovalSettings(req.user.orgId);
+  }
+
+  @Post('approval-settings')
+  @Roles('owner', 'admin')
+  async updateApprovalSettings(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.teamService.updateApprovalSettings(req.user.orgId, body);
+  }
+
+  @Get('activity')
+  async getActivity(
+    @Req() req: AuthenticatedRequest,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    const p = page ? parseInt(page, 10) : 1;
+    const ps = pageSize ? Math.min(parseInt(pageSize, 10) || 20, 100) : 20;
+    return this.teamService.getActivity(req.user.orgId, isNaN(p) ? 1 : p, ps);
+  }
+}
+
+@Controller('api/audit-log')
+@UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
+export class AuditLogController {
+  constructor(private readonly teamService: TeamService) {}
+
+  @Get()
+  async search(
+    @Req() req: AuthenticatedRequest,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('action') action?: string,
+    @Query('actorId') actorId?: string,
+    @Query('resourceType') resourceType?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('search') search?: string,
+  ) {
+    const parsedFrom = from ? new Date(from) : undefined;
+    const parsedTo = to ? new Date(to) : undefined;
+    return this.teamService.searchAuditLog(req.user.orgId, {
+      page: Math.max(1, parseInt(page ?? '1', 10) || 1),
+      pageSize: Math.min(parseInt(pageSize ?? '20', 10) || 20, 100),
+      action,
+      actorId,
+      resourceType,
+      from: parsedFrom && !isNaN(parsedFrom.getTime()) ? parsedFrom : undefined,
+      to: parsedTo && !isNaN(parsedTo.getTime()) ? parsedTo : undefined,
+      search,
+    });
+  }
+
+  @Get('export')
+  @Roles('owner', 'admin')
+  async exportCsv(
+    @Req() req: AuthenticatedRequest,
+    @Query('action') action?: string,
+    @Query('actorId') actorId?: string,
+    @Query('resourceType') resourceType?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    const parsedFrom = from ? new Date(from) : undefined;
+    const parsedTo = to ? new Date(to) : undefined;
+    return this.teamService.exportAuditLog(req.user.orgId, {
+      action,
+      actorId,
+      resourceType,
+      from: parsedFrom && !isNaN(parsedFrom.getTime()) ? parsedFrom : undefined,
+      to: parsedTo && !isNaN(parsedTo.getTime()) ? parsedTo : undefined,
+    });
+  }
+}

@@ -13,11 +13,15 @@ import {
 } from '@nestjs/common';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
+import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { Audit } from '../../common/interceptors/audit.interceptor';
 import { PoliciesService } from './policies.service';
 import { POLICY_TEMPLATES } from '@tinyops/shared';
 
 @Controller('api/policies')
-@UseGuards(JwtGuard, OrgGuard)
+@UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
 export class PoliciesController {
   constructor(private readonly policiesService: PoliciesService) {}
 
@@ -27,6 +31,7 @@ export class PoliciesController {
   }
 
   @Post()
+  @Audit({ action: 'policy.created', resourceType: 'policy' })
   async create(@Req() req: AuthenticatedRequest, @Body() body: Record<string, unknown>) {
     return this.policiesService.create(req.user.orgId, {
       name: body.name as string,
@@ -51,6 +56,7 @@ export class PoliciesController {
   }
 
   @Put(':id')
+  @Audit({ action: 'policy.edited', resourceType: 'policy' })
   async update(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: Record<string, unknown>) {
     await this.policiesService.findById(id, req.user.orgId);
     return this.policiesService.update(id, {
@@ -64,6 +70,8 @@ export class PoliciesController {
   }
 
   @Delete(':id')
+  @Roles('owner', 'admin')
+  @Audit({ action: 'policy.deleted', resourceType: 'policy' })
   @HttpCode(204)
   async delete(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     await this.policiesService.findById(id, req.user.orgId);
@@ -71,12 +79,14 @@ export class PoliciesController {
   }
 
   @Post(':id/activate')
+  @Audit({ action: 'policy.activated', resourceType: 'policy' })
   async activate(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     await this.policiesService.findById(id, req.user.orgId);
     return this.policiesService.activate(id);
   }
 
   @Post(':id/deactivate')
+  @Audit({ action: 'policy.deactivated', resourceType: 'policy' })
   async deactivate(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     await this.policiesService.findById(id, req.user.orgId);
     return this.policiesService.deactivate(id);

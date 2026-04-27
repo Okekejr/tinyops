@@ -2,8 +2,8 @@ import { AuthOptions } from 'next-auth';
 import CredentialsProvider from 'next-auth/providers/credentials';
 import GitHubProvider from 'next-auth/providers/github';
 import { compare, hash } from 'bcryptjs';
-import { getDb, users, organizations, orgMembers } from '@tinyops/db';
-import { eq } from 'drizzle-orm';
+import { getDb, users, organizations, orgMembers, teamInvitations } from '@tinyops/db';
+import { eq, and, gt } from 'drizzle-orm';
 
 declare module 'next-auth' {
   interface User {
@@ -43,19 +43,49 @@ function generateSlug(name: string): string {
 
 async function findOrCreateOrgForUser(userId: string, email: string) {
   const db = getDb();
-  const existing = await db
+
+  const existingMembership = await db
     .select()
     .from(orgMembers)
     .where(eq(orgMembers.userId, userId))
     .limit(1);
 
-  if (existing.length > 0) {
+  if (existingMembership.length > 0) {
     const org = await db
       .select()
       .from(organizations)
-      .where(eq(organizations.id, existing[0].orgId))
+      .where(eq(organizations.id, existingMembership[0].orgId))
       .limit(1);
-    return { orgId: org[0].id, orgRole: existing[0].role };
+    return { orgId: org[0].id, orgRole: existingMembership[0].role };
+  }
+
+  const [pendingInvite] = await db
+    .select()
+    .from(teamInvitations)
+    .where(
+      and(
+        eq(teamInvitations.email, email),
+        eq(teamInvitations.status, 'pending'),
+        gt(teamInvitations.expiresAt, new Date()),
+      ),
+    )
+    .limit(1);
+
+  if (pendingInvite) {
+    await db.transaction(async (tx) => {
+      await tx
+        .update(teamInvitations)
+        .set({ status: 'accepted', acceptedAt: new Date() })
+        .where(eq(teamInvitations.id, pendingInvite.id));
+
+      await tx.insert(orgMembers).values({
+        orgId: pendingInvite.orgId,
+        userId,
+        role: pendingInvite.role,
+      });
+    });
+
+    return { orgId: pendingInvite.orgId, orgRole: pendingInvite.role };
   }
 
   const orgName = `${email.split('@')[0]}'s workspace`;

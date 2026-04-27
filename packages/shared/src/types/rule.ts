@@ -11,6 +11,8 @@ export interface Rule {
   action: ActionConfig;
   scheduleGuard?: ScheduleGuard;
   mode: RuleMode;
+  createdBy?: string | null;
+  updatedBy?: string | null;
 }
 
 export interface TriggerConfig {

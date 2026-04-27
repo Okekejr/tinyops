@@ -77,7 +77,8 @@
 @media (prefers-reduced-motion: reduce) {
   .animate-spin,
   .animate-pulse,
-  .animate-shimmer {
+  .animate-shimmer,
+  .animate-ping {
     animation: none;
   }
 }

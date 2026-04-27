@@ -24,7 +24,9 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Avatar } from '@/components/ui/avatar';
 import { PageTransition } from '@/components/ui/motion';
+import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
 
 import { describeScheduleGuard, getScheduleLabel } from '@/lib/schedule-utils';
@@ -63,6 +65,7 @@ interface RuleRow {
   conditionRepo: string | null;
   actionRepo: string | null;
   scheduleGuard: unknown;
+  createdBy: string | null;
 }
 
 function getRuleRepo(rule: RuleRow): string | null {
@@ -131,7 +134,7 @@ function EmptyState() {
   );
 }
 
-function RuleDropdown({ rule, onToggle, onDelete }: { rule: RuleRow; onToggle: () => void; onDelete: () => void }) {
+function RuleDropdown({ rule, onToggle, onDelete, canToggle, canDelete }: { rule: RuleRow; onToggle: () => void; onDelete: () => void; canToggle: boolean; canDelete: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const router = useRouter();
@@ -169,26 +172,32 @@ function RuleDropdown({ rule, onToggle, onDelete }: { rule: RuleRow; onToggle: (
             >
               <Eye className="h-3.5 w-3.5" /> View details
             </button>
-            <button
-              onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(false); onToggle(); }}
-              className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-content-secondary hover:bg-surface-tertiary transition-colors"
-            >
-              {rule.mode !== 'disabled' ? <ToggleLeft className="h-3.5 w-3.5" /> : <ToggleRight className="h-3.5 w-3.5" />}
-              {rule.mode !== 'disabled' ? 'Disable' : 'Enable'}
-            </button>
+            {canToggle && (
+              <button
+                onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(false); onToggle(); }}
+                className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-content-secondary hover:bg-surface-tertiary transition-colors"
+              >
+                {rule.mode !== 'disabled' ? <ToggleLeft className="h-3.5 w-3.5" /> : <ToggleRight className="h-3.5 w-3.5" />}
+                {rule.mode !== 'disabled' ? 'Disable' : 'Enable'}
+              </button>
+            )}
             <button
               onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(false); router.push(`/rules/${rule.id}?test=true`); }}
               className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-content-secondary hover:bg-surface-tertiary transition-colors"
             >
               <Play className="h-3.5 w-3.5" /> Test run
             </button>
-            <div className="my-1 border-t border-edge" />
-            <button
-              onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(false); onDelete(); }}
+            {canDelete && (
+              <>
+                <div className="my-1 border-t border-edge" />
+                <button
+                  onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(false); onDelete(); }}
               className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-danger hover:bg-danger/5 transition-colors"
             >
               <Trash2 className="h-3.5 w-3.5" /> Delete
             </button>
+              </>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
@@ -207,6 +216,7 @@ export default function RulesPage() {
 function RulesPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { canToggleRules, canDeleteRules } = usePermissions();
   const [search, setSearch] = useState('');
   const [rules, setRules] = useState<RuleRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -273,6 +283,7 @@ function RulesPageContent() {
           conditionRepo: ((r as unknown as { conditionConfig: { repo?: string } | null }).conditionConfig?.repo) ?? null,
           actionRepo: ((r as unknown as { actionConfig: { repo?: string } }).actionConfig?.repo) ?? null,
           scheduleGuard: (r as unknown as { scheduleGuard: unknown }).scheduleGuard ?? null,
+          createdBy: (r as unknown as { createdBy: string | null }).createdBy ?? null,
         }));
         setRules(mapped);
 
@@ -515,6 +526,9 @@ function RulesPageContent() {
                       <span className="text-sm font-medium text-content-primary group-hover:text-accent transition-colors truncate">
                         {rule.name}
                       </span>
+                      {rule.createdBy && (
+                        <Avatar size="xs" name="?" className="opacity-40" />
+                      )}
                       <RepoBadge rule={rule} onFilter={updateRepoFilter} getLabel={getChipLabel} />
                       {rule.mode === 'shadow' && (
                         <Badge variant="shadow">Shadow</Badge>
@@ -566,6 +580,8 @@ function RulesPageContent() {
                       rule={rule}
                       onToggle={() => handleToggle(rule.id)}
                       onDelete={() => setDeleteTarget(rule)}
+                      canToggle={canToggleRules}
+                      canDelete={canDeleteRules}
                     />
                   </Link>
                 </motion.div>

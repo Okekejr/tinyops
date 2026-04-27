@@ -1,0 +1,53 @@
+import { pgTable, uuid, varchar, text, jsonb, timestamp, index } from 'drizzle-orm/pg-core';
+import { users } from './users';
+import { organizations } from './organizations';
+import { rules } from './rules';
+
+export const approvals = pgTable(
+  'approvals',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .references(() => organizations.id, { onDelete: 'cascade' })
+      .notNull(),
+    ruleId: uuid('rule_id')
+      .references(() => rules.id, { onDelete: 'cascade' })
+      .notNull(),
+    requestedBy: uuid('requested_by')
+      .references(() => users.id)
+      .notNull(),
+    actionType: varchar('action_type', { length: 30 }).notNull(),
+    status: varchar('status', { length: 20 }).notNull().default('pending'),
+    notes: text('notes'),
+    ruleSnapshot: jsonb('rule_snapshot'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    resolvedBy: uuid('resolved_by').references(() => users.id),
+    executedAt: timestamp('executed_at', { withTimezone: true }),
+  },
+  (table) => [
+    index('idx_approvals_org').on(table.orgId),
+    index('idx_approvals_org_status').on(table.orgId, table.status),
+    index('idx_approvals_rule').on(table.ruleId),
+  ],
+);
+
+export const approvalResponses = pgTable(
+  'approval_responses',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    approvalId: uuid('approval_id')
+      .references(() => approvals.id, { onDelete: 'cascade' })
+      .notNull(),
+    responderId: uuid('responder_id')
+      .references(() => users.id)
+      .notNull(),
+    decision: varchar('decision', { length: 20 }).notNull(),
+    comment: text('comment'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+  },
+  (table) => [
+    index('idx_approval_responses_approval').on(table.approvalId),
+  ],
+);

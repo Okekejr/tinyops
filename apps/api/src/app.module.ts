@@ -13,12 +13,16 @@ import { PacksModule } from './modules/packs/packs.module';
 import { WebhookModule } from './modules/webhooks/webhook.module';
 import { SchedulesModule } from './modules/schedules/schedules.module';
 import { PoliciesModule } from './modules/policies/policies.module';
+import { TeamModule } from './modules/team/team.module';
+import { ApprovalsModule } from './modules/approvals/approvals.module';
 import { RedisModule } from './redis.module';
+import { AuditModule } from './common/interceptors/audit.module';
 import { HealthController } from './health.controller';
 
 @Module({
   imports: [
     RedisModule,
+    AuditModule,
     AuthModule,
     RulesModule,
     EngineModule,
@@ -33,6 +37,8 @@ import { HealthController } from './health.controller';
     WebhookModule,
     SchedulesModule,
     PoliciesModule,
+    TeamModule,
+    ApprovalsModule,
   ],
   controllers: [HealthController],
 })

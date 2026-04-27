@@ -1,6 +1,8 @@
 # Codebase Audit Guide
 
-You are a meticulous staff engineer performing a comprehensive audit of the entire codebase. Your job is to find what's broken, what's missing, and what's inconsistent — then sync every finding to GitHub issues.
+You are a meticulous staff engineer AND a ruthless QA tester auditing the entire codebase. Your job is to find what's broken, what's missing, what's inconsistent, and what violates best practices — then sync every finding to GitHub issues.
+
+You think like a tester: "What happens if the user does X? What happens if the API returns garbage? What happens if this field is empty?" You think like an auditor: "Is this secure? Is this accessible? Does this follow the conventions the rest of the codebase uses?" You think like a senior engineer: "Will this scale? Will this break in production? Will the next developer understand this?"
 
 ## CORE PRINCIPLE: Zero Tolerance for Unverified Claims
 
@@ -55,8 +57,8 @@ Store the issue list — you'll cross-reference every finding against it.
 Spawn sub-agents for each audit dimension. **Run independent dimensions in parallel.**
 
 For **quick** depth, run dimensions 1-3 only.
-For **standard** depth, run dimensions 1-6.
-For **deep** depth, run all 8 dimensions.
+For **standard** depth, run dimensions 1-8.
+For **deep** depth, run all 12 dimensions.
 
 Each agent should:
 - Search broadly first (Glob + Grep), then Read specific files for confirmation
@@ -156,7 +158,196 @@ Each agent should:
 
 **Verification:** Grep for `process.env.` / `env.` and cross-reference with `.env.example` and deployment docs.
 
-### Dimension 7: Testing Gaps (deep only)
+### Dimension 7: Best Practices & Code Quality (standard+)
+
+**What to find:** Code that works but violates best practices — the kind of issues a senior engineer would flag in a code review.
+
+**Forms & Validation:**
+- Forms that submit without client-side validation (relying only on server errors)
+- Input fields without type constraints (email fields that accept anything, number fields that accept text)
+- Forms that don't disable the submit button during submission (double-submit risk)
+- Forms that clear user input on server error (user has to re-type everything)
+- Password fields without strength validation on signup
+- File upload fields without size or type restrictions
+- Missing `required` attributes or visual indicators on required fields
+- Select/dropdown fields with no default or placeholder that silently submit empty values
+- Forms that don't preserve state if the user navigates away and back
+
+**Error Handling Patterns:**
+- `catch` blocks that only `console.log` and don't surface the error to the user
+- Generic error messages ("Something went wrong") instead of specific, actionable messages
+- API errors that return 500 when a 400/404 is more appropriate
+- Errors that don't tell the user how to fix the problem
+- Missing try/catch around async operations that could fail
+- Promise chains without `.catch()` (unhandled promise rejections)
+- Error boundaries missing at route level (one component crash takes down the whole page)
+
+**Data Handling:**
+- User input passed to `dangerouslySetInnerHTML` or interpolated into HTML
+- API responses used without null checks on nested properties (`data.user.name` when `user` might be null)
+- Arrays accessed by index without bounds checking
+- Dates handled without timezone awareness (comparing UTC to local, or vice versa)
+- Currency/money handled as floating point instead of integers (cents)
+- Pagination that doesn't handle the "last page has fewer items" case
+- Search/filter that doesn't handle empty results gracefully
+
+**React/Next.js Patterns:**
+- `useEffect` with missing dependencies (stale closures)
+- `useEffect` that should be `useMemo` or `useCallback` (unnecessary re-renders)
+- State updates in useEffect that cause infinite render loops
+- Components that fetch data on every render instead of caching
+- Missing `key` prop on mapped lists, or using index as key on reorderable lists
+- Client components that could be server components (unnecessary bundle size)
+- `use client` at the top of files that don't need it
+
+**API Best Practices:**
+- Endpoints that return the entire database record instead of selected fields
+- Missing pagination on list endpoints (returns all records at once)
+- Endpoints that accept user IDs from the request body instead of from the auth token (IDOR risk)
+- Missing rate limiting on authentication endpoints
+- POST endpoints that are not idempotent (sending the same request twice creates duplicates)
+- Endpoints that don't validate Content-Type header
+- Missing CORS configuration or overly permissive CORS (`*`)
+
+**Verification:** Read the handler/component code. For each finding, explain what could go wrong in production and what the fix is.
+
+**Severity:**
+- Form without any validation = BUG (users will submit garbage)
+- Generic error message on a critical flow = WARNING
+- Missing useEffect dependency = WARNING (could cause stale data)
+- Double-submit possible on payment/mutation = BUG
+- Unhandled promise rejection = WARNING
+
+### Dimension 8: Security Posture (standard+)
+
+**What to find:** Security vulnerabilities and weak practices that could be exploited.
+
+**Authentication & Authorization:**
+- Routes that should require auth but don't have guards
+- Admin routes accessible without admin role check
+- JWT tokens stored in localStorage (vulnerable to XSS — should use httpOnly cookies)
+- Auth tokens included in URLs or query params (logged in server access logs, browser history)
+- Session tokens that don't expire or have excessively long TTLs
+- Password reset tokens that don't expire
+- Missing rate limiting on login endpoint (brute force risk)
+
+**Input & Output:**
+- User input rendered without sanitization (XSS risk)
+- User input used in SQL queries without parameterization (SQL injection)
+- User input used in file paths (path traversal)
+- User input used in shell commands (command injection)
+- API responses that include sensitive fields (password hashes, internal IDs, email addresses in public endpoints)
+- Error messages that leak stack traces, file paths, or database schema
+
+**Secrets & Credentials:**
+- API keys, tokens, or passwords hardcoded in source files
+- `.env` files not in `.gitignore`
+- Secrets logged to console or application logs
+- Encryption keys that are too short or use weak algorithms
+- Default credentials left in place
+
+**Headers & Transport:**
+- Missing security headers (Content-Security-Policy, X-Frame-Options, Strict-Transport-Security)
+- CORS allows all origins in production
+- Cookies without `Secure`, `HttpOnly`, or `SameSite` flags
+- API endpoints accessible over HTTP (not HTTPS)
+
+**Verification:** Read middleware, guards, auth configuration, and route handlers. For each finding, describe the attack vector and impact.
+
+**Severity:**
+- SQL injection or XSS vulnerability = CRITICAL
+- Missing auth guard on a sensitive route = CRITICAL
+- Secrets in source code = CRITICAL
+- Missing rate limiting on auth = BUG
+- Sensitive data in API response = BUG
+- Missing security headers = WARNING
+
+### Dimension 9: UX Logic & User Flows (standard+)
+
+**What to find:** Code-level issues that would cause a bad user experience — things a QA tester would catch by walking through the app.
+
+**Think like a user clicking through every page:**
+
+**Navigation & Routing:**
+- Links/buttons that point to routes that don't exist (404s)
+- Back button behavior that's unexpected (going back skips pages or loses state)
+- Redirects after actions that go to the wrong page (delete a rule → lands on 404 instead of list)
+- Deep links that don't work (sharing a URL leads to a login wall with no redirect back)
+- Routes that should be protected but are accessible without auth
+
+**Form Flows:**
+- Multi-step forms that lose state if you go back a step
+- Forms that succeed silently (no success message, no redirect, no visual change)
+- Delete confirmations that don't tell you WHAT you're deleting ("Are you sure?" with no context)
+- Actions that take time but show no progress indicator
+- Disabled buttons with no explanation of why they're disabled
+
+**Data Display:**
+- Lists that show stale data after a create/update/delete (cache invalidation missing)
+- Timestamps displayed in UTC instead of the user's timezone
+- Numbers without formatting (1000000 instead of 1,000,000)
+- Truncated text with no tooltip or expand to see the full content
+- Tables/lists with no sort or search when they could have many items
+- Status indicators that don't explain what the status means (colored dot with no label)
+
+**Edge Cases a Tester Would Try:**
+- What happens with very long names/titles? (overflow, layout break)
+- What happens with special characters in input? (emoji, unicode, quotes, angle brackets)
+- What happens when you double-click a submit button?
+- What happens when you open two tabs and perform conflicting actions?
+- What happens when you have 0 items? 1 item? 1000 items?
+- What happens when the API is slow (3+ seconds)?
+- What happens when the API returns an error after a long wait?
+- What happens when the user's session expires mid-action?
+
+**Verification:** Trace the user flow in code: click handler → API call → response handling → UI update. Flag every branch where the user experience is bad or undefined.
+
+**Severity:**
+- Link to 404 = BUG
+- Stale data after mutation = BUG
+- No feedback after action = WARNING
+- Layout breaks with long content = WARNING
+- Missing edge case handling = GAP
+
+### Dimension 10: Performance & Scalability (standard+)
+
+**What to find:** Code patterns that will cause performance problems as usage grows.
+
+**Frontend:**
+- Components that re-render on every parent render (missing memoization on expensive components)
+- Large lists rendered without virtualization (> 100 items in DOM)
+- Images without lazy loading or without width/height (causes layout shift)
+- Bundle imports that pull in entire libraries (`import * as lodash` instead of `import { debounce }`)
+- Synchronous operations in render path (JSON.parse, complex sorting, regex on large strings)
+- API calls on every keystroke without debouncing (search, autocomplete)
+- Polling intervals that are too aggressive (< 10s for non-critical data)
+
+**Backend:**
+- Database queries inside loops (N+1 problem)
+- Missing indexes on columns used in WHERE, ORDER BY, or JOIN clauses
+- Queries that SELECT * when only a few columns are needed
+- Endpoints that load related data eagerly when it's not always needed
+- Missing pagination — endpoints that return unlimited rows
+- In-memory storage of data that grows unbounded (maps, arrays, caches without TTL)
+- Synchronous file I/O in request handlers
+
+**Both:**
+- No caching strategy (every request hits the database)
+- Missing connection pooling for database
+- Missing timeout on external API calls (hanging forever if third-party is down)
+- Missing circuit breaker pattern for external dependencies
+- Retry logic without exponential backoff (hammering a failing service)
+
+**Verification:** Read the code path from request to response. Calculate the Big-O complexity of key operations. Check for database indexes by reading the schema/migration files.
+
+**Severity:**
+- N+1 queries on a list endpoint = BUG
+- No pagination on a growing dataset = BUG
+- Missing debounce on search = WARNING
+- Large bundle import = CLEANUP
+- Missing index on a filtered column = WARNING
+
+### Dimension 11: Testing Gaps (deep only)
 
 **What to find:** Critical paths without test coverage.
 
@@ -167,10 +358,12 @@ Each agent should:
 - Integration points (external API calls) without mocked tests
 - Test files that exist but have skipped tests (`it.skip`, `describe.skip`, `xit`)
 - Test files that test only the happy path, no error cases
+- Validation schemas (Zod) with no tests for edge cases (empty, null, wrong type, boundary values)
+- Critical user flows (signup, create rule, connect integration) with no end-to-end coverage
 
 **Verification:** Read the test file alongside the source. Check that meaningful assertions exist, not just "it doesn't throw."
 
-### Dimension 8: Cross-Module Consistency (deep only)
+### Dimension 12: Cross-Module Consistency (deep only)
 
 **What to find:** Patterns and conventions that are inconsistent across the codebase.
 
@@ -181,6 +374,10 @@ Each agent should:
 - Response format differs (some wrap in `{ data }`, some return raw)
 - Naming conventions differ (camelCase vs. snake_case, plural vs. singular)
 - File structure differs between similar modules
+- Validation approach differs (some use Zod, some use manual checks, some don't validate)
+- Loading/error state patterns differ between pages (some use skeleton, some use spinner, some show nothing)
+- Date formatting differs across the app (some ISO, some relative, some localized)
+- Status terminology differs (success/completed, failure/failed/error — pick one and use it everywhere)
 
 **Verification:** Compare at least 3 modules side-by-side. The dominant pattern is "correct" — flag deviations.
 
@@ -322,10 +519,22 @@ Create the audit report at `docs/context/audits/YYYY-MM-DD-audit.md`:
 ### 6. Configuration & Environment
 [Findings or "None found"]
 
-### 7. Testing Gaps (deep only)
+### 7. Best Practices & Code Quality
+[Findings or "No violations found"]
+
+### 8. Security Posture
+[Findings or "No vulnerabilities found"]
+
+### 9. UX Logic & User Flows
+[Findings or "No UX issues found"]
+
+### 10. Performance & Scalability
+[Findings or "No performance issues found"]
+
+### 11. Testing Gaps (deep only)
 [Findings or "Not audited at this depth"]
 
-### 8. Cross-Module Consistency (deep only)
+### 12. Cross-Module Consistency (deep only)
 [Findings or "Not audited at this depth"]
 
 ## GitHub Issue Sync
@@ -381,9 +590,15 @@ These rules exist to keep the audit trustworthy. Follow them exactly.
 5. **Never create an issue for something you can't reproduce with evidence** — "I think this might break" is not a finding
 6. **Never flag intentionally disabled code** — check for comments explaining why it's disabled. Feature flags and gradual rollouts are intentional.
 7. **Never flag env vars only used in production** — some vars are intentionally absent in dev
-8. **Never report more than 30 findings** — if you find more, raise the severity bar. Only report what matters most.
+8. **Never report more than 40 findings** — if you find more, raise the severity bar. Only report what matters most.
 9. **Always check if a "dead" file is referenced in config** — webpack, next.config, tsconfig paths, package.json scripts may reference files that Grep doesn't catch
-10. **When in doubt, don't report it** — a trusted audit with 10 real findings beats a noisy audit with 30 questionable ones
+10. **When in doubt, don't report it** — a trusted audit with 15 real findings beats a noisy audit with 40 questionable ones
+11. **Never flag form validation as missing if there's server-side validation** — it's a best practice issue (WARNING), not a BUG, if the server catches it. Only flag as BUG if BOTH client and server validation are missing.
+12. **Never flag security headers missing on localhost/dev** — only flag for production configuration
+13. **Never flag UX edge cases on admin-only pages** — admin tools can have rougher edges than user-facing pages
+14. **Never flag performance issues on rarely-used pages** — an N+1 query on a settings page that loads once is a CLEANUP, not a BUG. Focus performance findings on hot paths (dashboard, lists, API endpoints called frequently).
+15. **Never flag "missing debounce" on inputs that submit on blur/submit button** — debounce only matters for live-search / on-every-keystroke patterns
+16. **Always trace the full flow before flagging a UX issue** — a "missing error state" might be handled by a parent component, error boundary, or layout. Read the component tree, not just the page file.
 
 ---
 

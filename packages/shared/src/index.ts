@@ -15,3 +15,6 @@ export * from './types/freeze-window';
 export * from './types/policy';
 export * from './utils/schedule-guard';
 export * from './constants/policy-templates';
+export * from './types/audit';
+export * from './types/team';
+export * from './constants/permissions';

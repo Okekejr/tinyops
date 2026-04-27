@@ -1,10 +1,14 @@
 import { Controller, Get, Post, Param, Body, Query, UseGuards, Req } from '@nestjs/common';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
+import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { Audit } from '../../common/interceptors/audit.interceptor';
 import { IntegrationsService } from './integrations.service';
 
 @Controller('api/integrations')
-@UseGuards(JwtGuard, OrgGuard)
+@UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
 export class IntegrationsController {
   constructor(private readonly integrationsService: IntegrationsService) {}
 
@@ -14,6 +18,8 @@ export class IntegrationsController {
   }
 
   @Post(':provider/connect')
+  @Roles('owner', 'admin')
+  @Audit({ action: 'integration.connected', resourceType: 'integration' })
   async connect(
     @Req() req: AuthenticatedRequest,
     @Param('provider') provider: string,
@@ -23,6 +29,8 @@ export class IntegrationsController {
   }
 
   @Post(':provider/disconnect')
+  @Roles('owner', 'admin')
+  @Audit({ action: 'integration.disconnected', resourceType: 'integration' })
   async disconnect(@Req() req: AuthenticatedRequest, @Param('provider') provider: string) {
     return this.integrationsService.disconnect(req.user.orgId, provider);
   }

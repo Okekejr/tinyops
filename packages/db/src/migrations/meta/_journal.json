@@ -64,6 +64,20 @@
       "when": 1777321945191,
       "tag": "0008_lucky_unicorn",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1777327537521,
+      "tag": "0009_confused_micromax",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1777328556775,
+      "tag": "0010_thin_wither",
+      "breakpoints": true
     }
   ]
 }

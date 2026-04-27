@@ -32,6 +32,10 @@ import { WebhookPayloadExplorer } from '@/components/rules/webhook-payload-explo
 import { WebhookListeningIndicator } from '@/components/rules/webhook-listening-indicator';
 import { TimeConstraintsEditor } from '@/components/rule-builder/time-constraints-editor';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
+import { Avatar } from '@/components/ui/avatar';
+import { ApprovalBanner } from '@/components/approvals/approval-banner';
+import { ApprovalModal } from '@/components/approvals/approval-modal';
+import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
 
 const statusIcons = {
@@ -64,6 +68,8 @@ interface RuleDetail {
   lastStatus: string | null;
   webhookSecret?: string | null;
   hmacSecret?: string | null;
+  createdBy?: string | null;
+  updatedBy?: string | null;
 }
 
 interface ExecutionRow {
@@ -196,14 +202,22 @@ export default function RuleDetailPage() {
   const [deliveryCount, setDeliveryCount] = useState<number | null>(null);
   const [testingWebhook, setTestingWebhook] = useState(false);
   const [testWebhookResult, setTestWebhookResult] = useState<string | null>(null);
+  const [pendingApproval, setPendingApproval] = useState<{
+    id: string; status: string; actionType: string; notes?: string | null;
+    expiresAt: string; requestedBy: string; createdAt: string;
+  } | null>(null);
+  const [showApprovalModal, setShowApprovalModal] = useState(false);
+  const { canEditRule, canDeleteRule, canToggleRule, canApprove } = usePermissions();
   const [editGuard, setEditGuard] = useState({ duringBusinessHours: false, excludeFreezeWindows: false, daysOfWeek: [] as number[] });
 
   useEffect(() => {
     Promise.all([
       apiClient.getRule(ruleId),
       apiClient.getExecutions({ ruleId, pageSize: 10 }),
+      apiClient.getPendingApprovalForRule(ruleId).catch(() => null),
     ])
-      .then(([ruleData, execData]) => {
+      .then(([ruleData, execData, approvalData]) => {
+        setPendingApproval(approvalData as typeof pendingApproval);
         const r = ruleData as unknown as RuleDetail;
         setRule(r);
         setExecutions((execData.data ?? []).map((e) => ({
@@ -358,6 +372,16 @@ export default function RuleDetailPage() {
             {rule.description && (
               <p className="text-xs text-content-tertiary mt-0.5">{rule.description}</p>
             )}
+            {(rule.createdBy || rule.updatedBy) && (
+              <div className="flex items-center gap-3 mt-1.5">
+                {rule.createdBy && (
+                  <span className="flex items-center gap-1.5 text-2xs text-content-tertiary">
+                    <Avatar size="xs" name={rule.createdBy.slice(0, 2)} />
+                    Created by team member
+                  </span>
+                )}
+              </div>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <Button
@@ -380,19 +404,52 @@ export default function RuleDetailPage() {
               <Play className="h-3.5 w-3.5" />
               Test Run
             </Button>
-            <Button variant="secondary" size="sm" onClick={handleEdit}>
-              <Pencil className="h-3.5 w-3.5" />
-              Edit
-            </Button>
-            <RuleStateControl
-              mode={(rule.mode ?? 'live') as 'disabled' | 'shadow' | 'live'}
-              onChange={handleModeChange}
-            />
-            <Button variant="danger" size="sm" onClick={() => setShowDeleteConfirm(true)}>
-              <Trash2 className="h-3.5 w-3.5" />
-            </Button>
+            {canEditRule(rule.createdBy) && (
+              <Button variant="secondary" size="sm" onClick={handleEdit}>
+                <Pencil className="h-3.5 w-3.5" />
+                Edit
+              </Button>
+            )}
+            {canToggleRule() && (
+              <RuleStateControl
+                mode={(rule.mode ?? 'live') as 'disabled' | 'shadow' | 'live'}
+                onChange={handleModeChange}
+              />
+            )}
+            {canDeleteRule() && (
+              <Button variant="danger" size="sm" onClick={() => setShowDeleteConfirm(true)}>
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+            )}
           </div>
         </div>
+
+        {pendingApproval && (
+          <ApprovalBanner
+            approval={pendingApproval}
+            ruleName={rule.name}
+            canApprove={canApprove}
+            onResolved={() => {
+              setPendingApproval(null);
+              apiClient.getRule(ruleId).then((r) => setRule(r as unknown as RuleDetail));
+            }}
+          />
+        )}
+
+        {!canEditRule(rule.createdBy) && !canDeleteRule() && (
+          <div className="rounded-xl border border-edge bg-surface-secondary/30 p-4 mb-6 flex items-center justify-between">
+            <p className="text-xs text-content-tertiary">
+              This rule is managed by another team member. You can view but not edit.
+            </p>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setShowApprovalModal(true)}
+            >
+              Request Edit Access
+            </Button>
+          </div>
+        )}
 
         {testResult && (
           <motion.div
@@ -960,6 +1017,13 @@ export default function RuleDetailPage() {
             </motion.div>
           </motion.div>
         )}
+        <ApprovalModal
+          open={showApprovalModal}
+          onClose={() => setShowApprovalModal(false)}
+          ruleId={ruleId}
+          ruleName={rule.name}
+          actionType="edit_others_rule"
+        />
       </div>
     </PageTransition>
   );

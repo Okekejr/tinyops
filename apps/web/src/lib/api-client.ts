@@ -1,5 +1,5 @@
 import { getSession } from 'next-auth/react';
-import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate } from '@tinyops/shared';
+import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate, AuditEvent, TeamMember } from '@tinyops/shared';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -193,6 +193,102 @@ export const apiClient = {
   resumeAllPolicies: () => request<{ resumed: boolean }>('/api/policies/resume-all', { method: 'POST' }),
 
   // Violations (public)
+  // Team
+  getTeamMembers: () => request<TeamMember[]>('/api/team/members'),
+  getTeamActivity: (params?: { since?: string; pageSize?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.since) qs.set('since', params.since);
+    if (params?.pageSize) qs.set('pageSize', String(params.pageSize));
+    return request<{ data: AuditEvent[]; page: number; pageSize: number }>(`/api/team/activity?${qs}`);
+  },
+  sendInvitation: (email: string, role: string) =>
+    request<{ status: string; email: string; role: string }>('/api/team/invitations', {
+      method: 'POST',
+      body: JSON.stringify({ email, role }),
+    }),
+  getInvitations: () => request<unknown[]>('/api/team/invitations'),
+  resendInvitation: (id: string) =>
+    request<{ success: boolean }>(`/api/team/invitations/${id}/resend`, { method: 'POST' }),
+  revokeInvitation: (id: string) =>
+    request<{ success: boolean }>(`/api/team/invitations/${id}`, { method: 'DELETE' }),
+  acceptInvitation: (token: string) =>
+    request<{ success: boolean; orgId: string; role: string }>('/api/team/invitations/accept', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    }),
+  changeMemberRole: (memberId: string, role: string) =>
+    request<unknown>(`/api/team/members/${memberId}/role`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    }),
+  removeMember: (memberId: string) =>
+    request<{ success: boolean }>(`/api/team/members/${memberId}`, { method: 'DELETE' }),
+  transferOwnership: (newOwnerId: string) =>
+    request<{ success: boolean }>('/api/team/transfer-ownership', {
+      method: 'POST',
+      body: JSON.stringify({ newOwnerId }),
+    }),
+  getApprovalSettings: () =>
+    request<Record<string, unknown> | null>('/api/team/approval-settings'),
+  updateApprovalSettings: (settings: Record<string, unknown>) =>
+    request<Record<string, unknown>>('/api/team/approval-settings', {
+      method: 'POST',
+      body: JSON.stringify(settings),
+    }),
+
+  // Audit Log
+  getAuditLog: (filters?: {
+    page?: number; pageSize?: number; action?: string; actorId?: string;
+    resourceType?: string; from?: string; to?: string; search?: string;
+  }) => {
+    const qs = new URLSearchParams();
+    if (filters?.page) qs.set('page', String(filters.page));
+    if (filters?.pageSize) qs.set('pageSize', String(filters.pageSize));
+    if (filters?.action) qs.set('action', filters.action);
+    if (filters?.actorId) qs.set('actorId', filters.actorId);
+    if (filters?.resourceType) qs.set('resourceType', filters.resourceType);
+    if (filters?.from) qs.set('from', filters.from);
+    if (filters?.to) qs.set('to', filters.to);
+    if (filters?.search) qs.set('search', filters.search);
+    return request<{ data: AuditEvent[]; total: number; page: number; pageSize: number }>(`/api/audit-log?${qs}`);
+  },
+  exportAuditLog: (filters?: { action?: string; actorId?: string; resourceType?: string; from?: string; to?: string }) => {
+    const qs = new URLSearchParams();
+    if (filters?.action) qs.set('action', filters.action);
+    if (filters?.actorId) qs.set('actorId', filters.actorId);
+    if (filters?.resourceType) qs.set('resourceType', filters.resourceType);
+    if (filters?.from) qs.set('from', filters.from);
+    if (filters?.to) qs.set('to', filters.to);
+    return request<{ csv: string }>(`/api/audit-log/export?${qs}`);
+  },
+
+  // Approvals
+  getApprovals: (status?: string) => {
+    const qs = new URLSearchParams();
+    if (status) qs.set('status', status);
+    return request<{ data: unknown[]; page: number; pageSize: number }>(`/api/approvals?${qs}`);
+  },
+  getApproval: (id: string) => request<unknown>(`/api/approvals/${id}`),
+  requestApproval: (ruleId: string, actionType: string, notes?: string) =>
+    request<unknown>('/api/approvals', {
+      method: 'POST',
+      body: JSON.stringify({ ruleId, actionType, notes }),
+    }),
+  approveRequest: (id: string, comment?: string) =>
+    request<unknown>(`/api/approvals/${id}/approve`, {
+      method: 'POST',
+      body: JSON.stringify({ comment }),
+    }),
+  denyRequest: (id: string, comment?: string) =>
+    request<unknown>(`/api/approvals/${id}/deny`, {
+      method: 'POST',
+      body: JSON.stringify({ comment }),
+    }),
+  getPendingApprovalForRule: (ruleId: string) =>
+    request<unknown>(`/api/approvals/for-rule/${ruleId}`),
+  getPendingApprovalCount: () =>
+    request<{ count: number }>('/api/approvals/pending-count'),
+
   getViolation: (evaluationId: string) =>
     request<{
       evaluation: {
