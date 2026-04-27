@@ -180,6 +180,59 @@ describe('ruleSchema', () => {
     });
   });
 
+  describe('generic webhook trigger', () => {
+    const baseAction = {
+      provider: 'slack',
+      method: 'send_message',
+      params: { channel: '#alerts', message: 'Webhook fired' },
+    };
+
+    it('accepts webhook trigger with source: generic', () => {
+      const result = ruleSchema.safeParse({
+        name: 'stripe-alert',
+        trigger: { type: 'webhook', event: 'stripe.payment', source: 'generic' },
+        action: baseAction,
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.trigger.source).toBe('generic');
+      }
+    });
+
+    it('accepts webhook trigger with source: github (explicit)', () => {
+      const result = ruleSchema.safeParse({
+        name: 'pr-check',
+        trigger: { type: 'webhook', event: 'github.push', source: 'github' },
+        action: baseAction,
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.trigger.source).toBe('github');
+      }
+    });
+
+    it('defaults source to github when omitted (backward compat)', () => {
+      const result = ruleSchema.safeParse({
+        name: 'legacy-rule',
+        trigger: { type: 'webhook', event: 'github.pull_request.opened' },
+        action: baseAction,
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.trigger.source).toBe('github');
+      }
+    });
+
+    it('rejects webhook trigger with invalid source value', () => {
+      const result = ruleSchema.safeParse({
+        name: 'bad-source',
+        trigger: { type: 'webhook', event: 'test', source: 'custom' },
+        action: baseAction,
+      });
+      expect(result.success).toBe(false);
+    });
+  });
+
   describe('repo field', () => {
     it('accepts condition with optional repo field', () => {
       const result = ruleSchema.safeParse({

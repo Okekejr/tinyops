@@ -50,11 +50,13 @@ interface RuleRow {
   id: string;
   name: string;
   triggerType: string;
+  triggerConfig: Record<string, unknown>;
   mode: string;
   lastStatus: string | null;
   lastRunAt: string | null;
   runCount: number;
   packId: string | null;
+  lastWebhookReceivedAt?: string | null;
 }
 
 function formatTimeAgo(dateStr: string | null): string {
@@ -170,6 +172,7 @@ export default function RulesPage() {
           id: r.id,
           name: r.name,
           triggerType: (r as unknown as { triggerType: string }).triggerType,
+          triggerConfig: (r as unknown as { triggerConfig: Record<string, unknown> }).triggerConfig ?? {},
           mode: (r as unknown as { mode: string }).mode ?? 'live',
           lastStatus: (r as unknown as { lastStatus: string | null }).lastStatus ?? null,
           lastRunAt: (r as unknown as { lastRunAt: string | null }).lastRunAt ?? null,
@@ -177,6 +180,24 @@ export default function RulesPage() {
           packId: (r as unknown as { packId: string | null }).packId ?? null,
         }));
         setRules(mapped);
+
+        const webhookRules = mapped.filter((r) => r.triggerType === 'webhook' && r.triggerConfig?.source === 'generic');
+        if (webhookRules.length > 0) {
+          Promise.all(
+            webhookRules.map((r) =>
+              apiClient.getRuleLastDelivery(r.id)
+                .then((res) => ({ id: r.id, lastReceivedAt: res.lastReceivedAt }))
+                .catch(() => ({ id: r.id, lastReceivedAt: null }))
+            ),
+          ).then((results) => {
+            setRules((prev) =>
+              prev.map((r) => {
+                const match = results.find((res) => res.id === r.id);
+                return match ? { ...r, lastWebhookReceivedAt: match.lastReceivedAt } : r;
+              }),
+            );
+          });
+        }
       })
       .catch(() => setRules([]))
       .finally(() => setLoading(false));
@@ -281,11 +302,18 @@ export default function RulesPage() {
                     )}
                   </div>
 
-                  <div className="flex justify-center">
+                  <div className="flex justify-center items-center gap-1.5">
                     <Badge variant={triggerColors[rule.triggerType as keyof typeof triggerColors]}>
                       <TriggerIcon className="h-3 w-3 mr-1" />
                       {rule.triggerType}
                     </Badge>
+                    {rule.triggerType === 'webhook' && rule.triggerConfig?.source === 'generic' && (() => {
+                      const lastReceived = rule.lastWebhookReceivedAt;
+                      if (!lastReceived) return <span className="h-2 w-2 rounded-full bg-content-tertiary/40 shrink-0" title="No webhooks received" />;
+                      const ago = Date.now() - new Date(lastReceived).getTime();
+                      const color = ago < 3_600_000 ? 'bg-success' : ago < 86_400_000 ? 'bg-warning' : 'bg-content-tertiary/40';
+                      return <span className={cn('h-2 w-2 rounded-full shrink-0', color)} title={`Last: ${formatTimeAgo(lastReceived)}`} />;
+                    })()}
                   </div>
 
                   <div className="flex justify-center">

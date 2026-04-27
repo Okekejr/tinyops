@@ -30,7 +30,10 @@ function buildYaml(
 ): string {
   let yaml = `name: ${name || 'my-rule'}\ntrigger:\n  type: ${triggerType}\n`;
   if (triggerType === 'schedule' && triggerConfig.cron) yaml += `  cron: "${triggerConfig.cron}"\n`;
-  if (triggerType === 'webhook' && triggerConfig.event) yaml += `  event: ${triggerConfig.event}\n`;
+  if (triggerType === 'webhook' && triggerConfig.event) {
+    yaml += `  event: ${triggerConfig.event}\n`;
+    if (triggerConfig.source) yaml += `  source: ${triggerConfig.source}\n`;
+  }
   if (triggerType === 'poll' && triggerConfig.interval) yaml += `  interval: "${triggerConfig.interval}"\n`;
 
   if (!skipCondition && condition.provider && condition.check && condition.operator) {
@@ -68,14 +71,35 @@ export default function NewRulePage() {
 
   const generatedYaml = buildYaml(name, triggerType, triggerConfig, condition, action, skipCondition);
 
+  const isTriggerValid =
+    (triggerType === 'schedule' && !!triggerConfig.cron) ||
+    (triggerType === 'webhook' && !!triggerConfig.source && !!triggerConfig.event) ||
+    (triggerType === 'poll' && !!triggerConfig.interval);
+
+  const isConditionValid =
+    skipCondition ||
+    (!!condition.provider && !!condition.check && !!condition.operator);
+
+  const isActionValid =
+    !!action.provider && !!action.method;
+
+  const isCreateReady =
+    !!name.trim() && isTriggerValid && isConditionValid && isActionValid;
+
   const handleCreate = async () => {
     const yamlToSend = yaml || generatedYaml;
     if (!name.trim()) { setError('Rule name is required'); return; }
+    if (!isTriggerValid) { setError('Please complete the trigger configuration'); return; }
+    if (!isActionValid) { setError('Please select an action provider and method'); return; }
     setCreating(true);
     setError('');
     try {
-      await apiClient.createRule(yamlToSend);
-      router.push('/rules');
+      const created = await apiClient.createRule(yamlToSend);
+      if (triggerType === 'webhook' && triggerConfig.source === 'generic' && created?.id) {
+        router.push(`/rules/${created.id}?tab=activity`);
+      } else {
+        router.push('/rules');
+      }
     } catch (e) {
       setError((e as Error).message || 'Failed to create rule');
     } finally {
@@ -116,7 +140,11 @@ export default function NewRulePage() {
               {steps.map((s, i) => (
                 <div key={s.id} className="flex items-center gap-2">
                   <button
-                    onClick={() => setStep(s.id)}
+                    onClick={() => {
+                      if (s.id <= step) setStep(s.id);
+                      else if (s.id === 2 && isTriggerValid) setStep(s.id);
+                      else if (s.id === 3 && isTriggerValid && isConditionValid) setStep(s.id);
+                    }}
                     className={cn(
                       'flex h-8 w-8 items-center justify-center rounded-full text-xs font-medium transition-all duration-200',
                       step === s.id
@@ -156,31 +184,29 @@ export default function NewRulePage() {
             </div>
 
             <div className="rounded-xl border border-edge p-6 bg-surface-secondary/30">
-              <AnimatePresence mode="wait">
-                {step === 1 && (
-                  <motion.div key="trigger" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} transition={{ duration: 0.2 }}>
-                    <TriggerPicker
-                      triggerType={triggerType}
-                      triggerConfig={triggerConfig}
-                      onChange={(type, config) => { setTriggerType(type); setTriggerConfig(config); }}
-                    />
-                  </motion.div>
-                )}
-                {step === 2 && (
-                  <motion.div key="condition" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} transition={{ duration: 0.2 }}>
-                    <ConditionEditor
-                      condition={condition}
-                      onChange={setCondition}
-                      onSkip={() => { setSkipCondition(true); setStep(3); }}
-                    />
-                  </motion.div>
-                )}
-                {step === 3 && (
-                  <motion.div key="action" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} transition={{ duration: 0.2 }}>
-                    <ActionPicker action={action} onChange={setAction} />
-                  </motion.div>
-                )}
-              </AnimatePresence>
+              {step === 1 && (
+                <motion.div key="trigger" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }}>
+                  <TriggerPicker
+                    triggerType={triggerType}
+                    triggerConfig={triggerConfig}
+                    onChange={(type, config) => { setTriggerType(type); setTriggerConfig(config); }}
+                  />
+                </motion.div>
+              )}
+              {step === 2 && (
+                <motion.div key="condition" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }}>
+                  <ConditionEditor
+                    condition={condition}
+                    onChange={setCondition}
+                    onSkip={() => { setSkipCondition(true); setStep(3); }}
+                  />
+                </motion.div>
+              )}
+              {step === 3 && (
+                <motion.div key="action" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }}>
+                  <ActionPicker action={action} onChange={setAction} />
+                </motion.div>
+              )}
             </div>
 
             {error && (
@@ -205,12 +231,19 @@ export default function NewRulePage() {
               </Button>
 
               {step < 3 ? (
-                <Button size="sm" onClick={() => setStep(step + 1)}>
+                <Button
+                  size="sm"
+                  onClick={() => setStep(step + 1)}
+                  disabled={
+                    (step === 1 && !isTriggerValid) ||
+                    (step === 2 && !isConditionValid)
+                  }
+                >
                   Next
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Button>
               ) : (
-                <Button size="md" onClick={handleCreate} disabled={creating}>
+                <Button size="md" onClick={handleCreate} disabled={creating || !isCreateReady}>
                   {creating ? 'Creating...' : 'Create Rule'}
                 </Button>
               )}
@@ -228,7 +261,7 @@ export default function NewRulePage() {
               <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-xs text-danger mt-3">{error}</motion.p>
             )}
             <div className="flex justify-end mt-6">
-              <Button size="md" onClick={handleCreate} disabled={creating}>
+              <Button size="md" onClick={handleCreate} disabled={creating || !name.trim()}>
                 {creating ? 'Creating...' : 'Create Rule'}
               </Button>
             </div>

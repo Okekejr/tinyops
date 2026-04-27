@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { RulesController } from './rules.controller';
 import { RulesService } from './rules.service';
 import { RuleParserService } from './rule-parser.service';
@@ -8,9 +8,10 @@ import { OrganizationsModule } from '../organizations/organizations.module';
 import { IntegrationsModule } from '../integrations/integrations.module';
 import { EngineModule } from '../engine/engine.module';
 import { ExecutionsModule } from '../executions/executions.module';
+import { WebhookModule } from '../webhooks/webhook.module';
 
 @Module({
-  imports: [SchedulerModule, OrganizationsModule, IntegrationsModule, EngineModule, ExecutionsModule],
+  imports: [SchedulerModule, OrganizationsModule, IntegrationsModule, EngineModule, ExecutionsModule, forwardRef(() => WebhookModule)],
   controllers: [RulesController],
   providers: [RulesService, RuleParserService, RuleValidatorService],
   exports: [RulesService, RuleParserService],

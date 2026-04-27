@@ -9,10 +9,13 @@ import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { PrHealthModule } from './modules/pr-health/pr-health.module';
+import { WebhookModule } from './modules/webhooks/webhook.module';
+import { RedisModule } from './redis.module';
 import { HealthController } from './health.controller';
 
 @Module({
   imports: [
+    RedisModule,
     AuthModule,
     RulesModule,
     EngineModule,
@@ -23,6 +26,7 @@ import { HealthController } from './health.controller';
     BillingModule,
     AnalyticsModule,
     PrHealthModule,
+    WebhookModule,
   ],
   controllers: [HealthController],
 })

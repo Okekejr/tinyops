@@ -5,7 +5,7 @@ import { motion } from 'framer-motion';
 import { RepoPickerCombobox } from './repo-picker';
 import { apiClient } from '@/lib/api-client';
 
-const providers = ['github', 'vercel', 'supabase', 'slack'];
+const providers = ['github', 'vercel', 'supabase', 'slack', 'webhook_payload'];
 
 const operators = [
   { value: 'gt', label: '> greater than' },
@@ -41,8 +41,9 @@ const inputClass =
 export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditorProps) {
   const noValue = ['is_empty', 'is_not_empty'].includes(condition.operator);
   const isGitHub = condition.provider === 'github';
+  const isWebhookPayload = condition.provider === 'webhook_payload';
   const needsChannelField = condition.provider === 'slack' && condition.check === 'channel.member_count';
-  const useThreeColGrid = isGitHub || needsChannelField;
+  const useThreeColGrid = (isGitHub || needsChannelField) && !isWebhookPayload;
 
   const [availableChecks, setAvailableChecks] = useState<{ name: string; description: string; returnType: string; status?: string }[]>([]);
   const [checksLoading, setChecksLoading] = useState(false);
@@ -50,7 +51,7 @@ export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditor
   const [fetchKey, setFetchKey] = useState(0);
 
   useEffect(() => {
-    if (condition.provider) {
+    if (condition.provider && condition.provider !== 'webhook_payload') {
       setChecksLoading(true);
       setChecksError(false);
       apiClient.getProviderChecks(condition.provider)
@@ -83,7 +84,7 @@ export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditor
           >
             <option value="">Select provider...</option>
             {providers.map((p) => (
-              <option key={p} value={p}>{p.charAt(0).toUpperCase() + p.slice(1)}</option>
+              <option key={p} value={p}>{p === 'webhook_payload' ? 'Webhook Payload' : p.charAt(0).toUpperCase() + p.slice(1)}</option>
             ))}
           </select>
         </div>
@@ -98,40 +99,57 @@ export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditor
           </div>
         )}
 
-        <div className="space-y-2">
-          <label className="text-xs font-medium text-content-secondary">Check</label>
-          {checksLoading ? (
-            <div className="h-9 rounded-lg bg-surface-secondary border border-edge animate-pulse" />
-          ) : checksError ? (
-            <div className="flex items-center gap-2 h-9 px-3 rounded-lg bg-danger/5 border border-danger/20">
-              <span className="text-xs text-danger">Could not load checks.</span>
-              <button
-                onClick={() => setFetchKey(k => k + 1)}
-                className="text-xs text-accent hover:underline"
-              >Retry</button>
-            </div>
-          ) : (
-            <select
+        {isWebhookPayload ? (
+          <div className="space-y-2">
+            <label className="text-xs font-medium text-content-secondary">Field Path</label>
+            <input
+              type="text"
+              placeholder="e.g. data.amount, event, data.customer.email"
               value={condition.check}
-              onChange={(e) => onChange({ ...condition, check: e.target.value, channel: undefined })}
+              onChange={(e) => onChange({ ...condition, check: e.target.value })}
               className={inputClass}
-              disabled={!condition.provider || availableChecks.length === 0}
-              aria-label="Select a check"
-            >
-              <option value="">
-                {!condition.provider ? 'Select a provider first' : 'Select check...'}
-              </option>
-              {availableChecks.map((c) => (
-                <option key={c.name} value={c.name}>
-                  {c.name} — {c.description}
+              aria-label="Webhook payload field path"
+            />
+            <p className="text-2xs text-content-tertiary">
+              Enter the dot-path to the field in the webhook payload you want to check.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            <label className="text-xs font-medium text-content-secondary">Check</label>
+            {checksLoading ? (
+              <div className="h-9 rounded-lg bg-surface-secondary border border-edge animate-pulse" />
+            ) : checksError ? (
+              <div className="flex items-center gap-2 h-9 px-3 rounded-lg bg-danger/5 border border-danger/20">
+                <span className="text-xs text-danger">Could not load checks.</span>
+                <button
+                  onClick={() => setFetchKey(k => k + 1)}
+                  className="text-xs text-accent hover:underline"
+                >Retry</button>
+              </div>
+            ) : (
+              <select
+                value={condition.check}
+                onChange={(e) => onChange({ ...condition, check: e.target.value, channel: undefined })}
+                className={inputClass}
+                disabled={!condition.provider || availableChecks.length === 0}
+                aria-label="Select a check"
+              >
+                <option value="">
+                  {!condition.provider ? 'Select a provider first' : 'Select check...'}
                 </option>
-              ))}
-            </select>
-          )}
-          {selectedCheck && (
-            <p className="text-2xs text-content-tertiary">{selectedCheck.description}</p>
-          )}
-        </div>
+                {availableChecks.map((c) => (
+                  <option key={c.name} value={c.name}>
+                    {c.name} — {c.description}
+                  </option>
+                ))}
+              </select>
+            )}
+            {selectedCheck && (
+              <p className="text-2xs text-content-tertiary">{selectedCheck.description}</p>
+            )}
+          </div>
+        )}
 
         {needsChannelField && (
           <div className="space-y-2">

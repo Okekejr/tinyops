@@ -255,6 +255,47 @@ export class RulesService {
     return count;
   }
 
+  async rotateWebhookSecret(id: string, orgId: string) {
+    const existing = await this.findByIdAndOrg(id, orgId);
+    if (!existing) throw new NotFoundException('Rule not found');
+    if (!existing.webhookSecret) throw new BadRequestException('Rule is not a webhook rule');
+
+    const newSecret = randomBytes(32).toString('hex');
+    const db = getDb();
+
+    const [updated] = await db
+      .update(rules)
+      .set({
+        webhookSecret: newSecret,
+        previousWebhookSecret: existing.webhookSecret,
+        previousSecretExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(rules.id, id), eq(rules.orgId, orgId)))
+      .returning();
+
+    return {
+      newSecret: updated.webhookSecret,
+      oldSecretExpiresAt: updated.previousSecretExpiresAt,
+    };
+  }
+
+  async setHmacSecret(id: string, orgId: string, enabled: boolean) {
+    const existing = await this.findByIdAndOrg(id, orgId);
+    if (!existing) throw new NotFoundException('Rule not found');
+
+    const hmacSecret = enabled ? randomBytes(32).toString('hex') : null;
+    const db = getDb();
+
+    const [updated] = await db
+      .update(rules)
+      .set({ hmacSecret, updatedAt: new Date() })
+      .where(and(eq(rules.id, id), eq(rules.orgId, orgId)))
+      .returning();
+
+    return { hmacSecret: updated.hmacSecret };
+  }
+
   async activatePack(orgId: string, packId: string, rulesYaml: string[], orgPlan: PlanType) {
     const db = getDb();
     const existing = await db
