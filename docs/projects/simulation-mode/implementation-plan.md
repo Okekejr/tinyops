@@ -230,19 +230,21 @@ if (!condResult.passed) {
 }
 ```
 
-**After the condition block closes (after line 88), BEFORE action execution**, check for shadow mode. This placement catches BOTH conditioned and unconditioned rules:
+**After the condition block closes (after line 88), BEFORE action execution**, check for shadow mode. This placement catches BOTH conditioned and unconditioned rules. **Important**: extract provider/method from `actionConfig` directly here — do NOT reference `actionProvider`/`actionMethod`/`resolvedParams` which are computed later (after line 90):
 ```ts
 // Shadow mode gate — placed AFTER condition block, BEFORE action execution
 if (actualRule.mode === 'shadow') {
+  const shadowActionProvider = (actualRule.actionConfig as { provider: string }).provider;
+  const shadowActionMethod = (actualRule.actionConfig as { method: string }).method;
+
   await this.executionsService.complete(execution.id, 'success', {
     conditionResult: true,
     conditionData: conditionData,
     actionResult: {
       shadow: true,
       wouldExecute: {
-        provider: actionProvider,
-        method: actionMethod,
-        params: resolvedParams,
+        provider: shadowActionProvider,
+        method: shadowActionMethod,
       },
     },
   });
@@ -282,6 +284,15 @@ export interface StoredRule {
 
 **File**: `apps/api/src/worker-main.ts`
 **Changes**: This is the standalone BullMQ worker that runs the actual production execution path. It has its own inline execution engine (lines 129-238) that completely bypasses `ExecutorService`. ALL shadow mode logic must be duplicated here.
+
+**At line 6** — add `sql` to imports:
+```ts
+// Before:
+import { eq, and, isNull, lt } from 'drizzle-orm';
+
+// After:
+import { eq, and, isNull, lt, sql } from 'drizzle-orm';
+```
 
 **At line 104** — update `registerAllRulesFromDb()`:
 ```ts
@@ -440,7 +451,7 @@ await db.update(rules).set({ mode: 'disabled', enabled: false, updatedAt: new Da
 #### 8. IntegrationsService — Update `enabled` References
 
 **File**: `apps/api/src/modules/integrations/integrations.service.ts`
-**Changes**: Update dependent rules check at line 94.
+**Changes**: Update dependent rules query at line 94 AND the disable action at line 106.
 
 ```ts
 // Before (line 94):
@@ -448,6 +459,14 @@ eq(rules.enabled, true),
 
 // After:
 sql`${rules.mode} != 'disabled'`,
+```
+
+```ts
+// Before (line 106 — disabling dependent rules when provider is disconnected):
+set({ enabled: false, updatedAt: new Date() })
+
+// After (dual-write for Step A):
+set({ mode: 'disabled', enabled: false, updatedAt: new Date() })
 ```
 
 #### 9. Rules Controller — New State Endpoint
@@ -568,10 +587,10 @@ Note: Uses `text-purple-300` instead of `text-purple-400` for better WCAG AA con
 **Changes**: Add `--shadow` CSS variable for theming.
 
 ```ts
-shadow: 'rgb(var(--shadow) / <alpha-value>)',
+simulation: 'rgb(var(--simulation) / <alpha-value>)',
 ```
 
-With CSS variable `--shadow: 168 85 247` (purple-500). This makes the shadow color themeable alongside accent, danger, etc.
+With CSS variable `--simulation: 168 85 247` (purple-500). Named `--simulation` (not `--shadow`) to avoid collision with Tailwind's `shadow-*` utilities. This makes the simulation color themeable alongside `--accent`, `--danger`, etc.
 
 #### 12. Frontend — RuleStateControl Component
 
@@ -640,7 +659,7 @@ export function RuleStateControl({ mode, onChange, disabled }: RuleStateControlP
   return (
     <div
       className={cn(
-        'relative flex rounded-lg border border-edge overflow-hidden',
+        'relative flex rounded-lg border border-edge',
         disabled && 'opacity-40 pointer-events-none',
       )}
       role="radiogroup"
@@ -671,7 +690,6 @@ export function RuleStateControl({ mode, onChange, disabled }: RuleStateControlP
             'relative z-10 flex-1 px-3 py-1.5 text-xs font-medium transition-colors',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:ring-inset',
             mode === m.value ? textColors[m.value] : 'text-content-tertiary hover:text-content-secondary',
-            i !== 0 && 'border-l border-edge',
           )}
         >
           {m.label}
@@ -759,8 +777,9 @@ Keep the terminal-style header (three dots, monospace label). The structured dat
     await applyModeChange(newMode);
   };
   ```
-- **Confirmation dialog for shadow mode**: "Enable Shadow Mode?" / "Your rule will evaluate on schedule but won't execute actions. Shadow runs count toward your daily execution limit."
+- **Confirmation dialog for shadow mode**: "Enable Shadow Mode?" / "Your rule will evaluate on schedule but won't execute actions. Shadow runs count toward your daily execution limit." For webhook-triggered rules, append: "This rule will evaluate next time the webhook fires. You can trigger a test event from your provider to see results sooner."
 - **Confirmation dialog for going live** (from shadow): "Go Live?" / "Based on shadow data, this rule fires ~X times/day. Going live will execute real actions (Slack messages, GitHub issues, etc.)." Buttons: "Keep Monitoring" (ghost) | "Go Live" (success).
+- **Revert-to-shadow feedback**: When a live rule is switched back to shadow, show inline toast: "Rule returned to shadow mode. No more actions will execute. Confidence meter has been reset." (The `setMode('shadow')` already resets `shadowSuccessCount = 0`.)
 - In execution history (lines 412-538): show shadow badge on shadow executions, show "Would have" prefix on shadow action results.
 
 #### 15. Frontend — Rules List Page Updates
@@ -825,7 +844,7 @@ async setRuleMode(id: string, mode: string) {
 - [ ] All integration tests pass
 - [ ] `pnpm lint` passes across all packages
 - [ ] `pnpm typecheck` passes (no type errors from enabled->mode transition)
-- [ ] grep for `rules.enabled` in `apps/api/src/` returns zero results (all migrated to `mode`)
+- [ ] grep for `rules.enabled` in `apps/api/src/` returns only dual-write SET operations (no code READS `enabled` — all reads use `mode`)
 
 #### Manual Verification:
 - [ ] Rule detail page shows three-state control (Off/Shadow/Live) instead of toggle
@@ -875,8 +894,8 @@ async getConfidence(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
   const org = await this.organizationsService.findById(req.user.orgId);
   const plan = (org?.plan ?? 'free') as PlanType;
 
-  // Hardcoded thresholds per plan tier (no per-rule override for now)
-  const requiredRuns = plan === 'team' || plan === 'business' ? 5 : plan === 'pro' ? 10 : 3;
+  // Higher tiers = fewer required runs (more sophisticated users need less hand-holding)
+  const requiredRuns = plan === 'team' || plan === 'business' ? 3 : plan === 'pro' ? 5 : 10;
 
   const shadowStats = await this.executionsService.getShadowStats(id);
 
@@ -984,7 +1003,7 @@ Renders on rule detail page between header and YAML definition when `mode === 's
   - "Evaluations" — total evaluations including skipped
   - "Since" — time since shadow mode was activated
 - Below the stat grid, render the `ConfidenceMeter` in its own card with subtle purple border accent.
-- Show plan tier threshold: "3 of 3 runs required (Free plan)"
+- Show plan tier threshold: "0 of 10 runs required (Free plan)" / "0 of 5 (Pro)" / "0 of 3 (Team)"
 
 #### 7. Rule Detail Page — Shadow Panel Integration
 
@@ -1032,7 +1051,7 @@ When a rule has `runCount === 0` and `mode === 'live'`, show a dismissible banne
 
 #### Unit Tests:
 - **ExecutionsService.getShadowStats()**: Returns correct totals, failed counts, and lastRun
-- **RulesController.getConfidence()**: Returns correct requiredRuns per plan tier (free=3, pro=10, team/business=5)
+- **RulesController.getConfidence()**: Returns correct requiredRuns per plan tier (free=10, pro=5, team/business=3)
 - **RulesController.getConfidence()**: Returns `readyToGoLive: true` when `shadowSuccessCount >= requiredRuns`
 - **RulesController.getConfidence()**: Returns `evaluationCount` alongside `successCount`
 - **ConfidenceMeter component**: Renders progress ring at correct fill, shows stalled-rule nudge when evaluation count is high but success count is low
@@ -1060,7 +1079,7 @@ When a rule has `runCount === 0` and `mode === 'live'`, show a dismissible banne
 - [ ] Shadow executions in logs have distinct purple styling
 - [ ] Empty state appears when entering shadow mode with no prior shadow runs
 - [ ] New rule banner suggests trying shadow mode
-- [ ] Plan tier threshold shown explicitly: "3 of 3 runs required (Free plan)"
+- [ ] Plan tier threshold shown explicitly: "0 of 10 runs required (Free plan)"
 - [ ] Screen reader correctly announces confidence progress
 
 ---
