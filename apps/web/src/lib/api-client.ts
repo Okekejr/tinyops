@@ -128,4 +128,20 @@ export const apiClient = {
     request<{ success: boolean }>(`/api/pr-health/findings/${id}/dismiss`, { method: 'POST' }),
   updateRuleThreshold: (ruleId: string, value: number) =>
     request<{ id: string; threshold: number }>(`/api/pr-health/rules/${ruleId}/threshold`, { method: 'PUT', body: JSON.stringify({ value }) }),
+
+  // Generic Packs
+  listPacks: () => request<unknown[]>('/api/packs'),
+  getPackStatus: (packId: string) =>
+    request<{ packId: string; activated: boolean; ruleCount: number; missingOptionalRules: string[] }>(
+      `/api/packs/${packId}/status`,
+    ),
+  getPackRules: (packId: string) => request<unknown[]>(`/api/packs/${packId}/rules`),
+  activatePack: (packId: string, config: Record<string, unknown>) =>
+    request<unknown>(`/api/packs/${packId}/activate`, {
+      method: 'POST',
+      body: JSON.stringify(config),
+    }),
+  deactivatePack: (packId: string) =>
+    request<{ deleted: number }>(`/api/packs/${packId}/deactivate`, { method: 'POST' }),
+  getDashboardSummary: () => request<unknown>('/api/analytics/dashboard-summary'),
 };
