@@ -6,8 +6,11 @@ import { cn } from '@/lib/utils';
 import {
   LayoutDashboard,
   ShieldCheck,
+  TrendingUp,
+  Rocket,
   Zap,
   ScrollText,
+  BarChart3,
   Plug,
   Settings,
   ChevronRight,
@@ -16,13 +19,48 @@ import {
 import { motion } from 'framer-motion';
 import { useSession, signOut } from 'next-auth/react';
 
-const navItems = [
-  { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
-  { label: 'PR Health', href: '/dashboard/pr-health', icon: ShieldCheck },
-  { label: 'Rules', href: '/rules', icon: Zap },
-  { label: 'Logs', href: '/logs', icon: ScrollText },
-  { label: 'Integrations', href: '/integrations', icon: Plug },
-  { label: 'Settings', href: '/settings', icon: Settings },
+interface NavItem {
+  label: string;
+  href: string;
+  icon: typeof LayoutDashboard;
+  exactMatch?: boolean;
+  suffix?: string;
+}
+
+interface NavSection {
+  title?: string;
+  items: NavItem[];
+}
+
+const sections: NavSection[] = [
+  {
+    items: [
+      { label: 'Home', href: '/dashboard', icon: LayoutDashboard, exactMatch: true },
+    ],
+  },
+  {
+    title: 'Protection',
+    items: [
+      { label: 'PR Health', href: '/dashboard/pr-health', icon: ShieldCheck },
+      { label: 'Cost Guard', href: '/dashboard/cost-guard', icon: TrendingUp },
+      { label: 'Deploy Safety', href: '/dashboard/deploy-safety', icon: Rocket },
+    ],
+  },
+  {
+    title: 'Tools',
+    items: [
+      { label: 'All Rules', href: '/rules', icon: Zap },
+      { label: 'Activity', href: '/logs', icon: ScrollText },
+      { label: 'Analytics', href: '/dashboard/analytics', icon: BarChart3 },
+    ],
+  },
+  {
+    title: 'Settings',
+    items: [
+      { label: 'Integrations', href: '/integrations', icon: Plug },
+      { label: 'Settings', href: '/settings', icon: Settings },
+    ],
+  },
 ];
 
 export function Sidebar() {
@@ -30,6 +68,11 @@ export function Sidebar() {
   const { data: session } = useSession();
   const userName = session?.user?.name ?? session?.user?.email?.split('@')[0] ?? 'User';
   const userInitial = userName.charAt(0).toUpperCase();
+
+  const isActive = (item: NavItem) => {
+    if (item.exactMatch) return pathname === item.href;
+    return pathname === item.href || pathname.startsWith(item.href + '/');
+  };
 
   return (
     <aside className="fixed inset-y-0 left-0 z-30 flex w-[240px] flex-col border-r border-edge bg-surface-primary">
@@ -43,35 +86,46 @@ export function Sidebar() {
         </span>
       </div>
 
-      <nav className="flex-1 px-3 py-4 space-y-0.5">
-        {navItems.map((item) => {
-          const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={cn(
-                'group relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors duration-150',
-                isActive
-                  ? 'text-content-primary'
-                  : 'text-content-tertiary hover:text-content-secondary hover:bg-surface-secondary',
-              )}
-            >
-              {isActive && (
-                <motion.div
-                  layoutId="sidebar-active"
-                  className="absolute inset-0 rounded-lg bg-surface-secondary"
-                  transition={{ type: 'spring', bounce: 0.15, duration: 0.4 }}
-                />
-              )}
-              <item.icon className={cn('relative z-10 h-4 w-4', isActive && 'text-accent')} />
-              <span className="relative z-10">{item.label}</span>
-              {isActive && (
-                <ChevronRight className="relative z-10 ml-auto h-3.5 w-3.5 text-content-tertiary" />
-              )}
-            </Link>
-          );
-        })}
+      <nav className="flex-1 px-3 py-2 overflow-y-auto">
+        {sections.map((section, si) => (
+          <div key={si}>
+            {section.title && (
+              <p className="text-2xs font-medium text-content-tertiary uppercase tracking-wider px-3 pt-5 pb-1.5">
+                {section.title}
+              </p>
+            )}
+            <div className="space-y-0.5">
+              {section.items.map((item) => {
+                const active = isActive(item);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={cn(
+                      'group relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors duration-150',
+                      active
+                        ? 'text-content-primary'
+                        : 'text-content-tertiary hover:text-content-secondary hover:bg-surface-secondary',
+                    )}
+                  >
+                    {active && (
+                      <motion.div
+                        layoutId="sidebar-active"
+                        className="absolute inset-0 rounded-lg bg-surface-secondary"
+                        transition={{ type: 'spring', bounce: 0.15, duration: 0.4 }}
+                      />
+                    )}
+                    <item.icon className={cn('relative z-10 h-4 w-4', active && 'text-accent')} />
+                    <span className="relative z-10">{item.label}</span>
+                    {active && (
+                      <ChevronRight className="relative z-10 ml-auto h-3.5 w-3.5 text-content-tertiary" />
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </nav>
 
       <div className="border-t border-edge px-3 py-3 space-y-1">

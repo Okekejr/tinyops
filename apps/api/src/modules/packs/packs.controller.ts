@@ -1,0 +1,74 @@
+import {
+  Controller,
+  Get,
+  Post,
+  Param,
+  Body,
+  UseGuards,
+  Req,
+  BadRequestException,
+} from '@nestjs/common';
+import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
+import { OrgGuard } from '../auth/guards/org.guard';
+import { OrganizationsService } from '../organizations/organizations.service';
+import { PacksService } from './packs.service';
+import { PACK_REGISTRY, type PlanType } from '@tinyops/shared';
+
+@Controller('api/packs')
+@UseGuards(JwtGuard, OrgGuard)
+export class PacksController {
+  constructor(
+    private readonly packsService: PacksService,
+    private readonly organizationsService: OrganizationsService,
+  ) {}
+
+  @Get()
+  async listPacks(@Req() req: AuthenticatedRequest) {
+    return this.packsService.listPacks(req.user.orgId);
+  }
+
+  @Get(':packId/status')
+  async getStatus(
+    @Req() req: AuthenticatedRequest,
+    @Param('packId') packId: string,
+  ) {
+    return this.packsService.getPackStatus(req.user.orgId, packId);
+  }
+
+  @Get(':packId/rules')
+  async getRules(
+    @Req() req: AuthenticatedRequest,
+    @Param('packId') packId: string,
+  ) {
+    return this.packsService.getPackRules(req.user.orgId, packId);
+  }
+
+  @Post(':packId/activate')
+  async activate(
+    @Req() req: AuthenticatedRequest,
+    @Param('packId') packId: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    const pack = PACK_REGISTRY[packId];
+    if (!pack) throw new BadRequestException(`Unknown pack: ${packId}`);
+
+    if (packId === 'pr-health' && !body.repo) {
+      throw new BadRequestException('repo is required for PR Health pack');
+    }
+    if (packId === 'deploy-safety' && !body.repo) {
+      throw new BadRequestException('repo is required for Deploy Safety pack');
+    }
+
+    const org = await this.organizationsService.findById(req.user.orgId);
+    const plan = (org?.plan ?? 'free') as PlanType;
+    return this.packsService.activatePack(req.user.orgId, packId, body, plan);
+  }
+
+  @Post(':packId/deactivate')
+  async deactivate(
+    @Req() req: AuthenticatedRequest,
+    @Param('packId') packId: string,
+  ) {
+    return this.packsService.deactivatePack(req.user.orgId, packId);
+  }
+}

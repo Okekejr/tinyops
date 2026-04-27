@@ -9,6 +9,7 @@ import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { PrHealthModule } from './modules/pr-health/pr-health.module';
+import { PacksModule } from './modules/packs/packs.module';
 import { WebhookModule } from './modules/webhooks/webhook.module';
 import { RedisModule } from './redis.module';
 import { HealthController } from './health.controller';
@@ -26,6 +27,7 @@ import { HealthController } from './health.controller';
     BillingModule,
     AnalyticsModule,
     PrHealthModule,
+    PacksModule,
     WebhookModule,
   ],
   controllers: [HealthController],

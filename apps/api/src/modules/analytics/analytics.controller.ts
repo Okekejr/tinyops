@@ -28,4 +28,10 @@ export class AnalyticsController {
     }
     return this.analyticsService.getDashboard(req.user.orgId, period as Period);
   }
+
+  @Get('dashboard-summary')
+  @UseGuards(JwtGuard, OrgGuard)
+  async getDashboardSummary(@Req() req: AuthenticatedRequest) {
+    return this.analyticsService.getDashboardSummary(req.user.orgId);
+  }
 }

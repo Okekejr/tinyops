@@ -1,0 +1,206 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { motion, AnimatePresence } from 'framer-motion';
+import { ArrowLeft } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { PageTransition } from '@/components/ui/motion';
+import { RuleConfigCard } from '@/components/pr-health/rule-config-card';
+import { ThresholdSlider } from '@/components/pr-health/threshold-slider';
+import { apiClient } from '@/lib/api-client';
+import { COST_GUARD_PACK_ID, COST_GUARD_RULES } from '@tinyops/shared';
+import { Skeleton } from '@/components/ui/skeleton';
+
+interface RuleState {
+  key: string;
+  ruleId: string | null;
+  name: string;
+  description: string;
+  status: 'live' | 'coming_soon';
+  enabled: boolean;
+  threshold: number | null;
+  defaultThreshold: number | null;
+  unit: string | null;
+}
+
+export default function CostGuardSettingsPage() {
+  const router = useRouter();
+  const [loading, setLoading] = useState(true);
+  const [ruleStates, setRuleStates] = useState<RuleState[]>([]);
+  const [hasChanges, setHasChanges] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [deactivating, setDeactivating] = useState(false);
+
+  useEffect(() => {
+    loadSettings();
+  }, []);
+
+  const loadSettings = async () => {
+    try {
+      const packRules = (await apiClient.getPackRules(COST_GUARD_PACK_ID)) as Array<{
+        id: string;
+        name: string;
+        conditionConfig?: Record<string, unknown>;
+      }>;
+
+      const states: RuleState[] = Object.entries(COST_GUARD_RULES).map(([key, rule]) => {
+        const dbRule = packRules.find((r) => r.name === rule.name);
+        const savedThreshold = dbRule?.conditionConfig?.value as number | undefined;
+        return {
+          key,
+          ruleId: dbRule?.id ?? null,
+          name: rule.name,
+          description: rule.description,
+          status: rule.status as 'live' | 'coming_soon',
+          enabled: true,
+          threshold: savedThreshold ?? rule.defaultThreshold,
+          defaultThreshold: rule.defaultThreshold,
+          unit: rule.unit,
+        };
+      });
+      setRuleStates(states);
+    } catch {
+      // Failed to load
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const updateRule = (key: string, updates: Partial<RuleState>) => {
+    setRuleStates((prev) =>
+      prev.map((r) => (r.key === key ? { ...r, ...updates } : r)),
+    );
+    setHasChanges(true);
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      for (const rule of ruleStates) {
+        if (rule.status !== 'live' || !rule.ruleId || rule.threshold === null) continue;
+        if (rule.threshold === rule.defaultThreshold) continue;
+        await apiClient.updateRuleThreshold(rule.ruleId, rule.threshold);
+      }
+      setHasChanges(false);
+    } catch {
+      // Save failed
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleReset = () => {
+    setRuleStates((prev) =>
+      prev.map((r) => ({ ...r, threshold: r.defaultThreshold, enabled: true })),
+    );
+    setHasChanges(false);
+  };
+
+  const handleDeactivate = async () => {
+    setDeactivating(true);
+    try {
+      await apiClient.deactivatePack(COST_GUARD_PACK_ID);
+      router.push('/dashboard/cost-guard');
+    } catch {
+      setDeactivating(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <PageTransition className="space-y-6">
+        <Skeleton className="h-8 w-48" />
+        <div className="space-y-3">
+          <Skeleton className="h-20" />
+          <Skeleton className="h-20" />
+        </div>
+      </PageTransition>
+    );
+  }
+
+  return (
+    <PageTransition className="space-y-6 pb-24">
+      <div className="flex items-center gap-3">
+        <button
+          onClick={() => router.push('/dashboard/cost-guard')}
+          className="flex items-center gap-1.5 text-sm text-content-tertiary hover:text-content-secondary transition-colors"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back to Cost Guard
+        </button>
+      </div>
+
+      <div>
+        <h1 className="text-xl font-semibold text-content-primary">Cost Guard Rules</h1>
+        <p className="text-sm text-content-tertiary">Customize alert thresholds for cost monitoring</p>
+      </div>
+
+      <div className="space-y-3">
+        {ruleStates.map((rule) => (
+          <RuleConfigCard
+            key={rule.key}
+            title={rule.name}
+            description={rule.description}
+            enabled={rule.enabled}
+            status={rule.status}
+            onToggle={(enabled) => updateRule(rule.key, { enabled })}
+          >
+            {rule.threshold !== null && rule.unit && rule.defaultThreshold !== null && (
+              <div className="space-y-4">
+                <div>
+                  <label className="text-xs font-medium text-content-secondary block mb-3">
+                    Alert when threshold exceeds:
+                  </label>
+                  <ThresholdSlider
+                    min={rule.unit === 'USD' ? 10 : 1000}
+                    max={rule.unit === 'USD' ? 500 : 100000}
+                    value={rule.threshold}
+                    defaultValue={rule.defaultThreshold}
+                    unit={rule.unit === 'USD' ? ' USD' : ' rows'}
+                    onChange={(v) => updateRule(rule.key, { threshold: v })}
+                  />
+                </div>
+                <p className="text-2xs text-content-tertiary">
+                  Default: {rule.defaultThreshold} {rule.unit}
+                </p>
+              </div>
+            )}
+          </RuleConfigCard>
+        ))}
+      </div>
+
+      <div className="border-t border-edge pt-6">
+        <Button
+          variant="danger"
+          size="sm"
+          onClick={handleDeactivate}
+          disabled={deactivating}
+        >
+          {deactivating ? 'Disabling...' : 'Disable Cost Guard Pack'}
+        </Button>
+        <p className="text-2xs text-content-tertiary mt-2">
+          This will remove all Cost Guard rules and stop monitoring.
+        </p>
+      </div>
+
+      <AnimatePresence>
+        {hasChanges && (
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 20 }}
+            className="fixed bottom-0 left-[240px] right-0 border-t border-edge bg-surface-primary/95 backdrop-blur-sm px-6 py-4 flex items-center justify-end gap-3 z-20"
+          >
+            <Button variant="ghost" size="sm" onClick={handleReset}>
+              Reset to Defaults
+            </Button>
+            <Button size="sm" onClick={handleSave} disabled={saving}>
+              {saving ? 'Saving...' : 'Save Changes'}
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </PageTransition>
+  );
+}
