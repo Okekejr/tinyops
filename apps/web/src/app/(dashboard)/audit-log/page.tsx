@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { History, Download, AlertCircle, RefreshCw } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
@@ -32,6 +32,14 @@ function getDateRange(range: string): { from?: string; to?: string } {
 }
 
 export default function AuditLogPage() {
+  return (
+    <Suspense fallback={null}>
+      <AuditLogContent />
+    </Suspense>
+  );
+}
+
+function AuditLogContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const { canExportAuditLog } = usePermissions();

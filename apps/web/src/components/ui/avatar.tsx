@@ -1,3 +1,4 @@
+import Image from 'next/image';
 import { cn } from '@/lib/utils';
 
 type AvatarSize = 'xs' | 'sm' | 'md' | 'lg';
@@ -7,6 +8,13 @@ const sizeStyles: Record<AvatarSize, string> = {
   sm: 'h-6 w-6 text-2xs',
   md: 'h-8 w-8 text-xs',
   lg: 'h-10 w-10 text-sm',
+};
+
+const sizePx: Record<AvatarSize, number> = {
+  xs: 20,
+  sm: 24,
+  md: 32,
+  lg: 40,
 };
 
 interface AvatarProps {
@@ -29,9 +37,11 @@ export function Avatar({
 
   if (avatarUrl) {
     return (
-      <img
+      <Image
         src={avatarUrl}
         alt={displayName}
+        width={sizePx[size]}
+        height={sizePx[size]}
         className={cn(
           'rounded-full object-cover shrink-0',
           'focus-visible:ring-2 focus-visible:ring-accent/50',
