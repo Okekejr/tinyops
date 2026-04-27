@@ -50,7 +50,7 @@ export function RepoSwitchConfirm({
     try {
       await apiClient.switchRepo(newRepo);
       setSteps((prev) => prev.map((s) => ({ ...s, done: true })));
-      await new Promise((r) => setTimeout(r, 600));
+      await new Promise((r) => setTimeout(r, prefersReducedMotion ? 100 : 600));
       onConfirm();
     } catch (err: unknown) {
       const message =
@@ -154,6 +154,9 @@ export function RepoSwitchConfirm({
         </p>
         <p className="text-xs text-warning/80">
           Custom thresholds will reset to defaults.
+        </p>
+        <p className="text-2xs text-content-tertiary/60 pt-0.5">
+          You can switch repos once every 5 minutes.
         </p>
       </div>
       <div className="flex gap-2 pt-1">

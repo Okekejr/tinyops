@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { motion } from 'framer-motion';
-import { ShieldCheck, ArrowRight } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { ShieldCheck, ArrowRight, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PageTransition } from '@/components/ui/motion';
 import { PackPreview } from '@/components/pr-health/pack-preview';
@@ -30,6 +30,7 @@ export default function PrHealthPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+  const [switchedRepo, setSwitchedRepo] = useState<string | null>(null);
 
   useEffect(() => {
     loadData();
@@ -92,15 +93,24 @@ export default function PrHealthPage() {
   };
 
   async function handleSwitchComplete() {
-    const newStatus = (await apiClient.getPrHealthStatus()) as PackStatus;
-    setPackStatus(newStatus);
-    if (newStatus.activated && newStatus.repo) {
-      const [newScore, newFindings] = await Promise.all([
-        apiClient.getPrHealthScore(newStatus.repo) as Promise<HealthScore>,
-        apiClient.getPrHealthFindings(newStatus.repo) as Promise<Finding[]>,
-      ]);
-      setHealthScore(newScore);
-      setFindings(newFindings);
+    try {
+      const newStatus = (await apiClient.getPrHealthStatus()) as PackStatus;
+      setPackStatus(newStatus);
+      if (newStatus.activated && newStatus.repo) {
+        setSwitchedRepo(newStatus.repo);
+        setTimeout(() => setSwitchedRepo(null), 4000);
+        const [newScore, newFindings] = await Promise.all([
+          apiClient.getPrHealthScore(newStatus.repo) as Promise<HealthScore>,
+          apiClient.getPrHealthFindings(newStatus.repo) as Promise<Finding[]>,
+        ]);
+        setHealthScore(newScore);
+        setFindings(newFindings);
+      } else {
+        setHealthScore(null);
+        setFindings([]);
+      }
+    } catch {
+      // Switch succeeded but dashboard refresh failed — data will refresh on next page load
     }
   }
 
@@ -166,8 +176,9 @@ export default function PrHealthPage() {
           <h1 className="text-xl font-semibold text-content-primary">PR Health</h1>
           <RepoSwitcher
             currentRepo={packStatus.repo!}
-            healthScore={healthScore?.score ?? 0}
+            healthScore={healthScore?.score ?? null}
             onSwitchComplete={handleSwitchComplete}
+            onUpgradeClick={() => setShowUpgradeModal(true)}
           />
         </div>
         <div className="flex items-center gap-3">
@@ -213,6 +224,23 @@ export default function PrHealthPage() {
           </button>
         </div>
       )}
+
+      {/* Switch Success Banner */}
+      <AnimatePresence>
+        {switchedRepo && (
+          <motion.div
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            className="flex items-center gap-2 rounded-lg bg-success/10 border border-success/20 px-4 py-2"
+          >
+            <Check className="h-4 w-4 text-success" />
+            <span className="text-sm text-content-secondary">
+              Now monitoring {switchedRepo}
+            </span>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Stat Cards */}
       {healthScore && (

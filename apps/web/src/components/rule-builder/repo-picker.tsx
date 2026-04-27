@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useCallback, useId } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Search, Check, Loader2, X, Lock, Globe } from 'lucide-react';
 import { useGitHubRepos } from '@/hooks/use-github-repos';
@@ -19,6 +19,8 @@ const inputClass =
   'w-full h-9 pl-8 pr-8 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all';
 
 export function RepoPickerCombobox({ value, onChange, embedded }: RepoPickerComboboxProps) {
+  const instanceId = useId();
+  const listboxId = `repo-listbox-${instanceId}`;
   const [open, setOpen] = useState(!!embedded);
   const [activeIndex, setActiveIndex] = useState(-1);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -111,7 +113,7 @@ export function RepoPickerCombobox({ value, onChange, embedded }: RepoPickerComb
 
   return (
     <div ref={containerRef} className="relative">
-      <div aria-owns="repo-listbox">
+      <div aria-owns={listboxId}>
         <div className="relative">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-content-tertiary pointer-events-none" />
           <input
@@ -121,8 +123,8 @@ export function RepoPickerCombobox({ value, onChange, embedded }: RepoPickerComb
             aria-expanded={open}
             aria-haspopup="listbox"
             aria-autocomplete="list"
-            aria-controls="repo-listbox"
-            aria-activedescendant={activeIndex >= 0 ? `repo-option-${activeIndex}` : undefined}
+            aria-controls={listboxId}
+            aria-activedescendant={activeIndex >= 0 ? `repo-option-${instanceId}-${activeIndex}` : undefined}
             placeholder={value || 'Search repositories...'}
             value={open ? search : ''}
             onChange={(e) => {
@@ -159,7 +161,7 @@ export function RepoPickerCombobox({ value, onChange, embedded }: RepoPickerComb
       <AnimatePresence>
         {open && (
           <motion.ul
-            id="repo-listbox"
+            id={listboxId}
             ref={listRef}
             role="listbox"
             aria-label="Repositories"
@@ -212,7 +214,7 @@ export function RepoPickerCombobox({ value, onChange, embedded }: RepoPickerComb
             {allItems.map((repo, i) => (
               <RepoItem
                 key={repo.id}
-                id={`repo-option-${i}`}
+                id={`repo-option-${instanceId}-${i}`}
                 repo={repo}
                 selected={repo.fullName === value}
                 active={i === activeIndex}

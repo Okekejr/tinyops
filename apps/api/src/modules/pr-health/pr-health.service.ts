@@ -28,8 +28,9 @@ export interface ScanResult {
 
 @Injectable()
 export class PrHealthService {
-  private switchCooldowns = new Map<string, number>();
+  private switchCooldowns = new Map<string, { at: number; previousRepo: string }>();
   private readonly SWITCH_COOLDOWN_MS = 5 * 60 * 1000;
+  private readonly UNDO_WINDOW_MS = 30 * 1000;
 
   constructor(
     private readonly integrationsService: IntegrationsService,
@@ -37,26 +38,47 @@ export class PrHealthService {
     private readonly parser: RuleParserService,
   ) {}
 
-  private enforceSwitchCooldown(orgId: string): void {
-    const lastSwitch = this.switchCooldowns.get(orgId);
-    if (lastSwitch && Date.now() - lastSwitch < this.SWITCH_COOLDOWN_MS) {
-      const remaining = Math.ceil((this.SWITCH_COOLDOWN_MS - (Date.now() - lastSwitch)) / 1000);
-      throw new HttpException(
-        `Please wait ${remaining} seconds before switching repos again`,
-        429,
-      );
+  private enforceSwitchCooldown(orgId: string, targetRepo: string): void {
+    // Evict stale entries to prevent unbounded growth
+    const now = Date.now();
+    if (this.switchCooldowns.size > 100) {
+      for (const [key, entry] of this.switchCooldowns) {
+        if (now - entry.at > this.SWITCH_COOLDOWN_MS) this.switchCooldowns.delete(key);
+      }
     }
+
+    const last = this.switchCooldowns.get(orgId);
+    if (!last) return;
+    const elapsed = now - last.at;
+    if (elapsed >= this.SWITCH_COOLDOWN_MS) {
+      this.switchCooldowns.delete(orgId);
+      return;
+    }
+    if (targetRepo === last.previousRepo && elapsed < this.UNDO_WINDOW_MS) return;
+    const remaining = Math.ceil((this.SWITCH_COOLDOWN_MS - elapsed) / 1000);
+    throw new HttpException(
+      `You recently switched repos. To prevent GitHub rate limits, please wait ${remaining} seconds before switching again.`,
+      429,
+    );
   }
 
   async switchRepo(orgId: string, newRepo: string, plan: PlanType): Promise<ScanResult> {
-    this.enforceSwitchCooldown(orgId);
+    if (!/^[\w.-]+\/[\w.-]+$/.test(newRepo)) {
+      throw new HttpException('Invalid repository format. Expected owner/repo.', 400);
+    }
 
+    this.enforceSwitchCooldown(orgId, newRepo);
+
+    // Optimistic lock: record cooldown immediately to prevent concurrent switches.
+    // Cleared on failure so the user can retry.
     const currentStatus = await this.getPackStatus(orgId);
     const previousRepo = currentStatus.repo as string | null;
+    this.switchCooldowns.set(orgId, { at: Date.now(), previousRepo: previousRepo ?? newRepo });
 
     try {
       await this.integrationsService.fetchData(orgId, 'github', 'repo.open_issues', { repo: newRepo });
     } catch {
+      this.switchCooldowns.delete(orgId);
       throw new HttpException(`Repository "${newRepo}" not found or not accessible.`, 404);
     }
 
@@ -74,6 +96,7 @@ export class PrHealthService {
           // Rollback also failed
         }
       }
+      this.switchCooldowns.delete(orgId);
       throw new HttpException(
         rollbackSucceeded
           ? 'Something went wrong switching repos. Your previous monitoring has been restored.'
@@ -82,8 +105,19 @@ export class PrHealthService {
       );
     }
 
-    this.switchCooldowns.set(orgId, Date.now());
-    return this.scanRepository(orgId, newRepo);
+    // Switch succeeded. Scan is best-effort — failure should not report switch as failed.
+    try {
+      return await this.scanRepository(orgId, newRepo);
+    } catch {
+      return {
+        repo: newRepo,
+        totalPrs: 0,
+        findings: [],
+        score: 100,
+        scannedAt: new Date().toISOString(),
+        empty: true,
+      };
+    }
   }
 
   async scanRepository(orgId: string, repoFullName: string): Promise<ScanResult> {
