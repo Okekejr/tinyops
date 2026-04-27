@@ -12,13 +12,14 @@ import type { GitHubRepo } from '@tinyops/shared';
 interface RepoPickerComboboxProps {
   value: string;
   onChange: (repo: string) => void;
+  embedded?: boolean;
 }
 
 const inputClass =
   'w-full h-9 pl-8 pr-8 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all';
 
-export function RepoPickerCombobox({ value, onChange }: RepoPickerComboboxProps) {
-  const [open, setOpen] = useState(false);
+export function RepoPickerCombobox({ value, onChange, embedded }: RepoPickerComboboxProps) {
+  const [open, setOpen] = useState(!!embedded);
   const [activeIndex, setActiveIndex] = useState(-1);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -43,6 +44,7 @@ export function RepoPickerCombobox({ value, onChange }: RepoPickerComboboxProps)
   const showRecent = !search && recentRepos.length > 0;
 
   useEffect(() => {
+    if (embedded) return;
     const handleClickOutside = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpen(false);
@@ -50,7 +52,7 @@ export function RepoPickerCombobox({ value, onChange }: RepoPickerComboboxProps)
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+  }, [embedded]);
 
   useEffect(() => {
     if (!loadMoreRef.current || !hasMore || isLoading) return;
@@ -65,11 +67,13 @@ export function RepoPickerCombobox({ value, onChange }: RepoPickerComboboxProps)
   const handleSelect = useCallback((repo: GitHubRepo) => {
     onChange(repo.fullName);
     selectRepo(repo);
-    setOpen(false);
+    if (!embedded) {
+      setOpen(false);
+      inputRef.current?.blur();
+    }
     setSearch('');
     setActiveIndex(-1);
-    inputRef.current?.blur();
-  }, [onChange, selectRepo, setSearch]);
+  }, [onChange, selectRepo, setSearch, embedded]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (!open) {
@@ -159,11 +163,16 @@ export function RepoPickerCombobox({ value, onChange }: RepoPickerComboboxProps)
             ref={listRef}
             role="listbox"
             aria-label="Repositories"
-            initial={{ opacity: 0, y: -4 }}
+            initial={embedded ? false : { opacity: 0, y: -4 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
+            exit={embedded ? { opacity: 0 } : { opacity: 0, y: -4 }}
             transition={{ duration: 0.2, ease: 'easeOut' }}
-            className="absolute z-50 mt-1 w-full max-h-64 overflow-auto rounded-lg border border-edge bg-surface-secondary shadow-lg"
+            className={cn(
+              'mt-1 w-full overflow-auto rounded-lg',
+              embedded
+                ? 'max-h-48'
+                : 'absolute z-50 max-h-64 border border-edge bg-surface-secondary shadow-lg',
+            )}
           >
             {isLoading && !repos.length && (
               <div className="p-2 space-y-2" aria-live="polite" aria-label="Loading repositories">

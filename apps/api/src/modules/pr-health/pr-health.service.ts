@@ -28,11 +28,63 @@ export interface ScanResult {
 
 @Injectable()
 export class PrHealthService {
+  private switchCooldowns = new Map<string, number>();
+  private readonly SWITCH_COOLDOWN_MS = 5 * 60 * 1000;
+
   constructor(
     private readonly integrationsService: IntegrationsService,
     private readonly rulesService: RulesService,
     private readonly parser: RuleParserService,
   ) {}
+
+  private enforceSwitchCooldown(orgId: string): void {
+    const lastSwitch = this.switchCooldowns.get(orgId);
+    if (lastSwitch && Date.now() - lastSwitch < this.SWITCH_COOLDOWN_MS) {
+      const remaining = Math.ceil((this.SWITCH_COOLDOWN_MS - (Date.now() - lastSwitch)) / 1000);
+      throw new HttpException(
+        `Please wait ${remaining} seconds before switching repos again`,
+        429,
+      );
+    }
+  }
+
+  async switchRepo(orgId: string, newRepo: string, plan: PlanType): Promise<ScanResult> {
+    this.enforceSwitchCooldown(orgId);
+
+    const currentStatus = await this.getPackStatus(orgId);
+    const previousRepo = currentStatus.repo as string | null;
+
+    try {
+      await this.integrationsService.fetchData(orgId, 'github', 'repo.open_issues', { repo: newRepo });
+    } catch {
+      throw new HttpException(`Repository "${newRepo}" not found or not accessible.`, 404);
+    }
+
+    await this.deactivatePack(orgId);
+
+    let rollbackSucceeded = false;
+    try {
+      await this.activatePack(orgId, newRepo, plan);
+    } catch {
+      if (previousRepo) {
+        try {
+          await this.activatePack(orgId, previousRepo, plan);
+          rollbackSucceeded = true;
+        } catch {
+          // Rollback also failed
+        }
+      }
+      throw new HttpException(
+        rollbackSucceeded
+          ? 'Something went wrong switching repos. Your previous monitoring has been restored.'
+          : 'Something went wrong and we couldn\'t restore your previous monitoring. Please set up monitoring again for your preferred repo.',
+        500,
+      );
+    }
+
+    this.switchCooldowns.set(orgId, Date.now());
+    return this.scanRepository(orgId, newRepo);
+  }
 
   async scanRepository(orgId: string, repoFullName: string): Promise<ScanResult> {
     let prs: Array<Record<string, unknown>>;

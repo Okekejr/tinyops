@@ -92,6 +92,11 @@ export const apiClient = {
     request<DashboardAnalytics>(`/api/analytics/dashboard?period=${period}`),
 
   // PR Health Pack
+  switchRepo: (newRepo: string) =>
+    request<unknown>('/api/pr-health/switch-repo', {
+      method: 'POST',
+      body: JSON.stringify({ newRepo }),
+    }),
   scanRepository: (repo: string) =>
     request<unknown>('/api/pr-health/scan', { method: 'POST', body: JSON.stringify({ repo }) }),
   activatePrHealthPack: (repo: string) =>

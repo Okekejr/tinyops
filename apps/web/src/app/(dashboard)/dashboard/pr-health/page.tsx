@@ -13,6 +13,8 @@ import { HealthSparkline } from '@/components/pr-health/health-sparkline';
 import { RuleActivity } from '@/components/pr-health/rule-activity';
 import { NotificationBell } from '@/components/pr-health/notification-bell';
 import { UpgradeBanner } from '@/components/pr-health/upgrade-banner';
+import { RepoSwitcher } from '@/components/pr-health/repo-switcher';
+import { UpgradeModal } from '@/components/pr-health/upgrade-modal';
 import { TeamInvitePrompt } from '@/components/pr-health/team-invite-prompt';
 import { apiClient } from '@/lib/api-client';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -27,6 +29,7 @@ export default function PrHealthPage() {
   const [findings, setFindings] = useState<Finding[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
 
   useEffect(() => {
     loadData();
@@ -88,6 +91,19 @@ export default function PrHealthPage() {
     setFindings((prev) => prev.filter((f) => f.id !== findingId));
   };
 
+  async function handleSwitchComplete() {
+    const newStatus = (await apiClient.getPrHealthStatus()) as PackStatus;
+    setPackStatus(newStatus);
+    if (newStatus.activated && newStatus.repo) {
+      const [newScore, newFindings] = await Promise.all([
+        apiClient.getPrHealthScore(newStatus.repo) as Promise<HealthScore>,
+        apiClient.getPrHealthFindings(newStatus.repo) as Promise<Finding[]>,
+      ]);
+      setHealthScore(newScore);
+      setFindings(newFindings);
+    }
+  }
+
   if (loading) {
     return (
       <PageTransition className="space-y-6 p-6">
@@ -148,7 +164,11 @@ export default function PrHealthPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-xl font-semibold text-content-primary">PR Health</h1>
-          <p className="text-xs text-content-tertiary">{packStatus.repo}</p>
+          <RepoSwitcher
+            currentRepo={packStatus.repo!}
+            healthScore={healthScore?.score ?? 0}
+            onSwitchComplete={handleSwitchComplete}
+          />
         </div>
         <div className="flex items-center gap-3">
           {healthScore?.scannedAt && (
@@ -267,8 +287,9 @@ export default function PrHealthPage() {
       )}
 
       {/* PLG Growth Hooks */}
-      <UpgradeBanner activatedAt={packStatus.activatedAt} repo={packStatus.repo} />
+      <UpgradeBanner activatedAt={packStatus.activatedAt} repo={packStatus.repo} onUpgradeClick={() => setShowUpgradeModal(true)} />
       <TeamInvitePrompt activatedAt={packStatus.activatedAt} findings={findings} />
+      <UpgradeModal isOpen={showUpgradeModal} onClose={() => setShowUpgradeModal(false)} />
     </PageTransition>
   );
 }

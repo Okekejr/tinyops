@@ -8,12 +8,13 @@ import { Button } from '@/components/ui/button';
 interface UpgradeBannerProps {
   activatedAt: string | null;
   repo: string | null;
+  onUpgradeClick: () => void;
 }
 
 const DISMISS_KEY = 'tinyops:pr-health:upgrade-dismissed';
 const DISMISS_DAYS = 7;
 
-export function UpgradeBanner({ activatedAt, repo }: UpgradeBannerProps) {
+export function UpgradeBanner({ activatedAt, repo, onUpgradeClick }: UpgradeBannerProps) {
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
@@ -60,7 +61,7 @@ export function UpgradeBanner({ activatedAt, repo }: UpgradeBannerProps) {
               You&apos;re monitoring {repoName}. Add more repos to get full team visibility.
             </p>
             <div className="flex items-center gap-3">
-              <Button size="sm">
+              <Button size="sm" onClick={onUpgradeClick}>
                 Add Another Repo
               </Button>
               <button
