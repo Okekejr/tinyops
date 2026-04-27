@@ -51,6 +51,17 @@ A senior-review, consumer-review, UX-review, and validation-review cycle identif
 | 12 | Dashboard shows broken refetch (passes old repo) | Warning | Fixed: only correct version shown |
 | 13 | In-memory rate limit lost on restart | Nit | Documented as known Phase 1 limitation |
 
+### R2 Review Cycle Findings Addressed
+
+| # | Finding | Severity | Resolution |
+|---|---------|----------|------------|
+| 14 | `fetchData` error surfaces as 500 not 404 (plain Error, not HttpException) | Warning | Fixed: added try/catch in `switchRepo` converting to `HttpException(404)` |
+| 15 | `apiClient.switchRepo` uses `this.post` but apiClient is object literal | Warning | Fixed: use `request<T>()` pattern matching existing methods |
+| 16 | Embedded mode `handleSelect` still calls `setOpen(false)` | Warning | Fixed: guard with `if (!embedded)` in handleSelect |
+| 17 | Rollback failure message claims "restored" even when rollback fails | Warning | Fixed: differentiate success/failure messages |
+| 18 | SSR hydration mismatch for `prefersReducedMotion` at module level | False positive | Framer Motion transitions are not DOM-serialized; no hydration diff |
+| 19 | Health dot shows red (score=0) during loading | Nit | Dashboard renders skeleton during loading; narrow transition window only |
+
 ## Current State Analysis
 
 ### Frontend
@@ -113,16 +124,21 @@ async switchRepo(orgId: string, newRepo: string, plan: string): Promise<ScanResu
   this.enforceSwitchCooldown(orgId);
 
   // 1. Validate new repo is accessible before touching current state.
-  // Uses 'repo.open_issues' check which hits GET /repos/{owner}/{repo} — will
-  // throw 404 if the repo is inaccessible, preserving the current pack.
+  // The GitHub provider throws a plain Error (not HttpException) for 404s,
+  // so we must catch and convert to preserve the correct status code.
   const currentStatus = await this.getPackStatus(orgId);
   const previousRepo = currentStatus.repo;
-  await this.integrationsService.fetchData(orgId, 'github', 'repo.open_issues', { repo: newRepo });
+  try {
+    await this.integrationsService.fetchData(orgId, 'github', 'repo.open_issues', { repo: newRepo });
+  } catch {
+    throw new HttpException(`Repository "${newRepo}" not found or not accessible.`, 404);
+  }
 
   // 2. Deactivate current pack (safe -- findings persist in DB)
   await this.deactivatePack(orgId);
 
   // 3. Activate for new repo — rollback to previous repo on failure
+  let rollbackSucceeded = false;
   try {
     await this.activatePack(orgId, newRepo, plan);
   } catch (error) {
@@ -130,12 +146,15 @@ async switchRepo(orgId: string, newRepo: string, plan: string): Promise<ScanResu
     if (previousRepo) {
       try {
         await this.activatePack(orgId, previousRepo, plan);
+        rollbackSucceeded = true;
       } catch {
         // Rollback also failed — user must re-onboard
       }
     }
     throw new HttpException(
-      'Something went wrong switching repos. Your previous monitoring has been restored.',
+      rollbackSucceeded
+        ? 'Something went wrong switching repos. Your previous monitoring has been restored.'
+        : 'Something went wrong and we couldn\'t restore your previous monitoring. Please set up monitoring again for your preferred repo.',
       500,
     );
   }
@@ -147,8 +166,8 @@ async switchRepo(orgId: string, newRepo: string, plan: string): Promise<ScanResu
 ```
 
 Key design decisions:
-- **Pre-validation**: uses `fetchData(orgId, 'github', 'repo.open_issues', { repo: newRepo })` matching the existing `fetchData(orgId, provider, check, context?)` signature at `integrations.service.ts:146`. The GitHub provider resolves the repo from context and hits the GitHub API — a 404 means inaccessible.
-- **Rollback**: if activation fails after deactivation, attempts to re-activate the previous repo. If rollback also fails, the error message is clear and non-technical.
+- **Pre-validation**: uses `fetchData(orgId, 'github', 'repo.open_issues', { repo: newRepo })` matching the existing `fetchData(orgId, provider, check, context?)` signature at `integrations.service.ts:146`. The GitHub provider throws a plain `Error` (not `HttpException`) on 404, so we wrap in try/catch and convert to `HttpException(404)`.
+- **Rollback**: if activation fails after deactivation, attempts to re-activate the previous repo. Tracks `rollbackSucceeded` to differentiate error messages — "restored" vs. "please set up again".
 - **Raw status codes**: matches existing service convention (`throw new HttpException('...', 500)` not `HttpStatus.INTERNAL_SERVER_ERROR`).
 - **Cooldown recorded after success**: only recorded if the switch completes, not on failure.
 
@@ -194,11 +213,13 @@ async switchRepo(
 
 #### Unit Tests
 - `switchRepo` uses correct `fetchData` signature: `fetchData(orgId, 'github', 'repo.open_issues', { repo: newRepo })`
+- `switchRepo` converts plain Error from `fetchData` to `HttpException(404)`
 - `switchRepo` validates repo accessibility before deactivating
 - `switchRepo` deactivates old pack, activates new, and scans in order
-- `switchRepo` throws if repo is not accessible (old pack preserved)
+- `switchRepo` throws 404 if repo is not accessible (old pack preserved)
 - `switchRepo` attempts rollback to previous repo if activation fails
-- `switchRepo` returns clear non-technical error message on failure
+- `switchRepo` returns "restored" message when rollback succeeds
+- `switchRepo` returns "please set up again" message when rollback fails
 - `switchRepo` records cooldown only after successful switch
 - Rate limit guard blocks requests within 5-minute cooldown
 - Rate limit guard allows requests after cooldown expires
@@ -206,10 +227,11 @@ async switchRepo(
 
 #### Integration Tests
 - `POST /api/pr-health/switch-repo` returns 200 with ScanResult on success
-- `POST /api/pr-health/switch-repo` returns 404 for inaccessible repo (via fetchData)
+- `POST /api/pr-health/switch-repo` returns 404 for inaccessible repo (fetchData Error converted to HttpException)
 - `POST /api/pr-health/switch-repo` returns 429 within cooldown window
 - `POST /api/pr-health/switch-repo` returns 401 without auth
-- `POST /api/pr-health/switch-repo` rolls back to previous repo on activation failure
+- `POST /api/pr-health/switch-repo` rolls back to previous repo on activation failure with "restored" message
+- `POST /api/pr-health/switch-repo` returns "please set up again" when rollback also fails
 
 ### Success Criteria
 
@@ -253,12 +275,27 @@ interface RepoPickerComboboxProps {
 
 When `embedded === true`:
 - Initialize `open` to `true` and skip the `setOpen(false)` in the click-outside handler (or skip registering the click-outside handler entirely)
+- Guard `handleSelect` at line 68: wrap `setOpen(false)` and `inputRef.current?.blur()` with `if (!embedded)` so selecting a repo does not collapse the list inside the popover
 - Remove absolute positioning from the `<motion.ul>` -- render inline (`relative` instead of `absolute z-50`)
 - Remove the `AnimatePresence` enter/exit wrapper around the list (always visible)
 - Reduce `max-h-64` to `max-h-48` to fit within the 320px-wide popover
 - Keep all other behavior: search, keyboard nav, infinite scroll, error states, ARIA attributes
 
-This is a minimal change (~10 lines of conditional logic) that preserves the component's standalone behavior when `embedded` is not set.
+```typescript
+// In handleSelect:
+const handleSelect = useCallback((repo: GitHubRepo) => {
+  onChange(repo.fullName);
+  selectRepo(repo);
+  if (!embedded) {
+    setOpen(false);
+    inputRef.current?.blur();
+  }
+  setSearch('');
+  setActiveIndex(-1);
+}, [onChange, selectRepo, setSearch, embedded]);
+```
+
+This is a minimal change (~12 lines of conditional logic) that preserves the component's standalone behavior when `embedded` is not set.
 
 #### 1. RepoSwitcher Component (Trigger + Popover)
 **File**: `apps/web/src/components/pr-health/repo-switcher.tsx` (new)
@@ -702,10 +739,14 @@ const handleSwitchComplete = useCallback(async () => {
 **Changes**: Add `switchRepo` method
 
 ```typescript
-async switchRepo(newRepo: string): Promise<ScanResult> {
-  return this.post('/pr-health/switch-repo', { newRepo });
-}
+switchRepo: (newRepo: string) =>
+  request<ScanResult>('/api/pr-health/switch-repo', {
+    method: 'POST',
+    body: JSON.stringify({ newRepo }),
+  }),
 ```
+
+This matches the existing `apiClient` pattern — a plain object literal with arrow function properties using the standalone `request<T>()` helper. There is no `this.post` method on this object.
 
 ### Tests (write alongside implementation -- TDD)
 
@@ -888,10 +929,12 @@ Ensure full test coverage for the switch flow across backend and frontend.
 
 Test cases:
 - `switchRepo` calls `fetchData(orgId, 'github', 'repo.open_issues', { repo })` to validate
+- `switchRepo` converts plain Error from `fetchData` to `HttpException(404)`
 - `switchRepo` calls `deactivatePack` then `activatePack` then `scanRepository` in order
 - `switchRepo` does NOT deactivate if repo validation fails
 - `switchRepo` attempts rollback to `previousRepo` if activation fails
-- `switchRepo` throws non-technical error on activation failure
+- `switchRepo` returns "restored" message when rollback succeeds
+- `switchRepo` returns "please set up again" message when rollback fails
 - `switchRepo` records cooldown only after successful switch
 - `enforceSwitchCooldown` blocks within 5-minute window
 - `enforceSwitchCooldown` allows after cooldown expires
@@ -902,11 +945,12 @@ Test cases:
 
 Test cases:
 - `POST /switch-repo` returns 200 with valid repo
-- `POST /switch-repo` returns 404 for inaccessible repo (via fetchData)
+- `POST /switch-repo` returns 404 for inaccessible repo (Error -> HttpException conversion)
 - `POST /switch-repo` returns 429 within cooldown
 - `POST /switch-repo` returns 401 without auth token
 - `POST /switch-repo` returns 403 for wrong org
-- `POST /switch-repo` rolls back to previous repo on activation failure
+- `POST /switch-repo` rolls back to previous repo on activation failure ("restored" message)
+- `POST /switch-repo` returns "please set up again" when rollback also fails
 - After switch, `GET /status` returns new repo
 - After switch, `GET /findings?repo=oldRepo` still returns old findings
 
@@ -927,6 +971,7 @@ Test cases:
 - Popover has role="dialog" and aria-label
 - Shows "Active" badge for current repo
 - RepoPickerCombobox renders in embedded mode (no nested dropdown)
+- RepoPickerCombobox `handleSelect` does NOT call `setOpen(false)` in embedded mode
 - Selecting different repo shows confirmation
 - Confirmation displays both repo names
 - Confirmation warns about threshold reset
@@ -971,9 +1016,9 @@ Test cases:
 | Edge Case | Handling |
 |-----------|----------|
 | User selects currently active repo | Ignored in picker (no-op) |
-| Repo becomes inaccessible mid-switch | Pre-validation via `fetchData('repo.open_issues')` catches this; old pack preserved |
-| Activation fails after deactivation | Backend attempts rollback to previous repo; non-technical error message shown |
-| Rollback also fails | User sees error with retry; worst case must re-onboard (narrow edge case) |
+| Repo becomes inaccessible mid-switch | Pre-validation via `fetchData('repo.open_issues')` catches this; Error converted to HttpException(404); old pack preserved |
+| Activation fails after deactivation | Backend attempts rollback to previous repo; "restored" message if rollback succeeds |
+| Rollback also fails | User sees "please set up monitoring again" with clear next step; narrow edge case |
 | GitHub rate limit during scan | Scan failure returns partial results; user can refresh later |
 | Concurrent switches by team members | Last write wins; second user's dashboard refreshes to new repo |
 | Rapid switching (< 5 min) | 429 with cooldown message |
