@@ -1,0 +1,287 @@
+import { Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { getDb, policies, policyEvaluations, organizations } from '@tinyops/db';
+import { eq, and, sql, desc } from 'drizzle-orm';
+import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
+
+interface CreatePolicyInput {
+  name: string;
+  description?: string;
+  type: string;
+  enforcementLevel?: string;
+  conditions: unknown;
+  repos?: string[];
+  message?: string;
+  templateId?: string;
+}
+
+interface UpdatePolicyInput {
+  name?: string;
+  description?: string;
+  enforcementLevel?: string;
+  conditions?: unknown;
+  repos?: string[];
+  message?: string;
+}
+
+@Injectable()
+export class PoliciesService {
+  async create(orgId: string, input: CreatePolicyInput) {
+    await this.enforcePolicyLimit(orgId);
+
+    const slug = this.generateSlug(input.name);
+    const db = getDb();
+
+    const [policy] = await db
+      .insert(policies)
+      .values({
+        orgId,
+        name: input.name,
+        slug,
+        description: input.description,
+        type: input.type,
+        enforcementLevel: input.enforcementLevel ?? 'advisory',
+        conditions: input.conditions as Record<string, unknown>,
+        repos: (input.repos ?? []) as unknown as Record<string, unknown>,
+        message: input.message,
+        templateId: input.templateId,
+        isActive: true,
+        advisoryStartedAt: new Date(),
+      })
+      .returning();
+
+    return policy;
+  }
+
+  async findAll(orgId: string) {
+    const db = getDb();
+    return db
+      .select()
+      .from(policies)
+      .where(eq(policies.orgId, orgId))
+      .orderBy(desc(policies.createdAt));
+  }
+
+  async findById(id: string, orgId?: string) {
+    const db = getDb();
+    const conditions = orgId
+      ? and(eq(policies.id, id), eq(policies.orgId, orgId))
+      : eq(policies.id, id);
+
+    const [policy] = await db
+      .select()
+      .from(policies)
+      .where(conditions)
+      .limit(1);
+
+    if (!policy) throw new NotFoundException('Policy not found');
+
+    const readyToPromote = this.checkReadyToPromote(policy);
+    return { ...policy, readyToPromote };
+  }
+
+  async findByOrgAndRepo(orgId: string, repo: string) {
+    const db = getDb();
+    const allPolicies = await db
+      .select()
+      .from(policies)
+      .where(
+        and(
+          eq(policies.orgId, orgId),
+          eq(policies.isActive, true),
+        ),
+      );
+
+    return allPolicies.filter((p) => {
+      const repos = p.repos as string[];
+      return repos.length === 0 || repos.includes(repo);
+    });
+  }
+
+  async update(id: string, input: UpdatePolicyInput) {
+    const db = getDb();
+    const existing = await this.findById(id);
+
+    const resetAdvisory =
+      input.enforcementLevel &&
+      input.enforcementLevel !== existing.enforcementLevel;
+
+    const [updated] = await db
+      .update(policies)
+      .set({
+        ...input,
+        conditions: input.conditions as Record<string, unknown> | undefined,
+        repos: input.repos as unknown as Record<string, unknown> | undefined,
+        ...(resetAdvisory
+          ? {
+              advisoryStartedAt: new Date(),
+              evaluationCount: 0,
+              passCount: 0,
+              failCount: 0,
+            }
+          : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(policies.id, id))
+      .returning();
+
+    return updated;
+  }
+
+  async delete(id: string) {
+    const db = getDb();
+    await db.delete(policies).where(eq(policies.id, id));
+  }
+
+  async activate(id: string) {
+    const db = getDb();
+    const [updated] = await db
+      .update(policies)
+      .set({ isActive: true, updatedAt: new Date() })
+      .where(eq(policies.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deactivate(id: string) {
+    const db = getDb();
+    const [updated] = await db
+      .update(policies)
+      .set({ isActive: false, updatedAt: new Date() })
+      .where(eq(policies.id, id))
+      .returning();
+    return updated;
+  }
+
+  async promote(id: string) {
+    const existing = await this.findById(id);
+    const nextLevel =
+      existing.enforcementLevel === 'advisory'
+        ? 'warn'
+        : existing.enforcementLevel === 'warn'
+          ? 'block'
+          : null;
+
+    if (!nextLevel) {
+      throw new ForbiddenException('Policy is already at the highest enforcement level');
+    }
+
+    const db = getDb();
+    const [updated] = await db
+      .update(policies)
+      .set({
+        enforcementLevel: nextLevel,
+        advisoryStartedAt: new Date(),
+        evaluationCount: 0,
+        passCount: 0,
+        failCount: 0,
+        updatedAt: new Date(),
+      })
+      .where(eq(policies.id, id))
+      .returning();
+
+    return updated;
+  }
+
+  async updateStats(id: string, passed: boolean) {
+    const db = getDb();
+    await db
+      .update(policies)
+      .set({
+        evaluationCount: sql`${policies.evaluationCount} + 1`,
+        ...(passed
+          ? { passCount: sql`${policies.passCount} + 1` }
+          : { failCount: sql`${policies.failCount} + 1` }),
+        lastEvaluatedAt: new Date(),
+      })
+      .where(eq(policies.id, id));
+  }
+
+  async tripCircuitBreaker(id: string) {
+    const db = getDb();
+    await db
+      .update(policies)
+      .set({ circuitBreakerTrippedAt: new Date() })
+      .where(eq(policies.id, id));
+  }
+
+  async clearCircuitBreaker(id: string) {
+    const db = getDb();
+    await db
+      .update(policies)
+      .set({ circuitBreakerTrippedAt: null })
+      .where(eq(policies.id, id));
+  }
+
+  async pauseAll(orgId: string) {
+    const db = getDb();
+    await db
+      .update(policies)
+      .set({ isActive: false, updatedAt: new Date() })
+      .where(and(eq(policies.orgId, orgId), eq(policies.isActive, true)));
+  }
+
+  async resumeAll(orgId: string) {
+    const db = getDb();
+    await db
+      .update(policies)
+      .set({ isActive: true, updatedAt: new Date() })
+      .where(and(eq(policies.orgId, orgId), eq(policies.isActive, false)));
+  }
+
+  async getEvaluations(policyId: string, page = 1, pageSize = 20) {
+    const db = getDb();
+    const offset = (page - 1) * pageSize;
+    const rows = await db
+      .select()
+      .from(policyEvaluations)
+      .where(eq(policyEvaluations.policyId, policyId))
+      .orderBy(desc(policyEvaluations.evaluatedAt))
+      .limit(pageSize)
+      .offset(offset);
+    return rows;
+  }
+
+  private checkReadyToPromote(policy: typeof policies.$inferSelect): boolean {
+    if (policy.enforcementLevel === 'block') return false;
+    if (!policy.advisoryStartedAt) return false;
+
+    const daysSinceAdvisory =
+      (Date.now() - new Date(policy.advisoryStartedAt).getTime()) /
+      (1000 * 60 * 60 * 24);
+    const hasEnoughEvaluations = (policy.evaluationCount ?? 0) >= 10;
+
+    return daysSinceAdvisory >= 7 && hasEnoughEvaluations;
+  }
+
+  private generateSlug(name: string): string {
+    return name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 60);
+  }
+
+  private async enforcePolicyLimit(orgId: string) {
+    const db = getDb();
+    const [org] = await db
+      .select()
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1);
+
+    const plan = (org?.plan ?? 'free') as PlanType;
+    const limit = PLAN_LIMITS[plan].maxPolicies;
+    if (limit === -1) return;
+
+    const existing = await db
+      .select()
+      .from(policies)
+      .where(eq(policies.orgId, orgId));
+
+    if (existing.length >= limit) {
+      throw new ForbiddenException(
+        `You've reached the ${limit}-policy limit on the ${plan} plan. Upgrade to add more.`,
+      );
+    }
+  }
+}

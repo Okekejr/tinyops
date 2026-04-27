@@ -1,0 +1,131 @@
+import { Controller, Post, Param, Req, Headers, HttpCode, Logger, UnauthorizedException } from '@nestjs/common';
+import { createHmac, timingSafeEqual } from 'crypto';
+import type { Request } from 'express';
+import { EnforcementService } from './enforcement.service';
+import { PoliciesService } from './policies.service';
+import { IntegrationsService } from '../integrations/integrations.service';
+import { getDb, organizations } from '@tinyops/db';
+import { eq } from 'drizzle-orm';
+
+@Controller('api/webhooks/github')
+export class PolicyWebhookController {
+  private readonly logger = new Logger(PolicyWebhookController.name);
+  private readonly processedDeliveries = new Map<string, number>();
+
+  constructor(
+    private readonly enforcementService: EnforcementService,
+    private readonly policiesService: PoliciesService,
+    private readonly integrationsService: IntegrationsService,
+  ) {}
+
+  @Post(':orgId')
+  @HttpCode(200)
+  async receiveGitHubWebhook(
+    @Param('orgId') orgId: string,
+    @Headers() headers: Record<string, string>,
+    @Req() req: Request,
+  ) {
+    const event = headers['x-github-event'];
+    const deliveryId = headers['x-github-delivery'];
+    const signature = headers['x-hub-signature-256'];
+
+    if (event === 'ping') {
+      return { ok: true, event: 'ping' };
+    }
+
+    const secret = await this.getWebhookSecret(orgId);
+    if (secret) {
+      if (!signature) {
+        throw new UnauthorizedException('Missing X-Hub-Signature-256 header');
+      }
+      const rawBody = JSON.stringify(req.body);
+      const expected = 'sha256=' + createHmac('sha256', secret).update(rawBody).digest('hex');
+      const sigBuf = Buffer.from(signature);
+      const expBuf = Buffer.from(expected);
+      if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) {
+        throw new UnauthorizedException('Invalid webhook signature');
+      }
+    }
+
+    if (event !== 'pull_request') {
+      return { ok: true, processed: false, reason: `Ignored event: ${event}` };
+    }
+
+    if (deliveryId) {
+      const dedupKey = `policy:${orgId}:${deliveryId}`;
+      if (this.processedDeliveries.has(dedupKey)) {
+        return { ok: true, processed: false, reason: 'Duplicate delivery' };
+      }
+      this.processedDeliveries.set(dedupKey, Date.now());
+      this.cleanupDeliveryCache();
+    }
+
+    const body = req.body as Record<string, unknown>;
+    const action = body.action as string;
+
+    const relevantActions = ['opened', 'synchronize', 'reopened', 'labeled', 'unlabeled'];
+    if (!relevantActions.includes(action)) {
+      return { ok: true, processed: false, reason: `Ignored action: ${action}` };
+    }
+
+    const pr = body.pull_request as Record<string, unknown>;
+    const repoData = body.repository as Record<string, unknown>;
+
+    if (!pr || !repoData) {
+      return { ok: false, error: 'Missing pull_request or repository data' };
+    }
+
+    const repo = repoData.full_name as string;
+    const prNumber = pr.number as number;
+    const sha = (pr.head as Record<string, unknown>).sha as string;
+
+    this.logger.log(`Policy evaluation: ${repo}#${prNumber} (${action}) sha=${sha.slice(0, 7)}`);
+
+    if (action === 'synchronize') {
+      this.postPendingStatuses(orgId, repo, sha).catch(() => {});
+    }
+
+    this.enforcementService
+      .evaluatePoliciesForPR(orgId, repo, prNumber, sha)
+      .catch((err) => {
+        this.logger.error(`Background evaluation failed: ${err}`);
+      });
+
+    return { ok: true, processed: true };
+  }
+
+  private async getWebhookSecret(orgId: string): Promise<string | null> {
+    const db = getDb();
+    const [org] = await db
+      .select()
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1);
+    return (org as Record<string, unknown>)?.policyWebhookSecret as string | null ?? null;
+  }
+
+  private async postPendingStatuses(orgId: string, repo: string, sha: string) {
+    const matchingPolicies = await this.policiesService.findByOrgAndRepo(orgId, repo);
+    for (const policy of matchingPolicies) {
+      try {
+        await this.integrationsService.executeAction(orgId, 'github', 'set_commit_status', {
+          sha,
+          state: 'pending',
+          context: `TinyOps/${policy.slug}`,
+          description: 'Evaluating...',
+        }, { repo });
+      } catch {
+        // best-effort
+      }
+    }
+  }
+
+  private cleanupDeliveryCache() {
+    const fiveMinutesAgo = Date.now() - 5 * 60 * 1000;
+    for (const [key, timestamp] of this.processedDeliveries) {
+      if (timestamp < fiveMinutesAgo) {
+        this.processedDeliveries.delete(key);
+      }
+    }
+  }
+}

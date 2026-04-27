@@ -1,6 +1,6 @@
 import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult, ValidateCredentialsResult } from '@tinyops/shared';
 
-export type ProviderContext = { repo?: string; channel?: string; prNumber?: number };
+export type ProviderContext = { repo?: string; channel?: string; prNumber?: number; sha?: string };
 
 export abstract class BaseProvider {
   abstract readonly name: string;
@@ -12,7 +12,7 @@ export abstract class BaseProvider {
     credentials: IntegrationCredentials,
     method: string,
     params: Record<string, unknown>,
-    context?: { repo?: string },
+    context?: ProviderContext,
   ): Promise<ActionResult>;
   abstract validateCredentials(credentials: IntegrationCredentials): Promise<ValidateCredentialsResult>;
 

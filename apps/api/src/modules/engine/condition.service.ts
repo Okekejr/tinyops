@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { ConditionConfig, Operator, ConditionResult } from '@tinyops/shared';
+import type { ConditionConfig, Operator, ConditionResult, PolicyConditionGroup, ConditionEvalResult } from '@tinyops/shared';
 
 @Injectable()
 export class ConditionService {
@@ -16,6 +16,55 @@ export class ConditionService {
     }
     const passed = this.compare(value, condition.operator, condition.value);
     return { passed, actualValue: value };
+  }
+
+  evaluateGroup(
+    group: PolicyConditionGroup,
+    dataMap: Map<string, unknown>,
+  ): { passed: boolean; results: ConditionEvalResult[] } {
+    const results: ConditionEvalResult[] = [];
+    let groupPassed = group.logic === 'and';
+
+    for (const condition of group.conditions) {
+      const key = `${condition.provider}:${condition.check}`;
+      const data = dataMap.get(key);
+
+      if (data === undefined || data === null) {
+        const result: ConditionEvalResult = {
+          condition,
+          passed: true,
+          actualValue: null,
+          message: 'Data unavailable — skipped',
+        };
+        results.push(result);
+        if (group.logic === 'or') { groupPassed = true; break; }
+        continue;
+      }
+
+      const evalResult = this.evaluate(condition, data);
+      const message = evalResult.passed
+        ? `Check passed: ${condition.check} ${condition.operator} ${condition.value ?? ''}`
+        : `Check failed: ${condition.check} is ${JSON.stringify(evalResult.actualValue)}, expected ${condition.operator} ${condition.value ?? ''}`;
+
+      const result: ConditionEvalResult = {
+        condition,
+        passed: evalResult.passed,
+        actualValue: evalResult.actualValue,
+        message,
+      };
+      results.push(result);
+
+      if (group.logic === 'and' && !evalResult.passed) {
+        groupPassed = false;
+        break;
+      }
+      if (group.logic === 'or' && evalResult.passed) {
+        groupPassed = true;
+        break;
+      }
+    }
+
+    return { passed: groupPassed, results };
   }
 
   private compare(actual: unknown, operator: Operator, expected: unknown): boolean {

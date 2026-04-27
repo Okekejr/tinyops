@@ -7,3 +7,6 @@ export { findings } from './findings';
 export { webhookDeliveries } from './webhook-deliveries';
 export { businessHours } from './business-hours';
 export { freezeWindows } from './freeze-windows';
+export { policies } from './policies';
+export { policyEvaluations } from './policy-evaluations';
+export { policyOverrides } from './policy-overrides';

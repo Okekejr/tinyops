@@ -16,6 +16,7 @@ import {
   CalendarClock,
   ChevronRight,
   LogOut,
+  Shield,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useSession, signOut } from 'next-auth/react';
@@ -45,6 +46,12 @@ const sections: NavSection[] = [
       { label: 'PR Health', href: '/dashboard/pr-health', icon: ShieldCheck },
       { label: 'Cost Guard', href: '/dashboard/cost-guard', icon: TrendingUp },
       { label: 'Deploy Safety', href: '/dashboard/deploy-safety', icon: Rocket },
+    ],
+  },
+  {
+    title: 'Enforcement',
+    items: [
+      { label: 'Policies', href: '/policies', icon: Shield },
     ],
   },
   {
