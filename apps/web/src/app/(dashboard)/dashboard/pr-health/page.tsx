@@ -1,0 +1,305 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { motion } from 'framer-motion';
+import { ShieldCheck, ArrowRight } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { PageTransition } from '@/components/ui/motion';
+import { PackPreview } from '@/components/pr-health/pack-preview';
+import { HealthScoreGauge } from '@/components/pr-health/health-score-gauge';
+import { AlertCard } from '@/components/pr-health/alert-card';
+import { HealthSparkline } from '@/components/pr-health/health-sparkline';
+import { RuleActivity } from '@/components/pr-health/rule-activity';
+import { NotificationBell } from '@/components/pr-health/notification-bell';
+import { UpgradeBanner } from '@/components/pr-health/upgrade-banner';
+import { TeamInvitePrompt } from '@/components/pr-health/team-invite-prompt';
+import { apiClient } from '@/lib/api-client';
+import { Skeleton } from '@/components/ui/skeleton';
+import type { PackStatus, HealthScore, Finding } from '@/lib/pr-health';
+import { RefreshCw, Settings, AlertCircle } from 'lucide-react';
+
+export default function PrHealthPage() {
+  const router = useRouter();
+  const [loading, setLoading] = useState(true);
+  const [packStatus, setPackStatus] = useState<PackStatus | null>(null);
+  const [healthScore, setHealthScore] = useState<HealthScore | null>(null);
+  const [findings, setFindings] = useState<Finding[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  const loadData = async () => {
+    try {
+      const status = (await apiClient.getPrHealthStatus()) as PackStatus;
+      setPackStatus(status);
+
+      if (status.activated && status.repo) {
+        try {
+          const [score, activeFindings] = await Promise.all([
+            apiClient.getPrHealthScore(status.repo) as Promise<HealthScore>,
+            apiClient.getPrHealthFindings(status.repo) as Promise<Finding[]>,
+          ]);
+          setHealthScore(score);
+          setFindings(activeFindings);
+          setConnectionError(null);
+        } catch (e) {
+          const msg = (e as Error).message ?? '';
+          if (msg.includes('token expired') || msg.includes('401')) {
+            setConnectionError('GitHub connection lost. Please reconnect in Integrations.');
+          }
+        }
+      }
+    } catch {
+      // If status fails, show discovery
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRefresh = async () => {
+    if (!packStatus?.repo || refreshing) return;
+    setRefreshing(true);
+    try {
+      await apiClient.scanRepository(packStatus.repo);
+      const [score, activeFindings] = await Promise.all([
+        apiClient.getPrHealthScore(packStatus.repo) as Promise<HealthScore>,
+        apiClient.getPrHealthFindings(packStatus.repo) as Promise<Finding[]>,
+      ]);
+      setHealthScore(score);
+      setFindings(activeFindings);
+    } catch {
+      // Refresh failed silently
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const handleSnooze = async (findingId: string) => {
+    await apiClient.snoozeFinding(findingId, 3);
+    setFindings((prev) => prev.filter((f) => f.id !== findingId));
+  };
+
+  const handleDismiss = async (findingId: string) => {
+    await apiClient.dismissFinding(findingId);
+    setFindings((prev) => prev.filter((f) => f.id !== findingId));
+  };
+
+  if (loading) {
+    return (
+      <PageTransition className="space-y-6 p-6">
+        <Skeleton className="h-8 w-48" />
+        <div className="grid grid-cols-4 gap-4">
+          <Skeleton className="h-32" />
+          <Skeleton className="h-32" />
+          <Skeleton className="h-32" />
+          <Skeleton className="h-32" />
+        </div>
+      </PageTransition>
+    );
+  }
+
+  // Not activated → show pack discovery
+  if (!packStatus?.activated) {
+    return (
+      <PageTransition className="flex flex-col items-center justify-center min-h-[60vh] px-6">
+        <div className="w-full max-w-lg text-center space-y-8">
+          <motion.div
+            animate={{ rotate: [0, -5, 5, 0] }}
+            transition={{ duration: 2, ease: 'easeInOut' }}
+            className="flex h-16 w-16 items-center justify-center rounded-2xl bg-accent/10 mx-auto"
+          >
+            <ShieldCheck className="h-8 w-8 text-accent" />
+          </motion.div>
+
+          <div>
+            <h1 className="text-2xl font-semibold text-content-primary mb-2">
+              Monitor your pull requests automatically
+            </h1>
+            <p className="text-sm text-content-tertiary max-w-md mx-auto">
+              5 intelligent rules that catch stale PRs, oversized changes, missing tests, slow reviews, and risky Friday merges.
+            </p>
+          </div>
+
+          <PackPreview />
+
+          <div className="space-y-3">
+            <Button
+              size="lg"
+              className="w-full"
+              onClick={() => router.push('/pr-health/onboarding')}
+            >
+              Protect this repo in 30 seconds
+              <ArrowRight className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+      </PageTransition>
+    );
+  }
+
+  // Activated → show dashboard
+  return (
+    <PageTransition className="space-y-6 p-6">
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-xl font-semibold text-content-primary">PR Health</h1>
+          <p className="text-xs text-content-tertiary">{packStatus.repo}</p>
+        </div>
+        <div className="flex items-center gap-3">
+          {healthScore?.scannedAt && (
+            <div className="flex items-center gap-1.5 text-2xs text-content-tertiary">
+              <span className="h-1.5 w-1.5 rounded-full bg-success animate-pulse" />
+              Last scanned: {formatRelativeTime(healthScore.scannedAt)}
+            </div>
+          )}
+          <NotificationBell
+            findings={findings}
+            onSnooze={handleSnooze}
+            onDismiss={handleDismiss}
+          />
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleRefresh}
+            disabled={refreshing}
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => router.push('/dashboard/pr-health/settings')}
+          >
+            <Settings className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      </div>
+
+      {/* Connection Error Banner */}
+      {connectionError && (
+        <div className="flex items-center gap-3 rounded-xl border border-danger/20 bg-danger/5 px-4 py-3">
+          <AlertCircle className="h-4 w-4 text-danger shrink-0" />
+          <p className="text-sm text-danger flex-1">{connectionError}</p>
+          <button
+            onClick={() => router.push('/integrations')}
+            className="text-xs text-accent hover:text-accent-muted transition-colors shrink-0"
+          >
+            Reconnect &rarr;
+          </button>
+        </div>
+      )}
+
+      {/* Stat Cards */}
+      {healthScore && (
+        <div className="grid grid-cols-4 gap-4">
+          <div className="rounded-xl border border-edge bg-surface-secondary p-5 flex flex-col items-center justify-center">
+            <HealthScoreGauge score={healthScore.score} size="md" />
+          </div>
+          <StatCard label="Open PRs" value={healthScore.totalPrs} />
+          <StatCard label="Issues" value={healthScore.issues} />
+          <StatCard
+            label="Avg Age"
+            value={(() => {
+              const stalePrs = findings.filter((f) => f.rule === 'stale_pr');
+              if (stalePrs.length === 0) return '—';
+              const avg = Math.round(stalePrs.reduce((sum, f) => sum + (f.value ?? 0), 0) / stalePrs.length);
+              return `${avg}d`;
+            })()}
+          />
+        </div>
+      )}
+
+      {/* Active Alerts */}
+      <div className="rounded-xl border border-edge bg-surface-secondary p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xs font-medium uppercase tracking-wider text-content-tertiary">
+            Active Alerts
+          </h2>
+          <span className="text-xs text-content-tertiary">{findings.length} total</span>
+        </div>
+
+        {findings.length === 0 ? (
+          <div className="text-center py-8">
+            <ShieldCheck className="h-8 w-8 text-success mx-auto mb-2" />
+            <p className="text-sm text-content-secondary">No open PRs — your repo is healthy!</p>
+            <p className="text-xs text-content-tertiary">We&apos;ll notify you when a new PR needs attention.</p>
+          </div>
+        ) : (
+          <div className="space-y-0.5">
+            {findings.map((f, i) => (
+              <AlertCard
+                key={f.id ?? `${f.prNumber}-${f.rule}`}
+                finding={f}
+                index={i}
+                onSnooze={handleSnooze}
+                onDismiss={handleDismiss}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Bottom Row: Sparkline + Rule Activity */}
+      {healthScore && (
+        <div className="grid grid-cols-[1fr_320px] gap-4">
+          <div className="rounded-xl border border-edge bg-surface-secondary p-5 space-y-3">
+            <h2 className="text-xs font-medium uppercase tracking-wider text-content-tertiary">
+              Health Trend
+            </h2>
+            <HealthSparkline
+              data={[healthScore.score]}
+              currentValue={healthScore.score}
+              delta={0}
+            />
+          </div>
+          <div className="rounded-xl border border-edge bg-surface-secondary p-5 space-y-3">
+            <h2 className="text-xs font-medium uppercase tracking-wider text-content-tertiary">
+              Rule Activity
+            </h2>
+            <RuleActivity breakdown={healthScore.breakdown} />
+          </div>
+        </div>
+      )}
+
+      {/* PLG Growth Hooks */}
+      <UpgradeBanner activatedAt={packStatus.activatedAt} repo={packStatus.repo} />
+      <TeamInvitePrompt activatedAt={packStatus.activatedAt} findings={findings} />
+    </PageTransition>
+  );
+}
+
+function StatCard({
+  label,
+  value,
+  detail,
+}: {
+  label: string;
+  value: string | number;
+  detail?: React.ReactNode;
+}) {
+  return (
+    <div className="rounded-xl border border-edge bg-surface-secondary p-5">
+      <p className="text-2xs text-content-tertiary font-medium uppercase tracking-wider mb-2">
+        {label}
+      </p>
+      {detail ?? (
+        <p className="text-2xl font-semibold text-content-primary">{value}</p>
+      )}
+    </div>
+  );
+}
+
+function formatRelativeTime(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  const minutes = Math.floor(diff / 60000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
+}

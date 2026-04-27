@@ -1,0 +1,218 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { motion, AnimatePresence } from 'framer-motion';
+import { ArrowLeft } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { PageTransition } from '@/components/ui/motion';
+import { RuleConfigCard } from '@/components/pr-health/rule-config-card';
+import { ThresholdSlider } from '@/components/pr-health/threshold-slider';
+import { apiClient } from '@/lib/api-client';
+import { PR_HEALTH_RULES } from '@tinyops/shared';
+import type { PackStatus } from '@/lib/pr-health';
+import { Skeleton } from '@/components/ui/skeleton';
+
+interface RuleState {
+  key: string;
+  ruleId: string | null;
+  name: string;
+  description: string;
+  status: 'live' | 'coming_soon';
+  enabled: boolean;
+  threshold: number | null;
+  defaultThreshold: number | null;
+  unit: string | null;
+}
+
+export default function PrHealthSettingsPage() {
+  const router = useRouter();
+  const [loading, setLoading] = useState(true);
+  const [packStatus, setPackStatus] = useState<PackStatus | null>(null);
+  const [ruleStates, setRuleStates] = useState<RuleState[]>([]);
+  const [hasChanges, setHasChanges] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [deactivating, setDeactivating] = useState(false);
+
+  useEffect(() => {
+    loadSettings();
+  }, []);
+
+  const loadSettings = async () => {
+    try {
+      const status = (await apiClient.getPrHealthStatus()) as PackStatus & { rules: Array<{ id: string; name: string; conditionConfig?: { value?: number } }> };
+      setPackStatus(status);
+
+      const dbRules = (status.rules ?? []) as Array<{ id: string; name: string; conditionConfig?: Record<string, unknown> }>;
+      const states: RuleState[] = Object.entries(PR_HEALTH_RULES).map(([key, rule]) => {
+        const dbRule = dbRules.find((r) => r.name === rule.name);
+        const savedThreshold = dbRule?.conditionConfig?.value as number | undefined;
+        return {
+          key,
+          ruleId: dbRule?.id ?? null,
+          name: rule.name,
+          description: rule.description,
+          status: rule.status as 'live' | 'coming_soon',
+          enabled: true,
+          threshold: savedThreshold ?? rule.defaultThreshold,
+          defaultThreshold: rule.defaultThreshold,
+          unit: rule.unit,
+        };
+      });
+      setRuleStates(states);
+    } catch {
+      // Failed to load
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const updateRule = (key: string, updates: Partial<RuleState>) => {
+    setRuleStates((prev) =>
+      prev.map((r) => (r.key === key ? { ...r, ...updates } : r)),
+    );
+    setHasChanges(true);
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      for (const rule of ruleStates) {
+        if (rule.status !== 'live' || !rule.ruleId || rule.threshold === null) continue;
+        if (rule.threshold === rule.defaultThreshold) continue;
+        await apiClient.updateRuleThreshold(rule.ruleId, rule.threshold);
+      }
+      setHasChanges(false);
+    } catch {
+      // Save failed — changes remain dirty
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleReset = () => {
+    setRuleStates((prev) =>
+      prev.map((r) => ({ ...r, threshold: r.defaultThreshold, enabled: true })),
+    );
+    setHasChanges(false);
+  };
+
+  const handleDeactivate = async () => {
+    setDeactivating(true);
+    try {
+      await apiClient.deactivatePrHealthPack();
+      router.push('/dashboard/pr-health');
+    } catch {
+      setDeactivating(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <PageTransition className="space-y-6 p-6">
+        <Skeleton className="h-8 w-48" />
+        <div className="space-y-3">
+          <Skeleton className="h-20" />
+          <Skeleton className="h-20" />
+          <Skeleton className="h-20" />
+        </div>
+      </PageTransition>
+    );
+  }
+
+  return (
+    <PageTransition className="space-y-6 p-6 pb-24">
+      {/* Header */}
+      <div className="flex items-center gap-3">
+        <button
+          onClick={() => router.push('/dashboard/pr-health')}
+          className="flex items-center gap-1.5 text-sm text-content-tertiary hover:text-content-secondary transition-colors"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back to PR Health
+        </button>
+      </div>
+
+      <div>
+        <h1 className="text-xl font-semibold text-content-primary">PR Health Rules</h1>
+        <p className="text-sm text-content-tertiary">
+          Customize detection thresholds for {packStatus?.repo ?? 'your repository'}
+        </p>
+      </div>
+
+      {/* Rule Cards */}
+      <div className="space-y-3">
+        {ruleStates.map((rule) => (
+          <RuleConfigCard
+            key={rule.key}
+            title={rule.name}
+            description={rule.description}
+            enabled={rule.enabled}
+            status={rule.status}
+            onToggle={(enabled) => updateRule(rule.key, { enabled })}
+          >
+            {rule.threshold !== null && rule.unit && rule.defaultThreshold !== null && (
+              <div className="space-y-4">
+                <div>
+                  <label className="text-xs font-medium text-content-secondary block mb-3">
+                    Alert when threshold exceeds:
+                  </label>
+                  <ThresholdSlider
+                    min={rule.unit === 'days' ? 1 : rule.unit === 'lines' ? 100 : 1}
+                    max={rule.unit === 'days' ? 30 : rule.unit === 'lines' ? 2000 : 72}
+                    value={rule.threshold}
+                    defaultValue={rule.defaultThreshold}
+                    unit={rule.unit === 'days' ? 'd' : rule.unit === 'lines' ? ' lines' : 'h'}
+                    onChange={(v) => updateRule(rule.key, { threshold: v })}
+                  />
+                </div>
+                <p className="text-2xs text-content-tertiary">
+                  Default: {rule.defaultThreshold} {rule.unit} · Teams avg: {Math.round(rule.defaultThreshold * 0.7)} {rule.unit}
+                </p>
+              </div>
+            )}
+            {rule.threshold === null && (
+              <p className="text-xs text-content-tertiary">
+                This rule checks for the presence of test files — no threshold to configure.
+              </p>
+            )}
+          </RuleConfigCard>
+        ))}
+      </div>
+
+      {/* Deactivate */}
+      <div className="border-t border-edge pt-6">
+        <Button
+          variant="danger"
+          size="sm"
+          onClick={handleDeactivate}
+          disabled={deactivating}
+        >
+          {deactivating ? 'Disabling...' : 'Disable PR Health Pack'}
+        </Button>
+        <p className="text-2xs text-content-tertiary mt-2">
+          This will remove all PR Health rules and stop monitoring.
+        </p>
+      </div>
+
+      {/* Sticky Save/Reset Footer */}
+      <AnimatePresence>
+        {hasChanges && (
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 20 }}
+            className="fixed bottom-0 left-[240px] right-0 border-t border-edge bg-surface-primary/95 backdrop-blur-sm px-6 py-4 flex items-center justify-end gap-3 z-20"
+          >
+            <Button variant="ghost" size="sm" onClick={handleReset}>
+              Reset to Defaults
+            </Button>
+            <Button size="sm" onClick={handleSave} disabled={saving}>
+              {saving ? 'Saving...' : 'Save Changes'}
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </PageTransition>
+  );
+}

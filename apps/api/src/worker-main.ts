@@ -158,7 +158,10 @@ const ruleWorker = new Worker(
         const provider = providers.get(conditionConfig.provider);
         if (!provider) throw new Error(`Unknown provider: ${conditionConfig.provider}`);
         const creds = await getCredentials(rule.orgId, conditionConfig.provider);
-        conditionData = await provider.fetchData(creds, conditionConfig.check);
+        const condContext: Record<string, unknown> = {};
+        if ((conditionConfig as Record<string, unknown>).repo) condContext.repo = (conditionConfig as Record<string, unknown>).repo;
+        if ((conditionConfig as Record<string, unknown>).channel) condContext.channel = (conditionConfig as Record<string, unknown>).channel;
+        conditionData = await provider.fetchData(creds, conditionConfig.check, condContext as { repo?: string; channel?: string });
         logger.info({ ruleId, provider: conditionConfig.provider, check: conditionConfig.check, value: conditionData }, 'Fetched condition data');
 
         const result = evaluateCondition(conditionConfig, conditionData);
@@ -196,7 +199,8 @@ const ruleWorker = new Worker(
       const actionProvider = providers.get(actionConfig.provider);
       if (!actionProvider) throw new Error(`Unknown provider: ${actionConfig.provider}`);
       const actionCreds = await getCredentials(rule.orgId, actionConfig.provider);
-      const actionResult = await actionProvider.executeAction(actionCreds, actionConfig.method, resolvedParams);
+      const actionRepo = (actionConfig as Record<string, unknown>).repo as string | undefined;
+      const actionResult = await actionProvider.executeAction(actionCreds, actionConfig.method, resolvedParams, actionRepo ? { repo: actionRepo } : undefined);
       logger.info({ ruleId, executionId: execution.id, actionResult }, 'Action executed');
 
       await db.update(executions).set({
@@ -265,15 +269,23 @@ const cleanupWorker = new Worker(
 const cleanupQueue = new Queue('cleanup', { connection });
 cleanupQueue.add('stale-check', {}, { repeat: { every: 5 * 60 * 1000 } }).catch(() => {});
 
+import { createPrHealthDigestWorker } from './workers/pr-health-digest.worker';
+
+let digestWorkerHandle: { worker: { close: () => Promise<void> } } | undefined;
+createPrHealthDigestWorker(connection)
+  .then((handle) => { digestWorkerHandle = handle; logger.info('PR Health digest worker started'); })
+  .catch((e) => logger.error({ error: String(e) }, 'Failed to start PR Health digest worker'));
+
 registerAllRulesFromDb()
   .then(() => logger.info('All rules registered — worker fully operational'))
   .catch((e) => logger.error({ error: String(e) }, 'Failed to register rules from DB'));
 
-logger.info('Workers started — listening for jobs on "rules" and "cleanup" queues');
+logger.info('Workers started — listening for jobs on "rules", "cleanup", and "pr-health-digest" queues');
 
 process.on('SIGTERM', async () => {
   logger.info('SIGTERM received, shutting down workers');
   await ruleWorker.close();
   await cleanupWorker.close();
+  await digestWorkerHandle?.worker.close();
   process.exit(0);
 });

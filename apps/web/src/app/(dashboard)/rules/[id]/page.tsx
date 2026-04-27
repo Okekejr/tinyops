@@ -45,6 +45,8 @@ interface RuleDetail {
   enabled: boolean;
   triggerType: string;
   triggerConfig: Record<string, unknown>;
+  conditionConfig: Record<string, unknown> | null;
+  actionConfig: Record<string, unknown>;
   yamlSource: string;
   runCount: number;
   lastRunAt: string | null;
@@ -68,6 +70,74 @@ function formatTimeAgo(dateStr: string | null): string {
   if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
   if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
   return `${Math.floor(diff / 86_400_000)}d ago`;
+}
+
+const checkUnits: Record<string, string> = {
+  'pr.age': 'days',
+  'pr.lines_changed': 'lines',
+  'repo.open_issues': 'issues',
+  'repo.open_prs': 'PRs',
+  'channel.member_count': 'members',
+};
+
+const operatorLabels: Record<string, string> = {
+  gt: 'is greater than',
+  lt: 'is less than',
+  gte: 'is at least',
+  lte: 'is at most',
+  eq: 'equals',
+  contains: 'contains',
+  not_contains: 'does not contain',
+  none_match: 'has no files matching',
+  any_match: 'has files matching',
+  is_empty: 'is empty',
+  is_not_empty: 'is not empty',
+  matches: 'matches',
+};
+
+function describeRule(rule: { triggerType: string; triggerConfig: Record<string, unknown>; conditionConfig: Record<string, unknown> | null; actionConfig: Record<string, unknown> }): string {
+  const parts: string[] = [];
+
+  const trigger = rule.triggerConfig;
+  if (rule.triggerType === 'poll') {
+    parts.push(`Every ${trigger.interval ?? '?'}`);
+  } else if (rule.triggerType === 'schedule') {
+    parts.push(`On schedule (${trigger.cron ?? '?'})`);
+  } else if (rule.triggerType === 'webhook') {
+    parts.push(`When ${String(trigger.event ?? 'event').replace(/\./g, ' ')} fires`);
+  }
+
+  const cond = rule.conditionConfig;
+  if (cond) {
+    const check = cond.check as string;
+    const op = operatorLabels[cond.operator as string] ?? cond.operator;
+    const value = cond.value;
+    const unit = checkUnits[check] ?? '';
+    const repo = cond.repo ? ` on ${cond.repo}` : '';
+
+    if (cond.operator === 'none_match' || cond.operator === 'any_match') {
+      parts.push(`check if ${check} ${op} "${value}"${repo}`);
+    } else if (cond.operator === 'is_empty' || cond.operator === 'is_not_empty') {
+      parts.push(`check if ${check} ${op}${repo}`);
+    } else {
+      parts.push(`check if ${check} ${op} ${value}${unit ? ` ${unit}` : ''}${repo}`);
+    }
+  }
+
+  const action = rule.actionConfig;
+  const method = action.method as string;
+  const provider = action.provider as string;
+  if (provider === 'github' && method === 'pr_comment') {
+    parts.push('then comment on the PR');
+  } else if (provider === 'slack' && method === 'send_message') {
+    parts.push('then send a Slack message');
+  } else if (provider === 'email' && method === 'send') {
+    parts.push('then send an email');
+  } else {
+    parts.push(`then run ${provider}.${method}`);
+  }
+
+  return parts.join(', ');
 }
 
 export default function RuleDetailPage() {
@@ -286,6 +356,15 @@ export default function RuleDetailPage() {
             </Badge>
           </div>
         </div>
+
+        {rule.conditionConfig && (
+          <div className="rounded-xl border border-edge bg-surface-secondary/30 p-5 mb-8">
+            <p className="text-2xs text-content-tertiary uppercase tracking-wider mb-3">Rule Summary</p>
+            <p className="text-sm text-content-secondary leading-relaxed">
+              {describeRule(rule)}
+            </p>
+          </div>
+        )}
 
         <div className="rounded-xl border border-edge overflow-hidden bg-surface-secondary/30 mb-8">
           <div className="flex items-center justify-between px-5 py-3 border-b border-edge">

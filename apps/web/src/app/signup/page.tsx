@@ -13,17 +13,25 @@ export default function SignupPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [emailTouched, setEmailTouched] = useState(false);
   const router = useRouter();
 
+  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
   const passwordChecks = [
     { label: 'At least 8 characters', met: password.length >= 8 },
     { label: 'Contains a number', met: /\d/.test(password) },
+    { label: 'Contains an uppercase letter', met: /[A-Z]/.test(password) },
+    { label: 'Contains a special character', met: /[^A-Za-z0-9]/.test(password) },
   ];
   const allChecksMet = passwordChecks.every((c) => c.met);
-  const formValid = email.length > 0 && allChecksMet;
+  const formValid = emailValid && allChecksMet;
 
   const handleEmailSignup = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!emailValid) {
+      setError('Please enter a valid email address');
+      return;
+    }
     if (!allChecksMet) {
       setError('Please meet all password requirements');
       return;
@@ -101,12 +109,20 @@ export default function SignupPage() {
               <input
                 type="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => { setEmail(e.target.value); setError(''); }}
+                onBlur={() => setEmailTouched(true)}
                 placeholder="you@example.com"
                 required
-                className="w-full h-10 pl-10 pr-3 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
+                className={`w-full h-10 pl-10 pr-3 rounded-lg bg-surface-secondary border text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 transition-all ${
+                  emailTouched && email.length > 0 && !emailValid
+                    ? 'border-danger focus:ring-danger/30 focus:border-danger/40'
+                    : 'border-edge focus:ring-accent/30 focus:border-accent/40'
+                }`}
               />
             </div>
+            {emailTouched && email.length > 0 && !emailValid && (
+              <p className="text-2xs text-danger">Please enter a valid email address</p>
+            )}
           </div>
 
           <div className="space-y-1.5">

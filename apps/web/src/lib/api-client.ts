@@ -75,4 +75,24 @@ export const apiClient = {
   getUsage: () => request<unknown>('/api/billing/usage'),
   getDashboardAnalytics: (period: '7d' | '30d' = '7d') =>
     request<DashboardAnalytics>(`/api/analytics/dashboard?period=${period}`),
+
+  // PR Health Pack
+  scanRepository: (repo: string) =>
+    request<unknown>('/api/pr-health/scan', { method: 'POST', body: JSON.stringify({ repo }) }),
+  activatePrHealthPack: (repo: string) =>
+    request<unknown>('/api/pr-health/activate', { method: 'POST', body: JSON.stringify({ repo }) }),
+  deactivatePrHealthPack: () =>
+    request<{ deleted: number }>('/api/pr-health/deactivate', { method: 'POST' }),
+  getPrHealthStatus: () =>
+    request<unknown>('/api/pr-health/status'),
+  getPrHealthScore: (repo: string) =>
+    request<unknown>(`/api/pr-health/score?repo=${encodeURIComponent(repo)}`),
+  getPrHealthFindings: (repo: string) =>
+    request<unknown[]>(`/api/pr-health/findings?repo=${encodeURIComponent(repo)}`),
+  snoozeFinding: (id: string, days: number) =>
+    request<{ success: boolean }>(`/api/pr-health/findings/${id}/snooze`, { method: 'POST', body: JSON.stringify({ days }) }),
+  dismissFinding: (id: string) =>
+    request<{ success: boolean }>(`/api/pr-health/findings/${id}/dismiss`, { method: 'POST' }),
+  updateRuleThreshold: (ruleId: string, value: number) =>
+    request<{ id: string; threshold: number }>(`/api/pr-health/rules/${ruleId}/threshold`, { method: 'PUT', body: JSON.stringify({ value }) }),
 };

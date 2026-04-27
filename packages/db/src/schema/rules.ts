@@ -29,6 +29,7 @@ export const rules = pgTable(
     conditionConfig: jsonb('condition_config'),
     actionConfig: jsonb('action_config').notNull(),
     webhookSecret: varchar('webhook_secret', { length: 64 }),
+    packId: varchar('pack_id', { length: 64 }),
     lastRunAt: timestamp('last_run_at', { withTimezone: true }),
     lastStatus: varchar('last_status', { length: 20 }),
     runCount: integer('run_count').default(0),

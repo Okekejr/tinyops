@@ -8,6 +8,7 @@ import { SchedulerModule } from './modules/scheduler/scheduler.module';
 import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
+import { PrHealthModule } from './modules/pr-health/pr-health.module';
 import { HealthController } from './health.controller';
 
 @Module({
@@ -21,6 +22,7 @@ import { HealthController } from './health.controller';
     IntegrationsModule,
     BillingModule,
     AnalyticsModule,
+    PrHealthModule,
   ],
   controllers: [HealthController],
 })

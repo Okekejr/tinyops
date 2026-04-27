@@ -1,11 +1,13 @@
 import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult, ValidateCredentialsResult } from '@tinyops/shared';
 
+export type ProviderContext = { repo?: string; channel?: string; prNumber?: number };
+
 export abstract class BaseProvider {
   abstract readonly name: string;
   abstract readonly checks: ProviderCheck[];
   abstract readonly actions: ProviderAction[];
 
-  abstract fetchData(credentials: IntegrationCredentials, check: string, context?: { repo?: string; channel?: string }): Promise<unknown>;
+  abstract fetchData(credentials: IntegrationCredentials, check: string, context?: ProviderContext): Promise<unknown>;
   abstract executeAction(
     credentials: IntegrationCredentials,
     method: string,

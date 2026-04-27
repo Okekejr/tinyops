@@ -16,6 +16,7 @@ import {
   Trash2,
   Search,
   Zap,
+  ShieldCheck,
   ToggleLeft,
   ToggleRight,
   Eye,
@@ -53,6 +54,7 @@ interface RuleRow {
   lastStatus: string | null;
   lastRunAt: string | null;
   runCount: number;
+  packId: string | null;
 }
 
 function formatTimeAgo(dateStr: string | null): string {
@@ -172,6 +174,7 @@ export default function RulesPage() {
           lastStatus: (r as unknown as { lastStatus: string | null }).lastStatus ?? null,
           lastRunAt: (r as unknown as { lastRunAt: string | null }).lastRunAt ?? null,
           runCount: (r as unknown as { runCount: number }).runCount ?? 0,
+          packId: (r as unknown as { packId: string | null }).packId ?? null,
         }));
         setRules(mapped);
       })
@@ -208,7 +211,12 @@ export default function RulesPage() {
       <div className="flex items-center justify-between mb-8">
         <div>
           <h2 className="text-xl font-semibold text-content-primary tracking-tight">Your rules</h2>
-          <p className="text-sm text-content-tertiary mt-1">{rules.length} rules configured</p>
+          <p className="text-sm text-content-tertiary mt-1">
+            {rules.length} rule{rules.length !== 1 ? 's' : ''} configured
+            {rules.some((r) => r.packId) && (
+              <span className="text-content-tertiary"> · {rules.filter((r) => r.packId).length} from PR Health</span>
+            )}
+          </p>
         </div>
         <Link href="/rules/new">
           <Button>
@@ -260,6 +268,12 @@ export default function RulesPage() {
                     <span className="text-sm font-medium text-content-primary group-hover:text-accent transition-colors truncate">
                       {rule.name}
                     </span>
+                    {rule.packId && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-accent/10 px-2 py-0.5 text-2xs text-accent font-medium shrink-0">
+                        <ShieldCheck className="h-2.5 w-2.5" />
+                        PR Health
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex justify-center">

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import {
   LayoutDashboard,
+  ShieldCheck,
   Zap,
   ScrollText,
   Plug,
@@ -17,6 +18,7 @@ import { useSession, signOut } from 'next-auth/react';
 
 const navItems = [
   { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
+  { label: 'PR Health', href: '/dashboard/pr-health', icon: ShieldCheck },
   { label: 'Rules', href: '/rules', icon: Zap },
   { label: 'Logs', href: '/logs', icon: ScrollText },
   { label: 'Integrations', href: '/integrations', icon: Plug },
