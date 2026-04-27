@@ -13,10 +13,22 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [emailTouched, setEmailTouched] = useState(false);
   const router = useRouter();
+
+  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const formValid = emailValid && password.length >= 1;
 
   const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!emailValid) {
+      setError('Please enter a valid email address');
+      return;
+    }
+    if (!password) {
+      setError('Please enter your password');
+      return;
+    }
     setLoading(true);
     setError('');
 
@@ -90,12 +102,20 @@ export default function LoginPage() {
               <input
                 type="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => { setEmail(e.target.value); setError(''); }}
+                onBlur={() => setEmailTouched(true)}
                 placeholder="you@example.com"
                 required
-                className="w-full h-10 pl-10 pr-3 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
+                className={`w-full h-10 pl-10 pr-3 rounded-lg bg-surface-secondary border text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 transition-all ${
+                  emailTouched && email.length > 0 && !emailValid
+                    ? 'border-danger focus:ring-danger/30 focus:border-danger/40'
+                    : 'border-edge focus:ring-accent/30 focus:border-accent/40'
+                }`}
               />
             </div>
+            {emailTouched && email.length > 0 && !emailValid && (
+              <p className="text-2xs text-danger">Please enter a valid email address</p>
+            )}
           </div>
 
           <div className="space-y-1.5">
@@ -129,7 +149,7 @@ export default function LoginPage() {
             </motion.p>
           )}
 
-          <Button type="submit" size="lg" className="w-full" disabled={loading}>
+          <Button type="submit" size="lg" className="w-full" disabled={loading || !formValid}>
             {loading ? 'Signing in...' : 'Sign in'}
             {!loading && <ArrowRight className="h-4 w-4" />}
           </Button>

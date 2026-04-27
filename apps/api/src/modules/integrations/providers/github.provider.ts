@@ -1,4 +1,4 @@
-import { BaseProvider } from '../base.provider';
+import { BaseProvider, type ProviderContext } from '../base.provider';
 import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult, ValidateCredentialsResult, GitHubRepo } from '@tinyops/shared';
 
 export class GitHubProvider extends BaseProvider {
@@ -11,6 +11,9 @@ export class GitHubProvider extends BaseProvider {
     { name: 'repo.open_issues', description: 'Count of open issues', returnType: 'number' },
     { name: 'repo.open_prs', description: 'Count of open PRs', returnType: 'number' },
     { name: 'actions.status', description: 'Latest workflow run status', returnType: 'string' },
+    { name: 'pr.age', description: 'Days since PR was opened', returnType: 'number' },
+    { name: 'pr.lines_changed', description: 'Total lines added + deleted in PR', returnType: 'number' },
+    { name: 'repo.pull_requests', description: 'List of open PRs with metadata', returnType: 'array' },
   ];
 
   readonly actions: ProviderAction[] = [
@@ -97,36 +100,99 @@ export class GitHubProvider extends BaseProvider {
     };
   }
 
-  async fetchData(creds: IntegrationCredentials, check: string, context?: { repo?: string }): Promise<unknown> {
-    const repo = this.resolveRepo(creds, context);
+  async fetchData(creds: IntegrationCredentials, check: string, context?: ProviderContext): Promise<unknown> {
     const h = this.headers(creds);
 
     try {
       switch (check) {
+        case 'pr.age': {
+          const repo = this.resolveRepo(creds, context);
+          const prNumber = context?.prNumber ?? (await this.getLatestPrNumber(creds, repo));
+          if (prNumber === null) return 0;
+          const pr = await this.httpGet(`https://api.github.com/repos/${repo}/pulls/${prNumber}`, h) as { created_at: string };
+          return Math.floor((Date.now() - new Date(pr.created_at).getTime()) / (1000 * 60 * 60 * 24));
+        }
+        case 'pr.lines_changed': {
+          const repo = this.resolveRepo(creds, context);
+          const prNumber = context?.prNumber ?? (await this.getLatestPrNumber(creds, repo));
+          if (prNumber === null) return 0;
+          const pr = await this.httpGet(`https://api.github.com/repos/${repo}/pulls/${prNumber}`, h) as { additions: number; deletions: number };
+          return (pr.additions ?? 0) + (pr.deletions ?? 0);
+        }
+        case 'repo.pull_requests': {
+          const repo = this.resolveRepo(creds, context);
+          const listPrs = await this.httpGet(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=100`, h) as Array<Record<string, unknown>>;
+          const nonDraft = listPrs.filter((pr) => !pr.draft);
+
+          // List endpoint omits additions/deletions — fetch individual PR details in batches
+          const BATCH = 10;
+          const enriched: Array<Record<string, unknown>> = [];
+          for (let i = 0; i < nonDraft.length; i += BATCH) {
+            const batch = nonDraft.slice(i, i + BATCH);
+            const details = await Promise.allSettled(
+              batch.map((pr) =>
+                this.httpGet(`https://api.github.com/repos/${repo}/pulls/${pr.number}`, h) as Promise<Record<string, unknown>>,
+              ),
+            );
+            for (let j = 0; j < batch.length; j++) {
+              const detail = details[j];
+              const base = batch[j];
+              const additions = detail.status === 'fulfilled' ? ((detail.value.additions as number) ?? 0) : 0;
+              const deletions = detail.status === 'fulfilled' ? ((detail.value.deletions as number) ?? 0) : 0;
+              enriched.push({
+                number: base.number,
+                title: base.title,
+                author: (base.user as Record<string, unknown>)?.login,
+                isDraft: base.draft,
+                age: Math.floor((Date.now() - new Date(base.created_at as string).getTime()) / (1000 * 60 * 60 * 24)),
+                additions,
+                deletions,
+                linesChanged: additions + deletions,
+                url: base.html_url,
+                createdAt: base.created_at,
+                updatedAt: base.updated_at,
+              });
+            }
+          }
+          return enriched;
+        }
         case 'repo.open_issues': {
+          const repo = this.resolveRepo(creds, context);
           const data = await this.httpGet(`https://api.github.com/repos/${repo}`, h) as { open_issues_count: number };
           return data.open_issues_count;
         }
         case 'repo.open_prs': {
+          const repo = this.resolveRepo(creds, context);
           const data = await this.httpGet(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=1`, h) as unknown[];
           return Array.isArray(data) ? data.length : 0;
         }
         case 'actions.status': {
+          const repo = this.resolveRepo(creds, context);
           const data = await this.httpGet(`https://api.github.com/repos/${repo}/actions/runs?per_page=1`, h) as { workflow_runs: { conclusion: string }[] };
           return data.workflow_runs?.[0]?.conclusion ?? 'unknown';
         }
         case 'pr.files': {
-          const prs = await this.httpGet(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=1&sort=updated`, h) as { number: number }[];
-          if (!prs.length) return [];
-          const files = await this.httpGet(`https://api.github.com/repos/${repo}/pulls/${prs[0].number}/files`, h) as { filename: string }[];
+          const repo = this.resolveRepo(creds, context);
+          const prNumber = context?.prNumber;
+          let targetPr: number;
+          if (prNumber) {
+            targetPr = prNumber;
+          } else {
+            const prs = await this.httpGet(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=1&sort=updated`, h) as { number: number }[];
+            if (!prs.length) return [];
+            targetPr = prs[0].number;
+          }
+          const files = await this.httpGet(`https://api.github.com/repos/${repo}/pulls/${targetPr}/files`, h) as { filename: string }[];
           return files.map((f) => f.filename);
         }
         case 'pr.labels': {
+          const repo = this.resolveRepo(creds, context);
           const prs = await this.httpGet(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=1&sort=updated`, h) as { labels: { name: string }[] }[];
           if (!prs.length) return [];
           return prs[0].labels.map((l) => l.name);
         }
         case 'pr.review_status': {
+          const repo = this.resolveRepo(creds, context);
           const prs = await this.httpGet(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=1&sort=updated`, h) as { number: number }[];
           if (!prs.length) return 'none';
           const reviews = await this.httpGet(`https://api.github.com/repos/${repo}/pulls/${prs[0].number}/reviews`, h) as { state: string }[];
@@ -138,10 +204,19 @@ export class GitHubProvider extends BaseProvider {
       }
     } catch (err) {
       if ((err as Error).message?.includes('HTTP 404')) {
-        throw new Error(`Repository "${repo}" not found or inaccessible. It may have been deleted or your token's access was revoked.`);
+        throw new Error(`Repository not found or inaccessible. It may have been deleted or your token's access was revoked.`);
       }
       throw err;
     }
+  }
+
+  private async getLatestPrNumber(creds: IntegrationCredentials, repo: string): Promise<number | null> {
+    const h = this.headers(creds);
+    const prs = await this.httpGet(
+      `https://api.github.com/repos/${repo}/pulls?state=open&sort=updated&direction=desc&per_page=1`,
+      h,
+    ) as { number: number }[];
+    return prs.length > 0 ? prs[0].number : null;
   }
 
   async executeAction(creds: IntegrationCredentials, method: string, params: Record<string, unknown>, context?: { repo?: string }): Promise<ActionResult> {

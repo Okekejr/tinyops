@@ -1,6 +1,6 @@
-import { Injectable, BadRequestException, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, ForbiddenException, HttpException } from '@nestjs/common';
 import { getDb, rules } from '@tinyops/db';
-import { eq, and, sql } from 'drizzle-orm';
+import { eq, and, sql, isNull } from 'drizzle-orm';
 import { randomBytes } from 'crypto';
 import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
 import { RuleParserService } from './rule-parser.service';
@@ -233,8 +233,77 @@ export class RulesService {
     const [{ count }] = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(rules)
-      .where(eq(rules.orgId, orgId));
+      .where(and(eq(rules.orgId, orgId), isNull(rules.packId)));
     return count;
+  }
+
+  async activatePack(orgId: string, packId: string, rulesYaml: string[], orgPlan: PlanType) {
+    const db = getDb();
+    const existing = await db
+      .select()
+      .from(rules)
+      .where(and(eq(rules.orgId, orgId), eq(rules.packId, packId)));
+
+    if (existing.length > 0) {
+      throw new HttpException('Pack already activated', 409);
+    }
+
+    const created = [];
+    for (const yaml of rulesYaml) {
+      const parsed = this.parser.parseOne(yaml);
+      this.validator.validate(parsed, orgPlan);
+
+      const [rule] = await db
+        .insert(rules)
+        .values({
+          orgId,
+          name: parsed.name,
+          description: parsed.description,
+          yamlSource: yaml,
+          parsedRule: parsed,
+          triggerType: parsed.trigger.type,
+          triggerConfig: parsed.trigger,
+          conditionConfig: parsed.condition ?? null,
+          actionConfig: parsed.action,
+          webhookSecret: parsed.trigger.type === 'webhook' ? randomBytes(32).toString('hex') : null,
+          packId,
+        })
+        .returning();
+      created.push(rule);
+
+      if (parsed.trigger.type !== 'webhook') {
+        try {
+          await this.scheduler.registerRule({ id: rule.id, trigger: parsed.trigger });
+        } catch {
+          // Rule created, scheduler will pick up on restart
+        }
+      }
+    }
+    return created;
+  }
+
+  async deactivatePack(orgId: string, packId: string) {
+    const db = getDb();
+    const packRules = await db
+      .select()
+      .from(rules)
+      .where(and(eq(rules.orgId, orgId), eq(rules.packId, packId)));
+
+    for (const rule of packRules) {
+      if (rule.triggerType !== 'webhook') {
+        try {
+          await this.scheduler.removeRuleJob({
+            id: rule.id,
+            trigger: rule.triggerConfig as { type: 'schedule' | 'webhook' | 'poll'; cron?: string; interval?: string },
+          });
+        } catch {
+          // Best-effort cleanup
+        }
+      }
+    }
+
+    await db.delete(rules).where(and(eq(rules.orgId, orgId), eq(rules.packId, packId)));
+    return { deleted: packRules.length };
   }
 
   private async enforceRuleLimit(orgId: string, orgPlan: PlanType) {

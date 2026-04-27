@@ -3,7 +3,7 @@ import { getDb, integrations, rules, organizations } from '@tinyops/db';
 import { eq, and, or, sql, inArray } from 'drizzle-orm';
 import { PLAN_LIMITS, type Provider, type PlanType } from '@tinyops/shared';
 import { encryptCredentials, decryptCredentials } from './credential-encryption';
-import { BaseProvider } from './base.provider';
+import { BaseProvider, type ProviderContext } from './base.provider';
 import { GitHubProvider } from './providers/github.provider';
 import { VercelProvider } from './providers/vercel.provider';
 import { SupabaseProvider } from './providers/supabase.provider';
@@ -143,7 +143,7 @@ export class IntegrationsService {
     return decryptCredentials(integration.credentials as string);
   }
 
-  async fetchData(orgId: string, provider: string, check: string, context?: { repo?: string; channel?: string }): Promise<unknown> {
+  async fetchData(orgId: string, provider: string, check: string, context?: ProviderContext): Promise<unknown> {
     const creds = await this.getCredentials(orgId, provider);
     return this.getProvider(provider).fetchData(creds, check, context);
   }

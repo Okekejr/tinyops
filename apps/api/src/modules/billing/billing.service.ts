@@ -1,7 +1,7 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import Stripe from 'stripe';
 import { getDb, organizations, rules, executions, integrations } from '@tinyops/db';
-import { eq, sql, and, desc, gte } from 'drizzle-orm';
+import { eq, sql, and, desc, gte, isNull } from 'drizzle-orm';
 import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
 
 let stripeInstance: Stripe | null = null;
@@ -84,7 +84,7 @@ export class BillingService {
     const [{ ruleCount }] = await db
       .select({ ruleCount: sql<number>`count(*)::int` })
       .from(rules)
-      .where(eq(rules.orgId, orgId));
+      .where(and(eq(rules.orgId, orgId), isNull(rules.packId)));
 
     const [{ execToday }] = await db
       .select({ execToday: sql<number>`count(*)::int` })

@@ -4,6 +4,8 @@ import { usePathname } from 'next/navigation';
 
 const titles: Record<string, string> = {
   '/dashboard': 'Dashboard',
+  '/dashboard/pr-health': 'PR Health',
+  '/dashboard/pr-health/settings': 'PR Health Settings',
   '/rules': 'Rules',
   '/rules/new': 'New Rule',
   '/logs': 'Execution Logs',
@@ -13,6 +15,7 @@ const titles: Record<string, string> = {
 
 function getTitle(pathname: string): string {
   if (titles[pathname]) return titles[pathname];
+  if (pathname.startsWith('/dashboard/pr-health')) return 'PR Health';
   if (pathname.startsWith('/rules/') && pathname !== '/rules/new') return 'Edit Rule';
   return 'Dashboard';
 }
