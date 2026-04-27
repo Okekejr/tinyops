@@ -15,7 +15,7 @@ export class RulesService {
     private readonly scheduler: SchedulerService,
   ) {}
 
-  async create(orgId: string, yamlSource: string, orgPlan: PlanType) {
+  async create(orgId: string, yamlSource: string, orgPlan: PlanType, userId?: string) {
     const parsed = this.parser.parseOne(yamlSource);
     this.validator.validate(parsed, orgPlan);
     await this.enforceRuleLimit(orgId, orgPlan);
@@ -42,6 +42,7 @@ export class RulesService {
           daysOfWeek: parsed.schedule_guard.days_of_week,
         } : null,
         webhookSecret,
+        createdBy: userId ?? null,
       })
       .returning();
 
@@ -121,7 +122,7 @@ export class RulesService {
     return lines.join('\n');
   }
 
-  async update(id: string, orgId: string, yamlSource: string, orgPlan: PlanType) {
+  async update(id: string, orgId: string, yamlSource: string, orgPlan: PlanType, userId?: string) {
     const existing = await this.findByIdAndOrg(id, orgId);
     if (!existing) throw new NotFoundException('Rule not found');
 
@@ -147,6 +148,7 @@ export class RulesService {
           excludeFreezeWindows: parsed.schedule_guard.exclude_freeze_windows,
           daysOfWeek: parsed.schedule_guard.days_of_week,
         } : null,
+        updatedBy: userId ?? null,
         updatedAt: new Date(),
       })
       .where(and(eq(rules.id, id), eq(rules.orgId, orgId)))
@@ -218,6 +220,7 @@ export class RulesService {
 
     const db = getDb();
     await db.delete(rules).where(and(eq(rules.id, id), eq(rules.orgId, orgId)));
+    return existing;
   }
 
   async toggle(id: string, orgId: string) {

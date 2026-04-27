@@ -1,0 +1,623 @@
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+  ConflictException,
+  BadRequestException,
+  GoneException,
+} from '@nestjs/common';
+import {
+  getDb,
+  orgMembers,
+  users,
+  organizations,
+  teamInvitations,
+  auditEvents,
+} from '@tinyops/db';
+import { eq, and, desc, sql, gt } from 'drizzle-orm';
+import { randomBytes } from 'crypto';
+import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
+
+const INVITATION_EXPIRY_DAYS = 7;
+const ALLOWED_INVITE_ROLES = ['member', 'admin'] as const;
+const FRONTEND_URL = process.env.FRONTEND_URL ?? 'http://localhost:3000';
+
+async function sendEmail(to: string, subject: string, body: string) {
+  const apiKey = process.env.EMAIL_API_KEY;
+  const from = process.env.EMAIL_FROM ?? 'noreply@tinyops.dev';
+  if (!apiKey) return;
+
+  try {
+    await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ from, to, subject, text: body }),
+    });
+  } catch {
+    // best-effort
+  }
+}
+
+@Injectable()
+export class TeamService {
+  async listMembers(orgId: string) {
+    const db = getDb();
+    const rows = await db
+      .select({
+        id: orgMembers.id,
+        userId: orgMembers.userId,
+        orgId: orgMembers.orgId,
+        role: orgMembers.role,
+        createdAt: orgMembers.createdAt,
+        name: users.name,
+        email: users.email,
+        avatarUrl: users.avatarUrl,
+      })
+      .from(orgMembers)
+      .innerJoin(users, eq(orgMembers.userId, users.id))
+      .where(eq(orgMembers.orgId, orgId))
+      .orderBy(orgMembers.createdAt);
+
+    return rows;
+  }
+
+  async sendInvitation(
+    orgId: string,
+    email: string,
+    role: string,
+    invitedBy: string,
+    orgPlan: PlanType,
+  ) {
+    if (!ALLOWED_INVITE_ROLES.includes(role as typeof ALLOWED_INVITE_ROLES[number])) {
+      throw new BadRequestException(`Invalid role: ${role}. Must be one of: ${ALLOWED_INVITE_ROLES.join(', ')}`);
+    }
+
+    const db = getDb();
+
+    const memberCount = await this.getMemberAndInviteCount(orgId);
+    const limit = PLAN_LIMITS[orgPlan].maxTeamMembers;
+    if (limit !== -1 && memberCount >= limit) {
+      throw new ForbiddenException(
+        `Your ${orgPlan} plan allows ${limit} team member${limit === 1 ? '' : 's'}. Upgrade to invite more.`,
+      );
+    }
+
+    const [existingUser] = await db
+      .select()
+      .from(users)
+      .where(eq(users.email, email))
+      .limit(1);
+
+    if (existingUser) {
+      const [existingMember] = await db
+        .select()
+        .from(orgMembers)
+        .where(
+          and(
+            eq(orgMembers.orgId, orgId),
+            eq(orgMembers.userId, existingUser.id),
+          ),
+        )
+        .limit(1);
+
+      if (existingMember) {
+        throw new ConflictException('This person is already a member');
+      }
+
+      await db.insert(orgMembers).values({
+        orgId,
+        userId: existingUser.id,
+        role,
+      });
+
+      await this.writeAuditEvent(orgId, invitedBy, 'team.member_invited', 'team', null, existingUser.name ?? email, {
+        email,
+        role,
+        autoJoined: true,
+      });
+
+      return { status: 'joined', email, role };
+    }
+
+    const token = randomBytes(32).toString('hex');
+    const expiresAt = new Date(
+      Date.now() + INVITATION_EXPIRY_DAYS * 24 * 60 * 60 * 1000,
+    );
+
+    const [existingInvite] = await db
+      .select()
+      .from(teamInvitations)
+      .where(
+        and(
+          eq(teamInvitations.orgId, orgId),
+          eq(teamInvitations.email, email),
+        ),
+      )
+      .limit(1);
+
+    if (existingInvite) {
+      if (existingInvite.status === 'pending' && existingInvite.expiresAt > new Date()) {
+        throw new ConflictException('An invitation has already been sent to this email');
+      }
+      await db
+        .update(teamInvitations)
+        .set({ role, invitedBy, token, status: 'pending', expiresAt, acceptedAt: null })
+        .where(eq(teamInvitations.id, existingInvite.id));
+
+      return { status: 'invited', id: existingInvite.id, email, role, expiresAt };
+    }
+
+    const [invitation] = await db
+      .insert(teamInvitations)
+      .values({ orgId, email, role, invitedBy, token, expiresAt })
+      .returning();
+
+    const [org] = await db
+      .select({ name: organizations.name })
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1);
+    const [inviter] = await db
+      .select({ name: users.name })
+      .from(users)
+      .where(eq(users.id, invitedBy))
+      .limit(1);
+
+    const inviteLink = `${FRONTEND_URL}/invite/${token}`;
+    await sendEmail(
+      email,
+      `You've been invited to ${org?.name ?? 'a team'} on TinyOps`,
+      `${inviter?.name ?? 'A team member'} has invited you to join ${org?.name ?? 'their team'} on TinyOps as ${role === 'admin' ? 'an admin' : 'a member'}.\n\nClick here to accept: ${inviteLink}\n\nThis invitation expires in ${INVITATION_EXPIRY_DAYS} days.`,
+    );
+
+    return { status: 'invited', id: invitation.id, email, role, expiresAt };
+  }
+
+  async listInvitations(orgId: string, status = 'pending') {
+    const db = getDb();
+    return db
+      .select()
+      .from(teamInvitations)
+      .where(
+        and(
+          eq(teamInvitations.orgId, orgId),
+          eq(teamInvitations.status, status),
+        ),
+      )
+      .orderBy(desc(teamInvitations.createdAt))
+      .limit(50);
+  }
+
+  async resendInvitation(orgId: string, invitationId: string) {
+    const db = getDb();
+    const [invitation] = await db
+      .select()
+      .from(teamInvitations)
+      .where(
+        and(
+          eq(teamInvitations.id, invitationId),
+          eq(teamInvitations.orgId, orgId),
+        ),
+      )
+      .limit(1);
+
+    if (!invitation) throw new NotFoundException('Invitation not found');
+    if (invitation.status !== 'pending')
+      throw new BadRequestException('Invitation is not pending');
+
+    const [org] = await db
+      .select({ name: organizations.name })
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1);
+
+    const inviteLink = `${FRONTEND_URL}/invite/${invitation.token}`;
+    await sendEmail(
+      invitation.email,
+      `Reminder: You've been invited to ${org?.name ?? 'a team'} on TinyOps`,
+      `You have a pending invitation to join ${org?.name ?? 'a team'} on TinyOps.\n\nClick here to accept: ${inviteLink}\n\nThis invitation expires on ${invitation.expiresAt.toLocaleDateString()}.`,
+    );
+
+    return { success: true };
+  }
+
+  async revokeInvitation(orgId: string, invitationId: string) {
+    const db = getDb();
+    const [invitation] = await db
+      .select()
+      .from(teamInvitations)
+      .where(
+        and(
+          eq(teamInvitations.id, invitationId),
+          eq(teamInvitations.orgId, orgId),
+        ),
+      )
+      .limit(1);
+
+    if (!invitation) throw new NotFoundException('Invitation not found');
+    if (invitation.status !== 'pending')
+      throw new BadRequestException('Invitation is not pending');
+
+    await db
+      .update(teamInvitations)
+      .set({ status: 'revoked' })
+      .where(eq(teamInvitations.id, invitationId));
+
+    return { success: true };
+  }
+
+  async acceptInvitation(token: string, userId: string, userEmail: string) {
+    const db = getDb();
+    const [invitation] = await db
+      .select()
+      .from(teamInvitations)
+      .where(eq(teamInvitations.token, token))
+      .limit(1);
+
+    if (!invitation) throw new NotFoundException('Invitation not found');
+    if (invitation.status !== 'pending')
+      throw new ConflictException('This invitation has already been used');
+    if (invitation.expiresAt < new Date())
+      throw new GoneException('This invitation has expired');
+    if (invitation.email.toLowerCase() !== userEmail.toLowerCase())
+      throw new ForbiddenException(
+        `This invitation was sent to ${invitation.email}. Please sign in with that email to accept.`,
+      );
+
+    await db.transaction(async (tx) => {
+      await tx
+        .update(teamInvitations)
+        .set({ status: 'accepted', acceptedAt: new Date() })
+        .where(eq(teamInvitations.id, invitation.id));
+
+      await tx.insert(orgMembers).values({
+        orgId: invitation.orgId,
+        userId,
+        role: invitation.role,
+      });
+    });
+
+    await this.writeAuditEvent(
+      invitation.orgId,
+      userId,
+      'team.member_invited',
+      'team',
+      null,
+      userEmail,
+      { email: userEmail, role: invitation.role },
+    );
+
+    return { success: true, orgId: invitation.orgId, role: invitation.role };
+  }
+
+  async changeRole(
+    orgId: string,
+    memberId: string,
+    newRole: string,
+    actorId: string,
+    actorRole: string,
+  ) {
+    if (!ALLOWED_INVITE_ROLES.includes(newRole as typeof ALLOWED_INVITE_ROLES[number])) {
+      throw new BadRequestException(`Invalid role: ${newRole}. Must be one of: ${ALLOWED_INVITE_ROLES.join(', ')}`);
+    }
+
+    const db = getDb();
+    const [member] = await db
+      .select()
+      .from(orgMembers)
+      .where(and(eq(orgMembers.id, memberId), eq(orgMembers.orgId, orgId)))
+      .limit(1);
+
+    if (!member) throw new NotFoundException('Member not found');
+    if (member.role === 'owner')
+      throw new ForbiddenException('Cannot change the owner role directly. Use transfer ownership instead.');
+    if (newRole === 'admin' && actorRole !== 'owner')
+      throw new ForbiddenException('Only the owner can assign admin role');
+
+    const oldRole = member.role;
+    const [updated] = await db
+      .update(orgMembers)
+      .set({ role: newRole })
+      .where(eq(orgMembers.id, memberId))
+      .returning();
+
+    await this.writeAuditEvent(orgId, actorId, 'team.member_role_changed', 'team', member.userId, null, {
+      before: { role: oldRole },
+      after: { role: newRole },
+    });
+
+    return updated;
+  }
+
+  async removeMember(orgId: string, memberId: string, actorId: string) {
+    const db = getDb();
+    const [member] = await db
+      .select()
+      .from(orgMembers)
+      .where(and(eq(orgMembers.id, memberId), eq(orgMembers.orgId, orgId)))
+      .limit(1);
+
+    if (!member) throw new NotFoundException('Member not found');
+    if (member.userId === actorId)
+      throw new ForbiddenException('Cannot remove yourself');
+    if (member.role === 'owner')
+      throw new ForbiddenException('Cannot remove the owner');
+
+    if (member.role === 'admin') {
+      const adminCount = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(orgMembers)
+        .where(
+          and(
+            eq(orgMembers.orgId, orgId),
+            sql`${orgMembers.role} IN ('admin', 'owner')`,
+          ),
+        );
+      if (adminCount[0].count <= 1) {
+        throw new ForbiddenException(
+          'Cannot remove the last admin. Promote another member first.',
+        );
+      }
+    }
+
+    const [user] = await db
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, member.userId))
+      .limit(1);
+
+    await db
+      .delete(orgMembers)
+      .where(eq(orgMembers.id, memberId));
+
+    await this.writeAuditEvent(orgId, actorId, 'team.member_removed', 'team', member.userId, user?.email ?? null, {
+      removedRole: member.role,
+    });
+
+    return { success: true };
+  }
+
+  async transferOwnership(
+    orgId: string,
+    newOwnerId: string,
+    currentOwnerId: string,
+  ) {
+    const db = getDb();
+
+    const [newOwnerMember] = await db
+      .select()
+      .from(orgMembers)
+      .where(
+        and(eq(orgMembers.orgId, orgId), eq(orgMembers.userId, newOwnerId)),
+      )
+      .limit(1);
+
+    if (!newOwnerMember) throw new NotFoundException('Target member not found');
+    if (newOwnerMember.role !== 'admin')
+      throw new ForbiddenException('Can only transfer ownership to an admin');
+
+    await db.transaction(async (tx) => {
+      await tx
+        .update(organizations)
+        .set({ ownerId: newOwnerId })
+        .where(eq(organizations.id, orgId));
+
+      await tx
+        .update(orgMembers)
+        .set({ role: 'owner' })
+        .where(
+          and(eq(orgMembers.orgId, orgId), eq(orgMembers.userId, newOwnerId)),
+        );
+
+      await tx
+        .update(orgMembers)
+        .set({ role: 'admin' })
+        .where(
+          and(
+            eq(orgMembers.orgId, orgId),
+            eq(orgMembers.userId, currentOwnerId),
+          ),
+        );
+    });
+
+    await this.writeAuditEvent(orgId, currentOwnerId, 'team.member_role_changed', 'team', newOwnerId, null, {
+      type: 'ownership_transfer',
+      before: { role: 'admin' },
+      after: { role: 'owner' },
+    });
+
+    return { success: true };
+  }
+
+  async getActivity(orgId: string, page = 1, pageSize = 20) {
+    const db = getDb();
+    const offset = (page - 1) * pageSize;
+
+    const rows = await db
+      .select({
+        id: auditEvents.id,
+        orgId: auditEvents.orgId,
+        actorId: auditEvents.actorId,
+        action: auditEvents.action,
+        resourceType: auditEvents.resourceType,
+        resourceId: auditEvents.resourceId,
+        resourceName: auditEvents.resourceName,
+        metadata: auditEvents.metadata,
+        createdAt: auditEvents.createdAt,
+        actorName: users.name,
+        actorEmail: users.email,
+      })
+      .from(auditEvents)
+      .innerJoin(users, eq(auditEvents.actorId, users.id))
+      .where(eq(auditEvents.orgId, orgId))
+      .orderBy(desc(auditEvents.createdAt))
+      .limit(pageSize)
+      .offset(offset);
+
+    return { data: rows, page, pageSize };
+  }
+
+  async searchAuditLog(orgId: string, filters: {
+    page: number;
+    pageSize: number;
+    action?: string;
+    actorId?: string;
+    resourceType?: string;
+    from?: Date;
+    to?: Date;
+    search?: string;
+  }) {
+    const db = getDb();
+    const conditions = [eq(auditEvents.orgId, orgId)];
+
+    if (filters.action) conditions.push(eq(auditEvents.action, filters.action));
+    if (filters.actorId) conditions.push(eq(auditEvents.actorId, filters.actorId));
+    if (filters.resourceType) conditions.push(eq(auditEvents.resourceType, filters.resourceType));
+    if (filters.from) conditions.push(sql`${auditEvents.createdAt} >= ${filters.from}`);
+    if (filters.to) conditions.push(sql`${auditEvents.createdAt} <= ${filters.to}`);
+    if (filters.search) conditions.push(sql`${auditEvents.resourceName} ILIKE ${'%' + filters.search + '%'}`);
+
+    const offset = (filters.page - 1) * filters.pageSize;
+
+    const rows = await db
+      .select({
+        id: auditEvents.id,
+        orgId: auditEvents.orgId,
+        actorId: auditEvents.actorId,
+        action: auditEvents.action,
+        resourceType: auditEvents.resourceType,
+        resourceId: auditEvents.resourceId,
+        resourceName: auditEvents.resourceName,
+        metadata: auditEvents.metadata,
+        createdAt: auditEvents.createdAt,
+        actorName: users.name,
+        actorEmail: users.email,
+      })
+      .from(auditEvents)
+      .innerJoin(users, eq(auditEvents.actorId, users.id))
+      .where(and(...conditions))
+      .orderBy(desc(auditEvents.createdAt))
+      .limit(filters.pageSize)
+      .offset(offset);
+
+    const [{ count }] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(auditEvents)
+      .where(and(...conditions));
+
+    return { data: rows, total: count, page: filters.page, pageSize: filters.pageSize };
+  }
+
+  async exportAuditLog(orgId: string, filters: {
+    action?: string;
+    actorId?: string;
+    resourceType?: string;
+    from?: Date;
+    to?: Date;
+  }) {
+    const db = getDb();
+    const conditions = [eq(auditEvents.orgId, orgId)];
+
+    if (filters.action) conditions.push(eq(auditEvents.action, filters.action));
+    if (filters.actorId) conditions.push(eq(auditEvents.actorId, filters.actorId));
+    if (filters.resourceType) conditions.push(eq(auditEvents.resourceType, filters.resourceType));
+    if (filters.from) conditions.push(sql`${auditEvents.createdAt} >= ${filters.from}`);
+    if (filters.to) conditions.push(sql`${auditEvents.createdAt} <= ${filters.to}`);
+
+    const rows = await db
+      .select({
+        createdAt: auditEvents.createdAt,
+        action: auditEvents.action,
+        resourceType: auditEvents.resourceType,
+        resourceName: auditEvents.resourceName,
+        actorName: users.name,
+        actorEmail: users.email,
+        metadata: auditEvents.metadata,
+      })
+      .from(auditEvents)
+      .innerJoin(users, eq(auditEvents.actorId, users.id))
+      .where(and(...conditions))
+      .orderBy(desc(auditEvents.createdAt))
+      .limit(10000);
+
+    const header = 'Timestamp,Actor,Action,Resource Type,Resource Name,Details';
+    const sanitize = (val: string) => {
+      let s = val.replace(/"/g, '""');
+      if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+      return s;
+    };
+    const csvRows = rows.map((r) => {
+      const ts = r.createdAt ? new Date(r.createdAt).toISOString() : '';
+      const actor = sanitize(r.actorName ?? r.actorEmail ?? '');
+      const details = sanitize(r.metadata ? JSON.stringify(r.metadata) : '');
+      return `${ts},"${actor}","${sanitize(r.action)}","${sanitize(r.resourceType)}","${sanitize(r.resourceName ?? '')}","${details}"`;
+    });
+
+    return { csv: [header, ...csvRows].join('\n') };
+  }
+
+  async getApprovalSettings(orgId: string) {
+    const db = getDb();
+    const [org] = await db
+      .select({ approvalSettings: organizations.approvalSettings })
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1);
+    return (org?.approvalSettings as Record<string, unknown>) ?? null;
+  }
+
+  async updateApprovalSettings(orgId: string, settings: Record<string, unknown>) {
+    const db = getDb();
+    await db
+      .update(organizations)
+      .set({ approvalSettings: settings, updatedAt: new Date() })
+      .where(eq(organizations.id, orgId));
+    return settings;
+  }
+
+  private async getMemberAndInviteCount(orgId: string): Promise<number> {
+    const db = getDb();
+    const [{ count: memberCount }] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(orgMembers)
+      .where(eq(orgMembers.orgId, orgId));
+
+    const [{ count: inviteCount }] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(teamInvitations)
+      .where(
+        and(
+          eq(teamInvitations.orgId, orgId),
+          eq(teamInvitations.status, 'pending'),
+          gt(teamInvitations.expiresAt, new Date()),
+        ),
+      );
+
+    return memberCount + inviteCount;
+  }
+
+  private async writeAuditEvent(
+    orgId: string,
+    actorId: string,
+    action: string,
+    resourceType: string,
+    resourceId: string | null,
+    resourceName: string | null,
+    metadata: Record<string, unknown> | null,
+  ) {
+    try {
+      const db = getDb();
+      await db.insert(auditEvents).values({
+        orgId,
+        actorId,
+        action,
+        resourceType,
+        resourceId,
+        resourceName,
+        metadata,
+      });
+    } catch (error) {
+      console.warn('Audit write failed:', (error as Error).message);
+    }
+  }
+}

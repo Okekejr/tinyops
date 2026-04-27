@@ -10,3 +10,6 @@ export { freezeWindows } from './freeze-windows';
 export { policies } from './policies';
 export { policyEvaluations } from './policy-evaluations';
 export { policyOverrides } from './policy-overrides';
+export { auditEvents } from './audit-events';
+export { approvals, approvalResponses } from './approvals';
+export { teamInvitations } from './team-invitations';

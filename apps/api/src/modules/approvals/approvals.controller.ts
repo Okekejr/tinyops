@@ -1,0 +1,99 @@
+import {
+  Controller,
+  Get,
+  Post,
+  Param,
+  Body,
+  Query,
+  UseGuards,
+  Req,
+} from '@nestjs/common';
+import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
+import { OrgGuard } from '../auth/guards/org.guard';
+import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { ApprovalsService } from './approvals.service';
+
+@Controller('api/approvals')
+@UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
+export class ApprovalsController {
+  constructor(private readonly approvalsService: ApprovalsService) {}
+
+  @Post()
+  async requestApproval(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { ruleId: string; actionType: string; notes?: string },
+  ) {
+    return this.approvalsService.requestApproval({
+      orgId: req.user.orgId,
+      ruleId: body.ruleId,
+      requestedBy: req.user.userId,
+      actionType: body.actionType,
+      notes: body.notes,
+    });
+  }
+
+  @Get()
+  async list(
+    @Req() req: AuthenticatedRequest,
+    @Query('status') status?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    const p = Math.max(1, parseInt(page ?? '1', 10) || 1);
+    const ps = Math.min(parseInt(pageSize ?? '20', 10) || 20, 100);
+    return this.approvalsService.listByOrg(req.user.orgId, status, p, ps);
+  }
+
+  @Get('for-rule/:ruleId')
+  async getPendingForRule(
+    @Req() req: AuthenticatedRequest,
+    @Param('ruleId') ruleId: string,
+  ) {
+    return this.approvalsService.getPendingForRule(ruleId, req.user.orgId);
+  }
+
+  @Get('pending-count')
+  async getPendingCount(@Req() req: AuthenticatedRequest) {
+    const count = await this.approvalsService.getPendingCount(req.user.orgId);
+    return { count };
+  }
+
+  @Get(':id')
+  async findById(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ) {
+    return this.approvalsService.findById(id, req.user.orgId);
+  }
+
+  @Post(':id/approve')
+  @Roles('owner', 'admin')
+  async approve(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: { comment?: string },
+  ) {
+    return this.approvalsService.approve(id, req.user.orgId, req.user.userId, body.comment);
+  }
+
+  @Post(':id/deny')
+  @Roles('owner', 'admin')
+  async deny(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: { comment?: string },
+  ) {
+    return this.approvalsService.deny(id, req.user.orgId, req.user.userId, body.comment);
+  }
+
+  @Post(':id/retry')
+  @Roles('owner', 'admin')
+  async retry(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ) {
+    return this.approvalsService.retryExecution(id, req.user.orgId, req.user.userId);
+  }
+}

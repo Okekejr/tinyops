@@ -9,6 +9,8 @@ import { Button } from '@/components/ui/button';
 import { ProtectionScore } from '@/components/dashboard/protection-score';
 import { ProtectionZone } from '@/components/dashboard/protection-zone';
 import { RecentActivity } from '@/components/dashboard/recent-activity';
+import { TeamActivityFeed } from '@/components/dashboard/team-activity-feed';
+import { usePermissions } from '@/hooks/use-permissions';
 import { SuggestedProtections } from '@/components/dashboard/suggested-protections';
 import { EmptyDashboard } from '@/components/dashboard/empty-dashboard';
 import { cn } from '@/lib/utils';
@@ -35,6 +37,7 @@ interface DashboardSummary {
 }
 
 export default function DashboardPage() {
+  const { canManageMembers } = usePermissions();
   const [data, setData] = useState<DashboardSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -151,6 +154,10 @@ export default function DashboardPage() {
             </StaggerItem>
           ))}
         </StaggerList>
+      </div>
+
+      <div className="mb-8">
+        <TeamActivityFeed canManageMembers={canManageMembers} />
       </div>
 
       <div className="mb-8">

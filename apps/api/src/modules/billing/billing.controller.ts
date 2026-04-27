@@ -12,6 +12,9 @@ import {
 import type { Request } from 'express';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
+import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { BillingService } from './billing.service';
 import { StripeWebhookService } from './stripe-webhook.service';
 
@@ -23,7 +26,8 @@ export class BillingController {
   ) {}
 
   @Post('checkout')
-  @UseGuards(JwtGuard, OrgGuard)
+  @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
+  @Roles('owner', 'admin')
   async createCheckout(
     @Req() req: AuthenticatedRequest,
     @Body() body: { priceId: string },
@@ -33,7 +37,8 @@ export class BillingController {
   }
 
   @Post('portal')
-  @UseGuards(JwtGuard, OrgGuard)
+  @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
+  @Roles('owner', 'admin')
   async createPortal(@Req() req: AuthenticatedRequest) {
     return this.billingService.createPortalSession(req.user.orgId);
   }

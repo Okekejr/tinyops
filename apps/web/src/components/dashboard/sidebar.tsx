@@ -1,8 +1,10 @@
 'use client';
 
+import { useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
+import { apiClient } from '@/lib/api-client';
 import {
   LayoutDashboard,
   ShieldCheck,
@@ -17,6 +19,7 @@ import {
   ChevronRight,
   LogOut,
   Shield,
+  History,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useSession, signOut } from 'next-auth/react';
@@ -60,6 +63,7 @@ const sections: NavSection[] = [
       { label: 'All Rules', href: '/rules', icon: Zap },
       { label: 'Schedules', href: '/schedules', icon: CalendarClock },
       { label: 'Activity', href: '/logs', icon: ScrollText },
+      { label: 'Audit Log', href: '/audit-log', icon: History },
       { label: 'Analytics', href: '/dashboard/analytics', icon: BarChart3 },
     ],
   },
@@ -77,6 +81,16 @@ export function Sidebar() {
   const { data: session } = useSession();
   const userName = session?.user?.name ?? session?.user?.email?.split('@')[0] ?? 'User';
   const userInitial = userName.charAt(0).toUpperCase();
+  const [pendingCount, setPendingCount] = useState(0);
+
+  useEffect(() => {
+    const fetchCount = () => {
+      apiClient.getPendingApprovalCount().then((r) => setPendingCount(r.count)).catch(() => {});
+    };
+    fetchCount();
+    const interval = setInterval(fetchCount, 60_000);
+    return () => clearInterval(interval);
+  }, []);
 
   const isActive = (item: NavItem) => {
     if (item.exactMatch) return pathname === item.href;
@@ -126,7 +140,12 @@ export function Sidebar() {
                     )}
                     <item.icon className={cn('relative z-10 h-4 w-4', active && 'text-accent')} />
                     <span className="relative z-10">{item.label}</span>
-                    {active && (
+                    {item.label === 'Audit Log' && pendingCount > 0 && (
+                      <span className="relative z-10 ml-auto h-4 min-w-[16px] rounded-full bg-warning text-2xs text-surface-primary flex items-center justify-center font-medium px-1">
+                        {pendingCount}
+                      </span>
+                    )}
+                    {active && item.label !== 'Audit Log' && (
                       <ChevronRight className="relative z-10 ml-auto h-3.5 w-3.5 text-content-tertiary" />
                     )}
                   </Link>

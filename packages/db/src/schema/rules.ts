@@ -11,6 +11,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { organizations } from './organizations';
+import { users } from './users';
 
 export const rules = pgTable(
   'rules',
@@ -40,6 +41,8 @@ export const rules = pgTable(
     lastStatus: varchar('last_status', { length: 20 }),
     runCount: integer('run_count').default(0),
     scheduleGuard: jsonb('schedule_guard'),
+    createdBy: uuid('created_by').references(() => users.id),
+    updatedBy: uuid('updated_by').references(() => users.id),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
   },

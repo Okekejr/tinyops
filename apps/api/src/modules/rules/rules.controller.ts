@@ -14,6 +14,10 @@ import {
 } from '@nestjs/common';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
+import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { Audit } from '../../common/interceptors/audit.interceptor';
 import { RulesService } from './rules.service';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { IntegrationsService } from '../integrations/integrations.service';
@@ -25,7 +29,7 @@ import { WebhookService } from '../webhooks/webhook.service';
 import type { PlanType, ConditionConfig, RuleMode } from '@tinyops/shared';
 
 @Controller('api/rules')
-@UseGuards(JwtGuard, OrgGuard)
+@UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
 export class RulesController {
   constructor(
     private readonly rulesService: RulesService,
@@ -39,9 +43,10 @@ export class RulesController {
   ) {}
 
   @Post()
+  @Audit({ action: 'rule.created', resourceType: 'rule' })
   async create(@Req() req: AuthenticatedRequest, @Body() body: { yaml: string }) {
     const org = await this.organizationsService.findById(req.user.orgId);
-    return this.rulesService.create(req.user.orgId, body.yaml, (org?.plan ?? 'free') as PlanType);
+    return this.rulesService.create(req.user.orgId, body.yaml, (org?.plan ?? 'free') as PlanType, req.user.userId);
   }
 
   @Get()
@@ -101,27 +106,43 @@ export class RulesController {
   }
 
   @Put(':id')
+  @Audit({
+    action: 'rule.edited',
+    resourceType: 'rule',
+    getMetadata: (_body, result) => ({ updatedFields: ['yamlSource'] }),
+  })
   async update(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
     @Body() body: { yaml: string },
   ) {
     const org = await this.organizationsService.findById(req.user.orgId);
-    return this.rulesService.update(id, req.user.orgId, body.yaml, (org?.plan ?? 'free') as PlanType);
+    return this.rulesService.update(id, req.user.orgId, body.yaml, (org?.plan ?? 'free') as PlanType, req.user.userId);
   }
 
   @Delete(':id')
+  @Roles('owner', 'admin')
+  @Audit({
+    action: 'rule.deleted',
+    resourceType: 'rule',
+    getMetadata: (_body, result) => ({ deletedRule: (result as { name?: string })?.name ?? 'unknown' }),
+  })
   async delete(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
-    await this.rulesService.delete(id, req.user.orgId);
-    return { success: true };
+    return this.rulesService.delete(id, req.user.orgId);
   }
 
   @Post(':id/toggle')
+  @Audit({ action: 'rule.toggled', resourceType: 'rule' })
   async toggle(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     return this.rulesService.toggle(id, req.user.orgId);
   }
 
   @Post(':id/state')
+  @Audit({
+    action: 'rule.mode_changed',
+    resourceType: 'rule',
+    getMetadata: (body) => ({ after: { mode: (body as { mode?: string })?.mode } }),
+  })
   async setState(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
@@ -161,11 +182,13 @@ export class RulesController {
   }
 
   @Post(':id/rotate-secret')
+  @Roles('owner', 'admin')
   async rotateSecret(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     return this.rulesService.rotateWebhookSecret(id, req.user.orgId);
   }
 
   @Post(':id/hmac')
+  @Roles('owner', 'admin')
   async setHmac(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
