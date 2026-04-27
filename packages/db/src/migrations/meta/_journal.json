@@ -15,6 +15,20 @@
       "when": 1777245129544,
       "tag": "0001_cool_betty_ross",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1777251166961,
+      "tag": "0002_nosy_justice",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1777251925621,
+      "tag": "0003_whole_timeslip",
+      "breakpoints": true
     }
   ]
 }

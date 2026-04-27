@@ -1,13 +1,17 @@
 export type ExecutionStatus = 'running' | 'success' | 'failure' | 'skipped' | 'timeout';
 
+export type ExecutionMode = 'live' | 'shadow' | 'test';
+
 export interface Execution {
   id: string;
   orgId: string;
   ruleId: string;
   idempotencyKey?: string;
   status: ExecutionStatus;
+  mode: ExecutionMode;
   triggerData?: unknown;
   conditionResult?: boolean;
+  conditionData?: unknown;
   actionResult?: unknown;
   error?: string;
   durationMs?: number;

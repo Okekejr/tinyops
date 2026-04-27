@@ -35,7 +35,22 @@ export const apiClient = {
     request<Rule>(`/api/rules/${id}`, { method: 'PUT', body: JSON.stringify({ yaml }) }),
   deleteRule: (id: string) => request<void>(`/api/rules/${id}`, { method: 'DELETE' }),
   toggleRule: (id: string) => request<Rule>(`/api/rules/${id}/toggle`, { method: 'POST' }),
+  setRuleMode: (id: string, mode: string) =>
+    request<Rule>(`/api/rules/${id}/state`, { method: 'POST', body: JSON.stringify({ mode }) }),
   testRule: (id: string) => request<unknown>(`/api/rules/${id}/test`, { method: 'POST' }),
+  getRuleConfidence: (id: string) =>
+    request<{
+      mode: string;
+      successCount: number;
+      evaluationCount: number;
+      requiredRuns: number;
+      totalShadowRuns: number;
+      failedRuns: number;
+      lastShadowRun: string | null;
+      readyToGoLive: boolean;
+    }>(`/api/rules/${id}/confidence`),
+  getShadowLog: (id: string, page = 1, pageSize = 20) =>
+    request<{ data: Execution[]; total: number }>(`/api/rules/${id}/shadow-log?page=${page}&pageSize=${pageSize}`),
   getExecution: (id: string) => request<Execution>(`/api/executions/${id}`),
   getExecutions: (filters?: ExecutionFilters) => {
     const params = new URLSearchParams();

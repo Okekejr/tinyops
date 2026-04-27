@@ -912,7 +912,7 @@ async getConfidence(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
 }
 ```
 
-Note: `requiredRuns` is hardcoded per plan tier (free=3, pro=10, team/business=5). Per-rule configuration deferred to a future iteration.
+Note: `requiredRuns` is hardcoded per plan tier (free=10, pro=5, team/business=3) — higher tiers need fewer runs. Per-rule configuration deferred to a future iteration.
 
 #### 3. Shadow Execution Stats Query
 
@@ -1183,7 +1183,7 @@ Features:
 - Touch support: `onTouchMove` handler with same cursor logic (not desktop-only)
 - Vertical cursor line follows pointer position
 - Timestamp tooltip at cursor
-- `onTimestampChange` callback updates the execution trace below (debounced to 16ms)
+- `onTimestampChange` callback updates the execution trace below (debounced to 100ms — see Nice-to-Have #12 for dual-concern separation between cursor visuals at rAF and trace data at 100ms)
 - Uses `AnimatePresence mode="wait"` for smooth trace transitions (150ms fade)
 - Keyboard: arrow keys move cursor, snapping to nearest data point
 - `aria-live="polite"` on trace container for screen reader announcements
@@ -1288,6 +1288,230 @@ Tests are integrated into each phase above. The approach is TDD:
 - Phase 1 starts storing `conditionData` on every execution
 - Phase 3's historical replay only works for executions created after Phase 1 deploys
 - The simulate endpoint should show a notice: "Historical data available from [deploy date]"
+
+## Nice-to-Have Enhancements
+
+These items were surfaced across two review loops (senior, consumer, UX) and validated. They are not blockers — the plan is implementable without them — but each elevates the feature from "solid" to "premium." Implement opportunistically during or after the relevant phase.
+
+### Phase 1 Enhancements
+
+#### 1. Haptic Pill Snap on RuleStateControl
+
+When the sliding pill lands on a new segment, add a subtle scale pulse on the destination label text:
+
+```tsx
+<motion.span
+  key={mode}
+  initial={{ scale: 1 }}
+  animate={{ scale: [1, 1.04, 1] }}
+  transition={{ duration: 0.15, ease: 'easeOut' }}
+>
+  {m.label}
+</motion.span>
+```
+
+This creates tactile "click into place" feedback. Linear does this with status transitions. Respect `useReducedMotion()`.
+
+#### 2. Progressive Disclosure on Explainability Panel
+
+Instead of showing the full condition comparison (check name, actual value, operator, threshold) immediately, start collapsed with just the verdict:
+
+```
+✓ Condition passed                    [Expand ▾]
+```
+
+On expand, reveal the comparison component with actual vs threshold. Most users only care about pass/fail; power users want the math. Keeps the test panel compact by default.
+
+#### 3. Shadow Mode Ambient Glow
+
+When viewing a rule detail page in shadow mode, add a very subtle purple ambient glow to the page container:
+
+```tsx
+className={cn(
+  'max-w-3xl mx-auto',
+  rule.mode === 'shadow' && 'shadow-[0_0_40px_rgb(168_85_247/0.04)]',
+)}
+```
+
+Creates an immersive "observation mode" atmosphere without being distracting. Remove when rule transitions to live or off.
+
+#### 4. Reusable ConfirmDialog Component
+
+The plan introduces two new confirmation dialogs (shadow entry, go-live) alongside the existing delete confirmation. Extract a shared `ConfirmDialog` component to ensure consistent premium treatment:
+
+**File**: `apps/web/src/components/ui/confirm-dialog.tsx` (NEW)
+
+```tsx
+interface ConfirmDialogProps {
+  open: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+  title: string;
+  description: string;
+  confirmLabel: string;
+  confirmVariant?: 'primary' | 'danger' | 'success';
+  cancelLabel?: string;
+}
+```
+
+Design:
+- Backdrop blur (`bg-black/60 backdrop-blur-sm`, matching existing delete modal)
+- `AnimatePresence` with `initial={{ opacity: 0, scale: 0.95 }}` entrance
+- Focus trap (Tab cycles within the modal, Escape dismisses)
+- Buttons: cancel (ghost) | confirm (variant-colored)
+- Refactor existing delete confirm to use this component
+
+#### 5. Keyboard Shortcut for Mode Cycling
+
+Power users benefit from keyboard-driven workflows. Add `Shift+M` on the rule detail page to cycle through modes (Off → Shadow → Live → Off):
+
+```tsx
+useEffect(() => {
+  const handler = (e: KeyboardEvent) => {
+    if (e.shiftKey && e.key === 'M') {
+      const next = modes[(currentIndex + 1) % modes.length];
+      handleModeChange(next.value);
+    }
+  };
+  window.addEventListener('keydown', handler);
+  return () => window.removeEventListener('keydown', handler);
+}, [currentIndex]);
+```
+
+Show a subtle tooltip on hover over the RuleStateControl: "Shift+M to cycle modes"
+
+### Phase 2 Enhancements
+
+#### 6. ConfidenceMeter Pulsing Track at Zero
+
+When `evaluationCount === 0` (waiting for first evaluation), the track circle should pulse to indicate the system is actively monitoring:
+
+```tsx
+// Track circle at 0 evaluations:
+<motion.circle
+  cx={dim / 2} cy={dim / 2} r={radius}
+  fill="none" stroke={trackColor} strokeWidth={stroke}
+  animate={evaluationCount === 0 ? { opacity: [0.3, 0.6, 0.3] } : { opacity: 1 }}
+  transition={
+    evaluationCount === 0
+      ? { duration: 2, repeat: Infinity, ease: 'easeInOut' }
+      : { duration: 0.3 }
+  }
+/>
+```
+
+With `useReducedMotion()`: static `opacity: 0.5`, no animation.
+
+#### 7. Go-Live Celebration Moment
+
+When `readyToGoLive` transitions to true (confidence threshold met), create a satisfying "level up" moment:
+
+1. Purple gauge ring completes fill with overshoot spring (`stiffness: 300, damping: 15`)
+2. Ring color cross-fades from purple to success green over 400ms
+3. Ring pulses outward briefly (`scale: [1, 1.08, 1]` over 300ms)
+4. Status text updates to "Your rule is ready for production"
+5. "Go Live" button slides up into view
+
+When the user actually clicks "Go Live" and confirms:
+1. Success green flash on the entire simulation panel
+2. Panel fades out as the rule transitions to live mode
+
+This transforms shadow-to-live from a settings toggle into an achievement. No competitor offers this.
+
+#### 8. Real-Time Shadow Activity Pulse on Rules List
+
+When a shadow-mode rule evaluates in the background, show a brief pulse animation on its status dot in the rules list page:
+
+```tsx
+// On the purple dot for shadow-mode rules:
+<motion.div
+  className="h-2 w-2 rounded-full bg-purple-400"
+  animate={recentShadowRun ? { scale: [1, 1.6, 1], opacity: [1, 0.5, 1] } : {}}
+  transition={{ duration: 0.6, ease: 'easeOut' }}
+/>
+```
+
+This gives the visceral feeling of "this rule is alive and monitoring" without needing to navigate to the detail page. Poll the rules list endpoint every 30 seconds (already the existing logs refresh interval) and compare `lastRunAt` timestamps.
+
+#### 9. Shadow Mode "Report Card" on Go-Live
+
+When a user transitions from Shadow to Live (after confirmation), briefly show a summary card before the simulation panel fades out:
+
+```
+┌──────────────────────────────────────────┐
+│  Shadow Report                           │
+│  14 shadow runs · 12 would have fired    │
+│  Avg 2.1 fires/day · All within params   │
+│  ──────────────────────────────────────── │
+│  Going live now...                  ✓    │
+└──────────────────────────────────────────┘
+```
+
+This creates a moment of confidence right at the decision point — the user sees proof their rule works before it starts executing for real. Display for 2-3 seconds before auto-dismissing.
+
+#### 10. Dashboard-Level Shadow Activity Awareness
+
+The main dashboard shows aggregate execution stats. If shadow executions are included in the totals, they could mislead users ("50 executions today!" when 45 were shadow).
+
+Option A: Exclude shadow from dashboard totals, add a separate "Shadow Activity" mini-card showing active shadow rules count and total shadow evaluations.
+
+Option B: Include shadow in totals but show a breakdown tooltip: "50 total (5 live, 45 shadow)".
+
+Option A is cleaner for the dashboard's purpose (showing real operational activity).
+
+#### 11. In-App Notification Badge for Shadow Activity
+
+When a user returns to TinyOps after shadow evaluations have occurred since their last visit, show a subtle notification indicator on the Rules nav item:
+
+```tsx
+// In the sidebar/nav:
+<span className="relative">
+  Rules
+  {unseenShadowRuns > 0 && (
+    <span className="absolute -top-1 -right-2 h-2 w-2 rounded-full bg-purple-400" />
+  )}
+</span>
+```
+
+Track "last seen" timestamp in localStorage. Compare against latest shadow execution timestamp from the API. This answers the question "is my shadow rule doing anything?" without requiring the user to navigate to the rule.
+
+### Phase 3 Enhancements
+
+#### 12. TimeScrubber Dual-Concern Debounce
+
+Separate cursor visual tracking from data updates for smooth performance:
+
+- **Cursor position**: `requestAnimationFrame` loop, CSS transform only, no React re-render. The vertical line and timestamp tooltip follow the pointer at 60fps.
+- **Trace data update**: 100ms debounce on the `onTimestampChange` callback. This triggers the React state update and re-render of the execution trace below.
+
+```tsx
+const cursorRef = useRef<HTMLDivElement>(null);
+const pendingTimestamp = useRef<number>(0);
+
+const handlePointerMove = useCallback((e: PointerEvent) => {
+  // Immediate: move cursor via ref (no re-render)
+  const x = getPositionFromEvent(e);
+  if (cursorRef.current) {
+    cursorRef.current.style.transform = `translateX(${x}px)`;
+  }
+
+  // Debounced: update trace data
+  pendingTimestamp.current = getTimestampAtPosition(x, timeRange);
+  debouncedUpdateTrace(pendingTimestamp.current);
+}, [timeRange]);
+```
+
+This prevents the janky feel of re-rendering a complex execution trace on every mouse move.
+
+#### 13. Proactive Composite Index for Simulation Queries
+
+Add a composite index `(ruleId, startedAt)` on the executions table in the Phase 1 Step A migration, even though it's not needed until Phase 3. This is cheap to add upfront and prevents a future migration:
+
+```sql
+CREATE INDEX idx_executions_rule_started ON executions (rule_id, started_at);
+```
+
+The existing `idx_executions_rule_id` is sufficient for Phase 1-2 queries, but Phase 3's historical replay scans by `(ruleId, startedAt)` range and will benefit from this composite index on larger datasets.
 
 ## References
 

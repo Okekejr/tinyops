@@ -18,9 +18,13 @@ import {
   XCircle,
   MinusCircle,
   AlertTriangle,
+  Eye,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { RuleStateControl } from '@/components/rules/rule-state-control';
+import { SimulationSummary } from '@/components/rules/simulation-summary';
+import { ShadowEmptyState } from '@/components/rules/shadow-empty-state';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
 import { cn } from '@/lib/utils';
 
@@ -42,7 +46,7 @@ interface RuleDetail {
   id: string;
   name: string;
   description: string | null;
-  enabled: boolean;
+  mode: string;
   triggerType: string;
   triggerConfig: Record<string, unknown>;
   conditionConfig: Record<string, unknown> | null;
@@ -56,6 +60,7 @@ interface RuleDetail {
 interface ExecutionRow {
   id: string;
   status: string;
+  mode: string;
   durationMs: number;
   startedAt: string;
   conditionResult: boolean | null;
@@ -148,7 +153,6 @@ export default function RuleDetailPage() {
   const [rule, setRule] = useState<RuleDetail | null>(null);
   const [executions, setExecutions] = useState<ExecutionRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [enabled, setEnabled] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editYaml, setEditYaml] = useState('');
   const [saving, setSaving] = useState(false);
@@ -161,6 +165,20 @@ export default function RuleDetailPage() {
     success?: boolean;
     loading?: boolean;
   } | null>(null);
+  const [confidence, setConfidence] = useState<{
+    mode: string;
+    successCount: number;
+    evaluationCount: number;
+    requiredRuns: number;
+    totalShadowRuns: number;
+    failedRuns: number;
+    lastShadowRun: string | null;
+    readyToGoLive: boolean;
+  } | null>(null);
+  const [shadowBannerDismissed, setShadowBannerDismissed] = useState(false);
+  const [pendingMode, setPendingMode] = useState<string | null>(null);
+  const [showShadowConfirm, setShowShadowConfirm] = useState(false);
+  const [showGoLiveConfirm, setShowGoLiveConfirm] = useState(false);
 
   useEffect(() => {
     Promise.all([
@@ -170,10 +188,10 @@ export default function RuleDetailPage() {
       .then(([ruleData, execData]) => {
         const r = ruleData as unknown as RuleDetail;
         setRule(r);
-        setEnabled(r.enabled);
         setExecutions((execData.data ?? []).map((e) => ({
           id: e.id,
           status: e.status,
+          mode: (e as unknown as { mode: string }).mode ?? 'live',
           durationMs: e.durationMs ?? 0,
           startedAt: e.startedAt ? new Date(e.startedAt).toISOString() : '',
           conditionResult: (e as unknown as { conditionResult: boolean | null }).conditionResult ?? null,
@@ -185,10 +203,42 @@ export default function RuleDetailPage() {
       .finally(() => setLoading(false));
   }, [ruleId]);
 
-  const handleToggle = async () => {
-    const newState = !enabled;
-    setEnabled(newState);
-    try { await apiClient.toggleRule(ruleId); } catch { setEnabled(!newState); }
+  useEffect(() => {
+    if (rule?.mode !== 'shadow') { setConfidence(null); return; }
+    const fetchConfidence = () => {
+      apiClient.getRuleConfidence(ruleId).then(setConfidence).catch(() => {});
+    };
+    fetchConfidence();
+    const interval = setInterval(fetchConfidence, 30_000);
+    return () => clearInterval(interval);
+  }, [ruleId, rule?.mode]);
+
+  useEffect(() => {
+    setShadowBannerDismissed(localStorage.getItem(`shadow-banner-${ruleId}`) === 'dismissed');
+  }, [ruleId]);
+
+  const applyModeChange = async (newMode: string) => {
+    const prevMode = rule?.mode;
+    setRule((prev) => prev ? { ...prev, mode: newMode } : prev);
+    try {
+      await apiClient.setRuleMode(ruleId, newMode);
+    } catch {
+      setRule((prev) => prev ? { ...prev, mode: prevMode ?? 'live' } : prev);
+    }
+  };
+
+  const handleModeChange = (newMode: string) => {
+    if (newMode === 'shadow' && rule?.mode !== 'shadow') {
+      setPendingMode(newMode);
+      setShowShadowConfirm(true);
+      return;
+    }
+    if (newMode === 'live' && rule?.mode === 'shadow') {
+      setPendingMode(newMode);
+      setShowGoLiveConfirm(true);
+      return;
+    }
+    applyModeChange(newMode);
   };
 
   const handleEdit = () => {
@@ -233,8 +283,8 @@ export default function RuleDetailPage() {
           <div className="flex-1">
             <div className="flex items-center gap-3">
               <h2 className="text-lg font-semibold text-content-primary tracking-tight">{rule.name}</h2>
-              <Badge variant={enabled ? 'accent' : 'default'}>
-                {enabled ? 'Enabled' : 'Disabled'}
+              <Badge variant={rule.mode === 'live' ? 'accent' : rule.mode === 'shadow' ? 'shadow' : 'default'}>
+                {rule.mode === 'live' ? 'Live' : rule.mode === 'shadow' ? 'Shadow' : 'Off'}
               </Badge>
             </div>
             {rule.description && (
@@ -266,19 +316,10 @@ export default function RuleDetailPage() {
               <Pencil className="h-3.5 w-3.5" />
               Edit
             </Button>
-            <button
-              onClick={handleToggle}
-              className={cn(
-                'relative h-6 w-11 rounded-full transition-colors duration-200',
-                enabled ? 'bg-accent' : 'bg-surface-tertiary',
-              )}
-            >
-              <motion.div
-                className="absolute top-0.5 h-5 w-5 rounded-full bg-white"
-                animate={{ left: enabled ? '22px' : '2px' }}
-                transition={{ type: 'spring', stiffness: 500, damping: 30 }}
-              />
-            </button>
+            <RuleStateControl
+              mode={(rule.mode ?? 'live') as 'disabled' | 'shadow' | 'live'}
+              onChange={handleModeChange}
+            />
             <Button variant="danger" size="sm" onClick={() => setShowDeleteConfirm(true)}>
               <Trash2 className="h-3.5 w-3.5" />
             </Button>
@@ -312,30 +353,99 @@ export default function RuleDetailPage() {
                   <span>Executing rule...</span>
                 </div>
               )}
-              {testResult.steps?.map((step, i) => (
-                <div key={i} className="flex items-start gap-2">
-                  <span className={cn(
-                    'shrink-0 mt-0.5',
-                    step.status === 'success' && 'text-success',
-                    step.status === 'fail' && 'text-danger',
-                    step.status === 'skip' && 'text-warning',
-                    step.status === 'info' && 'text-content-tertiary',
-                  )}>
-                    {step.status === 'success' ? '✓' : step.status === 'fail' ? '✗' : step.status === 'skip' ? '○' : '›'}
-                  </span>
-                  <div>
-                    <span className="text-content-secondary">{step.label}</span>
-                    {step.detail && (
-                      <p className="text-content-tertiary text-2xs mt-0.5">{step.detail}</p>
+              {testResult.steps?.map((step: Record<string, unknown>, i: number) => {
+                const condDetail = step.conditionDetail as { check: string; operator: string; expectedValue: unknown; actualValue: unknown; passed: boolean } | undefined;
+                const actDetail = step.actionDetail as { provider: string; method: string; summary: string } | undefined;
+                return (
+                  <div key={i}>
+                    <div className="flex items-start gap-2">
+                      <span className={cn(
+                        'shrink-0 mt-0.5',
+                        step.status === 'success' && 'text-success',
+                        step.status === 'fail' && 'text-danger',
+                        step.status === 'skip' && 'text-warning',
+                        step.status === 'info' && 'text-content-tertiary',
+                      )}>
+                        {step.status === 'success' ? '✓' : step.status === 'fail' ? '✗' : step.status === 'skip' ? '○' : '›'}
+                      </span>
+                      <div className="flex-1">
+                        <span className="text-content-secondary">{String(step.label)}</span>
+                        {Boolean(step.detail) && !condDetail && (
+                          <p className="text-content-tertiary text-2xs mt-0.5">{String(step.detail)}</p>
+                        )}
+                      </div>
+                    </div>
+                    {condDetail && (
+                      <div className="ml-5 mt-2 rounded-lg bg-surface-primary border border-edge px-3 py-2.5">
+                        <div className="flex items-center justify-between mb-1.5">
+                          <code className="text-2xs font-mono text-content-tertiary">{condDetail.check}</code>
+                          <Badge variant={condDetail.passed ? 'success' : 'default'}>
+                            {condDetail.passed ? 'Passed' : 'Failed'}
+                          </Badge>
+                        </div>
+                        <div className="flex items-baseline gap-2">
+                          <span className={cn('text-lg font-mono font-semibold', condDetail.passed ? 'text-success' : 'text-content-primary')}>
+                            {JSON.stringify(condDetail.actualValue)}
+                          </span>
+                          <span className="text-xs text-content-tertiary">
+                            {operatorLabels[condDetail.operator] ?? condDetail.operator}
+                          </span>
+                          <span className="text-sm font-mono text-content-secondary">
+                            {JSON.stringify(condDetail.expectedValue)}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                    {actDetail && (
+                      <p className="ml-5 text-2xs text-content-tertiary mt-1">{actDetail.summary}</p>
                     )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
               {!testResult.loading && !testResult.steps && (
                 <p className="text-content-tertiary">{testResult.message}</p>
               )}
             </div>
           </motion.div>
+        )}
+
+        {rule.mode === 'live' && rule.runCount === 0 && !shadowBannerDismissed && (
+          <motion.div
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="mb-6 rounded-xl border border-purple-500/20 bg-purple-500/5 px-5 py-4 flex items-center justify-between"
+          >
+            <div>
+              <p className="text-sm text-content-primary">Tip: Use Shadow mode to verify this rule works correctly before it executes real actions.</p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 ml-4">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-purple-300 hover:text-purple-200"
+                onClick={() => handleModeChange('shadow')}
+              >
+                Try Shadow
+              </Button>
+              <button
+                onClick={() => { localStorage.setItem(`shadow-banner-${ruleId}`, 'dismissed'); setShadowBannerDismissed(true); }}
+                className="text-content-tertiary hover:text-content-secondary p-1"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </motion.div>
+        )}
+
+        {rule.mode === 'shadow' && confidence && (
+          <SimulationSummary
+            confidence={confidence}
+            onGoLive={() => handleModeChange('live')}
+          />
+        )}
+
+        {rule.mode === 'shadow' && !confidence && (
+          <ShadowEmptyState />
         )}
 
         <div className="grid grid-cols-3 gap-4 mb-8">
@@ -414,23 +524,32 @@ export default function RuleDetailPage() {
           <div className="rounded-xl border border-edge overflow-hidden">
             <StaggerList>
               {executions.map((exec) => {
-                const StatusIcon = statusIcons[exec.status as keyof typeof statusIcons];
+                const isShadow = exec.mode === 'shadow';
+                const StatusIcon = isShadow ? Eye : statusIcons[exec.status as keyof typeof statusIcons];
                 const isExpanded = expandedExecId === exec.id;
-                const actionData = exec.actionResult as { success?: boolean; data?: Record<string, unknown> } | null;
+                const actionData = exec.actionResult as { success?: boolean; shadow?: boolean; data?: Record<string, unknown>; wouldExecute?: { provider: string; method: string } } | null;
                 const issueData = actionData?.data as { number?: number; html_url?: string; title?: string } | undefined;
-                const hasIssueLink = issueData?.number || issueData?.html_url;
+                const hasIssueLink = !isShadow && (issueData?.number || issueData?.html_url);
 
                 return (
                   <StaggerItem key={exec.id}>
-                    <div className={cn('border-b border-edge last:border-0 transition-colors', isExpanded && 'bg-surface-secondary/30')}>
+                    <div className={cn(
+                      'border-b border-edge last:border-0 transition-colors',
+                      isExpanded && 'bg-surface-secondary/30',
+                      isShadow && 'border-l-2 border-l-purple-500/30',
+                    )}>
                       <button
                         onClick={() => setExpandedExecId(isExpanded ? null : exec.id)}
                         className="w-full flex items-center gap-4 px-5 py-3 hover:bg-surface-secondary/20 transition-colors cursor-pointer"
                       >
-                        <StatusIcon className={cn('h-4 w-4 shrink-0', statusColors[exec.status as keyof typeof statusColors])} />
-                        <Badge variant={exec.status === 'success' ? 'success' : exec.status === 'failure' ? 'danger' : exec.status === 'timeout' ? 'warning' : 'default'}>
-                          {exec.status}
-                        </Badge>
+                        <StatusIcon className={cn('h-4 w-4 shrink-0', isShadow ? 'text-purple-300' : statusColors[exec.status as keyof typeof statusColors])} />
+                        {isShadow ? (
+                          <Badge variant="shadow">shadow</Badge>
+                        ) : (
+                          <Badge variant={exec.status === 'success' ? 'success' : exec.status === 'failure' ? 'danger' : exec.status === 'timeout' ? 'warning' : 'default'}>
+                            {exec.status}
+                          </Badge>
+                        )}
                         <span className="text-xs text-content-tertiary">{exec.durationMs}ms</span>
                         <span className="text-xs text-content-tertiary ml-auto flex items-center gap-1.5">
                           <Clock className="h-3 w-3" />
@@ -462,7 +581,17 @@ export default function RuleDetailPage() {
                                 </div>
                               )}
 
-                              {exec.status === 'success' && actionData && (
+                              {isShadow && actionData?.wouldExecute && (
+                                <div className="rounded-lg bg-purple-500/5 p-3 border border-purple-500/20">
+                                  <p className="text-2xs text-purple-300 uppercase tracking-wider mb-1.5">Would Have Executed</p>
+                                  <p className="text-sm text-content-primary font-medium">
+                                    {actionData.wouldExecute.provider}.{actionData.wouldExecute.method}
+                                  </p>
+                                  <p className="text-xs text-purple-300 mt-1">Simulated — not actually sent</p>
+                                </div>
+                              )}
+
+                              {!isShadow && exec.status === 'success' && actionData && (
                                 <div className="rounded-lg bg-surface-primary p-3 border border-edge">
                                   <p className="text-2xs text-content-tertiary uppercase tracking-wider mb-1.5">Action Result</p>
                                   {hasIssueLink ? (
@@ -562,6 +691,81 @@ export default function RuleDetailPage() {
                 <Button variant="danger" size="sm" onClick={handleDelete}>
                   <Trash2 className="h-3.5 w-3.5" />
                   Delete
+                </Button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+
+        {showShadowConfirm && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+            onClick={() => setShowShadowConfirm(false)}
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ type: 'spring', bounce: 0.15, duration: 0.3 }}
+              className="w-full max-w-sm rounded-xl border border-edge bg-surface-secondary p-6"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h3 className="text-sm font-semibold text-content-primary mb-2">Enable Shadow Mode?</h3>
+              <p className="text-xs text-content-tertiary mb-4 leading-relaxed">
+                Your rule will evaluate conditions on its normal schedule but won&apos;t execute any actions (no Slack messages, GitHub issues, etc.).
+              </p>
+              <p className="text-xs text-content-tertiary mb-6 leading-relaxed">
+                Shadow runs count toward your daily execution limit.
+                {rule?.triggerType === 'webhook' && ' This rule will evaluate next time the webhook fires. You can trigger a test event from your provider to see results sooner.'}
+              </p>
+              <div className="flex items-center justify-end gap-2">
+                <Button variant="ghost" size="sm" onClick={() => setShowShadowConfirm(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  className="bg-purple-500/20 text-purple-300 hover:bg-purple-500/30"
+                  onClick={() => { setShowShadowConfirm(false); if (pendingMode) applyModeChange(pendingMode); }}
+                >
+                  Enable Shadow
+                </Button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+
+        {showGoLiveConfirm && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+            onClick={() => setShowGoLiveConfirm(false)}
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ type: 'spring', bounce: 0.15, duration: 0.3 }}
+              className="w-full max-w-sm rounded-xl border border-edge bg-surface-secondary p-6"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h3 className="text-sm font-semibold text-content-primary mb-2">Go Live?</h3>
+              <p className="text-xs text-content-tertiary mb-6 leading-relaxed">
+                {confidence && confidence.totalShadowRuns > 0
+                  ? `Based on shadow data, this rule fires ~${Math.round((confidence.successCount / Math.max(confidence.totalShadowRuns, 1)) * confidence.totalShadowRuns)} times per shadow period. `
+                  : ''}
+                Going live will execute real actions (Slack messages, GitHub issues, etc.).
+              </p>
+              <div className="flex items-center justify-end gap-2">
+                <Button variant="ghost" size="sm" onClick={() => setShowGoLiveConfirm(false)}>
+                  Keep Monitoring
+                </Button>
+                <Button
+                  size="sm"
+                  className="bg-success hover:bg-success/90 text-white"
+                  onClick={() => { setShowGoLiveConfirm(false); if (pendingMode) applyModeChange(pendingMode); }}
+                >
+                  Go Live
                 </Button>
               </div>
             </motion.div>

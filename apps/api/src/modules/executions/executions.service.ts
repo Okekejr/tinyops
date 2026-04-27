@@ -8,10 +8,12 @@ export interface CreateExecutionParams {
   ruleId: string;
   triggerData?: unknown;
   idempotencyKey?: string;
+  mode?: string;
 }
 
 export interface CompleteExecutionData {
   conditionResult?: boolean;
+  conditionData?: unknown;
   actionResult?: unknown;
   error?: string;
 }
@@ -26,6 +28,7 @@ export class ExecutionsService {
         orgId: params.orgId,
         ruleId: params.ruleId,
         status: 'running',
+        mode: params.mode ?? 'live',
         triggerData: params.triggerData,
         idempotencyKey: params.idempotencyKey,
       })
@@ -43,6 +46,7 @@ export class ExecutionsService {
       .set({
         status,
         conditionResult: data.conditionResult,
+        conditionData: data.conditionData,
         actionResult: data.actionResult,
         error: data.error,
         durationMs,
@@ -69,7 +73,7 @@ export class ExecutionsService {
 
   async findByOrgId(
     orgId: string,
-    options: { ruleId?: string; status?: string; page?: number; pageSize?: number } = {},
+    options: { ruleId?: string; status?: string; mode?: string; page?: number; pageSize?: number } = {},
   ) {
     const db = getDb();
     const page = options.page ?? 1;
@@ -79,6 +83,7 @@ export class ExecutionsService {
     const conditions = [eq(executions.orgId, orgId)];
     if (options.ruleId) conditions.push(eq(executions.ruleId, options.ruleId));
     if (options.status) conditions.push(eq(executions.status, options.status));
+    if (options.mode) conditions.push(eq(executions.mode, options.mode));
 
     const where = conditions.length === 1 ? conditions[0] : and(...conditions)!;
 
@@ -101,6 +106,24 @@ export class ExecutionsService {
       page,
       pageSize,
       totalPages: Math.ceil(count / pageSize),
+    };
+  }
+
+  async getShadowStats(ruleId: string) {
+    const db = getDb();
+    const [stats] = await db
+      .select({
+        total: sql<number>`count(*)::int`,
+        failed: sql<number>`count(*) FILTER (WHERE ${executions.status} IN ('failure', 'timeout'))::int`,
+        lastRun: sql<string>`max(${executions.startedAt})`,
+      })
+      .from(executions)
+      .where(and(eq(executions.ruleId, ruleId), eq(executions.mode, 'shadow')));
+
+    return {
+      total: stats?.total ?? 0,
+      failed: stats?.failed ?? 0,
+      lastRun: stats?.lastRun ?? null,
     };
   }
 

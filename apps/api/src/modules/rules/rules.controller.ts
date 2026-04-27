@@ -9,6 +9,8 @@ import {
   Query,
   UseGuards,
   Req,
+  BadRequestException,
+  NotFoundException,
 } from '@nestjs/common';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
@@ -17,7 +19,8 @@ import { OrganizationsService } from '../organizations/organizations.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { ConditionService } from '../engine/condition.service';
 import { ActionService } from '../engine/action.service';
-import type { PlanType, ConditionConfig } from '@tinyops/shared';
+import { ExecutionsService } from '../executions/executions.service';
+import type { PlanType, ConditionConfig, RuleMode } from '@tinyops/shared';
 
 @Controller('api/rules')
 @UseGuards(JwtGuard, OrgGuard)
@@ -28,6 +31,7 @@ export class RulesController {
     private readonly integrationsService: IntegrationsService,
     private readonly conditionService: ConditionService,
     private readonly actionService: ActionService,
+    private readonly executionsService: ExecutionsService,
   ) {}
 
   @Post()
@@ -47,6 +51,44 @@ export class RulesController {
       page ? parseInt(page, 10) : undefined,
       pageSize ? parseInt(pageSize, 10) : undefined,
     );
+  }
+
+  @Get(':id/confidence')
+  async getConfidence(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);
+    if (!rule) throw new NotFoundException('Rule not found');
+
+    const org = await this.organizationsService.findById(req.user.orgId);
+    const plan = (org?.plan ?? 'free') as PlanType;
+
+    const requiredRuns = plan === 'team' || plan === 'business' ? 3 : plan === 'pro' ? 5 : 10;
+    const shadowStats = await this.executionsService.getShadowStats(id);
+
+    return {
+      mode: rule.mode,
+      successCount: rule.shadowSuccessCount ?? 0,
+      evaluationCount: rule.shadowEvaluationCount ?? 0,
+      requiredRuns,
+      totalShadowRuns: shadowStats.total,
+      failedRuns: shadowStats.failed,
+      lastShadowRun: shadowStats.lastRun,
+      readyToGoLive: (rule.shadowSuccessCount ?? 0) >= requiredRuns,
+    };
+  }
+
+  @Get(':id/shadow-log')
+  async getShadowLog(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    return this.executionsService.findByOrgId(req.user.orgId, {
+      ruleId: id,
+      mode: 'shadow',
+      page: page ? parseInt(page, 10) : 1,
+      pageSize: pageSize ? parseInt(pageSize, 10) : 20,
+    });
   }
 
   @Get(':id')
@@ -75,6 +117,19 @@ export class RulesController {
     return this.rulesService.toggle(id, req.user.orgId);
   }
 
+  @Post(':id/state')
+  async setState(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: { mode: string },
+  ) {
+    const validModes = ['disabled', 'shadow', 'live'];
+    if (!validModes.includes(body.mode)) {
+      throw new BadRequestException(`Invalid mode: ${body.mode}. Must be one of: ${validModes.join(', ')}`);
+    }
+    return this.rulesService.setMode(id, req.user.orgId, body.mode as RuleMode);
+  }
+
   @Post(':id/test')
   async test(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);
@@ -83,7 +138,14 @@ export class RulesController {
     const org = await this.organizationsService.findWithOwner(req.user.orgId);
     const conditionConfig = rule.conditionConfig as Record<string, unknown> | null;
     const actionConfig = rule.actionConfig as { provider: string; method: string; params: Record<string, unknown> };
-    const steps: { label: string; status: 'success' | 'fail' | 'skip' | 'info'; detail?: string }[] = [];
+    const steps: {
+      type: string;
+      label: string;
+      status: 'success' | 'fail' | 'skip' | 'info';
+      detail?: string;
+      conditionDetail?: { check: string; operator: string; expectedValue: unknown; actualValue: unknown; passed: boolean };
+      actionDetail?: { provider: string; method: string; summary: string; executed: boolean };
+    }[] = [];
 
     try {
       let conditionData: unknown = null;
@@ -91,24 +153,31 @@ export class RulesController {
         const provider = conditionConfig.provider as string;
         const check = conditionConfig.check as string;
         const repo = conditionConfig.repo as string | undefined;
-        steps.push({ label: `Fetching ${provider}.${check}`, status: 'info' });
+        steps.push({ type: 'condition_fetch', label: `Fetching ${provider}.${check}`, status: 'info' });
         try {
           conditionData = await this.integrationsService.fetchData(req.user.orgId, provider, check, { repo });
-          steps.push({ label: `Got value: ${JSON.stringify(conditionData)}`, status: 'success' });
+          steps.push({ type: 'condition_fetch', label: `Got value: ${JSON.stringify(conditionData)}`, status: 'success' });
         } catch (e) {
-          steps.push({ label: `Failed to fetch data`, status: 'fail', detail: (e as Error).message });
+          steps.push({ type: 'condition_fetch', label: `Failed to fetch data`, status: 'fail', detail: (e as Error).message });
           return { message: 'Test failed at condition check', steps, success: false };
         }
 
         const result = this.conditionService.evaluate(conditionConfig as unknown as ConditionConfig, conditionData);
+        const conditionDetail = {
+          check: conditionConfig.check as string,
+          operator: conditionConfig.operator as string,
+          expectedValue: conditionConfig.value,
+          actualValue: result.actualValue,
+          passed: result.passed,
+        };
         if (result.passed) {
-          steps.push({ label: `Condition passed`, status: 'success', detail: `${conditionConfig.check} ${conditionConfig.operator} ${conditionConfig.value ?? ''} → true` });
+          steps.push({ type: 'condition_eval', label: `Condition passed`, status: 'success', conditionDetail });
         } else {
-          steps.push({ label: `Condition failed — action skipped`, status: 'skip', detail: `Actual value: ${JSON.stringify(result.actualValue)}` });
+          steps.push({ type: 'condition_eval', label: `Condition failed — action skipped`, status: 'skip', conditionDetail });
           return { message: 'Condition did not pass', steps, success: false };
         }
       } else {
-        steps.push({ label: 'No condition configured', status: 'info' });
+        steps.push({ type: 'trigger', label: 'No condition configured', status: 'info' });
       }
 
       const templateContext = {
@@ -122,7 +191,7 @@ export class RulesController {
         actionConfig.params,
         templateContext,
       );
-      steps.push({ label: `Calling ${actionConfig.provider}.${actionConfig.method}`, status: 'info' });
+      steps.push({ type: 'action', label: `Calling ${actionConfig.provider}.${actionConfig.method}`, status: 'info' });
 
       const actionRepo = (actionConfig as { repo?: string }).repo;
       const actionResult = await this.integrationsService.executeAction(
@@ -134,15 +203,17 @@ export class RulesController {
       );
 
       const resultData = actionResult as { success?: boolean; data?: unknown };
+      const summary = this.summarizeAction(actionConfig.provider, actionConfig.method, resultData.data);
+      const actionDetail = { provider: actionConfig.provider, method: actionConfig.method, summary, executed: true };
       if (resultData.success) {
-        steps.push({ label: 'Action completed successfully', status: 'success', detail: this.summarizeAction(actionConfig.provider, actionConfig.method, resultData.data) });
+        steps.push({ type: 'action', label: 'Action completed successfully', status: 'success', detail: summary, actionDetail });
       } else {
-        steps.push({ label: 'Action failed', status: 'fail', detail: (actionResult as { error?: string }).error });
+        steps.push({ type: 'action', label: 'Action failed', status: 'fail', detail: (actionResult as { error?: string }).error, actionDetail: { ...actionDetail, executed: true } });
       }
 
       return { message: resultData.success ? 'Test passed' : 'Action failed', steps, success: resultData.success };
     } catch (e) {
-      steps.push({ label: 'Unexpected error', status: 'fail' as const, detail: (e as Error).message });
+      steps.push({ type: 'action', label: 'Unexpected error', status: 'fail' as const, detail: (e as Error).message });
       return { message: `Test failed`, steps, success: false };
     }
   }

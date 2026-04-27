@@ -160,13 +160,13 @@ export class BillingService {
 
     const maxRules = PLAN_LIMITS.free.maxRules;
     const orgRules = await db.select().from(rules)
-      .where(and(eq(rules.orgId, org.id), eq(rules.enabled, true)))
+      .where(and(eq(rules.orgId, org.id), sql`${rules.mode} != 'disabled'`))
       .orderBy(desc(rules.createdAt));
 
     if (orgRules.length > maxRules) {
       const toDisable = orgRules.slice(maxRules);
       for (const rule of toDisable) {
-        await db.update(rules).set({ enabled: false, updatedAt: new Date() }).where(eq(rules.id, rule.id));
+        await db.update(rules).set({ mode: 'disabled', enabled: false, updatedAt: new Date() }).where(eq(rules.id, rule.id));
       }
     }
   }

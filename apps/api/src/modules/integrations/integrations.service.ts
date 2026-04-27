@@ -91,7 +91,7 @@ export class IntegrationsService {
       .where(
         and(
           eq(rules.orgId, orgId),
-          eq(rules.enabled, true),
+          sql`${rules.mode} != 'disabled'`,
           or(
             sql`${rules.conditionConfig}->>'provider' = ${providerName}`,
             sql`${rules.actionConfig}->>'provider' = ${providerName}`,
@@ -103,7 +103,7 @@ export class IntegrationsService {
       const ruleIds = dependentRules.map((r) => r.id);
       await db
         .update(rules)
-        .set({ enabled: false, updatedAt: new Date() })
+        .set({ mode: 'disabled', enabled: false, updatedAt: new Date() })
         .where(inArray(rules.id, ruleIds));
     }
 

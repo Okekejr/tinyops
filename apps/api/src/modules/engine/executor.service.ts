@@ -5,12 +5,14 @@ import { ExecutionGuardService, TimeoutError } from './execution-guard.service';
 import { ExecutionsService } from '../executions/executions.service';
 import { OrganizationsService } from '../organizations/organizations.service';
 import type { ActionResult } from '@tinyops/shared';
+import { getDb, rules } from '@tinyops/db';
+import { eq, sql } from 'drizzle-orm';
 
 export interface StoredRule {
   id: string;
   orgId: string;
   name: string;
-  enabled: boolean;
+  mode: string;
   triggerType: string;
   triggerConfig: Record<string, unknown>;
   conditionConfig: Record<string, unknown> | null;
@@ -50,12 +52,13 @@ export class ExecutorService {
     findRule?: (id: string) => Promise<StoredRule | null>,
   ): Promise<void> {
     const actualRule = findRule ? await findRule(rule.id) : rule;
-    if (!actualRule || !actualRule.enabled) return;
+    if (!actualRule || actualRule.mode === 'disabled') return;
 
     const execution = await this.executionsService.create({
       orgId: actualRule.orgId,
       ruleId: actualRule.id,
       triggerData,
+      mode: actualRule.mode === 'shadow' ? 'shadow' : 'live',
     });
 
     const org = await this.organizationsService.findWithOwner(actualRule.orgId);
@@ -82,9 +85,40 @@ export class ExecutorService {
           if (!condResult.passed) {
             await this.executionsService.complete(execution.id, 'skipped', {
               conditionResult: false,
+              conditionData: conditionData,
             });
+            if (actualRule.mode === 'shadow') {
+              const db = getDb();
+              await db.update(rules)
+                .set({ shadowEvaluationCount: sql`shadow_evaluation_count + 1` })
+                .where(eq(rules.id, actualRule.id));
+            }
             return;
           }
+        }
+
+        if (actualRule.mode === 'shadow') {
+          const shadowProvider = (actualRule.actionConfig as { provider: string }).provider;
+          const shadowMethod = (actualRule.actionConfig as { method: string }).method;
+
+          await this.executionsService.complete(execution.id, 'success', {
+            conditionResult: true,
+            conditionData: conditionData,
+            actionResult: {
+              shadow: true,
+              wouldExecute: { provider: shadowProvider, method: shadowMethod },
+            },
+          });
+
+          const db = getDb();
+          await db.update(rules)
+            .set({
+              shadowSuccessCount: sql`shadow_success_count + 1`,
+              shadowEvaluationCount: sql`shadow_evaluation_count + 1`,
+            })
+            .where(eq(rules.id, actualRule.id));
+
+          return;
         }
 
         const actionProvider = (actualRule.actionConfig as { provider: string }).provider;
@@ -121,6 +155,7 @@ export class ExecutorService {
 
         await this.executionsService.complete(execution.id, 'success', {
           conditionResult: true,
+          conditionData: conditionData,
           actionResult,
         });
       }, { timeoutMs: 30_000 });
