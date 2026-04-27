@@ -2,6 +2,8 @@
 
 import { motion } from 'framer-motion';
 import { RepoPickerCombobox } from './repo-picker';
+import { TemplateVarPill } from './template-var-pill';
+import { templateVariables } from '@/lib/template-variables';
 
 const providers = ['github', 'vercel', 'slack', 'email'];
 
@@ -11,14 +13,6 @@ const providerActions: Record<string, string[]> = {
   slack: ['send_message', 'send_dm', 'upload_file'],
   email: ['send'],
 };
-
-const templateVars = [
-  '{{condition.result}}',
-  '{{org.owner.email}}',
-  '{{rule.name}}',
-  '{{now}}',
-  '{{trigger.data}}',
-];
 
 interface ActionPickerProps {
   action: {
@@ -135,17 +129,13 @@ export function ActionPicker({ action, onChange }: ActionPickerProps) {
       )}
 
       <div className="pt-2">
-        <p className="text-2xs text-content-tertiary mb-2">Available template variables:</p>
+        <p className="text-2xs text-content-tertiary mb-2">Available template variables (click to copy, paste into any field above):</p>
         <div className="flex flex-wrap gap-1.5">
-          {templateVars.map((v) => (
-            <code
-              key={v}
-              className="rounded bg-surface-tertiary px-1.5 py-0.5 text-2xs font-mono text-accent cursor-pointer hover:bg-accent/10 transition-colors"
-            >
-              {v}
-            </code>
+          {templateVariables.map((v) => (
+            <TemplateVarPill key={v.value} value={v.value} description={v.description} />
           ))}
         </div>
+        <p className="text-2xs text-content-tertiary mt-1.5">These are replaced with live values when the rule runs.</p>
       </div>
     </motion.div>
   );
