@@ -13,6 +13,13 @@ export class PrHealthController {
     private readonly organizationsService: OrganizationsService,
   ) {}
 
+  @Post('switch-repo')
+  async switchRepo(@Req() req: AuthenticatedRequest, @Body() body: { newRepo: string }) {
+    if (!body.newRepo) throw new BadRequestException('newRepo is required');
+    const org = await this.organizationsService.findById(req.user.orgId);
+    return this.prHealthService.switchRepo(req.user.orgId, body.newRepo, (org?.plan ?? 'free') as PlanType);
+  }
+
   @Post('scan')
   async scan(@Req() req: AuthenticatedRequest, @Body() body: { repo: string }) {
     if (!body.repo) throw new BadRequestException('repo is required');

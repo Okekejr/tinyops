@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { motion } from 'framer-motion';
-import { ShieldCheck, ArrowRight } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { ShieldCheck, ArrowRight, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PageTransition } from '@/components/ui/motion';
 import { PackPreview } from '@/components/pr-health/pack-preview';
@@ -13,6 +13,8 @@ import { HealthSparkline } from '@/components/pr-health/health-sparkline';
 import { RuleActivity } from '@/components/pr-health/rule-activity';
 import { NotificationBell } from '@/components/pr-health/notification-bell';
 import { UpgradeBanner } from '@/components/pr-health/upgrade-banner';
+import { RepoSwitcher } from '@/components/pr-health/repo-switcher';
+import { UpgradeModal } from '@/components/pr-health/upgrade-modal';
 import { TeamInvitePrompt } from '@/components/pr-health/team-invite-prompt';
 import { apiClient } from '@/lib/api-client';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -27,6 +29,8 @@ export default function PrHealthPage() {
   const [findings, setFindings] = useState<Finding[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+  const [switchedRepo, setSwitchedRepo] = useState<string | null>(null);
 
   useEffect(() => {
     loadData();
@@ -88,6 +92,28 @@ export default function PrHealthPage() {
     setFindings((prev) => prev.filter((f) => f.id !== findingId));
   };
 
+  async function handleSwitchComplete() {
+    try {
+      const newStatus = (await apiClient.getPrHealthStatus()) as PackStatus;
+      setPackStatus(newStatus);
+      if (newStatus.activated && newStatus.repo) {
+        setSwitchedRepo(newStatus.repo);
+        setTimeout(() => setSwitchedRepo(null), 4000);
+        const [newScore, newFindings] = await Promise.all([
+          apiClient.getPrHealthScore(newStatus.repo) as Promise<HealthScore>,
+          apiClient.getPrHealthFindings(newStatus.repo) as Promise<Finding[]>,
+        ]);
+        setHealthScore(newScore);
+        setFindings(newFindings);
+      } else {
+        setHealthScore(null);
+        setFindings([]);
+      }
+    } catch {
+      // Switch succeeded but dashboard refresh failed — data will refresh on next page load
+    }
+  }
+
   if (loading) {
     return (
       <PageTransition className="space-y-6 p-6">
@@ -148,7 +174,12 @@ export default function PrHealthPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-xl font-semibold text-content-primary">PR Health</h1>
-          <p className="text-xs text-content-tertiary">{packStatus.repo}</p>
+          <RepoSwitcher
+            currentRepo={packStatus.repo!}
+            healthScore={healthScore?.score ?? null}
+            onSwitchComplete={handleSwitchComplete}
+            onUpgradeClick={() => setShowUpgradeModal(true)}
+          />
         </div>
         <div className="flex items-center gap-3">
           {healthScore?.scannedAt && (
@@ -193,6 +224,23 @@ export default function PrHealthPage() {
           </button>
         </div>
       )}
+
+      {/* Switch Success Banner */}
+      <AnimatePresence>
+        {switchedRepo && (
+          <motion.div
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            className="flex items-center gap-2 rounded-lg bg-success/10 border border-success/20 px-4 py-2"
+          >
+            <Check className="h-4 w-4 text-success" />
+            <span className="text-sm text-content-secondary">
+              Now monitoring {switchedRepo}
+            </span>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Stat Cards */}
       {healthScore && (
@@ -267,8 +315,9 @@ export default function PrHealthPage() {
       )}
 
       {/* PLG Growth Hooks */}
-      <UpgradeBanner activatedAt={packStatus.activatedAt} repo={packStatus.repo} />
+      <UpgradeBanner activatedAt={packStatus.activatedAt} repo={packStatus.repo} onUpgradeClick={() => setShowUpgradeModal(true)} />
       <TeamInvitePrompt activatedAt={packStatus.activatedAt} findings={findings} />
+      <UpgradeModal isOpen={showUpgradeModal} onClose={() => setShowUpgradeModal(false)} />
     </PageTransition>
   );
 }
