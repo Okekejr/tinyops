@@ -3,7 +3,11 @@ import { parseIntervalMinutes } from '../constants/limits';
 
 export const triggerSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('schedule'), cron: z.string().min(1) }),
-  z.object({ type: z.literal('webhook'), event: z.string().min(1) }),
+  z.object({
+    type: z.literal('webhook'),
+    event: z.string().min(1),
+    source: z.enum(['github', 'generic']).optional().default('github'),
+  }),
   z.object({
     type: z.literal('poll'),
     interval: z

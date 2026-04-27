@@ -7,6 +7,7 @@ import IORedis from 'ioredis';
 import { AppModule } from './app.module';
 import { GlobalExceptionFilter } from './common/exception-filter';
 import { SchedulerService } from './modules/scheduler/scheduler.service';
+import { WebhookService } from './modules/webhooks/webhook.service';
 import { logger } from './common/logger';
 
 async function bootstrap() {
@@ -42,6 +43,8 @@ async function bootstrap() {
       const rulesQueue = new Queue('rules', { connection: redis });
       const scheduler = app.get(SchedulerService);
       scheduler.setQueue(rulesQueue);
+      const webhookService = app.get(WebhookService);
+      webhookService.setQueue(rulesQueue);
       logger.info('BullMQ scheduler connected to Redis');
     } catch (e) {
       logger.warn({ error: String(e) }, 'Failed to connect BullMQ — rules will not auto-schedule');

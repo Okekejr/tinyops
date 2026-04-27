@@ -17,6 +17,7 @@ export interface TriggerConfig {
   cron?: string;
   event?: string;
   interval?: string;
+  source?: 'github' | 'generic';
 }
 
 export interface ConditionConfig {

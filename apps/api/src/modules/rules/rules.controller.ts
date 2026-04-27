@@ -20,6 +20,8 @@ import { IntegrationsService } from '../integrations/integrations.service';
 import { ConditionService } from '../engine/condition.service';
 import { ActionService } from '../engine/action.service';
 import { ExecutionsService } from '../executions/executions.service';
+import { WebhookDeliveriesService } from '../webhooks/webhook-deliveries.service';
+import { WebhookService } from '../webhooks/webhook.service';
 import type { PlanType, ConditionConfig, RuleMode } from '@tinyops/shared';
 
 @Controller('api/rules')
@@ -32,6 +34,8 @@ export class RulesController {
     private readonly conditionService: ConditionService,
     private readonly actionService: ActionService,
     private readonly executionsService: ExecutionsService,
+    private readonly deliveriesService: WebhookDeliveriesService,
+    private readonly webhookService: WebhookService,
   ) {}
 
   @Post()
@@ -128,6 +132,64 @@ export class RulesController {
       throw new BadRequestException(`Invalid mode: ${body.mode}. Must be one of: ${validModes.join(', ')}`);
     }
     return this.rulesService.setMode(id, req.user.orgId, body.mode as RuleMode);
+  }
+
+  @Get(':id/deliveries')
+  async getDeliveries(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);
+    if (!rule) throw new NotFoundException('Rule not found');
+    return this.deliveriesService.findByRuleId(id, {
+      limit: limit ? parseInt(limit, 10) : 50,
+      offset: offset ? parseInt(offset, 10) : 0,
+    });
+  }
+
+  @Get(':id/deliveries/last')
+  async getLastDelivery(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ) {
+    const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);
+    if (!rule) throw new NotFoundException('Rule not found');
+    const lastReceivedAt = await this.deliveriesService.getLastReceivedAt(id);
+    return { lastReceivedAt: lastReceivedAt?.toISOString() ?? null };
+  }
+
+  @Post(':id/rotate-secret')
+  async rotateSecret(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    return this.rulesService.rotateWebhookSecret(id, req.user.orgId);
+  }
+
+  @Post(':id/hmac')
+  async setHmac(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: { enabled: boolean },
+  ) {
+    return this.rulesService.setHmacSecret(id, req.user.orgId, body.enabled);
+  }
+
+  @Post(':id/test-webhook')
+  async testWebhook(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);
+    if (!rule) throw new NotFoundException('Rule not found');
+    if (!rule.webhookSecret) throw new BadRequestException('Rule is not a webhook rule');
+    return this.webhookService.receiveWebhook({
+      ruleId: rule.id,
+      secret: rule.webhookSecret,
+      headers: {
+        'content-type': 'application/json',
+        'x-webhook-secret': rule.webhookSecret,
+      },
+      body: { event: 'test', source: 'tinyops', timestamp: new Date().toISOString() },
+      bodySize: 100,
+      sourceIp: '127.0.0.1',
+    });
   }
 
   @Post(':id/test')

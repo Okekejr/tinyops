@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { Clock, Webhook, RefreshCw } from 'lucide-react';
+import { Clock, Webhook, RefreshCw, Github, Globe } from 'lucide-react';
 import { motion } from 'framer-motion';
 
 const triggers = [
@@ -49,6 +49,8 @@ interface TriggerPickerProps {
 }
 
 export function TriggerPicker({ triggerType, triggerConfig, onChange }: TriggerPickerProps) {
+  const webhookSource = triggerConfig.source ?? '';
+
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-3 gap-3">
@@ -117,18 +119,88 @@ export function TriggerPicker({ triggerType, triggerConfig, onChange }: TriggerP
       )}
 
       {triggerType === 'webhook' && (
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-3">
-          <label className="text-xs font-medium text-content-secondary">Webhook Event</label>
-          <select
-            value={triggerConfig.event ?? ''}
-            onChange={(e) => onChange('webhook', { event: e.target.value })}
-            className="w-full h-9 px-3 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
-          >
-            <option value="">Select an event...</option>
-            {webhookEvents.map((e) => (
-              <option key={e} value={e}>{e}</option>
-            ))}
-          </select>
+        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
+          <label className="text-xs font-medium text-content-secondary">Webhook Source</label>
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              onClick={() => onChange('webhook', { source: 'github', event: triggerConfig.event ?? '' })}
+              className={cn(
+                'relative flex flex-col items-center gap-2.5 rounded-xl border p-4 transition-all duration-200',
+                webhookSource === 'github'
+                  ? 'border-accent bg-accent/5 ring-1 ring-accent/20'
+                  : 'border-edge hover:border-edge-secondary hover:bg-surface-secondary/50',
+              )}
+            >
+              <Github className={cn(
+                'h-5 w-5',
+                webhookSource === 'github' ? 'text-accent' : 'text-content-tertiary',
+              )} />
+              <div className="text-center">
+                <p className={cn(
+                  'text-sm font-medium',
+                  webhookSource === 'github' ? 'text-content-primary' : 'text-content-secondary',
+                )}>GitHub Events</p>
+                <p className="text-2xs text-content-tertiary mt-0.5">PR opened, push, etc.</p>
+              </div>
+            </button>
+            <button
+              onClick={() => onChange('webhook', { source: 'generic', event: triggerConfig.event ?? 'generic' })}
+              className={cn(
+                'relative flex flex-col items-center gap-2.5 rounded-xl border p-4 transition-all duration-200',
+                webhookSource === 'generic'
+                  ? 'border-accent bg-accent/5 ring-1 ring-accent/20'
+                  : 'border-edge hover:border-edge-secondary hover:bg-surface-secondary/50',
+              )}
+            >
+              <Globe className={cn(
+                'h-5 w-5',
+                webhookSource === 'generic' ? 'text-accent' : 'text-content-tertiary',
+              )} />
+              <div className="text-center">
+                <p className={cn(
+                  'text-sm font-medium',
+                  webhookSource === 'generic' ? 'text-content-primary' : 'text-content-secondary',
+                )}>Generic Webhook</p>
+                <p className="text-2xs text-content-tertiary mt-0.5">Stripe, Vercel, any service</p>
+              </div>
+            </button>
+          </div>
+
+          {webhookSource === 'github' && (
+            <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="space-y-2">
+              <label className="text-xs font-medium text-content-secondary">GitHub Event</label>
+              <select
+                value={triggerConfig.event ?? ''}
+                onChange={(e) => onChange('webhook', { ...triggerConfig, event: e.target.value })}
+                className="w-full h-9 px-3 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
+              >
+                <option value="">Select an event...</option>
+                {webhookEvents.map((e) => (
+                  <option key={e} value={e}>{e}</option>
+                ))}
+              </select>
+            </motion.div>
+          )}
+
+          {webhookSource === 'generic' && (
+            <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="space-y-3">
+              <div className="space-y-2">
+                <label className="text-xs font-medium text-content-secondary">Event Name (optional)</label>
+                <input
+                  type="text"
+                  placeholder="e.g. stripe.payment, vercel.deploy"
+                  value={triggerConfig.event === 'generic' ? '' : (triggerConfig.event ?? '')}
+                  onChange={(e) => onChange('webhook', { ...triggerConfig, event: e.target.value || 'generic' })}
+                  className="w-full h-9 px-3 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
+                />
+              </div>
+              <div className="rounded-lg bg-surface-secondary/50 border border-edge px-4 py-3">
+                <p className="text-xs text-content-tertiary">
+                  You&apos;ll get a unique webhook URL after saving this rule. Copy it into your service&apos;s webhook settings to start receiving events.
+                </p>
+              </div>
+            </motion.div>
+          )}
         </motion.div>
       )}
 

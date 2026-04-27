@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import { apiClient } from '@/lib/api-client';
@@ -19,12 +19,17 @@ import {
   MinusCircle,
   AlertTriangle,
   Eye,
+  Webhook,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { RuleStateControl } from '@/components/rules/rule-state-control';
 import { SimulationSummary } from '@/components/rules/simulation-summary';
 import { ShadowEmptyState } from '@/components/rules/shadow-empty-state';
+import { WebhookUrlDisplay } from '@/components/rules/webhook-url-display';
+import { WebhookDeliveryLog } from '@/components/rules/webhook-delivery-log';
+import { WebhookPayloadExplorer } from '@/components/rules/webhook-payload-explorer';
+import { WebhookListeningIndicator } from '@/components/rules/webhook-listening-indicator';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
 import { cn } from '@/lib/utils';
 
@@ -55,6 +60,8 @@ interface RuleDetail {
   runCount: number;
   lastRunAt: string | null;
   lastStatus: string | null;
+  webhookSecret?: string | null;
+  hmacSecret?: string | null;
 }
 
 interface ExecutionRow {
@@ -148,6 +155,7 @@ function describeRule(rule: { triggerType: string; triggerConfig: Record<string,
 export default function RuleDetailPage() {
   const params = useParams();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const ruleId = params.id as string;
 
   const [rule, setRule] = useState<RuleDetail | null>(null);
@@ -179,6 +187,11 @@ export default function RuleDetailPage() {
   const [pendingMode, setPendingMode] = useState<string | null>(null);
   const [showShadowConfirm, setShowShadowConfirm] = useState(false);
   const [showGoLiveConfirm, setShowGoLiveConfirm] = useState(false);
+  const [activeTab, setActiveTab] = useState<'overview' | 'activity'>('overview');
+  const [latestDelivery, setLatestDelivery] = useState<{ requestBody: unknown; receivedAt: string } | null>(null);
+  const [deliveryCount, setDeliveryCount] = useState<number | null>(null);
+  const [testingWebhook, setTestingWebhook] = useState(false);
+  const [testWebhookResult, setTestWebhookResult] = useState<string | null>(null);
 
   useEffect(() => {
     Promise.all([
@@ -202,6 +215,25 @@ export default function RuleDetailPage() {
       .catch(() => {})
       .finally(() => setLoading(false));
   }, [ruleId]);
+
+  useEffect(() => {
+    const tab = searchParams.get('tab');
+    if (tab === 'activity') setActiveTab('activity');
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (!rule || rule.triggerType !== 'webhook') return;
+    const tc = rule.triggerConfig as Record<string, unknown>;
+    if (tc.source !== 'generic') return;
+    apiClient.getRuleDeliveries(ruleId, 1, 0)
+      .then((deliveries) => {
+        setDeliveryCount(deliveries.length);
+        if (deliveries.length > 0 && deliveries[0].status === 'accepted') {
+          setLatestDelivery({ requestBody: deliveries[0].requestBody, receivedAt: deliveries[0].receivedAt });
+        }
+      })
+      .catch(() => { setDeliveryCount(0); });
+  }, [rule, ruleId]);
 
   useEffect(() => {
     if (rule?.mode !== 'shadow') { setConfidence(null); return; }
@@ -448,6 +480,115 @@ export default function RuleDetailPage() {
           <ShadowEmptyState />
         )}
 
+        {rule.triggerType === 'webhook' && rule.triggerConfig?.source === 'generic' && rule.webhookSecret && (
+          <WebhookUrlDisplay
+            ruleId={rule.id}
+            webhookSecret={rule.webhookSecret}
+            hmacSecret={rule.hmacSecret}
+            onSecretRotated={(newSecret) => setRule((r) => r ? { ...r, webhookSecret: newSecret } : r)}
+          />
+        )}
+
+        {rule.triggerType === 'webhook' && rule.triggerConfig?.source === 'generic' && (
+          <div className="mb-6">
+            <div
+              role="tablist"
+              aria-label="Rule sections"
+              className="flex items-center gap-1 rounded-lg bg-surface-secondary/50 border border-edge p-1 w-fit"
+            >
+              {(['overview', 'activity'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  role="tab"
+                  id={`tab-${tab}`}
+                  aria-selected={activeTab === tab}
+                  aria-controls={`tabpanel-${tab}`}
+                  tabIndex={activeTab === tab ? 0 : -1}
+                  onClick={() => setActiveTab(tab)}
+                  className={cn(
+                    'relative rounded-md px-4 py-1.5 text-xs font-medium transition-colors duration-150',
+                    activeTab === tab ? 'text-content-primary' : 'text-content-tertiary hover:text-content-secondary',
+                  )}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowRight') { setActiveTab(tab === 'overview' ? 'activity' : 'overview'); }
+                    else if (e.key === 'ArrowLeft') { setActiveTab(tab === 'activity' ? 'overview' : 'activity'); }
+                  }}
+                >
+                  {activeTab === tab && (
+                    <motion.div
+                      layoutId="rule-tab-indicator"
+                      className="absolute inset-0 rounded-md bg-surface-primary border border-edge shadow-sm"
+                      transition={{ type: 'spring', bounce: 0.15, duration: 0.4 }}
+                    />
+                  )}
+                  <span className="relative z-10 capitalize">{tab}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {rule.triggerType === 'webhook' && rule.triggerConfig?.source === 'generic' && activeTab === 'activity' ? (
+          <div role="tabpanel" id="tabpanel-activity" aria-labelledby="tab-activity" className="space-y-8">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-content-primary">Webhook Activity</h3>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={testingWebhook}
+                onClick={async () => {
+                  setTestingWebhook(true);
+                  setTestWebhookResult(null);
+                  try {
+                    await apiClient.testWebhook(rule.id);
+                    setTestWebhookResult('success');
+                    setDeliveryCount((c) => (c ?? 0) + 1);
+                  } catch {
+                    setTestWebhookResult('error');
+                  } finally {
+                    setTestingWebhook(false);
+                  }
+                }}
+              >
+                {testingWebhook ? (
+                  <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Sending...</>
+                ) : (
+                  <><Webhook className="h-3.5 w-3.5" /> Send Test Webhook</>
+                )}
+              </Button>
+            </div>
+
+            {testWebhookResult === 'success' && (
+              <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} className="rounded-lg border border-success/30 bg-success/5 px-4 py-3">
+                <p className="text-xs text-success">Test webhook sent! Check the delivery log below for results.</p>
+              </motion.div>
+            )}
+            {testWebhookResult === 'error' && (
+              <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} className="rounded-lg border border-danger/30 bg-danger/5 px-4 py-3">
+                <p className="text-xs text-danger">Failed to send test webhook. Check that the rule is enabled.</p>
+              </motion.div>
+            )}
+
+            {deliveryCount === 0 && rule.webhookSecret && (
+              <WebhookListeningIndicator
+                ruleId={rule.id}
+                webhookSecret={rule.webhookSecret}
+                onFirstDelivery={(payload) => {
+                  setDeliveryCount(1);
+                  setLatestDelivery({ requestBody: payload, receivedAt: new Date().toISOString() });
+                }}
+              />
+            )}
+
+            {latestDelivery && (
+              <WebhookPayloadExplorer payload={latestDelivery.requestBody} receivedAt={latestDelivery.receivedAt} />
+            )}
+
+            <WebhookDeliveryLog ruleId={rule.id} />
+          </div>
+        ) : (
+          <div role={rule.triggerType === 'webhook' && rule.triggerConfig?.source === 'generic' ? 'tabpanel' : undefined} id={rule.triggerType === 'webhook' && rule.triggerConfig?.source === 'generic' ? 'tabpanel-overview' : undefined} aria-labelledby={rule.triggerType === 'webhook' && rule.triggerConfig?.source === 'generic' ? 'tab-overview' : undefined}>
+
         <div className="grid grid-cols-3 gap-4 mb-8">
           <div className="rounded-xl border border-edge p-4 bg-surface-secondary/30">
             <p className="text-2xs text-content-tertiary uppercase tracking-wider mb-1">Trigger</p>
@@ -665,6 +806,9 @@ export default function RuleDetailPage() {
             </StaggerList>
           </div>
         </div>
+
+        </div>
+        )}
 
         {showDeleteConfirm && (
           <motion.div

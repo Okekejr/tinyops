@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { Worker, Queue } from 'bullmq';
 import IORedis from 'ioredis';
 import { logger } from './common/logger';
-import { getDb, rules, executions, integrations } from '@tinyops/db';
+import { getDb, rules, executions, integrations, webhookDeliveries } from '@tinyops/db';
 import { eq, and, isNull, lt, sql } from 'drizzle-orm';
 import { parseIntervalMs } from '@tinyops/shared';
 import { decryptCredentials } from './modules/integrations/credential-encryption';
@@ -129,7 +129,7 @@ async function registerAllRulesFromDb() {
 const ruleWorker = new Worker(
   'rules',
   async (job) => {
-    const { ruleId } = job.data;
+    const { ruleId, triggerData, idempotencyKey } = job.data;
     logger.info({ ruleId, jobId: job.id }, 'Processing rule execution');
 
     const db = getDb();
@@ -144,6 +144,8 @@ const ruleWorker = new Worker(
       ruleId: rule.id,
       status: 'running',
       mode: rule.mode === 'shadow' ? 'shadow' : 'live',
+      triggerData: triggerData ?? undefined,
+      idempotencyKey: idempotencyKey ?? undefined,
     }).returning();
 
     const startTime = Date.now();
@@ -152,17 +154,25 @@ const ruleWorker = new Worker(
       const conditionConfig = rule.conditionConfig as { provider: string; check: string; operator: string; value: unknown } | null;
       const actionConfig = rule.actionConfig as { provider: string; method: string; params: Record<string, unknown> };
 
-      let conditionData: unknown = null;
+      let conditionData: unknown = triggerData ?? null;
       let conditionPassed = true;
 
       if (conditionConfig) {
-        const provider = providers.get(conditionConfig.provider);
-        if (!provider) throw new Error(`Unknown provider: ${conditionConfig.provider}`);
-        const creds = await getCredentials(rule.orgId, conditionConfig.provider);
-        const condContext: Record<string, unknown> = {};
-        if ((conditionConfig as Record<string, unknown>).repo) condContext.repo = (conditionConfig as Record<string, unknown>).repo;
-        if ((conditionConfig as Record<string, unknown>).channel) condContext.channel = (conditionConfig as Record<string, unknown>).channel;
-        conditionData = await provider.fetchData(creds, conditionConfig.check, condContext as { repo?: string; channel?: string });
+        const isWebhookPayloadCondition =
+          rule.triggerType === 'webhook' && (
+            conditionConfig.provider === 'webhook_payload' ||
+            triggerData != null
+          );
+
+        if (!isWebhookPayloadCondition) {
+          const provider = providers.get(conditionConfig.provider);
+          if (!provider) throw new Error(`Unknown provider: ${conditionConfig.provider}`);
+          const creds = await getCredentials(rule.orgId, conditionConfig.provider);
+          const condContext: Record<string, unknown> = {};
+          if ((conditionConfig as Record<string, unknown>).repo) condContext.repo = (conditionConfig as Record<string, unknown>).repo;
+          if ((conditionConfig as Record<string, unknown>).channel) condContext.channel = (conditionConfig as Record<string, unknown>).channel;
+          conditionData = await provider.fetchData(creds, conditionConfig.check, condContext as { repo?: string; channel?: string });
+        }
         logger.info({ ruleId, provider: conditionConfig.provider, check: conditionConfig.check, value: conditionData }, 'Fetched condition data');
 
         const result = evaluateCondition(conditionConfig, conditionData);
@@ -222,7 +232,7 @@ const ruleWorker = new Worker(
 
       const templateContext = {
         condition: { result: conditionData },
-        trigger: { data: {} },
+        trigger: { data: triggerData ?? {} },
         rule: { name: rule.name },
         now: new Date().toISOString(),
       };
@@ -296,6 +306,13 @@ const cleanupWorker = new Worker(
     ));
     const count = (result as unknown as { rowCount: number }).rowCount ?? 0;
     if (count > 0) logger.info({ count }, 'Marked stale executions as timeout');
+
+    const retentionThreshold = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const purgeResult = await db.delete(webhookDeliveries).where(
+      lt(webhookDeliveries.receivedAt, retentionThreshold),
+    );
+    const purged = (purgeResult as unknown as { rowCount: number }).rowCount ?? 0;
+    if (purged > 0) logger.info({ purged }, 'Purged old webhook deliveries');
   },
   { connection },
 );

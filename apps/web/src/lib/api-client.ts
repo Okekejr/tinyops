@@ -1,7 +1,11 @@
 import { getSession } from 'next-auth/react';
-import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, GitHubRepo } from '@tinyops/shared';
+import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, GitHubRepo, WebhookDelivery } from '@tinyops/shared';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+
+export function getWebhookUrl(ruleId: string): string {
+  return `${API_URL}/api/webhooks/rules/${ruleId}`;
+}
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const session = await getSession();
@@ -38,6 +42,15 @@ export const apiClient = {
   setRuleMode: (id: string, mode: string) =>
     request<Rule>(`/api/rules/${id}/state`, { method: 'POST', body: JSON.stringify({ mode }) }),
   testRule: (id: string) => request<unknown>(`/api/rules/${id}/test`, { method: 'POST' }),
+  testWebhook: (id: string) => request<unknown>(`/api/rules/${id}/test-webhook`, { method: 'POST' }),
+  getRuleDeliveries: (ruleId: string, limit = 50, offset = 0) =>
+    request<WebhookDelivery[]>(`/api/rules/${ruleId}/deliveries?limit=${limit}&offset=${offset}`),
+  getRuleLastDelivery: (ruleId: string) =>
+    request<{ lastReceivedAt: string | null }>(`/api/rules/${ruleId}/deliveries/last`),
+  rotateWebhookSecret: (ruleId: string) =>
+    request<{ newSecret: string; oldSecretExpiresAt: string }>(`/api/rules/${ruleId}/rotate-secret`, { method: 'POST' }),
+  setHmac: (ruleId: string, enabled: boolean) =>
+    request<{ hmacSecret: string | null }>(`/api/rules/${ruleId}/hmac`, { method: 'POST', body: JSON.stringify({ enabled }) }),
   getRuleConfidence: (id: string) =>
     request<{
       mode: string;
