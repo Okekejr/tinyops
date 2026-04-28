@@ -14,10 +14,11 @@ interface TabsProps {
   activeTab: string;
   onTabChange: (tabId: string) => void;
   ariaLabel?: string;
+  layoutId?: string;
   children: ReactNode;
 }
 
-export function Tabs({ tabs, activeTab, onTabChange, ariaLabel = 'Sections', children }: TabsProps) {
+export function Tabs({ tabs, activeTab, onTabChange, ariaLabel = 'Sections', layoutId = 'tab-indicator', children }: TabsProps) {
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const activeIndex = tabs.findIndex((t) => t.id === activeTab);
 
@@ -64,7 +65,7 @@ export function Tabs({ tabs, activeTab, onTabChange, ariaLabel = 'Sections', chi
           >
             {activeTab === tab.id && (
               <motion.div
-                layoutId="tab-indicator"
+                layoutId={layoutId}
                 className="absolute inset-0 rounded-md bg-surface-primary border border-edge shadow-sm"
                 transition={{ type: 'spring', bounce: 0.15, duration: 0.4 }}
               />

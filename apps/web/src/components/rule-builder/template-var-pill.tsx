@@ -8,11 +8,12 @@ import { cn } from '@/lib/utils';
 interface TemplateVarPillProps {
   value: string;
   description: string;
+  example?: string;
+  onInsert?: (value: string) => boolean;
 }
 
-export function TemplateVarPill({ value, description }: TemplateVarPillProps) {
-  const [copied, setCopied] = useState(false);
-  const [copyFailed, setCopyFailed] = useState(false);
+export function TemplateVarPill({ value, description, example, onInsert }: TemplateVarPillProps) {
+  const [feedback, setFeedback] = useState<'inserted' | 'copied' | 'failed' | null>(null);
   const timeoutRef = useRef<NodeJS.Timeout>();
   const descriptionId = useRef(`desc-${value.replace(/[{}\.]/g, '')}`).current;
 
@@ -20,10 +21,24 @@ export function TemplateVarPill({ value, description }: TemplateVarPillProps) {
     return () => { if (timeoutRef.current) clearTimeout(timeoutRef.current); };
   }, []);
 
-  const handleCopy = useCallback(async () => {
+  const showFeedback = (type: 'inserted' | 'copied' | 'failed') => {
+    setFeedback(type);
+    if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    timeoutRef.current = setTimeout(() => setFeedback(null), 2000);
+  };
+
+  const handleClick = useCallback(async () => {
+    if (onInsert) {
+      const inserted = onInsert(value);
+      if (inserted) {
+        showFeedback('inserted');
+        return;
+      }
+    }
+
     try {
       await navigator.clipboard.writeText(value);
-      setCopied(true);
+      showFeedback('copied');
     } catch {
       try {
         const textarea = document.createElement('textarea');
@@ -34,24 +49,23 @@ export function TemplateVarPill({ value, description }: TemplateVarPillProps) {
         textarea.select();
         document.execCommand('copy');
         document.body.removeChild(textarea);
-        setCopied(true);
+        showFeedback('copied');
       } catch {
-        setCopyFailed(true);
+        showFeedback('failed');
       }
     }
-    if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    timeoutRef.current = setTimeout(() => {
-      setCopied(false);
-      setCopyFailed(false);
-    }, 2000);
-  }, [value]);
+  }, [value, onInsert]);
+
+  const tooltipText = example
+    ? `${description} — e.g. ${example}`
+    : description;
 
   return (
     <motion.button
-      onClick={handleCopy}
+      onClick={handleClick}
       onBlur={() => {
-        if (copied) {
-          setCopied(false);
+        if (feedback) {
+          setFeedback(null);
           if (timeoutRef.current) clearTimeout(timeoutRef.current);
         }
       }}
@@ -59,18 +73,18 @@ export function TemplateVarPill({ value, description }: TemplateVarPillProps) {
       className={cn(
         'group/pill relative inline-flex items-center gap-1 rounded-md px-2 py-1 text-2xs font-mono min-h-[28px] transition-colors duration-200',
         'focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-1 focus-visible:ring-offset-surface-primary focus:outline-none',
-        copied
+        feedback === 'inserted' || feedback === 'copied'
           ? 'bg-success/15 text-success'
-          : copyFailed
+          : feedback === 'failed'
             ? 'bg-danger/10 text-danger'
             : 'bg-surface-tertiary text-accent hover:bg-accent/10 cursor-pointer',
       )}
-      aria-label={`Copy ${value} to clipboard`}
+      aria-label={`Insert ${value}`}
       aria-describedby={descriptionId}
     >
       <span>{value}</span>
       <AnimatePresence>
-        {copied && (
+        {(feedback === 'inserted' || feedback === 'copied') && (
           <motion.span
             key="check"
             initial={{ opacity: 0, scale: 0.6 }}
@@ -84,10 +98,10 @@ export function TemplateVarPill({ value, description }: TemplateVarPillProps) {
       </AnimatePresence>
       <span id={descriptionId} className="sr-only">{description}</span>
       <span className="sr-only" aria-live="polite">
-        {copied ? `${value} copied to clipboard` : copyFailed ? 'Copy failed' : ''}
+        {feedback === 'inserted' ? `${value} inserted` : feedback === 'copied' ? `${value} copied to clipboard` : feedback === 'failed' ? 'Copy failed' : ''}
       </span>
-      <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 px-2 py-1 rounded bg-surface-secondary border border-edge text-2xs text-content-secondary whitespace-nowrap opacity-0 group-hover/pill:opacity-100 group-focus-within/pill:opacity-100 transition-opacity pointer-events-none z-20">
-        {description}
+      <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 px-2 py-1 rounded bg-surface-secondary border border-edge text-2xs text-content-secondary whitespace-nowrap opacity-0 group-hover/pill:opacity-100 group-focus-within/pill:opacity-100 transition-opacity pointer-events-none z-20 max-w-[280px] text-center">
+        {tooltipText}
       </span>
     </motion.button>
   );

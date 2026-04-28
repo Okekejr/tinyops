@@ -2,10 +2,20 @@
 
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
+import { Link2 } from 'lucide-react';
 import { RepoPickerCombobox } from './repo-picker';
 import { apiClient } from '@/lib/api-client';
+import Link from 'next/link';
 
 const providers = ['github', 'vercel', 'supabase', 'slack', 'webhook_payload'];
+
+const providerLabels: Record<string, string> = {
+  github: 'GitHub',
+  vercel: 'Vercel',
+  supabase: 'Supabase',
+  slack: 'Slack',
+  webhook_payload: 'Webhook Payload',
+};
 
 const operators = [
   { value: 'gt', label: '> greater than' },
@@ -22,16 +32,40 @@ const operators = [
   { value: 'is_not_empty', label: 'is not empty' },
 ];
 
+const operatorLabels: Record<string, string> = {
+  gt: 'is greater than',
+  lt: 'is less than',
+  gte: 'is at least',
+  lte: 'is at most',
+  eq: 'equals',
+  contains: 'contains',
+  not_contains: 'does not contain',
+  none_match: 'has no files matching',
+  any_match: 'has files matching',
+  is_empty: 'is empty',
+  is_not_empty: 'is not empty',
+  matches: 'matches',
+};
+
+const checkLabels: Record<string, string> = {
+  'pr.age': 'PR age',
+  'pr.lines_changed': 'lines changed',
+  'repo.open_issues': 'open issues',
+  'repo.open_prs': 'open PRs',
+  'billing.mtd': 'month-to-date cost',
+  'channel.member_count': 'channel member count',
+};
+
 interface ConditionEditorProps {
   condition: {
     provider: string;
     check: string;
     operator: string;
-    value: string;
+    value: string | number | boolean;
     repo?: string;
     channel?: string;
   };
-  onChange: (condition: { provider: string; check: string; operator: string; value: string; repo?: string; channel?: string }) => void;
+  onChange: (condition: { provider: string; check: string; operator: string; value: string | number | boolean; repo?: string; channel?: string }) => void;
   onSkip: () => void;
 }
 
@@ -48,14 +82,20 @@ export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditor
   const [availableChecks, setAvailableChecks] = useState<{ name: string; description: string; returnType: string; status?: string }[]>([]);
   const [checksLoading, setChecksLoading] = useState(false);
   const [checksError, setChecksError] = useState(false);
+  const [checksEmpty, setChecksEmpty] = useState(false);
   const [fetchKey, setFetchKey] = useState(0);
 
   useEffect(() => {
     if (condition.provider && condition.provider !== 'webhook_payload') {
       setChecksLoading(true);
       setChecksError(false);
+      setChecksEmpty(false);
       apiClient.getProviderChecks(condition.provider)
-        .then((checks) => setAvailableChecks(checks.filter(c => (c.status ?? 'live') === 'live')))
+        .then((checks) => {
+          const live = checks.filter(c => (c.status ?? 'live') === 'live');
+          setAvailableChecks(live);
+          setChecksEmpty(live.length === 0);
+        })
         .catch(() => { setAvailableChecks([]); setChecksError(true); })
         .finally(() => setChecksLoading(false));
     } else {
@@ -64,6 +104,8 @@ export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditor
   }, [condition.provider, fetchKey]);
 
   const selectedCheck = availableChecks.find(c => c.name === condition.check);
+
+  const previewSentence = buildPreview(condition);
 
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-5">
@@ -84,7 +126,7 @@ export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditor
           >
             <option value="">Select provider...</option>
             {providers.map((p) => (
-              <option key={p} value={p}>{p === 'webhook_payload' ? 'Webhook Payload' : p.charAt(0).toUpperCase() + p.slice(1)}</option>
+              <option key={p} value={p}>{providerLabels[p] ?? p}</option>
             ))}
           </select>
         </div>
@@ -126,6 +168,14 @@ export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditor
                   onClick={() => setFetchKey(k => k + 1)}
                   className="text-xs text-accent hover:underline"
                 >Retry</button>
+              </div>
+            ) : checksEmpty && condition.provider ? (
+              <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-surface-secondary/50 border border-edge">
+                <Link2 className="h-3.5 w-3.5 text-content-tertiary" />
+                <span className="text-xs text-content-tertiary">
+                  Connect {providerLabels[condition.provider] ?? condition.provider} to use it in rules.{' '}
+                  <Link href="/integrations" className="text-accent hover:underline">Set up</Link>
+                </span>
               </div>
             ) : (
               <select
@@ -190,13 +240,30 @@ export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditor
             <input
               type="text"
               placeholder="e.g. 50"
-              value={condition.value}
+              value={String(condition.value ?? '')}
               onChange={(e) => onChange({ ...condition, value: e.target.value })}
               className={inputClass}
             />
           </div>
         )}
       </div>
+
+      {previewSentence && (
+        <p className="text-xs text-content-secondary italic">
+          {previewSentence}
+        </p>
+      )}
     </motion.div>
   );
+}
+
+function buildPreview(condition: { provider: string; check: string; operator: string; value: string | number | boolean; repo?: string }): string | null {
+  if (!condition.provider || !condition.check || !condition.operator) return null;
+  const check = checkLabels[condition.check] ?? condition.check;
+  const op = operatorLabels[condition.operator] ?? condition.operator;
+  const repo = condition.repo ? ` on ${condition.repo}` : '';
+  if (condition.operator === 'is_empty' || condition.operator === 'is_not_empty') {
+    return `If ${check} ${op}${repo}...`;
+  }
+  return `If ${check} ${op} ${condition.value}${repo}...`;
 }

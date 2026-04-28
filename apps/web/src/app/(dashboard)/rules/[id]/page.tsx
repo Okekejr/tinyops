@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { motion, AnimatePresence } from 'framer-motion';
 import { apiClient } from '@/lib/api-client';
 import {
@@ -31,12 +32,19 @@ import { WebhookDeliveryLog } from '@/components/rules/webhook-delivery-log';
 import { WebhookPayloadExplorer } from '@/components/rules/webhook-payload-explorer';
 import { WebhookListeningIndicator } from '@/components/rules/webhook-listening-indicator';
 import { TimeConstraintsEditor } from '@/components/rule-builder/time-constraints-editor';
+import { RuleFlowBuilder } from '@/components/rule-builder/rule-flow-builder';
+import { Tabs } from '@/components/ui/tabs';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
 import { Avatar } from '@/components/ui/avatar';
 import { ApprovalBanner } from '@/components/approvals/approval-banner';
 import { ApprovalModal } from '@/components/approvals/approval-modal';
 import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
+import { parseYamlToState, buildYaml, validateYamlSchema } from '@/lib/rule-yaml';
+import type { RuleFormState } from '@/lib/rule-yaml';
+import type { RuleMode } from '@tinyops/shared';
+
+const CodeEditor = dynamic(() => import('@/components/rule-builder/code-editor').then((m) => ({ default: m.CodeEditor })), { ssr: false });
 
 const statusIcons = {
   success: CheckCircle2,
@@ -209,6 +217,42 @@ export default function RuleDetailPage() {
   const [showApprovalModal, setShowApprovalModal] = useState(false);
   const { canEditRule, canDeleteRule, canToggleRule, canApprove } = usePermissions();
   const [editGuard, setEditGuard] = useState({ duringBusinessHours: false, excludeFreezeWindows: false, daysOfWeek: [] as number[] });
+  const [editTab, setEditTab] = useState<string>('visual');
+  const [editValidationErrors, setEditValidationErrors] = useState<{ line: number; message: string }[]>([]);
+  const editValidationTimeoutRef = useRef<NodeJS.Timeout>();
+
+  const handleEditYamlChange = useCallback((value: string) => {
+    setEditYaml(value);
+    if (editValidationTimeoutRef.current) clearTimeout(editValidationTimeoutRef.current);
+    editValidationTimeoutRef.current = setTimeout(() => {
+      setEditValidationErrors(validateYamlSchema(value).errors);
+    }, 300);
+  }, []);
+  const [visualParseOk, setVisualParseOk] = useState(true);
+  const [editName, setEditName] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editTriggerType, setEditTriggerType] = useState('schedule');
+  const [editTriggerConfig, setEditTriggerConfig] = useState<Record<string, string>>({});
+  const [editCondition, setEditCondition] = useState<RuleFormState['condition']>({ provider: '', check: '', operator: '', value: '' });
+  const [editSkipCondition, setEditSkipCondition] = useState(false);
+  const [editAction, setEditAction] = useState<RuleFormState['action']>({ provider: '', method: '', params: {} });
+  const [editMode, setEditMode] = useState<RuleMode>('live');
+
+  const editTabs = [
+    { id: 'visual', label: 'Visual' },
+    { id: 'code', label: 'Code' },
+  ];
+
+  const editFormState: RuleFormState = {
+    name: editName,
+    description: editDescription,
+    triggerType: editTriggerType,
+    triggerConfig: editTriggerConfig,
+    condition: editCondition,
+    skipCondition: editSkipCondition,
+    action: editAction,
+    scheduleGuard: editGuard,
+  };
 
   useEffect(() => {
     Promise.all([
@@ -293,7 +337,8 @@ export default function RuleDetailPage() {
   };
 
   const handleEdit = () => {
-    setEditYaml(rule?.yamlSource ?? '');
+    const yamlSrc = rule?.yamlSource ?? '';
+    setEditYaml(yamlSrc);
     setSaveError('');
     const guard = rule?.scheduleGuard as Record<string, unknown> | null | undefined;
     setEditGuard({
@@ -301,7 +346,44 @@ export default function RuleDetailPage() {
       excludeFreezeWindows: !!guard?.excludeFreezeWindows,
       daysOfWeek: (guard?.daysOfWeek as number[] | undefined) ?? [],
     });
+    setEditMode((rule?.mode ?? 'live') as RuleMode);
+
+    const parsed = parseYamlToState(yamlSrc);
+    if (parsed.errors.length === 0) {
+      const s = parsed.state;
+      setEditName(s.name ?? rule?.name ?? '');
+      setEditDescription(s.description ?? '');
+      setEditTriggerType(s.triggerType ?? 'schedule');
+      setEditTriggerConfig(s.triggerConfig ?? {});
+      setEditCondition(s.condition ?? { provider: '', check: '', operator: '', value: '' });
+      setEditSkipCondition(s.skipCondition ?? !rule?.conditionConfig);
+      setEditAction(s.action ?? { provider: '', method: '', params: {} });
+      if (s.scheduleGuard) setEditGuard(s.scheduleGuard);
+      setVisualParseOk(true);
+      setEditTab('visual');
+    } else {
+      setVisualParseOk(false);
+      setEditTab('code');
+    }
     setEditing(true);
+  };
+
+  const handleVisualSave = async () => {
+    setSaving(true);
+    setSaveError('');
+    try {
+      const yamlToSave = buildYaml(editFormState);
+      const updated = await apiClient.updateRule(ruleId, yamlToSave) as unknown as RuleDetail;
+      if (editMode !== rule?.mode) {
+        try { await apiClient.setRuleMode(ruleId, editMode); updated.mode = editMode; } catch { /* acceptable */ }
+      }
+      setRule(updated);
+      setEditing(false);
+    } catch (e) {
+      setSaveError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleSave = async () => {
@@ -716,51 +798,92 @@ export default function RuleDetailPage() {
           </div>
         )}
 
-        <div className="rounded-xl border border-edge overflow-hidden bg-surface-secondary/30 mb-8">
-          <div className="flex items-center justify-between px-5 py-3 border-b border-edge">
-            <span className="text-xs font-medium text-content-secondary">
-              {editing ? 'Edit YAML' : 'YAML Definition'}
-            </span>
-            {editing && (
+        {editing ? (
+          <div className="rounded-xl border border-edge overflow-hidden bg-surface-secondary/30 mb-8">
+            <div className="flex items-center justify-between px-5 py-3 border-b border-edge">
+              <div className="flex items-center gap-3">
+                <span className="text-xs font-medium text-content-secondary">Edit Rule</span>
+                {visualParseOk && (
+                  <Tabs
+                    tabs={editTabs}
+                    activeTab={editTab}
+                    onTabChange={setEditTab}
+                    ariaLabel="Edit mode"
+                    layoutId="edit-tab-indicator"
+                  >
+                    <span />
+                  </Tabs>
+                )}
+                {!visualParseOk && (
+                  <span className="text-2xs text-content-tertiary">Visual editing unavailable — advanced YAML detected</span>
+                )}
+              </div>
               <div className="flex items-center gap-2">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => { setEditing(false); setSaveError(''); }}
-                >
-                  <X className="h-3.5 w-3.5" />
-                  Cancel
+                <Button variant="ghost" size="sm" onClick={() => { setEditing(false); setSaveError(''); }}>
+                  <X className="h-3.5 w-3.5" /> Cancel
                 </Button>
-                <Button size="sm" onClick={handleSave} disabled={saving}>
-                  <Save className="h-3.5 w-3.5" />
-                  {saving ? 'Saving...' : 'Save'}
+                <Button size="sm" onClick={editTab === 'visual' ? handleVisualSave : handleSave} disabled={saving}>
+                  <Save className="h-3.5 w-3.5" /> {saving ? 'Saving...' : 'Save'}
                 </Button>
+              </div>
+            </div>
+
+            {editTab === 'visual' && visualParseOk ? (
+              <div className="p-5">
+                <RuleFlowBuilder
+                  name={editName}
+                  onNameChange={setEditName}
+                  description={editDescription}
+                  onDescriptionChange={setEditDescription}
+                  triggerType={editTriggerType}
+                  triggerConfig={editTriggerConfig}
+                  onTriggerChange={(type, config) => { setEditTriggerType(type); setEditTriggerConfig(config); }}
+                  condition={editCondition}
+                  onConditionChange={setEditCondition}
+                  skipCondition={editSkipCondition}
+                  onSkipCondition={() => setEditSkipCondition(true)}
+                  action={editAction}
+                  onActionChange={setEditAction}
+                  scheduleGuard={editGuard}
+                  onScheduleGuardChange={setEditGuard}
+                  mode={editMode}
+                  onModeChange={setEditMode}
+                  formState={editFormState}
+                  isSubmitting={saving}
+                  error={saveError}
+                  submitLabel="Save Changes"
+                  onSubmit={handleVisualSave}
+                  onCancel={() => { setEditing(false); setSaveError(''); }}
+                />
+              </div>
+            ) : (
+              <div className="p-2">
+                <div className="px-3 pb-3">
+                  <TimeConstraintsEditor value={editGuard} onChange={setEditGuard} />
+                </div>
+                <CodeEditor
+                  value={editYaml}
+                  onChange={handleEditYamlChange}
+                  validationErrors={editValidationErrors}
+                />
+                {saveError && (
+                  <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-xs text-danger mt-2 px-1">
+                    {saveError}
+                  </motion.p>
+                )}
               </div>
             )}
           </div>
-          {editing ? (
-            <div className="p-2">
-              <div className="px-3 pb-3">
-                <TimeConstraintsEditor value={editGuard} onChange={setEditGuard} />
-              </div>
-              <textarea
-                value={editYaml}
-                onChange={(e) => setEditYaml(e.target.value)}
-                className="w-full min-h-[280px] p-3 rounded-lg bg-surface-primary border border-edge text-sm font-mono text-content-secondary leading-relaxed resize-y focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
-                spellCheck={false}
-              />
-              {saveError && (
-                <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-xs text-danger mt-2 px-1">
-                  {saveError}
-                </motion.p>
-              )}
+        ) : (
+          <div className="rounded-xl border border-edge overflow-hidden bg-surface-secondary/30 mb-8">
+            <div className="flex items-center justify-between px-5 py-3 border-b border-edge">
+              <span className="text-xs font-medium text-content-secondary">YAML Definition</span>
             </div>
-          ) : (
             <pre className="p-5 text-sm font-mono text-content-secondary leading-relaxed overflow-x-auto">
               {rule.yamlSource}
             </pre>
-          )}
-        </div>
+          </div>
+        )}
 
         <div>
           <h3 className="text-sm font-medium text-content-primary mb-4">Recent Executions</h3>

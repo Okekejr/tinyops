@@ -1,8 +1,10 @@
 'use client';
 
+import { useState } from 'react';
 import { cn } from '@/lib/utils';
-import { Clock, Webhook, RefreshCw, Github, Globe } from 'lucide-react';
+import { Clock, Webhook, RefreshCw, Github, Globe, ChevronDown } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { describeCron } from '@/lib/rule-sentence';
 
 const triggers = [
   {
@@ -32,7 +34,15 @@ const cronPresets = [
   { label: 'Every 6 hours', value: '0 */6 * * *' },
 ];
 
-const pollIntervals = ['5m', '15m', '30m', '1h', '6h', '12h', '24h'];
+const pollIntervals = [
+  { value: '5m', label: '5 minutes' },
+  { value: '15m', label: '15 minutes' },
+  { value: '30m', label: '30 minutes' },
+  { value: '1h', label: '1 hour' },
+  { value: '6h', label: '6 hours' },
+  { value: '12h', label: '12 hours' },
+  { value: '24h', label: '24 hours' },
+];
 
 const webhookEvents = [
   'github.pull_request.opened',
@@ -50,6 +60,9 @@ interface TriggerPickerProps {
 
 export function TriggerPicker({ triggerType, triggerConfig, onChange }: TriggerPickerProps) {
   const webhookSource = triggerConfig.source ?? '';
+  const [showCustomCron, setShowCustomCron] = useState(
+    !!(triggerConfig.cron && !cronPresets.some((p) => p.value === triggerConfig.cron)),
+  );
 
   return (
     <div className="space-y-6">
@@ -91,12 +104,15 @@ export function TriggerPicker({ triggerType, triggerConfig, onChange }: TriggerP
 
       {triggerType === 'schedule' && (
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-3">
-          <label className="text-xs font-medium text-content-secondary">Cron Expression</label>
-          <div className="flex flex-wrap gap-2 mb-3">
+          <label className="text-xs font-medium text-content-secondary">Schedule</label>
+          <div className="flex flex-wrap gap-2">
             {cronPresets.map((p) => (
               <button
                 key={p.value}
-                onClick={() => onChange('schedule', { cron: p.value })}
+                onClick={() => {
+                  onChange('schedule', { cron: p.value });
+                  setShowCustomCron(false);
+                }}
                 className={cn(
                   'rounded-lg px-3 py-1.5 text-xs transition-colors',
                   triggerConfig.cron === p.value
@@ -108,13 +124,38 @@ export function TriggerPicker({ triggerType, triggerConfig, onChange }: TriggerP
               </button>
             ))}
           </div>
-          <input
-            type="text"
-            placeholder="0 9 * * *"
-            value={triggerConfig.cron ?? ''}
-            onChange={(e) => onChange('schedule', { cron: e.target.value })}
-            className="w-full h-9 px-3 rounded-lg bg-surface-secondary border border-edge text-sm font-mono text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
-          />
+
+          {triggerConfig.cron && !showCustomCron && (
+            <p className="text-xs text-content-secondary">
+              → {describeCron(triggerConfig.cron)}
+            </p>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setShowCustomCron(!showCustomCron)}
+            className="flex items-center gap-1.5 text-xs text-content-tertiary hover:text-content-secondary transition-colors"
+          >
+            <ChevronDown className={cn('h-3 w-3 transition-transform', showCustomCron && 'rotate-180')} />
+            Custom schedule
+          </button>
+
+          {showCustomCron && (
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-2">
+              <input
+                type="text"
+                placeholder="0 9 * * *"
+                value={triggerConfig.cron ?? ''}
+                onChange={(e) => onChange('schedule', { cron: e.target.value })}
+                className="w-full h-9 px-3 rounded-lg bg-surface-secondary border border-edge text-sm font-mono text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
+              />
+              {triggerConfig.cron && (
+                <p className="text-xs text-content-secondary">
+                  → {describeCron(triggerConfig.cron)}
+                </p>
+              )}
+            </motion.div>
+          )}
         </motion.div>
       )}
 
@@ -210,19 +251,24 @@ export function TriggerPicker({ triggerType, triggerConfig, onChange }: TriggerP
           <div className="flex flex-wrap gap-2">
             {pollIntervals.map((interval) => (
               <button
-                key={interval}
-                onClick={() => onChange('poll', { interval })}
+                key={interval.value}
+                onClick={() => onChange('poll', { interval: interval.value })}
                 className={cn(
                   'rounded-lg px-4 py-2 text-sm transition-colors',
-                  triggerConfig.interval === interval
+                  triggerConfig.interval === interval.value
                     ? 'bg-accent/10 text-accent border border-accent/30'
                     : 'bg-surface-tertiary text-content-secondary hover:text-content-primary',
                 )}
               >
-                {interval}
+                {interval.value}
               </button>
             ))}
           </div>
+          {triggerConfig.interval && (
+            <p className="text-xs text-content-secondary">
+              → Checks every {pollIntervals.find((i) => i.value === triggerConfig.interval)?.label ?? triggerConfig.interval}
+            </p>
+          )}
         </motion.div>
       )}
     </div>
