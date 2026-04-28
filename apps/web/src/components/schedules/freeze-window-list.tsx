@@ -2,9 +2,10 @@
 
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { CalendarOff, Plus, Zap, MoreVertical, Clock } from 'lucide-react';
+import { CalendarOff, Plus, Zap, MoreVertical, Clock, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -42,6 +43,8 @@ export function FreezeWindowList() {
   const [showForm, setShowForm] = useState(false);
   const [showQuickFreeze, setShowQuickFreeze] = useState(false);
   const [menuOpen, setMenuOpen] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<FreezeWindow | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [orgTimezone, setOrgTimezone] = useState('UTC');
   const [affectedRuleCount, setAffectedRuleCount] = useState(0);
 
@@ -77,15 +80,19 @@ export function FreezeWindowList() {
     setMenuOpen(null);
   };
 
-  const handleDelete = async (id: string) => {
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await apiClient.deleteFreezeWindow(id);
+      await apiClient.deleteFreezeWindow(deleteTarget.id);
       toast.success('Freeze window deleted.');
+      setDeleteTarget(null);
       refresh();
     } catch (e) {
       toast.error(`Failed: ${(e as Error).message}`);
+    } finally {
+      setDeleting(false);
     }
-    setMenuOpen(null);
   };
 
   if (loading) {
@@ -184,7 +191,7 @@ export function FreezeWindowList() {
                             </button>
                           )}
                           <button
-                            onClick={() => handleDelete(w.id)}
+                            onClick={() => { setDeleteTarget(w); setMenuOpen(null); }}
                             className="w-full px-3 py-1.5 text-left text-xs text-danger hover:bg-surface-tertiary"
                           >
                             Delete
@@ -199,6 +206,20 @@ export function FreezeWindowList() {
           </AnimatePresence>
         </div>
       )}
+
+      <ConfirmationModal
+        open={!!deleteTarget}
+        onConfirm={confirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+        title={`Delete "${deleteTarget?.name}"?`}
+        description={
+          deleteTarget?.computedStatus === 'active'
+            ? 'This freeze window is currently active. Deleting it will immediately resume normal rule execution.'
+            : 'This will permanently remove this freeze window.'
+        }
+        confirming={deleting}
+        icon={<Trash2 className="h-5 w-5 text-danger" />}
+      />
 
       {showForm && (
         <FreezeWindowForm

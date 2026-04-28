@@ -6,15 +6,26 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { Audit } from '../../common/interceptors/audit.interceptor';
 import { IntegrationsService } from './integrations.service';
+import { OrgScanService } from './org-scan.service';
 
 @Controller('api/integrations')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
 export class IntegrationsController {
-  constructor(private readonly integrationsService: IntegrationsService) {}
+  constructor(
+    private readonly integrationsService: IntegrationsService,
+    private readonly orgScanService: OrgScanService,
+  ) {}
 
   @Get()
   async list(@Req() req: AuthenticatedRequest) {
     return this.integrationsService.listByOrg(req.user.orgId);
+  }
+
+  @Post('github/scan-org')
+  @Roles('owner', 'admin')
+  @Audit({ action: 'integration.org-scan', resourceType: 'integration' })
+  async scanOrg(@Req() req: AuthenticatedRequest) {
+    return this.orgScanService.scanOrg(req.user.orgId);
   }
 
   @Post(':provider/connect')

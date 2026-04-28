@@ -2,14 +2,16 @@
 
 import { useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
 import Link from 'next/link';
 import { Zap } from 'lucide-react';
 import { ProblemPicker } from '@/components/onboarding/problem-picker';
 import { PackOnboarding } from '@/components/onboarding/pack-onboarding';
 import { CustomRuleOnboarding } from '@/components/onboarding/custom-rule-onboarding';
+import { OnboardingScanFlow } from '@/components/onboarding/onboarding-scan-flow';
 
-type View = 'picker' | 'pack' | 'custom';
+type View = 'picker' | 'pack' | 'custom' | 'scan';
 
 export default function OnboardingPage() {
   return (
@@ -21,6 +23,7 @@ export default function OnboardingPage() {
 
 function OnboardingContent() {
   const searchParams = useSearchParams();
+  const router = useRouter();
   const preselectedPack = searchParams.get('pack');
 
   const [view, setView] = useState<View>(preselectedPack ? 'pack' : 'picker');
@@ -33,6 +36,10 @@ function OnboardingContent() {
 
   const handleSelectCustom = () => {
     setView('custom');
+  };
+
+  const handleSelectScan = () => {
+    setView('scan');
   };
 
   const handleBack = () => {
@@ -64,6 +71,7 @@ function OnboardingContent() {
               <ProblemPicker
                 onSelectPack={handleSelectPack}
                 onSelectCustom={handleSelectCustom}
+                onSelectScan={handleSelectScan}
               />
             </div>
           )}
@@ -90,6 +98,18 @@ function OnboardingContent() {
                 transition={{ duration: 0.25 }}
               >
                 <CustomRuleOnboarding onBack={handleBack} />
+              </motion.div>
+            )}
+
+            {view === 'scan' && (
+              <motion.div
+                key="scan"
+                initial={{ opacity: 0, x: 20 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -20 }}
+                transition={{ duration: 0.25 }}
+              >
+                <OnboardingScanFlow onBack={handleBack} onComplete={() => router.push('/dashboard')} />
               </motion.div>
             )}
           </AnimatePresence>

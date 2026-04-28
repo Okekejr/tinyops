@@ -28,7 +28,7 @@ export class PoliciesService {
   async create(orgId: string, input: CreatePolicyInput) {
     await this.enforcePolicyLimit(orgId);
 
-    const slug = this.generateSlug(input.name);
+    const slug = await this.generateSlug(orgId, input.name);
     const db = getDb();
 
     const [policy] = await db
@@ -256,12 +256,25 @@ export class PoliciesService {
     return daysSinceAdvisory >= 7 && hasEnoughEvaluations;
   }
 
-  private generateSlug(name: string): string {
-    return name
+  private async generateSlug(orgId: string, name: string): Promise<string> {
+    const base = name
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '')
       .slice(0, 60);
+    let slug = base;
+    const MAX_RETRIES = 20;
+    const db = getDb();
+    for (let i = 0; i < MAX_RETRIES; i++) {
+      const existing = await db
+        .select({ id: policies.id })
+        .from(policies)
+        .where(and(eq(policies.orgId, orgId), eq(policies.slug, slug)))
+        .limit(1);
+      if (existing.length === 0) return slug;
+      slug = `${base}-${i + 2}`;
+    }
+    return `${base}-${Date.now().toString(36)}`;
   }
 
   private async enforcePolicyLimit(orgId: string) {

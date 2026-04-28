@@ -2,6 +2,13 @@ import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResul
 
 export type ProviderContext = { repo?: string; channel?: string; prNumber?: number; sha?: string };
 
+export class HttpError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+    this.name = 'HttpError';
+  }
+}
+
 export abstract class BaseProvider {
   abstract readonly name: string;
   abstract readonly checks: ProviderCheck[];
@@ -21,7 +28,7 @@ export abstract class BaseProvider {
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const res = await fetch(url, { headers, signal: controller.signal });
-      if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+      if (!res.ok) throw new HttpError(res.status, `HTTP ${res.status}: ${res.statusText}`);
       return res.json();
     } finally {
       clearTimeout(timer);
@@ -43,7 +50,7 @@ export abstract class BaseProvider {
         body: JSON.stringify(body),
         signal: controller.signal,
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+      if (!res.ok) throw new HttpError(res.status, `HTTP ${res.status}: ${res.statusText}`);
       return res.json();
     } finally {
       clearTimeout(timer);

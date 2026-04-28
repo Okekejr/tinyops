@@ -56,4 +56,5 @@ export interface GitHubRepo {
   ownerAvatar: string;
   private: boolean;
   updatedAt: string;
+  defaultBranch?: string;
 }
