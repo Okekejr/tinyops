@@ -10,7 +10,8 @@ description: >
   (7) Checking forms, validation, error handling, and data flow for best practices,
   (8) Security audit of auth, input handling, and secrets,
   (9) Thinking like a QA tester — tracing user flows and edge cases through the code.
-  Produces a severity-classified audit report across 12 dimensions and syncs all findings to GitHub issues.
+  (10) Tracing async flows across process boundaries — blocking HTTP handlers, progress state races, polling mismatches.
+  Produces a severity-classified audit report across 13 dimensions and syncs all findings to GitHub issues.
 ---
 
 # Audit Codebase

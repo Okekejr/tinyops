@@ -250,6 +250,53 @@ For every page that fetches data, check all five states:
 - Importing entire large library for one function = CLEANUP
 - No lazy loading for route-level code splitting = GAP
 
+### Dimension 8: Progress & Loading Accuracy
+
+**What to find:** Progress UIs (progress bars, step counters, status messages, polling indicators) that exist but don't accurately reflect what's actually happening on the backend. These are bugs that pass static code review because the UI code is correct — the problem is that the UI tells the user something that isn't true.
+
+**The key insight:** Most audits check "is there a loading state?" This dimension checks "does the loading state tell the truth?" A progress bar that fills to 100% while the operation is still running is worse than no progress bar at all — it lies to the user.
+
+**Progress bar accuracy:**
+- Does the progress percentage come from real data (items processed / total items), or is it a timer-based animation that fills regardless of actual progress?
+- Can the progress bar fill to 95-100% and then stall? This happens when `total` is known immediately but individual items take time to process. The bar fills fast then the user waits with a "full" bar.
+- Is the progress bar driven by polling a backend endpoint? If yes, does the backend state persist long enough for the poll to read it? (In-memory progress maps that are deleted on completion cause "progress not found" between the last poll and the final response.)
+- Does the progress bar reset or jump backward? This confuses users — progress should only move forward.
+
+**Status message accuracy:**
+- Do status messages rotate on a timer (every 2 seconds: "Connecting...", "Analyzing...", "Generating...") regardless of actual backend state? This is cosmetic progress that misleads the user.
+- Do status messages come from real backend events (WebSocket, SSE, polling response), or are they hardcoded frontend strings?
+- If the operation stalls, does the status message still change? (User sees "Almost done!" while the backend is stuck on step 1.)
+- Is there a "this is taking longer than expected" message that appears after a reasonable threshold (10-15 seconds)?
+
+**Polling pattern correctness:**
+- Is the frontend polling a separate endpoint for progress while a main request is still pending? If the main request blocks (synchronous HTTP handler), the response won't arrive until the operation completes — the polling UI fills but the page still appears "stuck" because the main callback hasn't resolved.
+- Does the polling interval match the expected operation duration? (Polling every 1s for a 60s operation = 60 wasted requests. Polling every 10s for a 3s operation = the user waits 7s after completion before seeing the result.)
+- What happens when the poll returns null/empty/404? Does the UI show an error, or does it silently keep polling forever?
+- Is there a maximum poll count or timeout? (If the backend dies mid-operation, does the frontend poll forever?)
+
+**Multi-step flow accuracy:**
+- In a multi-step wizard with a progress bar, does "Step 3 of 5" mean the user is ON step 3, or has COMPLETED step 3? Ambiguous framing confuses users.
+- If a step is skipped or auto-completed (e.g., integration already connected), does the progress bar jump? Or does it smoothly include the skipped step?
+- If the user goes back a step, does the progress bar regress? Or does it show a watermark (highest step reached)?
+
+**How to audit:**
+
+1. **Find all progress indicators** — Grep for `progress`, `progressbar`, `role="progressbar"`, `Loader`, `Spinner`, `animate.*width`, polling intervals (`setTimeout`/`setInterval` in combination with API calls)
+2. **Trace the data source** — For each progress indicator, trace where the percentage/status comes from. Is it from a real API response, or a local timer?
+3. **Compare frontend timing to backend timing** — If the frontend says "Step 2 of 4" but the backend operation takes 30 seconds before returning, the user sees a frozen "Step 2" for 30 seconds
+4. **Check the completion boundary** — What happens in the last 5% of progress? Is there a gap between "progress shows 100%" and "the UI actually transitions to the next state"?
+5. **Check the failure boundary** — If the operation fails at 80%, what does the user see? Does the progress bar stay at 80% forever, or does it show an error?
+
+**Verification method:** Read the component that renders the progress UI. Trace where the progress value comes from. If it's a local state that increments on a timer, it's cosmetic. If it's from an API response, check whether the API response timing matches the UI update timing.
+
+**Severity:**
+- Progress bar fills to 100% while operation is still running = BUG
+- Status messages rotate on a timer independent of backend state = WARNING
+- Polling forever with no timeout or max retries = BUG
+- No "taking longer than expected" message on long operations = GAP
+- Progress percentage jumps (0% → 80% → stalls) = WARNING
+- Completed state appears before the operation result is available = BUG
+
 ---
 
 ## Step 3: Compile and Verify
