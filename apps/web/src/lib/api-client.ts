@@ -37,6 +37,15 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 }
 
 export const apiClient = {
+  // Profile
+  getProfile: () =>
+    request<{ userId: string; orgId: string; orgRole: string; name: string | null; email: string | null; avatarUrl: string | null; isOAuth: boolean }>('/api/auth/profile'),
+  updateProfile: (data: { name?: string; currentPassword?: string; newPassword?: string }) =>
+    request<{ id: string; name: string; email: string }>('/api/auth/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+
   getRules: () => request<{ data: Rule[]; total: number }>('/api/rules'),
   getRule: (id: string) => request<Rule>(`/api/rules/${id}`),
   createRule: (yaml: string) =>

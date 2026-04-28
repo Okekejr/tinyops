@@ -1,7 +1,7 @@
 import { Injectable, BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { getDb, integrations, rules, organizations } from '@tinyops/db';
 import { eq, and, or, sql, inArray } from 'drizzle-orm';
-import { PLAN_LIMITS, type Provider, type PlanType } from '@tinyops/shared';
+import { PLAN_LIMITS, type Provider, type PlanType, type IntegrationBridge } from '@tinyops/shared';
 import { encryptCredentials, decryptCredentials } from './credential-encryption';
 import { BaseProvider, type ProviderContext } from './base.provider';
 import { GitHubProvider } from './providers/github.provider';
@@ -11,7 +11,7 @@ import { SlackProvider } from './providers/slack.provider';
 import { EmailProvider } from './providers/email.provider';
 
 @Injectable()
-export class IntegrationsService {
+export class IntegrationsService implements IntegrationBridge {
   private providers: Map<string, BaseProvider> = new Map();
   private healthCache: Map<string, { healthy: boolean; checkedAt: number }> = new Map();
 

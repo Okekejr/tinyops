@@ -5,7 +5,7 @@ import { ExecutionGuardService, TimeoutError } from './execution-guard.service';
 import { ScheduleGuardService } from './schedule-guard.service';
 import { ExecutionsService } from '../executions/executions.service';
 import { OrganizationsService } from '../organizations/organizations.service';
-import type { ActionResult, ScheduleGuard } from '@tinyops/shared';
+import type { ActionResult, ScheduleGuard, IntegrationBridge } from '@tinyops/shared';
 import { getDb, rules } from '@tinyops/db';
 import { eq, sql } from 'drizzle-orm';
 
@@ -19,17 +19,6 @@ export interface StoredRule {
   conditionConfig: Record<string, unknown> | null;
   actionConfig: Record<string, unknown>;
   scheduleGuard?: ScheduleGuard | null;
-}
-
-export interface IntegrationBridge {
-  fetchData(orgId: string, provider: string, check: string, context?: { repo?: string; channel?: string }): Promise<unknown>;
-  executeAction(
-    orgId: string,
-    provider: string,
-    method: string,
-    params: Record<string, unknown>,
-    context?: { repo?: string },
-  ): Promise<ActionResult>;
 }
 
 @Injectable()
@@ -160,10 +149,9 @@ export class ExecutorService {
             { repo: actionRepo },
           );
         } else {
-          actionResult = await this.actionService.executeAction(
-            actionProvider,
-            actionMethod,
-            resolvedParams,
+          throw new Error(
+            `Integration bridge not configured — cannot execute ${actionProvider}.${actionMethod} for rule "${actualRule.name}". ` +
+            `Ensure IntegrationsModule is imported in EngineModule.`
           );
         }
 
