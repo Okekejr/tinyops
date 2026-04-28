@@ -10,8 +10,9 @@ import { ProblemPicker } from '@/components/onboarding/problem-picker';
 import { PackOnboarding } from '@/components/onboarding/pack-onboarding';
 import { CustomRuleOnboarding } from '@/components/onboarding/custom-rule-onboarding';
 import { OnboardingScanFlow } from '@/components/onboarding/onboarding-scan-flow';
+import { QuickStartFlow } from '@/components/onboarding/quick-start-flow';
 
-type View = 'picker' | 'pack' | 'custom' | 'scan';
+type View = 'picker' | 'pack' | 'custom' | 'scan' | 'quick-start';
 
 export default function OnboardingPage() {
   return (
@@ -40,6 +41,10 @@ function OnboardingContent() {
 
   const handleSelectScan = () => {
     setView('scan');
+  };
+
+  const handleSelectQuickStart = () => {
+    setView('quick-start');
   };
 
   const handleBack = () => {
@@ -72,6 +77,7 @@ function OnboardingContent() {
                 onSelectPack={handleSelectPack}
                 onSelectCustom={handleSelectCustom}
                 onSelectScan={handleSelectScan}
+                onSelectQuickStart={handleSelectQuickStart}
               />
             </div>
           )}
@@ -110,6 +116,18 @@ function OnboardingContent() {
                 transition={{ duration: 0.25 }}
               >
                 <OnboardingScanFlow onBack={handleBack} onComplete={() => router.push('/dashboard')} />
+              </motion.div>
+            )}
+
+            {view === 'quick-start' && (
+              <motion.div
+                key="quick-start"
+                initial={{ opacity: 0, x: 20 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -20 }}
+                transition={{ duration: 0.25 }}
+              >
+                <QuickStartFlow onBack={handleBack} onComplete={() => router.push('/dashboard')} />
               </motion.div>
             )}
           </AnimatePresence>

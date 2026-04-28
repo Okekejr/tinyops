@@ -9,6 +9,7 @@ import {
   Check,
   Loader2,
   Search,
+  Zap,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { apiClient } from '@/lib/api-client';
@@ -36,9 +37,10 @@ interface ProblemPickerProps {
   onSelectPack: (packId: string) => void;
   onSelectCustom: () => void;
   onSelectScan: () => void;
+  onSelectQuickStart: () => void;
 }
 
-export function ProblemPicker({ onSelectPack, onSelectCustom, onSelectScan }: ProblemPickerProps) {
+export function ProblemPicker({ onSelectPack, onSelectCustom, onSelectScan, onSelectQuickStart }: ProblemPickerProps) {
   const { role } = usePermissions();
   const canScan = role === 'owner' || role === 'admin';
   const [packs, setPacks] = useState<PackWithStatus[]>([]);
@@ -93,35 +95,55 @@ export function ProblemPicker({ onSelectPack, onSelectCustom, onSelectScan }: Pr
         </p>
       </div>
 
-      <button
-        onClick={canScan ? onSelectScan : undefined}
-        disabled={!canScan}
-        className={cn(
-          'w-full flex items-start gap-4 rounded-xl border-2 p-5 text-left transition-all',
-          canScan
-            ? 'border-accent/30 bg-accent/5 hover:bg-accent/10 cursor-pointer'
-            : 'border-edge bg-surface-secondary/30 opacity-60 cursor-not-allowed',
-        )}
-      >
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent/10 shrink-0">
-          <Search className="h-5 w-5 text-accent" />
-        </div>
-        <div>
-          <div className="flex items-center gap-2 mb-0.5">
-            <p className="text-sm font-medium text-content-primary">Scan my GitHub</p>
-            {canScan ? (
-              <span className="text-2xs font-medium text-accent bg-accent/10 px-2 py-0.5 rounded-full">Recommended</span>
-            ) : (
-              <span className="text-2xs font-medium text-content-tertiary bg-surface-tertiary px-2 py-0.5 rounded-full">Admin only</span>
-            )}
+      <div className="space-y-2">
+        <button
+          onClick={canScan ? onSelectScan : undefined}
+          disabled={!canScan}
+          className={cn(
+            'w-full flex items-start gap-4 rounded-xl border-2 p-5 text-left transition-all',
+            canScan
+              ? 'border-accent/30 bg-accent/5 hover:bg-accent/10 cursor-pointer'
+              : 'border-edge bg-surface-secondary/30 opacity-60 cursor-not-allowed',
+          )}
+        >
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent/10 shrink-0">
+            <Search className="h-5 w-5 text-accent" />
           </div>
-          <p className="text-xs text-content-tertiary">
-            {canScan
-              ? "We'll check your repos and suggest what to protect"
-              : 'Requires admin access — ask your org owner to run this'}
-          </p>
-        </div>
-      </button>
+          <div>
+            <div className="flex items-center gap-2 mb-0.5">
+              <p className="text-sm font-medium text-content-primary">Scan my GitHub</p>
+              {canScan ? (
+                <span className="text-2xs font-medium text-accent bg-accent/10 px-2 py-0.5 rounded-full">Recommended</span>
+              ) : (
+                <span className="text-2xs font-medium text-content-tertiary bg-surface-tertiary px-2 py-0.5 rounded-full">Admin only</span>
+              )}
+            </div>
+            <p className="text-xs text-content-tertiary">
+              {canScan
+                ? "We'll check your repos and suggest what to protect"
+                : 'Requires admin access — ask your org owner to run this'}
+            </p>
+          </div>
+        </button>
+
+        <button
+          onClick={onSelectQuickStart}
+          className="w-full flex items-start gap-4 rounded-xl border border-accent/20 bg-accent/[0.03] p-5 text-left transition-all hover:border-accent/30 hover:bg-accent/5"
+        >
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent/10 shrink-0">
+            <Zap className="h-5 w-5 text-accent" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2 mb-0.5">
+              <p className="text-sm font-medium text-content-primary">Quick setup</p>
+              <span className="text-2xs font-medium text-content-tertiary bg-surface-tertiary px-2 py-0.5 rounded-full">~30 seconds</span>
+            </div>
+            <p className="text-xs text-content-tertiary">
+              3 smart checks for your pull requests — all in observe mode. Nothing is blocked.
+            </p>
+          </div>
+        </button>
+      </div>
 
       <p className="text-2xs text-content-tertiary mt-4 mb-2">Or choose a setup</p>
 

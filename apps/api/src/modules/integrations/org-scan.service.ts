@@ -13,6 +13,27 @@ interface CacheEntry {
 export class OrgScanService {
   private cache = new Map<string, CacheEntry>();
   private inProgress = new Map<string, Promise<OrgScanResult>>();
+  // TODO: migrate to Redis alongside cache and inProgress when scaling to multiple API instances
+  private progressMap = new Map<string, { total: number; scanned: number; currentRepo: string }>();
+
+  getProgress(orgId: string) {
+    return this.progressMap.get(orgId) ?? null;
+  }
+
+  invalidateCache(orgId: string) {
+    this.cache.delete(orgId);
+  }
+
+  getLastScanTime(orgId: string): { lastScanAt: string | null; repoCount: number } {
+    const cached = this.cache.get(orgId);
+    if (cached) {
+      return {
+        lastScanAt: new Date(cached.expiresAt - 5 * 60 * 1000).toISOString(),
+        repoCount: cached.result.summary.totalRepos,
+      };
+    }
+    return { lastScanAt: null, repoCount: 0 };
+  }
 
   constructor(private readonly integrationsService: IntegrationsService) {}
 
@@ -65,6 +86,8 @@ export class OrgScanService {
     }
     allRepos = allRepos.slice(0, 100);
 
+    this.progressMap.set(orgId, { total: allRepos.length, scanned: 0, currentRepo: '' });
+
     if (allRepos.length === 0) {
       return {
         findings: [],
@@ -83,6 +106,10 @@ export class OrgScanService {
     const reposWithoutProtection: string[] = [];
     const reposWithoutReviews: string[] = [];
     const reposWithoutStatusChecks: string[] = [];
+
+    let apiCallCount = 0;
+    const API_CALL_BUDGET = 400;
+    const reposWithCI: Array<{ repo: string; checks: string[] }> = [];
 
     const semaphore = { active: 0, maxConcurrency: 5 };
 
@@ -111,6 +138,10 @@ export class OrgScanService {
       }
 
       const repoName = repo.fullName;
+      const existing = this.progressMap.get(orgId);
+      if (existing) {
+        this.progressMap.set(orgId, { ...existing, currentRepo: repoName });
+      }
       const branch = repo.defaultBranch ?? 'main';
       const headers = {
         Authorization: `token ${creds.token}`,
@@ -192,6 +223,7 @@ export class OrgScanService {
             }
           }
         }
+        apiCallCount++;
 
         // Check CODEOWNERS
         if (!partial) {
@@ -209,8 +241,31 @@ export class OrgScanService {
             });
           }
         }
+        apiCallCount += 2;
+
+        // Check for CI workflows
+        if (!partial && apiCallCount < API_CALL_BUDGET) {
+          apiCallCount++;
+          const ciResult = await checkCIWorkflows(repoName, headers);
+          if (ciResult.found) {
+            reposWithCI.push({ repo: repoName, checks: ciResult.checks });
+            findings.push({
+              id: `f-${++findingCounter}`,
+              severity: 'info',
+              category: 'ci-workflow',
+              title: `CI workflows found in ${repo.name}`,
+              detail: `Detected: ${ciResult.checks.join(', ')}. TinyOps can complement these with policy enforcement.`,
+              repo: repoName,
+              repoUrl: `https://github.com/${repoName}`,
+            });
+          }
+        }
 
         reposScanned++;
+        const prog = this.progressMap.get(orgId);
+        if (prog) {
+          this.progressMap.set(orgId, { ...prog, scanned: reposScanned });
+        }
       } finally {
         releaseSlot();
       }
@@ -229,7 +284,10 @@ export class OrgScanService {
       reposWithoutStatusChecks,
       reposWithCodeowners,
       allRepos.map((r) => r.fullName),
+      reposWithCI,
     );
+
+    this.progressMap.delete(orgId);
 
     return {
       findings,
@@ -245,12 +303,62 @@ export class OrgScanService {
     };
   }
 
+  async checkScanPermissions(orgId: string): Promise<{ canScan: boolean; scopeIssue?: string; adminIssue?: boolean }> {
+    let creds: Record<string, unknown>;
+    try {
+      creds = await this.integrationsService.getCredentials(orgId, 'github');
+    } catch {
+      return { canScan: false, scopeIssue: 'GitHub is not connected' };
+    }
+
+    if (!creds.token) {
+      return { canScan: false, scopeIssue: 'Token is missing' };
+    }
+
+    const provider = this.integrationsService.getProvider('github') as GitHubProvider;
+    try {
+      const { repos } = await provider.listRepos(creds, { page: 1, perPage: 1 });
+      if (repos.length === 0) {
+        return { canScan: true };
+      }
+
+      const repoName = repos[0].fullName;
+      const branch = repos[0].defaultBranch ?? 'main';
+      const headers = {
+        Authorization: `token ${creds.token}`,
+        Accept: 'application/vnd.github.v3+json',
+        'User-Agent': 'TinyOps/1.0',
+      };
+
+      try {
+        await fetchJson(
+          `https://api.github.com/repos/${repoName}/branches/${branch}/protection`,
+          headers,
+        );
+        return { canScan: true };
+      } catch (e) {
+        if (e instanceof HttpError) {
+          if (e.status === 403) {
+            return { canScan: true, adminIssue: true };
+          }
+          if (e.status === 404) {
+            return { canScan: true };
+          }
+        }
+        return { canScan: true };
+      }
+    } catch {
+      return { canScan: true };
+    }
+  }
+
   private generateSuggestions(
     unprotected: string[],
     noReviews: string[],
     noStatusChecks: string[],
     withCodeowners: string[],
     allRepos: string[],
+    reposWithCI: Array<{ repo: string; checks: string[] }> = [],
   ): PolicySuggestion[] {
     const suggestions: PolicySuggestion[] = [];
     let id = 0;
@@ -267,6 +375,7 @@ export class OrgScanService {
         enforcementLevel: 'advisory',
         preChecked: true,
         category: 'branch-protection',
+        githubEquivalent: { label: 'No required reviews', status: 'none' as const },
       });
     }
 
@@ -276,11 +385,16 @@ export class OrgScanService {
         templateId: 'require-tests',
         name: 'Require tests to pass',
         description: 'PRs must include test files to be merged.',
-        reason: `${noStatusChecks.length} ${noStatusChecks.length === 1 ? 'repo has' : 'repos have'} no required CI checks — tests could be skipped.`,
+        reason: reposWithCI.length > 0
+          ? `${noStatusChecks.length} ${noStatusChecks.length === 1 ? 'repo has' : 'repos have'} CI workflows but no TinyOps policy. Adding a policy gives you centralized reporting.`
+          : `${noStatusChecks.length} ${noStatusChecks.length === 1 ? 'repo has' : 'repos have'} no required CI checks — tests could be skipped.`,
         repos: noStatusChecks,
         enforcementLevel: 'advisory',
         preChecked: true,
         category: 'testing',
+        githubEquivalent: reposWithCI.length > 0
+          ? { label: `CI checks: ${[...new Set(reposWithCI.flatMap(r => r.checks))].slice(0, 3).join(', ')}`, status: 'partial' as const }
+          : { label: 'No CI status checks required', status: 'none' as const },
       });
     }
 
@@ -289,12 +403,13 @@ export class OrgScanService {
         id: `s-${++id}`,
         templateId: null,
         name: 'Enforce CODEOWNERS review routing',
-        description: 'Require reviews from code owners based on file paths.',
-        reason: `${withCodeowners.length} ${withCodeowners.length === 1 ? 'repo has' : 'repos have'} a CODEOWNERS file — enforce it as a policy.`,
+        description: 'Require reviews from code owners based on file paths. (Coming soon)',
+        reason: `${withCodeowners.length} ${withCodeowners.length === 1 ? 'repo has' : 'repos have'} a CODEOWNERS file that assigns reviewers by file path. Enforcement coming soon.`,
         repos: withCodeowners,
         enforcementLevel: 'advisory',
         preChecked: false,
         category: 'code-review',
+        githubEquivalent: undefined,
       });
     }
 
@@ -309,6 +424,7 @@ export class OrgScanService {
         enforcementLevel: 'advisory',
         preChecked: false,
         category: 'pr-quality',
+        githubEquivalent: undefined,
       });
     }
 
@@ -339,4 +455,31 @@ async function checkCodeowners(repoName: string, headers: Record<string, string>
     }
   }
   return false;
+}
+
+async function checkCIWorkflows(repoName: string, headers: Record<string, string>): Promise<{ found: boolean; checks: string[] }> {
+  try {
+    const contents = await fetchJson(
+      `https://api.github.com/repos/${repoName}/contents/.github/workflows`,
+      headers,
+    ) as Array<{ name: string }>;
+
+    if (!Array.isArray(contents) || contents.length === 0) {
+      return { found: false, checks: [] };
+    }
+
+    const checks: string[] = [];
+    for (const file of contents) {
+      const name = file.name.toLowerCase();
+      if (name.includes('test')) checks.push('test');
+      else if (name.includes('lint')) checks.push('lint');
+      else if (name.includes('build')) checks.push('build');
+      else if (name.includes('deploy')) checks.push('deploy');
+      else if (name.includes('ci')) checks.push('ci');
+    }
+
+    return { found: checks.length > 0, checks: [...new Set(checks)] };
+  } catch {
+    return { found: false, checks: [] };
+  }
 }

@@ -52,6 +52,27 @@ You have access to WebFetch. Use it proactively, not as a last resort.
 - Adapt it to the project's brand and context
 - Always attribute: "Linear does X for Y because Z — we should adapt this by..."
 
+## Genre Awareness
+
+Before recommending any animation, interaction pattern, or visual treatment, identify the product's genre. Different genres have fundamentally different definitions of "premium."
+
+**Step 1: Check for a brand guide.** Look for a `brand-identity.md` or similar file in `docs/` or `.context/`. If one exists, it overrides all defaults below.
+
+**Step 2: If no brand guide exists, identify the genre from the codebase:**
+
+| Genre | "Premium" Means | Animation Philosophy | Reference Products |
+|-------|-----------------|---------------------|--------------------|
+| **Developer tools** (dashboards, CLIs, infra, DevOps) | Fast, clean, invisible. Restraint is the luxury. | Transitions serve function: route changes, state feedback, loading. No celebrations, no particle effects, no bouncy micro-interactions. | Linear, Vercel, Stripe Dashboard, Grafana |
+| **Consumer SaaS** (productivity, social, finance) | Polished, delightful, personality-forward. | Motion creates personality: success celebrations, playful toggles, branded transitions. | Notion, Duolingo, Spotify, Arc Browser |
+| **Marketing sites** | Impressive, scroll-driven, bold. | Motion creates wow: parallax, reveal animations, hero sequences. | Apple product pages, Stripe marketing, Lemon Squeezy |
+
+**What this means in practice:**
+- For a developer tool: recommending a particle burst on success is a genre mismatch. A clean scale-in with a spring is the ceiling.
+- For a consumer app: that same particle burst might be exactly right.
+- Checkbox spring bounces, confetti, shimmer effects, and gamification touches belong to consumer apps, not developer dashboards.
+
+**When in doubt:** Look at what Linear does. If Linear wouldn't do it, neither should a developer tool.
+
 ## Design Decision Framework
 
 For every design recommendation, apply this framework:
