@@ -13,10 +13,12 @@ import {
   organizations,
   teamInvitations,
   auditEvents,
+  failedAuditEvents,
 } from '@tinyops/db';
 import { eq, and, desc, sql, gt } from 'drizzle-orm';
 import { randomBytes } from 'crypto';
 import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
+import { AuditWriterService } from '../../common/services/audit-writer.service';
 
 const INVITATION_EXPIRY_DAYS = 7;
 const ALLOWED_INVITE_ROLES = ['member', 'admin'] as const;
@@ -40,6 +42,8 @@ async function sendEmail(to: string, subject: string, body: string) {
 
 @Injectable()
 export class TeamService {
+  constructor(private readonly auditWriter: AuditWriterService) {}
+
   async listMembers(orgId: string) {
     const db = getDb();
     const rows = await db
@@ -110,10 +114,10 @@ export class TeamService {
         role,
       });
 
-      await this.writeAuditEvent(orgId, invitedBy, 'team.member_invited', 'team', null, existingUser.name ?? email, {
-        email,
-        role,
-        autoJoined: true,
+      await this.auditWriter.write({
+        orgId, actorId: invitedBy, action: 'team.member_invited', resourceType: 'team',
+        resourceId: null, resourceName: existingUser.name ?? email,
+        metadata: { email, role, autoJoined: true },
       });
 
       return { status: 'joined', email, role };
@@ -277,15 +281,11 @@ export class TeamService {
       });
     });
 
-    await this.writeAuditEvent(
-      invitation.orgId,
-      userId,
-      'team.member_invited',
-      'team',
-      null,
-      userEmail,
-      { email: userEmail, role: invitation.role },
-    );
+    await this.auditWriter.write({
+      orgId: invitation.orgId, actorId: userId, action: 'team.member_invited', resourceType: 'team',
+      resourceId: null, resourceName: userEmail,
+      metadata: { email: userEmail, role: invitation.role },
+    });
 
     return { success: true, orgId: invitation.orgId, role: invitation.role };
   }
@@ -321,9 +321,10 @@ export class TeamService {
       .where(eq(orgMembers.id, memberId))
       .returning();
 
-    await this.writeAuditEvent(orgId, actorId, 'team.member_role_changed', 'team', member.userId, null, {
-      before: { role: oldRole },
-      after: { role: newRole },
+    await this.auditWriter.write({
+      orgId, actorId, action: 'team.member_role_changed', resourceType: 'team',
+      resourceId: member.userId, resourceName: null,
+      metadata: { before: { role: oldRole }, after: { role: newRole } },
     });
 
     return updated;
@@ -370,8 +371,10 @@ export class TeamService {
       .delete(orgMembers)
       .where(eq(orgMembers.id, memberId));
 
-    await this.writeAuditEvent(orgId, actorId, 'team.member_removed', 'team', member.userId, user?.email ?? null, {
-      removedRole: member.role,
+    await this.auditWriter.write({
+      orgId, actorId, action: 'team.member_removed', resourceType: 'team',
+      resourceId: member.userId, resourceName: user?.email ?? null,
+      metadata: { removedRole: member.role },
     });
 
     return { success: true };
@@ -420,18 +423,27 @@ export class TeamService {
         );
     });
 
-    await this.writeAuditEvent(orgId, currentOwnerId, 'team.member_role_changed', 'team', newOwnerId, null, {
-      type: 'ownership_transfer',
-      before: { role: 'admin' },
-      after: { role: 'owner' },
+    await this.auditWriter.write({
+      orgId, actorId: currentOwnerId, action: 'team.member_role_changed', resourceType: 'team',
+      resourceId: newOwnerId, resourceName: null,
+      metadata: { type: 'ownership_transfer', before: { role: 'admin' }, after: { role: 'owner' } },
     });
 
     return { success: true };
   }
 
-  async getActivity(orgId: string, page = 1, pageSize = 20) {
+  async getActivity(orgId: string, options: { since?: Date; pageSize?: number; filter?: string }) {
     const db = getDb();
-    const offset = (page - 1) * pageSize;
+    const pageSize = options.pageSize ?? 20;
+    const conditions = [eq(auditEvents.orgId, orgId)];
+
+    if (options.since) {
+      conditions.push(sql`${auditEvents.createdAt} < ${options.since}`);
+    }
+
+    if (options.filter && options.filter !== 'all') {
+      conditions.push(sql`${auditEvents.action} LIKE ${options.filter + '.%'}`);
+    }
 
     const rows = await db
       .select({
@@ -449,12 +461,17 @@ export class TeamService {
       })
       .from(auditEvents)
       .innerJoin(users, eq(auditEvents.actorId, users.id))
-      .where(eq(auditEvents.orgId, orgId))
+      .where(and(...conditions))
       .orderBy(desc(auditEvents.createdAt))
-      .limit(pageSize)
-      .offset(offset);
+      .limit(pageSize + 1);
 
-    return { data: rows, page, pageSize };
+    const hasMore = rows.length > pageSize;
+    const data = hasMore ? rows.slice(0, pageSize) : rows;
+    const nextCursor = hasMore && data.length > 0
+      ? (data[data.length - 1].createdAt as Date).toISOString()
+      : null;
+
+    return { data, hasMore, nextCursor };
   }
 
   async searchAuditLog(orgId: string, filters: {
@@ -556,6 +573,52 @@ export class TeamService {
     return { csv: [header, ...csvRows].join('\n') };
   }
 
+  async getAuditHealth(orgId: string) {
+    const db = getDb();
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 86400000);
+
+    const [{ totalEvents }] = await db
+      .select({ totalEvents: sql<number>`count(*)::int` })
+      .from(auditEvents)
+      .where(and(
+        eq(auditEvents.orgId, orgId),
+        sql`${auditEvents.createdAt} >= ${thirtyDaysAgo}`,
+      ));
+
+    const [{ failedCount }] = await db
+      .select({ failedCount: sql<number>`count(*)::int` })
+      .from(failedAuditEvents)
+      .where(and(
+        eq(failedAuditEvents.orgId, orgId),
+        sql`${failedAuditEvents.createdAt} >= ${thirtyDaysAgo}`,
+      ));
+
+    const totalAttempted = totalEvents + failedCount;
+    const coverage = totalAttempted > 0
+      ? Math.max(0, Math.round((totalEvents / totalAttempted) * 1000) / 10)
+      : 100;
+
+    return {
+      status: failedCount === 0 ? 'healthy' : 'degraded',
+      totalEvents,
+      failedCount,
+      coverage,
+      period: '30d',
+    };
+  }
+
+  async getFailedAuditEvents(orgId: string) {
+    const db = getDb();
+    const rows = await db
+      .select()
+      .from(failedAuditEvents)
+      .where(eq(failedAuditEvents.orgId, orgId))
+      .orderBy(desc(failedAuditEvents.createdAt))
+      .limit(50);
+
+    return rows;
+  }
+
   async getApprovalSettings(orgId: string) {
     const db = getDb();
     const [org] = await db
@@ -596,28 +659,4 @@ export class TeamService {
     return memberCount + inviteCount;
   }
 
-  private async writeAuditEvent(
-    orgId: string,
-    actorId: string,
-    action: string,
-    resourceType: string,
-    resourceId: string | null,
-    resourceName: string | null,
-    metadata: Record<string, unknown> | null,
-  ) {
-    try {
-      const db = getDb();
-      await db.insert(auditEvents).values({
-        orgId,
-        actorId,
-        action,
-        resourceType,
-        resourceId,
-        resourceName,
-        metadata,
-      });
-    } catch (error) {
-      console.warn('Audit write failed:', (error as Error).message);
-    }
-  }
 }

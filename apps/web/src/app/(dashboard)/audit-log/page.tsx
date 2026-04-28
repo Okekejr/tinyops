@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
 import { AuditEventRow } from '@/components/audit/audit-event-row';
 import { AuditFilters } from '@/components/audit/audit-filters';
+import { AuditHealthCard } from '@/components/audit/audit-health-card';
 import { usePermissions } from '@/hooks/use-permissions';
 import type { AuditEvent } from '@tinyops/shared';
 
@@ -31,11 +32,110 @@ function getDateRange(range: string): { from?: string; to?: string } {
   return { from };
 }
 
+function AuditLogRouter() {
+  const searchParams = useSearchParams();
+  const tab = searchParams.get('tab');
+  if (tab === 'failed') return <FailedEventsView />;
+  return <AuditLogContent />;
+}
+
 export default function AuditLogPage() {
   return (
     <Suspense fallback={null}>
-      <AuditLogContent />
+      <AuditLogRouter />
     </Suspense>
+  );
+}
+
+function FailedEventsView() {
+  const [events, setEvents] = useState<Array<{
+    id: string; orgId: string; payload: Record<string, unknown>;
+    errorMessage: string; errorStack: string | null; createdAt: string;
+  }>>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const router = useRouter();
+
+  const fetchEvents = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    apiClient.getFailedAuditEvents()
+      .then(setEvents)
+      .catch(() => setError('Unable to load failed events'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    fetchEvents();
+  }, [fetchEvents]);
+
+  return (
+    <PageTransition>
+      <div className="flex items-center justify-between mb-2">
+        <div>
+          <h2 className="text-xl font-semibold text-content-primary tracking-tight">Failed Audit Events</h2>
+          <p className="text-sm text-content-tertiary mt-1">Events that failed to record after all retry attempts</p>
+        </div>
+        <Button variant="secondary" size="sm" onClick={() => router.push('/audit-log')}>
+          Back to Audit Log
+        </Button>
+      </div>
+
+      <div className="mb-6">
+        <AuditHealthCard />
+      </div>
+
+      {loading && (
+        <div className="rounded-xl border border-edge">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <div key={i} className="flex items-center gap-3 px-5 py-3 border-b border-edge last:border-0">
+              <Skeleton className="h-3.5 w-32" />
+              <Skeleton className="h-3.5 w-48" />
+              <Skeleton className="h-3 w-24 ml-auto" />
+            </div>
+          ))}
+        </div>
+      )}
+
+      {!loading && error && (
+        <div className="flex flex-col items-center gap-3 py-12">
+          <AlertCircle className="h-6 w-6 text-danger" />
+          <p className="text-sm text-content-tertiary">{error}</p>
+          <Button variant="ghost" size="sm" onClick={fetchEvents}>
+            <RefreshCw className="h-3.5 w-3.5" />
+            Retry
+          </Button>
+        </div>
+      )}
+
+      {!loading && !error && events.length === 0 && (
+        <div className="flex flex-col items-center gap-3 py-16">
+          <History className="h-8 w-8 text-content-tertiary" />
+          <p className="text-sm text-content-tertiary">No failed events recorded.</p>
+        </div>
+      )}
+
+      {!loading && !error && events.length > 0 && (
+        <div className="rounded-xl border border-edge divide-y divide-edge">
+          {events.map((event) => (
+            <div key={event.id} className="px-5 py-3 flex items-start gap-4">
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="text-xs font-medium text-content-primary">
+                    {(event.payload as { action?: string })?.action ?? 'Unknown action'}
+                  </span>
+                  <span className="text-2xs text-danger bg-danger/10 px-1.5 py-0.5 rounded">Failed</span>
+                </div>
+                <p className="text-2xs text-content-tertiary truncate">{event.errorMessage}</p>
+              </div>
+              <span className="text-2xs text-content-tertiary shrink-0">
+                {new Date(event.createdAt).toLocaleString()}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </PageTransition>
   );
 }
 
@@ -156,6 +256,10 @@ function AuditLogContent() {
       <p className="text-2xs text-content-tertiary mb-6">
         Events retained for 30 days on Free/Pro, 90 days on Team, unlimited on Business.
       </p>
+
+      <div className="mb-4">
+        <AuditHealthCard />
+      </div>
 
       <div className="mb-4">
         <AuditFilters

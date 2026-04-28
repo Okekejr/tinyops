@@ -9,17 +9,20 @@ import {
   approvals,
   approvalResponses,
   rules,
-  auditEvents,
   orgMembers,
 } from '@tinyops/db';
 import { eq, and, desc, sql, lt } from 'drizzle-orm';
 import { RulesService } from '../rules/rules.service';
+import { AuditWriterService } from '../../common/services/audit-writer.service';
 
 const APPROVAL_EXPIRY_HOURS = 72;
 
 @Injectable()
 export class ApprovalsService {
-  constructor(private readonly rulesService: RulesService) {}
+  constructor(
+    private readonly rulesService: RulesService,
+    private readonly auditWriter: AuditWriterService,
+  ) {}
 
   async requestApproval(input: {
     orgId: string;
@@ -52,10 +55,10 @@ export class ApprovalsService {
       })
       .returning();
 
-    await this.writeAuditEvent(input.orgId, input.requestedBy, 'approval.requested', 'approval', approval.id, rule.name, {
-      actionType: input.actionType,
-      ruleId: input.ruleId,
-      ruleName: rule.name,
+    await this.auditWriter.write({
+      orgId: input.orgId, actorId: input.requestedBy, action: 'approval.requested', resourceType: 'approval',
+      resourceId: approval.id, resourceName: rule.name,
+      metadata: { actionType: input.actionType, ruleId: input.ruleId, ruleName: rule.name },
     });
 
     return approval;
@@ -120,10 +123,10 @@ export class ApprovalsService {
       .where(eq(approvals.id, approvalId))
       .returning();
 
-    await this.writeAuditEvent(existing.orgId, responderId, 'approval.approved', 'approval', approvalId, null, {
-      actionType: existing.actionType,
-      ruleId: existing.ruleId,
-      executionStatus: finalStatus,
+    await this.auditWriter.write({
+      orgId: existing.orgId, actorId: responderId, action: 'approval.approved', resourceType: 'approval',
+      resourceId: approvalId, resourceName: null,
+      metadata: { actionType: existing.actionType, ruleId: existing.ruleId, executionStatus: finalStatus },
     });
 
     return updated;
@@ -166,10 +169,10 @@ export class ApprovalsService {
 
     const updated = locked;
 
-    await this.writeAuditEvent(locked.orgId, responderId, 'approval.denied', 'approval', approvalId, null, {
-      actionType: locked.actionType,
-      ruleId: locked.ruleId,
-      reason: comment,
+    await this.auditWriter.write({
+      orgId: locked.orgId, actorId: responderId, action: 'approval.denied', resourceType: 'approval',
+      resourceId: approvalId, resourceName: null,
+      metadata: { actionType: locked.actionType, ruleId: locked.ruleId, reason: comment },
     });
 
     return updated;
@@ -291,28 +294,4 @@ export class ApprovalsService {
     }
   }
 
-  private async writeAuditEvent(
-    orgId: string,
-    actorId: string,
-    action: string,
-    resourceType: string,
-    resourceId: string | null,
-    resourceName: string | null,
-    metadata: Record<string, unknown> | null,
-  ) {
-    try {
-      const db = getDb();
-      await db.insert(auditEvents).values({
-        orgId,
-        actorId,
-        action,
-        resourceType,
-        resourceId,
-        resourceName,
-        metadata,
-      });
-    } catch (error) {
-      console.warn('Audit write failed:', (error as Error).message);
-    }
-  }
 }

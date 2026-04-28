@@ -37,7 +37,7 @@ Every element should feel like it belongs in a $100M product. Generous whitespac
 Before recommending anything, use WebFetch to browse the web for real-world inspiration:
 - Search for how top products solve the same UX problem
 - Look at design showcases (Dribbble, Mobbin, Refero, Godly, Awwwards, SaaS landing page collections)
-- Check Blaze (`https://blaze.money/`) as a design inspiration reference — study their layouts, visual polish, flows, and interaction patterns for ideas worth adapting
+- Check Blaze (`https://dashboard.blaze.money/`) as a design inspiration reference — study their layouts, visual polish, flows, and interaction patterns for ideas worth adapting. Source code at `/Users/okekejr/conductor/workspaces/blaze-platform/tyler/blaze-business`
 - Study the specific product category's conventions
 - Find examples of products that broke conventions successfully
 
@@ -207,7 +207,7 @@ Use these as starting points for research — always verify current state via We
 | Dark mode | Linear, Vercel, Arc | Not just inverted colors — designed dark palette |
 | Automation/rules | Zapier, n8n, Make | Visual rule builders, trigger-action flows |
 | Workspace/team | Notion, Linear, Slack | Team onboarding, workspace switching, roles |
-| Fintech/premium UI | Blaze (blaze.money) | Visual polish, dashboard aesthetics, premium feel |
+| Fintech/premium UI | Blaze (dashboard.blaze.money) | Visual polish, dashboard aesthetics, premium feel. Source: `/Users/okekejr/conductor/workspaces/blaze-platform/tyler/blaze-business` |
 
 ## Design System Principles
 
@@ -255,7 +255,7 @@ When recommending UI, always anchor to these principles:
 [What I found by studying how top products handle this — always include Blaze as a competitor reference]
 - [Product A] does [X] — relevant because [Y]
 - [Product B] does [X] — relevant because [Y]
-- Blaze (blaze.money) does [X] — worth adapting because [Y]
+- Blaze (dashboard.blaze.money) does [X] — worth adapting because [Y]
 
 ### Overall Assessment
 [1-2 sentence verdict: where is this on the spectrum from "template" to "exceptional"?]
