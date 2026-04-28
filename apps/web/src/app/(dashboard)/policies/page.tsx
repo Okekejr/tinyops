@@ -3,13 +3,15 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Shield, Plus, MoreHorizontal, Trash2, Eye, Pause, Play } from 'lucide-react';
+import { Shield, Plus, MoreHorizontal, Trash2, Eye, Pause, Play, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { EnforcementBadge } from '@/components/ui/enforcement-badge';
+import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import { PageTransition } from '@/components/ui/motion';
 import { Skeleton } from '@/components/ui/skeleton';
 import { apiClient } from '@/lib/api-client';
+import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import type { Policy } from '@tinyops/shared';
 
@@ -45,6 +47,8 @@ export default function PoliciesPage() {
   const [policies, setPolicies] = useState<Policy[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<FilterType>('all');
+  const [deleteTarget, setDeleteTarget] = useState<Policy | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     apiClient.getPolicies().then((data) => {
@@ -67,9 +71,19 @@ export default function PoliciesPage() {
     repos: new Set(policies.flatMap((p) => p.repos.length > 0 ? p.repos : ['all'])).size,
   };
 
-  const handleDelete = async (id: string) => {
-    await apiClient.deletePolicy(id);
-    setPolicies((prev) => prev.filter((p) => p.id !== id));
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await apiClient.deletePolicy(deleteTarget.id);
+      setPolicies((prev) => prev.filter((p) => p.id !== deleteTarget.id));
+      setDeleteTarget(null);
+      toast.success('Policy deleted');
+    } catch (e) {
+      toast.error(`Failed to delete: ${(e as Error).message}`);
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const handleToggle = async (policy: Policy) => {
@@ -208,7 +222,7 @@ export default function PoliciesPage() {
                   <div className="relative">
                     <PolicyActions
                       policy={policy}
-                      onDelete={() => handleDelete(policy.id)}
+                      onDelete={() => setDeleteTarget(policy)}
                       onToggle={() => handleToggle(policy)}
                     />
                   </div>
@@ -218,6 +232,32 @@ export default function PoliciesPage() {
           </div>
         )}
       </div>
+
+      <ConfirmationModal
+        open={!!deleteTarget}
+        onConfirm={handleDelete}
+        onCancel={() => setDeleteTarget(null)}
+        title={`Delete "${deleteTarget?.name}"?`}
+        description={
+          <>
+            This will permanently delete this policy
+            {deleteTarget?.evaluationCount
+              ? ` and its history of ${deleteTarget.evaluationCount} pull request ${deleteTarget.evaluationCount !== 1 ? 'checks' : 'check'}`
+              : ''}
+            .
+          </>
+        }
+        warning={
+          deleteTarget?.isActive && deleteTarget?.enforcementLevel === 'block' ? (
+            <p className="text-xs text-warning mb-1 flex items-center gap-1.5">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              This policy is actively blocking PRs. Deleting it will immediately allow those PRs to proceed.
+            </p>
+          ) : undefined
+        }
+        confirming={deleting}
+        icon={<Trash2 className="h-5 w-5 text-danger" />}
+      />
     </PageTransition>
   );
 }

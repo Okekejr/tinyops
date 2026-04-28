@@ -1,5 +1,5 @@
 import { getSession } from 'next-auth/react';
-import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate, AuditEvent, TeamMember } from '@tinyops/shared';
+import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate, AuditEvent, TeamMember, OrgScanResult } from '@tinyops/shared';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -107,6 +107,8 @@ export const apiClient = {
   },
   checkIntegrationHealth: (provider: string) =>
     request<{ healthy: boolean }>(`/api/integrations/${provider}/health`),
+  scanOrg: (signal?: AbortSignal) =>
+    request<OrgScanResult>('/api/integrations/github/scan-org', { method: 'POST', signal }),
   getProviderChecks: (provider: string) =>
     request<{ name: string; description: string; returnType: string; status?: string }[]>(
       `/api/integrations/${provider}/checks`,

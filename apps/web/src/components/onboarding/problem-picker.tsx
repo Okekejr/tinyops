@@ -8,12 +8,14 @@ import {
   Rocket,
   Check,
   Loader2,
+  Search,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { apiClient } from '@/lib/api-client';
 import { PACK_REGISTRY, CATEGORIES, type PackCategory } from '@tinyops/shared';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StaggerList, StaggerItem } from '@/components/ui/motion';
+import { usePermissions } from '@/hooks/use-permissions';
 
 const categoryIcons: Record<PackCategory, typeof GitPullRequest> = {
   'pr-quality': GitPullRequest,
@@ -33,9 +35,12 @@ interface PackWithStatus {
 interface ProblemPickerProps {
   onSelectPack: (packId: string) => void;
   onSelectCustom: () => void;
+  onSelectScan: () => void;
 }
 
-export function ProblemPicker({ onSelectPack, onSelectCustom }: ProblemPickerProps) {
+export function ProblemPicker({ onSelectPack, onSelectCustom, onSelectScan }: ProblemPickerProps) {
+  const { role } = usePermissions();
+  const canScan = role === 'owner' || role === 'admin';
   const [packs, setPacks] = useState<PackWithStatus[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -87,6 +92,38 @@ export function ProblemPicker({ onSelectPack, onSelectCustom }: ProblemPickerPro
           Pick a category and we&apos;ll set up protection for you.
         </p>
       </div>
+
+      <button
+        onClick={canScan ? onSelectScan : undefined}
+        disabled={!canScan}
+        className={cn(
+          'w-full flex items-start gap-4 rounded-xl border-2 p-5 text-left transition-all',
+          canScan
+            ? 'border-accent/30 bg-accent/5 hover:bg-accent/10 cursor-pointer'
+            : 'border-edge bg-surface-secondary/30 opacity-60 cursor-not-allowed',
+        )}
+      >
+        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent/10 shrink-0">
+          <Search className="h-5 w-5 text-accent" />
+        </div>
+        <div>
+          <div className="flex items-center gap-2 mb-0.5">
+            <p className="text-sm font-medium text-content-primary">Scan my GitHub</p>
+            {canScan ? (
+              <span className="text-2xs font-medium text-accent bg-accent/10 px-2 py-0.5 rounded-full">Recommended</span>
+            ) : (
+              <span className="text-2xs font-medium text-content-tertiary bg-surface-tertiary px-2 py-0.5 rounded-full">Admin only</span>
+            )}
+          </div>
+          <p className="text-xs text-content-tertiary">
+            {canScan
+              ? "We'll check your repos and suggest what to protect"
+              : 'Requires admin access — ask your org owner to run this'}
+          </p>
+        </div>
+      </button>
+
+      <p className="text-2xs text-content-tertiary mt-4 mb-2">Or choose a setup</p>
 
       <StaggerList className="grid grid-cols-1 gap-3">
         {packs.map((pack) => {

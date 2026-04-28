@@ -81,6 +81,7 @@ export class GitHubProvider extends BaseProvider {
       ownerAvatar: (r.owner as Record<string, unknown>).avatar_url as string,
       private: r.private as boolean,
       updatedAt: r.updated_at as string,
+      defaultBranch: r.default_branch as string,
     }));
 
     return { repos, hasMore: rawRepos.length === perPage };
