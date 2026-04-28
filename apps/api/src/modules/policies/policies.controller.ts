@@ -109,6 +109,7 @@ export class PoliciesController {
     const clampedPageSize = Math.min(parseInt(pageSize ?? '20', 10) || 20, 100);
     return this.policiesService.getEvaluations(
       id,
+      req.user.orgId,
       page ? parseInt(page, 10) : 1,
       clampedPageSize,
     );

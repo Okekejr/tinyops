@@ -1,23 +1,35 @@
-import { Controller, Get, Param, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Controller, Get, Param, NotFoundException, BadRequestException, UseGuards, Req } from '@nestjs/common';
+import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
+import { OrgGuard } from '../auth/guards/org.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
 import { getDb, policyEvaluations, policies } from '@tinyops/db';
-import { eq } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Controller('api/violations')
+@UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
 export class ViolationsController {
   @Get(':evaluationId')
-  async getViolation(@Param('evaluationId') evaluationId: string) {
+  async getViolation(
+    @Req() req: AuthenticatedRequest,
+    @Param('evaluationId') evaluationId: string,
+  ) {
     if (!UUID_REGEX.test(evaluationId)) {
       throw new BadRequestException('Invalid evaluation ID format');
     }
 
     const db = getDb();
+    const orgId = req.user.orgId;
 
     const [evaluation] = await db
       .select()
       .from(policyEvaluations)
-      .where(eq(policyEvaluations.id, evaluationId))
+      .where(and(
+        eq(policyEvaluations.id, evaluationId),
+        eq(policyEvaluations.orgId, orgId),
+      ))
       .limit(1);
 
     if (!evaluation) throw new NotFoundException('Evaluation not found');
@@ -34,7 +46,10 @@ export class ViolationsController {
         message: policies.message,
       })
       .from(policies)
-      .where(eq(policies.id, evaluation.policyId))
+      .where(and(
+        eq(policies.id, evaluation.policyId),
+        eq(policies.orgId, orgId),
+      ))
       .limit(1);
 
     const enforcementLabel =

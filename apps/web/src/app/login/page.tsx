@@ -1,13 +1,25 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { Zap, Github, Mail, ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 export default function LoginPage() {
+  return (
+    <Suspense fallback={
+      <div className="min-h-screen bg-surface-primary flex items-center justify-center">
+        <div className="animate-pulse text-sm text-content-tertiary">Loading...</div>
+      </div>
+    }>
+      <LoginForm />
+    </Suspense>
+  );
+}
+
+function LoginForm() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -15,6 +27,8 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [emailTouched, setEmailTouched] = useState(false);
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const callbackUrl = searchParams.get('callbackUrl') ?? '/dashboard';
 
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
   const formValid = emailValid && password.length >= 1;
@@ -44,7 +58,7 @@ export default function LoginPage() {
       if (result?.error) {
         setError('Invalid email or password');
       } else {
-        router.push('/dashboard');
+        router.push(callbackUrl);
       }
     } catch {
       setError('Something went wrong. Please try again.');
@@ -55,7 +69,7 @@ export default function LoginPage() {
 
   const handleGitHubLogin = async () => {
     const { signIn } = await import('next-auth/react');
-    signIn('github', { callbackUrl: '/dashboard' });
+    signIn('github', { callbackUrl });
   };
 
   return (

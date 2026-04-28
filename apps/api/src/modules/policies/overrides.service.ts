@@ -1,12 +1,14 @@
-import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
-import { getDb, policyOverrides, policyEvaluations } from '@tinyops/db';
+import { Injectable, NotFoundException, ForbiddenException, ConflictException, Logger } from '@nestjs/common';
+import { getDb, policyOverrides, policyEvaluations, policies } from '@tinyops/db';
 import { eq, and, desc } from 'drizzle-orm';
 import { IntegrationsService } from '../integrations/integrations.service';
 
-const OVERRIDE_DURATION_HOURS = 4;
+const OVERRIDE_DURATION_HOURS = 24;
 
 @Injectable()
 export class OverridesService {
+  private readonly logger = new Logger(OverridesService.name);
+
   constructor(private readonly integrationsService: IntegrationsService) {}
 
   async requestOverride(input: {
@@ -20,37 +22,72 @@ export class OverridesService {
     requestReason: string;
   }) {
     const db = getDb();
+
+    const [evaluation] = await db
+      .select({ id: policyEvaluations.id })
+      .from(policyEvaluations)
+      .where(and(
+        eq(policyEvaluations.id, input.evaluationId),
+        eq(policyEvaluations.orgId, input.orgId),
+      ))
+      .limit(1);
+    if (!evaluation) throw new NotFoundException('Evaluation not found');
+
+    const [policy] = await db
+      .select({ id: policies.id })
+      .from(policies)
+      .where(and(
+        eq(policies.id, input.policyId),
+        eq(policies.orgId, input.orgId),
+      ))
+      .limit(1);
+    if (!policy) throw new NotFoundException('Policy not found');
+
     const expiresAt = new Date(Date.now() + OVERRIDE_DURATION_HOURS * 60 * 60 * 1000);
 
-    const [override] = await db
-      .insert(policyOverrides)
-      .values({
-        orgId: input.orgId,
-        policyId: input.policyId,
-        evaluationId: input.evaluationId,
-        repo: input.repo,
-        prNumber: input.prNumber,
-        sha: input.sha,
-        requestedBy: input.requestedBy,
-        requestReason: input.requestReason,
-        status: 'pending',
-        expiresAt,
-      })
-      .returning();
+    try {
+      const [override] = await db
+        .insert(policyOverrides)
+        .values({
+          orgId: input.orgId,
+          policyId: input.policyId,
+          evaluationId: input.evaluationId,
+          repo: input.repo,
+          prNumber: input.prNumber,
+          sha: input.sha,
+          requestedBy: input.requestedBy,
+          requestReason: input.requestReason,
+          status: 'pending',
+          expiresAt,
+        })
+        .returning();
 
-    return override;
+      return override;
+    } catch (err: unknown) {
+      if ((err as { code?: string }).code === '23505') {
+        throw new ConflictException('A pending override already exists for this evaluation');
+      }
+      throw err;
+    }
   }
 
-  async approve(overrideId: string, approvedBy: string, reason?: string) {
+  async approve(overrideId: string, orgId: string, approvedBy: string, reason?: string) {
     const db = getDb();
+
     const [existing] = await db
-      .select()
+      .select({
+        requestedBy: policyOverrides.requestedBy,
+        expiresAt: policyOverrides.expiresAt,
+      })
       .from(policyOverrides)
-      .where(eq(policyOverrides.id, overrideId))
+      .where(and(
+        eq(policyOverrides.id, overrideId),
+        eq(policyOverrides.orgId, orgId),
+      ))
       .limit(1);
 
     if (!existing) throw new NotFoundException('Override not found');
-    if (existing.status !== 'pending') throw new ForbiddenException('Override is not pending');
+    if (existing.expiresAt && existing.expiresAt < new Date()) throw new ForbiddenException('Override has expired');
     if (existing.requestedBy === approvedBy) throw new ForbiddenException('Cannot approve your own override request');
 
     const [updated] = await db
@@ -62,24 +99,47 @@ export class OverridesService {
         resolvedAt: new Date(),
         expiresAt: new Date(Date.now() + OVERRIDE_DURATION_HOURS * 60 * 60 * 1000),
       })
-      .where(eq(policyOverrides.id, overrideId))
+      .where(and(
+        eq(policyOverrides.id, overrideId),
+        eq(policyOverrides.orgId, orgId),
+        eq(policyOverrides.status, 'pending'),
+      ))
       .returning();
 
-    await db
+    if (!updated) throw new NotFoundException('Override not found or already resolved');
+
+    const evalResult = await db
       .update(policyEvaluations)
       .set({
         overrideBy: approvedBy,
         overrideReason: reason ?? 'Override approved',
       })
-      .where(eq(policyEvaluations.id, existing.evaluationId));
+      .where(and(
+        eq(policyEvaluations.id, updated.evaluationId),
+        eq(policyEvaluations.orgId, orgId),
+      ))
+      .returning({ id: policyEvaluations.id });
+
+    if (evalResult.length === 0) {
+      this.logger.warn(`Override ${overrideId} approved but evaluation ${updated.evaluationId} not found in org ${orgId}`);
+    }
 
     try {
-      await this.integrationsService.executeAction(existing.orgId, 'github', 'set_commit_status', {
-        sha: existing.sha,
+      await this.integrationsService.executeAction(orgId, 'github', 'set_commit_status', {
+        sha: updated.sha,
         state: 'success',
-        context: `TinyOps/override`,
-        description: `Override approved — expires in ${OVERRIDE_DURATION_HOURS}h`,
-      }, { repo: existing.repo });
+        context: 'TinyOps/override',
+        description: 'Override approved',
+      }, { repo: updated.repo });
+    } catch {
+      // best-effort
+    }
+
+    try {
+      await this.integrationsService.executeAction(orgId, 'github', 'pr_comment', {
+        body: `**TinyOps Override Approved**\n\nOverride approved. Commit status updated to passing.${reason ? `\n\nReason: ${reason}` : ''}`,
+        number: updated.prNumber,
+      }, { repo: updated.repo });
     } catch {
       // best-effort
     }
@@ -87,47 +147,75 @@ export class OverridesService {
     return updated;
   }
 
-  async deny(overrideId: string, approvedBy: string, reason?: string) {
+  async deny(overrideId: string, orgId: string, resolvedBy: string, reason?: string) {
     const db = getDb();
+
+    // Pre-check expiry (expiresAt is immutable — no TOCTOU risk)
     const [existing] = await db
-      .select()
+      .select({ expiresAt: policyOverrides.expiresAt })
       .from(policyOverrides)
-      .where(eq(policyOverrides.id, overrideId))
+      .where(and(
+        eq(policyOverrides.id, overrideId),
+        eq(policyOverrides.orgId, orgId),
+      ))
       .limit(1);
 
     if (!existing) throw new NotFoundException('Override not found');
-    if (existing.status !== 'pending') throw new ForbiddenException('Override is not pending');
+    if (existing.expiresAt && existing.expiresAt < new Date()) {
+      throw new ForbiddenException('Override has expired');
+    }
 
     const [updated] = await db
       .update(policyOverrides)
       .set({
         status: 'denied',
-        approvedBy,
+        approvedBy: resolvedBy,
         approvalReason: reason,
         resolvedAt: new Date(),
       })
-      .where(eq(policyOverrides.id, overrideId))
+      .where(and(
+        eq(policyOverrides.id, overrideId),
+        eq(policyOverrides.orgId, orgId),
+        eq(policyOverrides.status, 'pending'),
+      ))
       .returning();
+
+    if (!updated) throw new NotFoundException('Override not found or already resolved');
+
+    try {
+      await this.integrationsService.executeAction(orgId, 'github', 'pr_comment', {
+        body: `**TinyOps Override Denied**\n\nOverride request was denied.${reason ? `\n\nReason: ${reason}` : ''}\n\nPlease update your PR to meet the policy requirements, or submit a new override request with additional context.`,
+        number: updated.prNumber,
+      }, { repo: updated.repo });
+    } catch {
+      // best-effort
+    }
 
     return updated;
   }
 
-  async listByPolicy(policyId: string) {
+  async listByPolicy(policyId: string, orgId: string) {
     const db = getDb();
     return db
       .select()
       .from(policyOverrides)
-      .where(eq(policyOverrides.policyId, policyId))
+      .where(and(
+        eq(policyOverrides.policyId, policyId),
+        eq(policyOverrides.orgId, orgId),
+      ))
       .orderBy(desc(policyOverrides.createdAt))
       .limit(50);
   }
 
-  async findById(id: string) {
+  async findById(id: string, orgId: string) {
     const db = getDb();
     const [override] = await db
       .select()
       .from(policyOverrides)
-      .where(eq(policyOverrides.id, id))
+      .where(and(
+        eq(policyOverrides.id, id),
+        eq(policyOverrides.orgId, orgId),
+      ))
       .limit(1);
     if (!override) throw new NotFoundException('Override not found');
     return override;
