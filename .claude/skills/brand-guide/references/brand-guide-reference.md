@@ -153,6 +153,104 @@ Write 3-5 voice principles with examples:
 - ALL CAPS for emphasis (use bold or color instead)
 - Emoji in UI text (exception: marketing, if aligned with personality)
 
+### Step 4b: Define Product Language — The Copy Dictionary
+
+This is the language layer that sits between voice/tone and actual UI copy. It defines the **exact words** the product uses — consistently, everywhere. This is NOT optional. Inconsistent language ("rules" on one page, "policies" on another, "automations" on a third) confuses users and weakens the brand.
+
+**Product vocabulary:**
+Define the canonical term for every core concept. For each term, provide:
+
+| Concept | Canonical term | Never use | Where it appears |
+|---------|---------------|-----------|-----------------|
+| The thing users create | [e.g., "rule"] | automation, workflow, policy, recipe | Nav, cards, buttons, headings |
+| Running a rule | [e.g., "execution"] | run, invocation, trigger event | Logs, detail pages, notifications |
+| A rule firing | [e.g., "fired"] | triggered, ran, executed | Logs, activity feed, notifications |
+| Connecting a service | [e.g., "connect"] | integrate, link, set up, configure | Integrations page, onboarding |
+| Testing a rule | [e.g., "test run"] | dry run, simulation, preview | Rule detail, builder |
+| Grouping of rules | [e.g., "pack"] | bundle, template set, preset | Dashboard, onboarding |
+| Pricing levels | [e.g., "Free / Pro / Team / Business"] | plan, tier, subscription | Pricing, settings, upgrade prompts |
+
+**Rules for product vocabulary:**
+- Once a canonical term is chosen, it must be used EVERYWHERE — nav, headings, buttons, body copy, error messages, docs, marketing
+- If a developer writes "workflow" in a button but the canonical term is "rule," that's a brand violation
+- New features must define their vocabulary before implementation begins
+- The vocabulary list should be versioned — if terms change, grep and replace across the entire codebase
+
+**Page-by-page copy patterns:**
+Define the standard copy pattern for every page type:
+
+| Page type | Heading pattern | Subheading pattern | Empty state | CTA button |
+|-----------|----------------|-------------------|-------------|------------|
+| List page | Plural noun: "Rules" | Count: "12 rules" or filter context | "No [items] yet. [Action] to get started." | "Create [item]" or "New [item]" |
+| Detail page | Item name: "Vercel Cost Alert" | Status + metadata: "Active · Runs every 6h" | N/A | Primary action: "Edit" / "Test" |
+| Settings page | "Settings" | Tab name: "Profile" | N/A | "Save changes" |
+| Create/edit flow | Action + noun: "Create rule" | Step indicator: "Step 1 of 3" | N/A | Next: "Continue" / Final: "Create rule" |
+| Onboarding | Welcome + action: "Let's protect your workflow" | Progress context | N/A | "Get started" / "Continue" |
+| Marketing page | Benefit statement: "Catch what CI/CD misses" | Supporting proof | N/A | "Get started free" |
+
+**Button label conventions:**
+| Action type | Pattern | Examples | Never use |
+|------------|---------|---------|-----------|
+| Create | "Create [noun]" | "Create rule" | "Add new", "Submit", "Save" (for creation) |
+| Save changes | "Save changes" | "Save changes" | "Update", "Submit", "Apply" |
+| Delete | "Delete [noun]" | "Delete rule" | "Remove", "Trash", "Erase" |
+| Navigate | Destination name | "View rule", "Go to settings" | "Click here", "Open" |
+| Toggle | State name | "Enable", "Disable" | "Turn on", "Activate" |
+| Confirm | Repeat the action | "Yes, delete rule" | "OK", "Confirm", "Yes" |
+| Cancel | "Cancel" | "Cancel" | "Nevermind", "Go back", "No" |
+| Primary CTA | Benefit-first | "Get started free", "Start protecting" | "Sign up", "Register", "Submit" |
+
+**Error message formula:**
+Every error message follows this structure: **What happened** + **Why** (if known) + **What to do**.
+
+| Bad | Good |
+|-----|------|
+| "Error" | "Couldn't save. Check your connection and try again." |
+| "Something went wrong" | "GitHub didn't respond. Your token may have expired — reconnect in Integrations." |
+| "Invalid input" | "Rule name must be at least 3 characters." |
+| "Forbidden" | "You need admin access to delete rules. Ask your team owner." |
+| "500 Internal Server Error" | "Something broke on our end. Try again in a minute." |
+
+**Success message formula:**
+**What happened** + **What's next** (optional).
+
+| Context | Message |
+|---------|---------|
+| Rule created | "Rule created. It'll run on schedule." |
+| Integration connected | "GitHub connected. You can now create rules for your repos." |
+| Settings saved | "Settings saved." |
+| Rule tested | "Test passed. All conditions met." |
+
+**Confirmation dialog formula:**
+**Action statement** + **Consequence** + **Specific CTA**.
+
+| Bad | Good |
+|-----|------|
+| "Are you sure?" | "Delete 'Stale PR Alert'? This can't be undone." |
+| "Confirm action" | "Disable this rule? It won't fire until you re-enable it." |
+| "OK / Cancel" | "Yes, delete rule / Cancel" |
+
+**Notification & alert language:**
+| Type | Pattern | Example |
+|------|---------|---------|
+| Info | Neutral statement | "Your plan renews on May 15." |
+| Success | Past tense confirmation | "Rule created successfully." |
+| Warning | Present tense + consequence | "You're approaching your daily execution limit." |
+| Error | What failed + fix | "Couldn't connect to Vercel. Check your token." |
+| Upgrade prompt | Value proposition | "Unlock unlimited rules with Pro." |
+
+**Marketing vs. product language:**
+The marketing site and the product UI use the SAME vocabulary but different tone:
+
+| Element | Marketing | Product |
+|---------|-----------|---------|
+| Headline | Benefit-first, bold: "Catch what CI/CD misses" | Functional, clear: "Rules" |
+| Description | Paint the pain, sell the outcome | Describe the current state |
+| CTA | Aspirational: "Start protecting your workflow" | Specific: "Create rule" |
+| Terminology | SAME canonical terms — never use different words for the same concept | SAME |
+
+**Important:** The copy dictionary MUST be saved to the brand guide document and referenced by ALL skills that write or review UI copy — especially `/ux-review` and `/frontend-audit`.
+
 ### Step 5: Define Visual Language
 
 **Iconography:**
@@ -238,6 +336,34 @@ Create at `docs/brand/brand-guide.md`:
 
 ---
 
+## Product Language — Copy Dictionary
+
+### Canonical vocabulary
+[Table: concept, canonical term, never-use alternatives, where it appears]
+
+### Page copy patterns
+[Table: page type, heading pattern, subheading, empty state, CTA]
+
+### Button labels
+[Table: action type, pattern, examples, never-use]
+
+### Error messages
+[Formula + examples for every error context]
+
+### Success messages
+[Formula + examples]
+
+### Confirmation dialogs
+[Formula + examples]
+
+### Notifications & alerts
+[Table: type, pattern, example]
+
+### Marketing vs. product language
+[Table: element, marketing version, product version]
+
+---
+
 ## Visual Language
 
 ### Iconography
@@ -279,6 +405,8 @@ When reviewing a page or component:
 | Typography | Does the type hierarchy match the brand spec? Any rogue font sizes? |
 | Voice | Does the UI copy match the voice principles? Any anti-patterns? |
 | Tone | Is the tone appropriate for the context? (Error page isn't cheerful, success isn't somber) |
+| Language | Does every label, button, heading, and message use canonical vocabulary from the copy dictionary? Any synonyms used instead of the canonical term? |
+| Copy patterns | Do headings, empty states, CTAs, errors, and confirmations follow the formulas defined in the copy dictionary? |
 | Icons | Are icons from the correct library and style? Consistent sizes? |
 | Motion | Do animations match the brand's motion personality? |
 | Overall feel | Step back — does this page FEEL like the same product as the rest of the app? |

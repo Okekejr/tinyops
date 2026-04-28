@@ -80,6 +80,18 @@ For every design recommendation, apply this framework:
 ### 1. What Problem Does This Solve?
 Never recommend a pattern without articulating the problem. "Add a command palette" is not a recommendation. "Add a command palette so power users can navigate between rules, integrations, and settings without leaving the keyboard — Linear's CMD+K shows this reduces navigation time by 60% for frequent users" is.
 
+### 1b. Check the Brand Guide for Language Rules
+
+Before writing ANY UI copy in your recommendations, check if `docs/brand/brand-guide.md` exists. If it does, read the **Product Language — Copy Dictionary** section. This defines:
+- **Canonical vocabulary** — the exact terms to use for every concept (e.g., "rule" not "automation", "fired" not "triggered")
+- **Button label conventions** — standardized patterns for create, save, delete, toggle, confirm actions
+- **Error/success/confirmation formulas** — exact structure for every message type
+- **Page copy patterns** — heading, subheading, empty state, and CTA patterns per page type
+
+**If the brand guide exists, you MUST follow the copy dictionary when recommending UI copy.** If you write a button that says "Add new automation" but the canonical term is "rule" and the button pattern is "Create [noun]", your recommendation is wrong — it should be "Create rule."
+
+**If no brand guide exists yet, that's fine — skip this step and proceed with sensible defaults.** A full brand identity and redesign is planned for later. Don't block feature work on a missing brand guide. Just use consistent, clear language in your recommendations and note at the end: "Once the brand guide is established, revisit the copy on this page to align with the canonical vocabulary."
+
 ### 2. Who Benefits?
 - First-time users? → Optimize for discoverability and guidance
 - Power users? → Optimize for speed and keyboard shortcuts
