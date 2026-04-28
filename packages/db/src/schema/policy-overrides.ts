@@ -6,7 +6,9 @@ import {
   integer,
   timestamp,
   index,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
+import { eq } from 'drizzle-orm';
 import { organizations } from './organizations';
 import { policies } from './policies';
 import { policyEvaluations } from './policy-evaluations';
@@ -43,5 +45,8 @@ export const policyOverrides = pgTable(
     index('idx_policy_overrides_org').on(table.orgId),
     index('idx_policy_overrides_policy').on(table.policyId),
     index('idx_policy_overrides_status').on(table.status),
+    uniqueIndex('idx_policy_overrides_pending_unique')
+      .on(table.evaluationId, table.orgId)
+      .where(eq(table.status, 'pending')),
   ],
 );

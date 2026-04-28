@@ -1,8 +1,11 @@
-import { Injectable, CanActivate, ExecutionContext } from '@nestjs/common';
+import { Injectable, CanActivate, ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { getDb, orgMembers } from '@tinyops/db';
 import { and, eq } from 'drizzle-orm';
 import type { AuthenticatedRequest } from './jwt.guard';
 
+// Refreshes orgRole from the database for write operations (POST/PUT/DELETE/PATCH).
+// GET/HEAD/OPTIONS use the JWT role without refresh — acceptable since no @Roles is applied to GET endpoints.
+// Rejects removed users (not found in org_members) on write operations.
 @Injectable()
 export class RoleFreshnessGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -27,7 +30,9 @@ export class RoleFreshnessGuard implements CanActivate {
       )
       .limit(1);
 
-    if (!member) return true;
+    if (!member) {
+      throw new ForbiddenException('You are no longer a member of this organization');
+    }
     user.orgRole = member.role;
     return true;
   }

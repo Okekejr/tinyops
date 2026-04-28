@@ -1,11 +1,13 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { useParams } from 'next/navigation';
-import { CheckCircle, AlertTriangle, Shield, Zap, ExternalLink } from 'lucide-react';
+import { useState, useEffect, useCallback } from 'react';
+import { useParams, useSearchParams } from 'next/navigation';
+import { useSession } from 'next-auth/react';
+import { CheckCircle, AlertTriangle, Shield, Zap, ExternalLink, Lock, WifiOff, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+import { apiClient, ApiError } from '@/lib/api-client';
+import { usePermissions } from '@/hooks/use-permissions';
+import { toast } from 'sonner';
 
 interface ViolationData {
   evaluation: {
@@ -49,42 +51,180 @@ function getStatusKey(evaluation: ViolationData['evaluation']): keyof typeof STA
   return evaluation.enforcementLevel as 'advisory' | 'warn' | 'block';
 }
 
+type PageState = 'loading' | 'ok' | 'unauthenticated' | 'forbidden' | 'not-found' | 'network-error';
+
 export default function ViolationDetailPage() {
   const params = useParams();
+  const searchParams = useSearchParams();
   const id = params.id as string;
+  const { data: session, status: sessionStatus } = useSession();
+  const { canApprove: userCanApprove } = usePermissions();
+  const [pageState, setPageState] = useState<PageState>('loading');
   const [data, setData] = useState<ViolationData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
   const [showOverrideForm, setShowOverrideForm] = useState(false);
   const [overrideReason, setOverrideReason] = useState('');
   const [overrideSubmitted, setOverrideSubmitted] = useState(false);
+  const [overrideLoading, setOverrideLoading] = useState(false);
+  const [overrideError, setOverrideError] = useState('');
 
-  useEffect(() => {
-    fetch(`${API_URL}/api/violations/${id}`)
-      .then((res) => {
-        if (!res.ok) throw new Error('Not found');
-        return res.json();
-      })
-      .then(setData)
-      .catch(() => setError(true))
-      .finally(() => setLoading(false));
+  const fetchViolation = useCallback(() => {
+    setPageState('loading');
+    apiClient.getViolation(id)
+      .then((result) => { setData(result); setPageState('ok'); })
+      .catch((err) => {
+        if (err instanceof ApiError) {
+          if (err.status === 401) setPageState('unauthenticated');
+          else if (err.status === 403) setPageState('forbidden');
+          else setPageState('not-found');
+        } else if (err instanceof TypeError && err.message.includes('fetch')) {
+          setPageState('network-error');
+        } else {
+          setPageState('not-found');
+        }
+      });
   }, [id]);
 
-  if (loading) {
+  useEffect(() => {
+    if (sessionStatus === 'loading') return;
+    if (sessionStatus === 'unauthenticated' && pageState === 'ok') {
+      setPageState('unauthenticated');
+      return;
+    }
+    fetchViolation();
+  }, [sessionStatus, fetchViolation]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleOverrideSubmit = async () => {
+    if (!data?.evaluation || !data?.policy) return;
+    if (overrideReason.trim().length < 10) return;
+    setOverrideLoading(true);
+    setOverrideError('');
+    try {
+      await apiClient.requestOverride(data.policy.id, {
+        evaluationId: data.evaluation.id,
+        repo: data.evaluation.repo,
+        prNumber: data.evaluation.prNumber,
+        sha: data.evaluation.sha,
+        reason: overrideReason,
+      });
+      setOverrideSubmitted(true);
+    } catch (err) {
+      const message = err instanceof ApiError && err.status === 409
+        ? 'A pending override already exists for this evaluation'
+        : (err as Error).message;
+      setOverrideError(message);
+      toast.error(message);
+    } finally {
+      setOverrideLoading(false);
+    }
+  };
+
+  const signInUrl = `/login?callbackUrl=${encodeURIComponent(typeof window !== 'undefined' ? window.location.pathname + window.location.search : `/violations/${id}`)}`;
+
+  if (pageState === 'loading') {
     return (
-      <main className="min-h-screen bg-[rgb(9,9,11)] flex items-center justify-center">
-        <div className="animate-pulse text-sm text-[rgb(161,161,170)]">Loading...</div>
+      <main className="min-h-screen bg-surface-primary flex items-center justify-center">
+        <div className="max-w-[640px] w-full mx-auto px-4 py-8 md:py-16 space-y-6">
+          <div className="h-7 w-32 bg-surface-secondary rounded animate-pulse" />
+          <div className="rounded-xl border border-edge p-6 space-y-4">
+            <div className="h-5 w-48 bg-surface-secondary rounded animate-pulse" />
+            <div className="h-4 w-64 bg-surface-secondary rounded animate-pulse" />
+          </div>
+          <div className="space-y-3">
+            <div className="h-4 w-24 bg-surface-secondary rounded animate-pulse" />
+            <div className="rounded-lg border border-edge p-4">
+              <div className="h-4 w-full bg-surface-secondary rounded animate-pulse" />
+            </div>
+          </div>
+        </div>
       </main>
     );
   }
 
-  if (error || !data) {
+  if (pageState === 'unauthenticated') {
+    const policyName = searchParams.get('policy');
+    const passed = searchParams.get('passed');
     return (
-      <main className="min-h-screen bg-[rgb(9,9,11)] flex items-center justify-center">
+      <main className="min-h-screen bg-surface-primary flex items-center justify-center">
+        <div className="text-center max-w-sm px-4">
+          <div className="flex justify-center mb-6">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent">
+              <Zap className="h-4 w-4 text-surface-primary" />
+            </div>
+          </div>
+          <Lock className="h-10 w-10 text-content-tertiary mx-auto mb-3" />
+          {policyName ? (
+            <>
+              <p className="text-sm text-content-primary font-medium">
+                Policy &lsquo;{policyName}&rsquo; {passed === 'true' ? 'passed' : 'failed'}
+              </p>
+              <p className="text-xs text-content-tertiary mt-1">
+                Sign in for full details and to request an override.
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="text-sm text-content-primary">Sign in to view this policy check</p>
+              <p className="text-xs text-content-tertiary mt-1">You need to be signed in to view evaluation details.</p>
+            </>
+          )}
+          <a
+            href={signInUrl}
+            className="inline-flex items-center gap-2 mt-4 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-surface-primary hover:bg-accent-muted transition-colors"
+          >
+            Sign in
+          </a>
+        </div>
+      </main>
+    );
+  }
+
+  if (pageState === 'forbidden') {
+    const userEmail = (session as { user?: { email?: string } })?.user?.email;
+    return (
+      <main className="min-h-screen bg-surface-primary flex items-center justify-center">
+        <div className="text-center max-w-sm px-4">
+          <Shield className="h-10 w-10 text-warning mx-auto mb-3" />
+          <p className="text-sm text-content-primary">You don&apos;t have access to this evaluation</p>
+          <p className="text-xs text-content-tertiary mt-1">This evaluation belongs to a different organization.</p>
+          <a
+            href="/dashboard"
+            className="inline-flex items-center gap-2 mt-4 rounded-lg bg-surface-secondary border border-edge px-4 py-2 text-sm text-content-primary hover:bg-surface-tertiary transition-colors"
+          >
+            Go to Dashboard
+          </a>
+          <p className="text-2xs text-content-tertiary mt-4">
+            Signed in as {userEmail ?? 'Signed in via GitHub'}
+          </p>
+        </div>
+      </main>
+    );
+  }
+
+  if (pageState === 'network-error') {
+    return (
+      <main className="min-h-screen bg-surface-primary flex items-center justify-center">
+        <div className="text-center max-w-sm px-4">
+          <WifiOff className="h-10 w-10 text-content-tertiary mx-auto mb-3" />
+          <p className="text-sm text-content-primary">Unable to connect</p>
+          <p className="text-xs text-content-tertiary mt-1">Check your internet connection and try again.</p>
+          <button
+            onClick={fetchViolation}
+            className="inline-flex items-center gap-2 mt-4 rounded-lg bg-surface-secondary border border-edge px-4 py-2 text-sm text-content-primary hover:bg-surface-tertiary transition-colors"
+          >
+            Retry
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  if (pageState === 'not-found' || !data) {
+    return (
+      <main className="min-h-screen bg-surface-primary flex items-center justify-center">
         <div className="text-center">
-          <Shield className="h-10 w-10 text-[rgb(113,113,122)] mx-auto mb-3" />
-          <p className="text-sm text-[rgb(250,250,250)]">Evaluation not found</p>
-          <p className="text-xs text-[rgb(113,113,122)] mt-1">This link may have expired or the evaluation was removed.</p>
+          <Shield className="h-10 w-10 text-content-tertiary mx-auto mb-3" />
+          <p className="text-sm text-content-primary">Evaluation not found</p>
+          <p className="text-xs text-content-tertiary mt-1">This link may have expired or the evaluation was removed.</p>
         </div>
       </main>
     );
@@ -96,11 +236,11 @@ export default function ViolationDetailPage() {
   const StatusIcon = config.icon;
 
   return (
-    <main className="min-h-screen bg-[rgb(9,9,11)] text-[rgb(250,250,250)]">
+    <main className="min-h-screen bg-surface-primary text-content-primary">
       <div className="max-w-[640px] mx-auto px-4 py-8 md:py-16">
         <header className="flex items-center gap-2.5 mb-8">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[rgb(52,211,153)]">
-            <Zap className="h-3.5 w-3.5 text-[rgb(9,9,11)]" />
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent">
+            <Zap className="h-3.5 w-3.5 text-surface-primary" />
           </div>
           <span className="text-sm font-semibold tracking-tight">TinyOps</span>
         </header>
@@ -109,7 +249,7 @@ export default function ViolationDetailPage() {
           <div className={cn(
             'rounded-xl border border-l-4 p-6',
             config.borderColor,
-            'border-[rgb(39,39,42)]',
+            'border-edge',
             config.bgColor,
           )}>
             <div className="flex items-start gap-3 mb-4">
@@ -119,15 +259,15 @@ export default function ViolationDetailPage() {
                   <h1 className="text-base font-semibold">{policy?.name ?? 'Policy Check'}</h1>
                   <span className={cn(
                     'inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide',
-                    statusKey === 'pass' ? 'bg-[rgb(34,197,94)]/10 text-[rgb(34,197,94)]'
-                    : statusKey === 'block' ? 'bg-[rgb(239,68,68)]/10 text-[rgb(239,68,68)]'
-                    : statusKey === 'warn' ? 'bg-[rgb(234,179,8)]/10 text-[rgb(234,179,8)]'
-                    : 'bg-[rgb(52,211,153)]/10 text-[rgb(52,211,153)]',
-                  )} aria-label={`Status: ${config.label}`}>
+                    statusKey === 'pass' ? 'bg-success/10 text-success'
+                    : statusKey === 'block' ? 'bg-danger/10 text-danger'
+                    : statusKey === 'warn' ? 'bg-warning/10 text-warning'
+                    : 'bg-accent/10 text-accent',
+                  )} aria-label={`Status: ${config.label}`} role="status">
                     {config.label}
                   </span>
                 </div>
-                <p className="text-xs text-[rgb(161,161,170)] mt-0.5">
+                <p className="text-xs text-content-tertiary mt-0.5">
                   {evaluation.repo} #{evaluation.prNumber} &middot; {evaluation.sha.slice(0, 7)}
                 </p>
               </div>
@@ -136,18 +276,18 @@ export default function ViolationDetailPage() {
 
           <div className="mt-6 space-y-6">
             <section aria-labelledby="checked-heading">
-              <h2 id="checked-heading" className="text-xs font-medium text-[rgb(161,161,170)] uppercase tracking-wide mb-2">
+              <h2 id="checked-heading" className="text-xs font-medium text-content-tertiary uppercase tracking-wide mb-2">
                 What was checked
               </h2>
-              <div className="rounded-lg bg-[rgb(24,24,27)] border border-[rgb(39,39,42)] p-4">
-                <p className="text-sm text-[rgb(250,250,250)]">
+              <div className="rounded-lg bg-surface-secondary border border-edge p-4">
+                <p className="text-sm text-content-primary">
                   {policy?.description ?? 'Your team has set up policy requirements for this repository.'}
                 </p>
               </div>
             </section>
 
             <section aria-labelledby="happened-heading">
-              <h2 id="happened-heading" className="text-xs font-medium text-[rgb(161,161,170)] uppercase tracking-wide mb-2">
+              <h2 id="happened-heading" className="text-xs font-medium text-content-tertiary uppercase tracking-wide mb-2">
                 What happened
               </h2>
               <div className="space-y-2">
@@ -157,16 +297,16 @@ export default function ViolationDetailPage() {
                     className={cn(
                       'rounded-lg border p-3',
                       result.passed
-                        ? 'bg-[rgb(24,24,27)] border-[rgb(39,39,42)]'
-                        : 'bg-[rgb(239,68,68)]/5 border-[rgb(239,68,68)]/20',
+                        ? 'bg-surface-secondary border-edge'
+                        : 'bg-danger/5 border-danger/20',
                     )}
                   >
                     <div className="flex items-center gap-2">
                       {result.passed
-                        ? <CheckCircle className="h-3.5 w-3.5 text-[rgb(34,197,94)] shrink-0" />
-                        : <AlertTriangle className="h-3.5 w-3.5 text-[rgb(239,68,68)] shrink-0" />
+                        ? <CheckCircle className="h-3.5 w-3.5 text-success shrink-0" />
+                        : <AlertTriangle className="h-3.5 w-3.5 text-danger shrink-0" />
                       }
-                      <p className="text-sm text-[rgb(250,250,250)]">{result.message}</p>
+                      <p className="text-sm text-content-primary">{result.message}</p>
                     </div>
                   </div>
                 ))}
@@ -175,14 +315,14 @@ export default function ViolationDetailPage() {
 
             {!evaluation.passed && (
               <section aria-labelledby="fix-heading">
-                <h2 id="fix-heading" className="text-xs font-medium text-[rgb(161,161,170)] uppercase tracking-wide mb-2">
+                <h2 id="fix-heading" className="text-xs font-medium text-content-tertiary uppercase tracking-wide mb-2">
                   How to fix
                 </h2>
-                <div className="rounded-lg bg-[rgb(24,24,27)] border border-[rgb(39,39,42)] p-4 space-y-3">
-                  <p className="text-sm text-[rgb(250,250,250)]">
+                <div className="rounded-lg bg-surface-secondary border border-edge p-4 space-y-3">
+                  <p className="text-sm text-content-primary">
                     {evaluation.violationMessage ?? policy?.message ?? 'Update your PR to meet this policy\'s requirements.'}
                   </p>
-                  <p className="text-xs text-[rgb(161,161,170)]">
+                  <p className="text-xs text-content-tertiary">
                     Push a new commit to re-trigger all policy checks automatically.
                   </p>
                 </div>
@@ -190,55 +330,84 @@ export default function ViolationDetailPage() {
             )}
 
             <section aria-labelledby="help-heading">
-              <h2 id="help-heading" className="text-xs font-medium text-[rgb(161,161,170)] uppercase tracking-wide mb-2">
+              <h2 id="help-heading" className="text-xs font-medium text-content-tertiary uppercase tracking-wide mb-2">
                 Need help?
               </h2>
               <div className="flex flex-wrap gap-2">
                 {policy && (
                   <a
                     href={`/policies/${policy.id}`}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[rgb(24,24,27)] border border-[rgb(39,39,42)] px-3 py-2 text-xs text-[rgb(161,161,170)] hover:text-[rgb(250,250,250)] hover:border-[rgb(63,63,70)] transition-colors min-h-[44px]"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-surface-secondary border border-edge px-3 py-2 text-xs text-content-tertiary hover:text-content-primary hover:border-content-tertiary transition-colors min-h-[44px]"
                   >
                     View this policy <ExternalLink className="h-3 w-3" />
                   </a>
                 )}
-                {evaluation.enforcementLevel === 'block' && !evaluation.passed && (
+                {evaluation.enforcementLevel === 'block' && !evaluation.passed && !overrideSubmitted && (
                   <button
                     onClick={() => setShowOverrideForm(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[rgb(24,24,27)] border border-[rgb(39,39,42)] px-3 py-2 text-xs text-[rgb(161,161,170)] hover:text-[rgb(250,250,250)] hover:border-[rgb(63,63,70)] transition-colors min-h-[44px]"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-surface-secondary border border-edge px-3 py-2 text-xs text-content-tertiary hover:text-content-primary hover:border-content-tertiary transition-colors min-h-[44px]"
                   >
                     Request override
                   </button>
                 )}
               </div>
             </section>
+
             {showOverrideForm && !overrideSubmitted && (
               <section aria-labelledby="override-heading" className="mt-6">
-                <h2 id="override-heading" className="text-xs font-medium text-[rgb(161,161,170)] uppercase tracking-wide mb-2">
+                <h2 id="override-heading" className="text-xs font-medium text-content-tertiary uppercase tracking-wide mb-2">
                   Request Override
                 </h2>
-                <div className="rounded-lg bg-[rgb(24,24,27)] border border-[rgb(39,39,42)] p-4 space-y-3">
-                  <p className="text-xs text-[rgb(161,161,170)]">
+                <div className="rounded-lg bg-surface-secondary border border-edge p-4 space-y-3">
+                  <p className="text-xs text-content-tertiary">
                     Explain why this PR should bypass this policy. An admin will review your request.
                   </p>
-                  <textarea
-                    value={overrideReason}
-                    onChange={(e) => setOverrideReason(e.target.value)}
-                    placeholder="Reason for override..."
-                    rows={3}
-                    className="w-full px-3 py-2 rounded-lg bg-[rgb(9,9,11)] border border-[rgb(39,39,42)] text-sm text-[rgb(250,250,250)] placeholder:text-[rgb(113,113,122)] focus:outline-none focus:ring-2 focus:ring-[rgb(52,211,153)]/30 resize-none"
-                  />
+                  <div>
+                    <textarea
+                      value={overrideReason}
+                      onChange={(e) => { setOverrideReason(e.target.value); setOverrideError(''); }}
+                      placeholder="Reason for override..."
+                      rows={3}
+                      maxLength={500}
+                      className="w-full px-3 py-2 rounded-lg bg-surface-primary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 resize-none"
+                    />
+                    <div className="flex items-center justify-between mt-1">
+                      <p className="text-2xs text-content-tertiary">
+                        {overrideReason.trim().length < 10 && overrideReason.length > 0
+                          ? 'Minimum 10 characters — explain the business reason'
+                          : ' '}
+                      </p>
+                      <p className="text-2xs text-content-tertiary">
+                        {overrideReason.trim().length < 10
+                          ? `${overrideReason.trim().length}/10 min`
+                          : `${overrideReason.length}/500`}
+                      </p>
+                    </div>
+                  </div>
+                  <div aria-live="polite">
+                    {overrideError && (
+                      <p className="text-xs text-danger mb-2">{overrideError}</p>
+                    )}
+                  </div>
                   <div className="flex gap-2">
                     <button
-                      onClick={() => { setOverrideSubmitted(true); }}
-                      disabled={!overrideReason.trim()}
-                      className="rounded-lg bg-[rgb(52,211,153)] px-4 py-2 text-xs font-medium text-[rgb(9,9,11)] hover:bg-[rgb(16,185,129)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors min-h-[44px]"
+                      onClick={handleOverrideSubmit}
+                      disabled={overrideReason.trim().length < 10 || overrideLoading}
+                      className="rounded-lg bg-accent px-4 py-2 text-xs font-medium text-surface-primary hover:bg-accent-muted disabled:opacity-40 disabled:cursor-not-allowed transition-colors min-h-[44px] inline-flex items-center gap-2"
                     >
-                      Submit Request
+                      {overrideLoading ? (
+                        <>
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                          Submitting...
+                        </>
+                      ) : (
+                        'Submit Request'
+                      )}
                     </button>
                     <button
                       onClick={() => setShowOverrideForm(false)}
-                      className="rounded-lg bg-[rgb(39,39,42)] px-4 py-2 text-xs text-[rgb(161,161,170)] hover:text-[rgb(250,250,250)] transition-colors min-h-[44px]"
+                      disabled={overrideLoading}
+                      className="rounded-lg bg-surface-tertiary px-4 py-2 text-xs text-content-tertiary hover:text-content-primary disabled:opacity-40 transition-colors min-h-[44px]"
                     >
                       Cancel
                     </button>
@@ -248,20 +417,25 @@ export default function ViolationDetailPage() {
             )}
 
             {overrideSubmitted && (
-              <section className="mt-6">
-                <div className="rounded-lg bg-[rgb(52,211,153)]/5 border border-[rgb(52,211,153)]/20 p-4 text-center">
-                  <p className="text-sm text-[rgb(250,250,250)]">Override requested</p>
-                  <p className="text-xs text-[rgb(161,161,170)] mt-1">
-                    An admin will review your request. You&apos;ll be notified on the PR when it&apos;s resolved.
+              <section className="mt-6" aria-live="polite">
+                <div className="rounded-lg bg-accent/5 border border-accent/20 p-4 text-center">
+                  <p className="text-sm text-content-primary">Override requested</p>
+                  <p className="text-xs text-content-tertiary mt-1">
+                    An admin must approve within 24 hours or this request will expire. You&apos;ll see the commit status update when approved.
                   </p>
+                  {userCanApprove && (
+                    <p className="text-xs text-content-tertiary mt-2">
+                      Note: You cannot approve your own override request. Another admin or owner will need to review it.
+                    </p>
+                  )}
                 </div>
               </section>
             )}
           </div>
         </article>
 
-        <footer className="mt-12 pt-6 border-t border-[rgb(39,39,42)] text-center">
-          <p className="text-xs text-[rgb(113,113,122)]">
+        <footer className="mt-12 pt-6 border-t border-edge text-center">
+          <p className="text-xs text-content-tertiary">
             Powered by TinyOps — protect your dev workflow
           </p>
         </footer>

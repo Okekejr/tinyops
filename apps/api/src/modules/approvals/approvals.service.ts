@@ -63,6 +63,8 @@ export class ApprovalsService {
 
   async approve(approvalId: string, orgId: string, responderId: string, comment?: string) {
     const db = getDb();
+
+    // Pre-check: self-approval and expiry (immutable fields — no TOCTOU risk)
     const [existing] = await db
       .select()
       .from(approvals)
@@ -70,9 +72,21 @@ export class ApprovalsService {
       .limit(1);
 
     if (!existing) throw new NotFoundException('Approval not found');
-    if (existing.status !== 'pending') throw new BadRequestException('Approval is not pending');
     if (existing.expiresAt < new Date()) throw new BadRequestException('Approval has expired');
     if (existing.requestedBy === responderId) throw new ForbiddenException('Cannot approve your own request');
+
+    // Atomic status check — prevents double-approval TOCTOU race
+    const [locked] = await db
+      .update(approvals)
+      .set({ status: 'processing' })
+      .where(and(
+        eq(approvals.id, approvalId),
+        eq(approvals.orgId, orgId),
+        eq(approvals.status, 'pending'),
+      ))
+      .returning();
+
+    if (!locked) throw new BadRequestException('Approval is not pending');
 
     await db.insert(approvalResponses).values({
       approvalId,
@@ -117,14 +131,31 @@ export class ApprovalsService {
 
   async deny(approvalId: string, orgId: string, responderId: string, comment?: string) {
     const db = getDb();
-    const [existing] = await db
-      .select()
-      .from(approvals)
-      .where(and(eq(approvals.id, approvalId), eq(approvals.orgId, orgId)))
-      .limit(1);
 
-    if (!existing) throw new NotFoundException('Approval not found');
-    if (existing.status !== 'pending') throw new BadRequestException('Approval is not pending');
+    // Atomic status check — prevents race with concurrent approve/deny
+    const [locked] = await db
+      .update(approvals)
+      .set({
+        status: 'denied',
+        resolvedAt: new Date(),
+        resolvedBy: responderId,
+      })
+      .where(and(
+        eq(approvals.id, approvalId),
+        eq(approvals.orgId, orgId),
+        eq(approvals.status, 'pending'),
+      ))
+      .returning();
+
+    if (!locked) {
+      const [existing] = await db
+        .select()
+        .from(approvals)
+        .where(and(eq(approvals.id, approvalId), eq(approvals.orgId, orgId)))
+        .limit(1);
+      if (!existing) throw new NotFoundException('Approval not found');
+      throw new BadRequestException('Approval is not pending');
+    }
 
     await db.insert(approvalResponses).values({
       approvalId,
@@ -133,19 +164,11 @@ export class ApprovalsService {
       comment,
     });
 
-    const [updated] = await db
-      .update(approvals)
-      .set({
-        status: 'denied',
-        resolvedAt: new Date(),
-        resolvedBy: responderId,
-      })
-      .where(eq(approvals.id, approvalId))
-      .returning();
+    const updated = locked;
 
-    await this.writeAuditEvent(existing.orgId, responderId, 'approval.denied', 'approval', approvalId, null, {
-      actionType: existing.actionType,
-      ruleId: existing.ruleId,
+    await this.writeAuditEvent(locked.orgId, responderId, 'approval.denied', 'approval', approvalId, null, {
+      actionType: locked.actionType,
+      ruleId: locked.ruleId,
       reason: comment,
     });
 

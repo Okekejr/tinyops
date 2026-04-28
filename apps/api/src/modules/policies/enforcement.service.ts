@@ -109,8 +109,9 @@ export class EnforcementService {
 
         await this.policiesService.updateStats(policy.id, passed);
 
+        const frontendUrl = process.env.FRONTEND_URL ?? 'http://localhost:3000';
         const targetUrl = evaluation
-          ? `${process.env.FRONTEND_URL ?? 'http://localhost:3000'}/violations/${evaluation.id}`
+          ? `${frontendUrl}/violations/${evaluation.id}?policy=${encodeURIComponent(policy.name)}&passed=${evaluation.passed}`
           : undefined;
 
         await this.postCommitStatus(orgId, repo, sha, {

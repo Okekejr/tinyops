@@ -12,6 +12,9 @@ import { Tabs } from '@/components/ui/tabs';
 import { PageTransition } from '@/components/ui/motion';
 import { Skeleton } from '@/components/ui/skeleton';
 import { apiClient } from '@/lib/api-client';
+import { usePermissions } from '@/hooks/use-permissions';
+import { useSession } from 'next-auth/react';
+import { OverrideList } from '@/components/policies/override-list';
 import { cn } from '@/lib/utils';
 import type { Policy, PolicyEvaluation, PolicyConditionGroup } from '@tinyops/shared';
 
@@ -84,6 +87,10 @@ export default function PolicyDetailPage() {
   const params = useParams();
   const router = useRouter();
   const id = params.id as string;
+
+  const { canApprove } = usePermissions();
+  const { data: session } = useSession();
+  const currentUserId = (session as { user?: { id?: string } })?.user?.id;
 
   const [policy, setPolicy] = useState<PolicyDetail | null>(null);
   const [evaluations, setEvaluations] = useState<PolicyEvaluation[]>([]);
@@ -229,6 +236,7 @@ export default function PolicyDetailPage() {
           tabs={[
             { id: 'overview', label: 'Overview' },
             { id: 'evaluations', label: 'Evaluations' },
+            { id: 'overrides', label: 'Overrides' },
             { id: 'settings', label: 'Settings' },
           ]}
           activeTab={activeTab}
@@ -276,6 +284,14 @@ export default function PolicyDetailPage() {
                 evaluations.map((e) => <EvaluationRow key={e.id} evaluation={e} />)
               )}
             </div>
+          )}
+
+          {activeTab === 'overrides' && (
+            <OverrideList
+              policyId={id}
+              canApprove={canApprove}
+              currentUserId={currentUserId}
+            />
           )}
 
           {activeTab === 'settings' && (

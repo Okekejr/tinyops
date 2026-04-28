@@ -3,6 +3,13 @@ import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAna
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
+export class ApiError extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
 export function getWebhookUrl(ruleId: string): string {
   return `${API_URL}/api/webhooks/rules/${ruleId}`;
 }
@@ -18,12 +25,11 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     headers['Authorization'] = `Bearer ${session.accessToken}`;
   }
 
-
   const res = await fetch(`${API_URL}${path}`, { ...options, headers });
 
   if (!res.ok) {
     const error = await res.json().catch(() => ({ message: res.statusText }));
-    throw new Error(error.message ?? `Request failed: ${res.status}`);
+    throw new ApiError(error.message ?? `Request failed: ${res.status}`, res.status);
   }
 
   if (res.status === 204) return undefined as T;
@@ -192,7 +198,27 @@ export const apiClient = {
   pauseAllPolicies: () => request<{ paused: boolean }>('/api/policies/pause-all', { method: 'POST' }),
   resumeAllPolicies: () => request<{ resumed: boolean }>('/api/policies/resume-all', { method: 'POST' }),
 
-  // Violations (public)
+  // Policy Overrides
+  requestOverride: (policyId: string, input: {
+    evaluationId: string; repo: string; prNumber: number; sha: string; reason: string;
+  }) =>
+    request<unknown>(`/api/policies/${policyId}/override`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  getOverridesByPolicy: (policyId: string) =>
+    request<unknown[]>(`/api/policies/${policyId}/overrides`),
+  approveOverride: (id: string, reason?: string) =>
+    request<unknown>(`/api/overrides/${id}/approve`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+  denyOverride: (id: string, reason?: string) =>
+    request<unknown>(`/api/overrides/${id}/deny`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+
   // Team
   getTeamMembers: () => request<TeamMember[]>('/api/team/members'),
   getTeamActivity: (params?: { since?: string; pageSize?: number }) => {

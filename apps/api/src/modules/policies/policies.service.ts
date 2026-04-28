@@ -228,13 +228,16 @@ export class PoliciesService {
       .where(and(eq(policies.orgId, orgId), eq(policies.isActive, false)));
   }
 
-  async getEvaluations(policyId: string, page = 1, pageSize = 20) {
+  async getEvaluations(policyId: string, orgId: string, page = 1, pageSize = 20) {
     const db = getDb();
     const offset = (page - 1) * pageSize;
     const rows = await db
       .select()
       .from(policyEvaluations)
-      .where(eq(policyEvaluations.policyId, policyId))
+      .where(and(
+        eq(policyEvaluations.policyId, policyId),
+        eq(policyEvaluations.orgId, orgId),
+      ))
       .orderBy(desc(policyEvaluations.evaluatedAt))
       .limit(pageSize)
       .offset(offset);
