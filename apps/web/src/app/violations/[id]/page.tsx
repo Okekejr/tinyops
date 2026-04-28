@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { CheckCircle, AlertTriangle, Shield, Zap, ExternalLink, Lock, WifiOff, Loader2 } from 'lucide-react';
@@ -54,6 +54,18 @@ function getStatusKey(evaluation: ViolationData['evaluation']): keyof typeof STA
 type PageState = 'loading' | 'ok' | 'unauthenticated' | 'forbidden' | 'not-found' | 'network-error';
 
 export default function ViolationDetailPage() {
+  return (
+    <Suspense fallback={
+      <main className="min-h-screen bg-surface-primary flex items-center justify-center">
+        <div className="animate-pulse text-sm text-content-tertiary">Loading...</div>
+      </main>
+    }>
+      <ViolationDetailContent />
+    </Suspense>
+  );
+}
+
+function ViolationDetailContent() {
   const params = useParams();
   const searchParams = useSearchParams();
   const id = params.id as string;
