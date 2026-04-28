@@ -37,7 +37,7 @@ This skill audits every page and component in the frontend for UI quality issues
 
 Read the complete step-by-step guide in **[references/frontend-audit-guide.md](references/frontend-audit-guide.md)** which contains:
 
-- 7 audit dimensions with per-page checklists
+- 8 audit dimensions with per-page checklists
 - Parallel agent strategy for scanning all pages efficiently
 - State completeness matrix (loading, error, empty, success, partial)
 - Accessibility checklist (WCAG 2.1 AA)

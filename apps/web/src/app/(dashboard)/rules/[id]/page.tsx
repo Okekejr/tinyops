@@ -448,7 +448,7 @@ export default function RuleDetailPage() {
             <div className="flex items-center gap-3">
               <h2 className="text-lg font-semibold text-content-primary tracking-tight">{rule.name}</h2>
               <Badge variant={rule.mode === 'live' ? 'accent' : rule.mode === 'shadow' ? 'shadow' : 'default'}>
-                {rule.mode === 'live' ? 'Live' : rule.mode === 'shadow' ? 'Shadow' : 'Off'}
+                {rule.mode === 'live' ? 'Live' : rule.mode === 'shadow' ? 'Watch' : 'Off'}
               </Badge>
             </div>
             {rule.description && (
@@ -623,7 +623,7 @@ export default function RuleDetailPage() {
             className="mb-6 rounded-xl border border-purple-500/20 bg-purple-500/5 px-5 py-4 flex items-center justify-between"
           >
             <div>
-              <p className="text-sm text-content-primary">Tip: Use Shadow mode to verify this rule works correctly before it executes real actions.</p>
+              <p className="text-sm text-content-primary">Tip: Use Watch mode to verify this rule works correctly before it executes real actions.</p>
             </div>
             <div className="flex items-center gap-2 shrink-0 ml-4">
               <Button
@@ -632,7 +632,7 @@ export default function RuleDetailPage() {
                 className="text-purple-300 hover:text-purple-200"
                 onClick={() => handleModeChange('shadow')}
               >
-                Try Shadow
+                Try Watch
               </Button>
               <button
                 onClick={() => { localStorage.setItem(`shadow-banner-${ruleId}`, 'dismissed'); setShadowBannerDismissed(true); }}
@@ -910,7 +910,7 @@ export default function RuleDetailPage() {
                       >
                         <StatusIcon className={cn('h-4 w-4 shrink-0', isShadow ? 'text-purple-300' : statusColors[exec.status as keyof typeof statusColors])} />
                         {isShadow ? (
-                          <Badge variant="shadow">shadow</Badge>
+                          <Badge variant="shadow">watch</Badge>
                         ) : (
                           <Badge variant={exec.status === 'success' ? 'success' : exec.status === 'failure' ? 'danger' : exec.status === 'timeout' ? 'warning' : 'default'}>
                             {exec.status}
@@ -949,7 +949,7 @@ export default function RuleDetailPage() {
 
                               {isShadow && actionData?.wouldExecute && (
                                 <div className="rounded-lg bg-purple-500/5 p-3 border border-purple-500/20">
-                                  <p className="text-2xs text-purple-300 uppercase tracking-wider mb-1.5">Would Have Executed</p>
+                                  <p className="text-2xs text-purple-300 uppercase tracking-wider mb-1.5">Would have executed</p>
                                   <p className="text-sm text-content-primary font-medium">
                                     {actionData.wouldExecute.provider}.{actionData.wouldExecute.method}
                                   </p>
@@ -1080,12 +1080,12 @@ export default function RuleDetailPage() {
               className="w-full max-w-sm rounded-xl border border-edge bg-surface-secondary p-6"
               onClick={(e) => e.stopPropagation()}
             >
-              <h3 className="text-sm font-semibold text-content-primary mb-2">Enable Shadow Mode?</h3>
+              <h3 className="text-sm font-semibold text-content-primary mb-2">Enable Watch Mode?</h3>
               <p className="text-xs text-content-tertiary mb-4 leading-relaxed">
                 Your rule will evaluate conditions on its normal schedule but won&apos;t execute any actions (no Slack messages, GitHub issues, etc.).
               </p>
               <p className="text-xs text-content-tertiary mb-6 leading-relaxed">
-                Shadow runs count toward your daily execution limit.
+                Watch runs count toward your daily execution limit.
                 {rule?.triggerType === 'webhook' && ' This rule will evaluate next time the webhook fires. You can trigger a test event from your provider to see results sooner.'}
               </p>
               <div className="flex items-center justify-end gap-2">
@@ -1097,7 +1097,7 @@ export default function RuleDetailPage() {
                   className="bg-purple-500/20 text-purple-300 hover:bg-purple-500/30"
                   onClick={() => { setShowShadowConfirm(false); if (pendingMode) applyModeChange(pendingMode); }}
                 >
-                  Enable Shadow
+                  Enable Watch
                 </Button>
               </div>
             </motion.div>
@@ -1121,7 +1121,7 @@ export default function RuleDetailPage() {
               <h3 className="text-sm font-semibold text-content-primary mb-2">Go Live?</h3>
               <p className="text-xs text-content-tertiary mb-6 leading-relaxed">
                 {confidence && confidence.totalShadowRuns > 0
-                  ? `Based on shadow data, this rule fires ~${Math.round((confidence.successCount / Math.max(confidence.totalShadowRuns, 1)) * confidence.totalShadowRuns)} times per shadow period. `
+                  ? `Based on watch data, this rule fires ~${Math.round((confidence.successCount / Math.max(confidence.totalShadowRuns, 1)) * confidence.totalShadowRuns)} times per watch period. `
                   : ''}
                 Going live will execute real actions (Slack messages, GitHub issues, etc.).
               </p>

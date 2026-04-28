@@ -1,5 +1,7 @@
 'use client';
 
+// Component name kept as ShadowEmptyState to match internal mode value "shadow"
+// User-facing label is "Watch mode" per terminology standards
 import { motion, useReducedMotion } from 'framer-motion';
 import { Eye } from 'lucide-react';
 
@@ -19,12 +21,12 @@ export function ShadowEmptyState() {
       >
         <Eye className="h-5 w-5 text-purple-300" />
       </motion.div>
-      <h3 className="text-sm font-semibold text-content-primary mb-1">Shadow mode is active</h3>
+      <h3 className="text-sm font-semibold text-content-primary mb-1">Watch mode is active</h3>
       <p className="text-xs text-content-tertiary max-w-xs leading-relaxed">
-        This rule will evaluate on its normal schedule but won&apos;t execute actions. Shadow results will appear here.
+        This rule will evaluate on its normal schedule but won&apos;t execute actions. Watch results will appear here.
       </p>
       <p className="text-2xs text-content-tertiary mt-3">
-        Shadow evaluations count toward your daily execution limit.
+        Watch-mode checks count toward your daily execution limit.
       </p>
     </motion.div>
   );

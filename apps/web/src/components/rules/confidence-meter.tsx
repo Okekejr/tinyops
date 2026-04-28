@@ -45,9 +45,9 @@ export function ConfidenceMeter({
   if (readyToGoLive) {
     statusText = 'Ready to go live';
   } else if (evaluationCount === 0) {
-    statusText = 'Waiting for first evaluation...';
+    statusText = 'Waiting for first check...';
   } else if (successCount === 0 && evaluationCount > 0) {
-    statusText = `Evaluated ${evaluationCount} times, condition hasn’t matched yet`;
+    statusText = `Checked ${evaluationCount} times, condition hasn't matched yet`;
   } else {
     statusText = `${requiredRuns - successCount} more successful runs needed`;
   }
@@ -62,7 +62,7 @@ export function ConfidenceMeter({
           aria-valuenow={successCount}
           aria-valuemin={0}
           aria-valuemax={requiredRuns}
-          aria-label={`Shadow confidence: ${successCount} of ${requiredRuns} successful runs`}
+          aria-label={`Watch confidence: ${successCount} of ${requiredRuns} successful runs`}
         >
           <svg width={dim} height={dim} className="-rotate-90">
             <motion.circle

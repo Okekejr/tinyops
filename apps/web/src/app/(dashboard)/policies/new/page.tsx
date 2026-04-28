@@ -18,7 +18,7 @@ import type { PolicyTemplate } from '@tinyops/shared';
 const steps = [
   { id: 1, label: 'Type', description: 'What kind of policy?' },
   { id: 2, label: 'Conditions', description: 'What should be checked?' },
-  { id: 3, label: 'Enforcement', description: 'How should it be enforced?' },
+  { id: 3, label: 'Enforcement', description: 'What happens when a PR fails?' },
   { id: 4, label: 'Scope', description: 'Where does it apply?' },
 ];
 

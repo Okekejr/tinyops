@@ -7,6 +7,7 @@ import { DayPicker } from '@/components/schedules/day-picker';
 import { apiClient } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import Link from 'next/link';
+import { TransitionHint } from '@/components/ui/transition-hint';
 
 interface ScheduleGuardState {
   duringBusinessHours: boolean;
@@ -73,7 +74,8 @@ export function TimeConstraintsEditor({ value, onChange }: Props) {
         className="flex items-center gap-2 text-sm text-content-secondary hover:text-content-primary transition-colors"
       >
         <Clock className="h-4 w-4" />
-        Schedule Constraints
+        Timing rules{' '}
+        <TransitionHint storageKey="tinyops_term_timing_seen" previousTerm="Schedule Constraints" />
         {hasAnyConstraint && (
           <span className="rounded-full bg-accent/10 text-accent text-2xs px-1.5 py-0.5">Active</span>
         )}

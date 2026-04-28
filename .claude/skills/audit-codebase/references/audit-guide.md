@@ -57,8 +57,8 @@ Store the issue list — you'll cross-reference every finding against it.
 Spawn sub-agents for each audit dimension. **Run independent dimensions in parallel.**
 
 For **quick** depth, run dimensions 1-3 only.
-For **standard** depth, run dimensions 1-8.
-For **deep** depth, run all 12 dimensions.
+For **standard** depth, run dimensions 1-11.
+For **deep** depth, run all 13 dimensions.
 
 Each agent should:
 - Search broadly first (Glob + Grep), then Read specific files for confirmation
@@ -309,7 +309,57 @@ Each agent should:
 - Layout breaks with long content = WARNING
 - Missing edge case handling = GAP
 
-### Dimension 10: Performance & Scalability (standard+)
+### Dimension 10: Async Flow & Runtime Behavior (standard+)
+
+**What to find:** Code that looks correct in isolation but breaks at runtime due to async timing, blocking patterns, or cross-boundary state mismatches. These bugs are invisible in static analysis — you must trace the full request/response lifecycle across process boundaries.
+
+**The key insight:** Static code review catches bugs inside functions. This dimension catches bugs *between* functions — where the caller's assumptions about timing, state lifecycle, or response behavior don't match reality.
+
+**HTTP Request Lifecycle:**
+- Long-running operations awaited inside HTTP handlers (blocks the response for seconds/minutes — client appears frozen)
+- Endpoints that should return immediately with a job ID but instead block until completion
+- POST endpoints where the client polls a separate GET endpoint for progress, but the progress state is deleted when the POST completes (race condition: poll returns "done" just before the response arrives, or worse, poll returns "not found" because cleanup already ran)
+- Request timeouts that silently drop the response (client waits forever, server finished but nobody's listening)
+
+**Progress & Polling Patterns:**
+- Progress endpoints that read from in-memory state (Map, variable) that's deleted on completion — the client may poll and get "no progress" right when the operation finishes
+- Progress that jumps from 0% to 95% instantly because the total is known immediately but individual items take time to process
+- Polling intervals that don't adapt to operation duration (polling every 1s for a 60s operation wastes resources; polling every 5s for a 2s operation misses completion)
+- Status messages that rotate on a timer but don't reflect actual backend state (UI says "Analyzing..." while backend is still "Connecting...")
+- Frontend progress UI that calculates percentage from `(completed / total)` where `total` is set immediately but `completed` updates slowly — the bar fills early then stalls
+
+**State Lifecycle Across Boundaries:**
+- In-memory caches/maps without TTL that grow unbounded (memory leak over time)
+- In-memory state that doesn't survive process restarts (progress lost, scan state gone)
+- State stored in Process A that Process B can't read (multi-instance deployments)
+- localStorage state that references server-side resources (tokens, sessions, scan results) that may have expired or been revoked
+- Race conditions between two clients writing to the same key (localStorage, in-memory map, database row)
+
+**Async Error Propagation:**
+- `Promise.allSettled()` that collects errors but the caller only checks for resolved values (silent failures)
+- `catch` blocks that set a flag (`partial = true`) but don't stop the operation — the operation continues for its full duration even though most items are failing
+- Background jobs that fail silently — no error reaches the user, the UI just appears stuck
+- Timeout-based fallbacks where the timeout is too long (user waits 60s before seeing an error) or too short (fast-path operations get killed prematurely)
+
+**How to audit this dimension:**
+
+1. **Identify all long-running operations** — Grep for `async` handlers that call external APIs, process multiple items, or run batch operations
+2. **Trace the full lifecycle** — Follow the request from client click → fetch call → HTTP handler → service method → external call → response → client handler → UI update
+3. **Check timing assumptions** — Does the client assume the response is fast? Does the server assume the client is still listening? Does the polling endpoint assume the state still exists?
+4. **Check state cleanup** — When does temporary state (progress maps, scan results, job status) get cleaned up? Can the client read it before cleanup? After cleanup?
+5. **Check error visibility** — If step 3 of 5 fails, does the user know? Or does the operation silently continue and eventually return a partial/wrong result?
+
+**Verification:** Read the full call chain across process boundaries. The bug is always at the boundary — where one side assumes something about the other's timing or state that isn't guaranteed.
+
+**Severity:**
+- HTTP handler blocks for >10 seconds with no progress feedback = BUG
+- Progress state race condition (deleted before client reads final state) = BUG
+- In-memory state without TTL on a growing dataset = WARNING
+- Silent failure in batch operation (user doesn't know items failed) = BUG
+- Polling interval doesn't match operation duration = WARNING
+- Progress percentage jumps/stalls due to mismatched total vs. completed timing = WARNING
+
+### Dimension 11: Performance & Scalability (standard+)
 
 **What to find:** Code patterns that will cause performance problems as usage grows.
 
@@ -347,7 +397,7 @@ Each agent should:
 - Large bundle import = CLEANUP
 - Missing index on a filtered column = WARNING
 
-### Dimension 11: Testing Gaps (deep only)
+### Dimension 12: Testing Gaps (deep only)
 
 **What to find:** Critical paths without test coverage.
 
@@ -363,7 +413,7 @@ Each agent should:
 
 **Verification:** Read the test file alongside the source. Check that meaningful assertions exist, not just "it doesn't throw."
 
-### Dimension 12: Cross-Module Consistency (deep only)
+### Dimension 13: Cross-Module Consistency (deep only)
 
 **What to find:** Patterns and conventions that are inconsistent across the codebase.
 
@@ -528,13 +578,16 @@ Create the audit report at `docs/context/audits/YYYY-MM-DD-audit.md`:
 ### 9. UX Logic & User Flows
 [Findings or "No UX issues found"]
 
-### 10. Performance & Scalability
+### 10. Async Flow & Runtime Behavior
+[Findings or "No async/runtime issues found"]
+
+### 11. Performance & Scalability
 [Findings or "No performance issues found"]
 
-### 11. Testing Gaps (deep only)
+### 12. Testing Gaps (deep only)
 [Findings or "Not audited at this depth"]
 
-### 12. Cross-Module Consistency (deep only)
+### 13. Cross-Module Consistency (deep only)
 [Findings or "Not audited at this depth"]
 
 ## GitHub Issue Sync
