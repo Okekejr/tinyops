@@ -1,17 +1,39 @@
 'use client';
 
+import { useState, useRef, useCallback } from 'react';
 import { motion } from 'framer-motion';
+import { Link2 } from 'lucide-react';
+import Link from 'next/link';
 import { RepoPickerCombobox } from './repo-picker';
 import { TemplateVarPill } from './template-var-pill';
 import { templateVariables } from '@/lib/template-variables';
 
 const providers = ['github', 'vercel', 'slack', 'email'];
 
+const providerLabels: Record<string, string> = {
+  github: 'GitHub',
+  vercel: 'Vercel',
+  slack: 'Slack',
+  email: 'Email',
+};
+
 const providerActions: Record<string, string[]> = {
   github: ['pr_comment', 'create_issue', 'add_label'],
   vercel: ['redeploy', 'rollback'],
   slack: ['send_message', 'send_dm', 'upload_file'],
   email: ['send'],
+};
+
+const actionLabels: Record<string, string> = {
+  pr_comment: 'Comment on PR',
+  create_issue: 'Create issue',
+  add_label: 'Add label',
+  redeploy: 'Redeploy',
+  rollback: 'Rollback',
+  send_message: 'Send message',
+  send_dm: 'Send DM',
+  upload_file: 'Upload file',
+  send: 'Send email',
 };
 
 interface ActionPickerProps {
@@ -65,6 +87,36 @@ export function ActionPicker({ action, onChange }: ActionPickerProps) {
   const fields = action.method ? paramFields[action.method] ?? [] : [];
   const isGitHub = action.provider === 'github';
 
+  const lastFocusedInputRef = useRef<HTMLInputElement | null>(null);
+  const [showPreview, setShowPreview] = useState(false);
+
+  const messageFields = fields.filter((f) => ['message', 'body'].includes(f.name));
+  const hasMessageFields = messageFields.length > 0;
+
+  const handleInsert = useCallback((varValue: string): boolean => {
+    const input = lastFocusedInputRef.current;
+    if (!input) return false;
+
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? input.value.length;
+    const before = input.value.slice(0, start);
+    const after = input.value.slice(end);
+    const newValue = before + varValue + after;
+
+    const fieldName = input.dataset.fieldName;
+    if (fieldName) {
+      onChange({ ...action, params: { ...action.params, [fieldName]: newValue } });
+    }
+
+    requestAnimationFrame(() => {
+      const cursorPos = start + varValue.length;
+      input.setSelectionRange(cursorPos, cursorPos);
+      input.focus();
+    });
+
+    return true;
+  }, [action, onChange]);
+
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-5">
       <div className="grid grid-cols-2 gap-4">
@@ -77,7 +129,7 @@ export function ActionPicker({ action, onChange }: ActionPickerProps) {
           >
             <option value="">Select provider...</option>
             {providers.map((p) => (
-              <option key={p} value={p}>{p.charAt(0).toUpperCase() + p.slice(1)}</option>
+              <option key={p} value={p}>{providerLabels[p] ?? p}</option>
             ))}
           </select>
         </div>
@@ -92,11 +144,21 @@ export function ActionPicker({ action, onChange }: ActionPickerProps) {
           >
             <option value="">Select action...</option>
             {availableActions.map((a) => (
-              <option key={a} value={a}>{a.replace(/_/g, ' ')}</option>
+              <option key={a} value={a}>{actionLabels[a] ?? a.replace(/_/g, ' ')}</option>
             ))}
           </select>
         </div>
       </div>
+
+      {action.provider && action.provider !== 'email' && (
+        <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-surface-secondary/30 border border-edge">
+          <Link2 className="h-3.5 w-3.5 text-content-tertiary shrink-0" />
+          <span className="text-2xs text-content-tertiary">
+            Requires a connected {providerLabels[action.provider] ?? action.provider} integration.{' '}
+            <Link href="/integrations" className="text-accent hover:underline">Check integrations</Link>
+          </span>
+        </div>
+      )}
 
       {isGitHub && (
         <div className="space-y-2">
@@ -118,6 +180,8 @@ export function ActionPicker({ action, onChange }: ActionPickerProps) {
                 type="text"
                 placeholder={field.placeholder}
                 value={action.params[field.name] ?? ''}
+                data-field-name={field.name}
+                onFocus={(e) => { lastFocusedInputRef.current = e.currentTarget; }}
                 onChange={(e) =>
                   onChange({ ...action, params: { ...action.params, [field.name]: e.target.value } })
                 }
@@ -128,11 +192,43 @@ export function ActionPicker({ action, onChange }: ActionPickerProps) {
         </div>
       )}
 
+      {hasMessageFields && (
+        <div className="pt-1">
+          <button
+            type="button"
+            onClick={() => setShowPreview(!showPreview)}
+            className="text-2xs text-accent hover:text-accent-muted transition-colors"
+          >
+            {showPreview ? 'Hide preview' : 'Preview with sample values'}
+          </button>
+          {showPreview && messageFields.map((field) => {
+            const raw = action.params[field.name] ?? '';
+            if (!raw) return null;
+            let resolved = raw;
+            for (const v of templateVariables) {
+              resolved = resolved.replaceAll(v.value, v.example);
+            }
+            return (
+              <div key={field.name} className="mt-2 rounded-lg bg-surface-secondary/30 border border-edge px-3 py-2">
+                <p className="text-2xs text-content-tertiary uppercase tracking-wider mb-1">{field.name} preview</p>
+                <p className="text-xs text-content-secondary italic">{resolved}</p>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       <div className="pt-2">
-        <p className="text-2xs text-content-tertiary mb-2">Available template variables (click to copy, paste into any field above):</p>
+        <p className="text-2xs text-content-tertiary mb-2">Available template variables (click to insert into focused field, or copy):</p>
         <div className="flex flex-wrap gap-1.5">
           {templateVariables.map((v) => (
-            <TemplateVarPill key={v.value} value={v.value} description={v.description} />
+            <TemplateVarPill
+              key={v.value}
+              value={v.value}
+              description={v.description}
+              example={v.example}
+              onInsert={handleInsert}
+            />
           ))}
         </div>
         <p className="text-2xs text-content-tertiary mt-1.5">These are replaced with live values when the rule runs.</p>
