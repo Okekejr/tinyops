@@ -62,6 +62,6 @@ export class ActionService {
     if (_fetchAction) {
       return _fetchAction(provider, method, params);
     }
-    return { success: true, data: { provider, method, params, mock: true } };
+    throw new Error(`No action handler configured for ${provider}.${method}`);
   }
 }

@@ -15,6 +15,7 @@ import {
   Filter,
   Eye,
   Clock,
+  FlaskConical,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -58,6 +59,13 @@ function formatDuration(ms: number) {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
+function isMockExecution(log: LogEntry): boolean {
+  if (!log.actionResult || typeof log.actionResult !== 'object') return false;
+  const result = log.actionResult as Record<string, unknown>;
+  if (result.data && typeof result.data === 'object' && (result.data as Record<string, unknown>).mock === true) return true;
+  return false;
+}
+
 function ExpandedDetail({ log }: { log: LogEntry }) {
   return (
     <motion.div
@@ -67,6 +75,18 @@ function ExpandedDetail({ log }: { log: LogEntry }) {
       transition={{ duration: 0.2, ease: [0.25, 0.46, 0.45, 0.94] }}
       className="overflow-hidden"
     >
+      {isMockExecution(log) && (
+        <div className="mx-5 mb-4 mt-2 rounded-lg bg-warning/10 border border-warning/30 p-4 flex items-start gap-3">
+          <AlertTriangle className="h-5 w-5 text-warning shrink-0 mt-0.5" />
+          <div>
+            <p className="text-sm font-semibold text-warning">Simulated Execution</p>
+            <p className="text-xs text-content-secondary mt-1">
+              This action was simulated — no message was sent, no issue was created, and no external change was made.
+              The integration was not properly connected when this rule fired. This has been fixed and future executions will work normally.
+            </p>
+          </div>
+        </div>
+      )}
       <div className="px-5 pb-4 pt-1 grid grid-cols-2 gap-4">
         <div className="rounded-lg bg-surface-primary p-3 border border-edge min-w-0">
           <p className="text-2xs text-content-tertiary uppercase tracking-wider mb-2">Trigger Data</p>
@@ -163,9 +183,9 @@ export default function LogsPage() {
   }, [handleRefresh]);
 
   const exportCsv = () => {
-    const headers = 'Rule,Status,Duration,Time,Error\n';
+    const headers = 'Rule,Status,Simulated,Duration,Time,Error\n';
     const rows = logs.map((l) =>
-      `"${l.ruleName}","${l.status}","${formatDuration(l.durationMs)}","${l.startedAt}","${l.error ?? ''}"`,
+      `"${l.ruleName}","${l.status}","${isMockExecution(l) ? 'Yes' : 'No'}","${formatDuration(l.durationMs)}","${l.startedAt}","${l.error ?? ''}"`,
     ).join('\n');
     const blob = new Blob([headers + rows], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -239,8 +259,9 @@ export default function LogsPage() {
         <StaggerList>
           {filtered.map((log) => {
             const isShadow = log.mode === 'shadow';
-            const meta = statusMeta[log.status as keyof typeof statusMeta];
-            const Icon = isShadow ? Eye : meta.icon;
+            const isMock = isMockExecution(log);
+            const meta = statusMeta[(isMock ? 'timeout' : log.status) as keyof typeof statusMeta];
+            const Icon = isShadow ? Eye : isMock ? FlaskConical : meta.icon;
             const isExpanded = expandedId === log.id;
 
             return (
@@ -258,7 +279,14 @@ export default function LogsPage() {
                       <Icon className={cn('h-4 w-4 shrink-0', isShadow ? 'text-purple-300' : meta.color, log.status === 'running' && 'animate-spin')} />
                       <span className="text-sm text-content-primary truncate">{log.ruleName}</span>
                     </div>
-                    {isShadow ? (
+                    {isMock ? (
+                      <span title="This action was simulated — no external system was contacted">
+                        <Badge variant="warning" className="gap-1 cursor-help">
+                          <FlaskConical className="h-3 w-3" />
+                          simulated
+                        </Badge>
+                      </span>
+                    ) : isShadow ? (
                       <Badge variant="shadow">shadow</Badge>
                     ) : log.status === 'skipped' && (log.conditionData as Record<string, unknown>)?.timeSkipReason ? (
                       <Badge variant="warning" className="gap-1">

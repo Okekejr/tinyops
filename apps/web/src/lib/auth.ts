@@ -30,6 +30,7 @@ declare module 'next-auth/jwt' {
     userId: string;
     orgId: string;
     orgRole: string;
+    name?: string | null;
   }
 }
 
@@ -160,7 +161,7 @@ export const authOptions: AuthOptions = {
   ],
   session: { strategy: 'jwt' },
   callbacks: {
-    async jwt({ token, user, account }) {
+    async jwt({ token, user, account, trigger, session }) {
       if (user) {
         token.userId = user.id;
         if (user.defaultOrgId) {
@@ -198,12 +199,17 @@ export const authOptions: AuthOptions = {
         token.orgRole = orgRole;
       }
 
+      if (trigger === 'update' && session?.name) {
+        token.name = session.name;
+      }
+
       return token;
     },
     async session({ session, token }) {
       session.user.id = token.userId;
       session.user.orgId = token.orgId;
       session.user.orgRole = token.orgRole;
+      if (token.name) session.user.name = token.name;
 
       const jwt = await import('jsonwebtoken');
       session.accessToken = jwt.default.sign(
