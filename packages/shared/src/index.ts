@@ -20,3 +20,4 @@ export * from './types/org-scan';
 export * from './types/team';
 export * from './types/integration-bridge';
 export * from './constants/permissions';
+export * from './constants/terminology';

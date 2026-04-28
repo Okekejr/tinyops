@@ -39,7 +39,7 @@ export function SimulationSummary({ confidence, onGoLive, loading }: SimulationS
       className="mb-8 space-y-4"
     >
       <div className="flex items-center justify-between">
-        <p className="text-2xs text-content-tertiary uppercase tracking-wider font-medium">Shadow Mode</p>
+        <p className="text-2xs text-content-tertiary uppercase tracking-wider font-medium">Watch Mode</p>
         <p className="text-2xs text-content-tertiary">
           {confidence.successCount} of {confidence.requiredRuns} runs required ({getPlanLabel(confidence.requiredRuns)} plan)
         </p>
@@ -47,7 +47,7 @@ export function SimulationSummary({ confidence, onGoLive, loading }: SimulationS
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <StatCard
-          label="Shadow Runs"
+          label="Watch Runs"
           value={String(confidence.totalShadowRuns)}
           loading={loading}
         />
@@ -57,7 +57,7 @@ export function SimulationSummary({ confidence, onGoLive, loading }: SimulationS
           loading={loading}
         />
         <StatCard
-          label="Evaluations"
+          label="Checks"
           value={String(confidence.evaluationCount)}
           loading={loading}
         />

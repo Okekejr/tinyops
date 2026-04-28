@@ -28,12 +28,14 @@ import { toast } from 'sonner';
 import { OrgScanReveal } from './org-scan-reveal';
 import { SuggestionChecklist } from './suggestion-checklist';
 import Link from 'next/link';
+import { useSession } from 'next-auth/react';
+import { saveOnboardingProgress, clearOnboardingProgress } from '@/lib/onboarding-persistence';
 
 type Step = 'loading' | 'connect' | 'scan' | 'all-clear' | 'suggestions' | 'applying' | 'success';
 
 const SCAN_CACHE_KEY = 'tinyops_scan_cache';
 const SCAN_CACHE_VERSION = 1;
-const SCAN_CACHE_TTL = 5 * 60 * 1000;
+const SCAN_CACHE_TTL = 24 * 60 * 60 * 1000;
 
 interface ScanCache {
   version: number;
@@ -57,9 +59,17 @@ interface OnboardingScanFlowProps {
   onComplete: () => void;
 }
 
+const SCAN_STEP_LABELS: Partial<Record<Step, string>> = {
+  connect: 'Connect GitHub',
+  scan: 'Scanning repos',
+  suggestions: 'Review suggestions',
+};
+
 export function OnboardingScanFlow({ onBack, onComplete }: OnboardingScanFlowProps) {
   const router = useRouter();
   const shouldReduceMotion = useReducedMotion();
+  const { data: session } = useSession();
+  const orgId = (session as { user?: { orgId?: string } })?.user?.orgId ?? '';
 
   const [step, setStep] = useState<Step>('loading');
   const [token, setToken] = useState('');
@@ -102,9 +112,24 @@ export function OnboardingScanFlow({ onBack, onComplete }: OnboardingScanFlowPro
     if (scanResult && (step === 'suggestions' || step === 'all-clear')) {
       const cache: ScanCache = { version: SCAN_CACHE_VERSION, data: scanResult, step, cachedAt: Date.now() };
       localStorage.setItem(SCAN_CACHE_KEY, JSON.stringify(cache));
+      if (orgId) {
+        saveOnboardingProgress(orgId, {
+          view: 'scan',
+          packId: null,
+          flowState: { step },
+          meta: {
+            packName: 'GitHub Scan',
+            stepLabel: SCAN_STEP_LABELS[step] ?? 'Scan',
+            totalSteps: 4,
+            currentStep: step === 'suggestions' ? 3 : 3,
+            completedSummary: `GitHub connected. ${scanResult.summary.totalRepos} repos scanned.`,
+          },
+        });
+      }
     }
     if (step === 'success') {
       localStorage.removeItem(SCAN_CACHE_KEY);
+      clearOnboardingProgress();
     }
   }, [scanResult, step]);
 

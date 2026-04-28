@@ -2,6 +2,7 @@
 
 import { Eye, MessageSquare, Shield } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { TransitionHint } from '@/components/ui/transition-hint';
 
 const LEVELS = [
   {
@@ -35,8 +36,11 @@ interface EnforcementPickerProps {
 export function EnforcementPicker({ value, onChange }: EnforcementPickerProps) {
   return (
     <div>
-      <p className="text-xs font-medium text-content-secondary mb-3">Enforcement Level</p>
-      <div className="grid grid-cols-3 gap-3" role="radiogroup" aria-label="Enforcement level">
+      <div className="flex items-center gap-2 mb-3">
+        <p className="text-xs font-medium text-content-secondary">When a PR fails</p>
+        <TransitionHint storageKey="tinyops_term_enforcement_seen" previousTerm="Enforcement Level" />
+      </div>
+      <div className="grid grid-cols-3 gap-3" role="radiogroup" aria-label="PR failure response">
         {LEVELS.map((level) => {
           const active = value === level.value;
           return (

@@ -1,16 +1,24 @@
 'use client';
 
-import { useState, Suspense } from 'react';
+import { useState, useEffect, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
-import Link from 'next/link';
 import { Zap } from 'lucide-react';
+import { useSession } from 'next-auth/react';
+import { PACK_REGISTRY } from '@tinyops/shared';
 import { ProblemPicker } from '@/components/onboarding/problem-picker';
 import { PackOnboarding } from '@/components/onboarding/pack-onboarding';
 import { CustomRuleOnboarding } from '@/components/onboarding/custom-rule-onboarding';
 import { OnboardingScanFlow } from '@/components/onboarding/onboarding-scan-flow';
 import { QuickStartFlow } from '@/components/onboarding/quick-start-flow';
+import { ResumeBanner } from '@/components/onboarding/resume-banner';
+import {
+  loadOnboardingProgress,
+  clearOnboardingProgress,
+  type OnboardingProgress,
+} from '@/lib/onboarding-persistence';
+import { apiClient } from '@/lib/api-client';
 
 type View = 'picker' | 'pack' | 'custom' | 'scan' | 'quick-start';
 
@@ -27,8 +35,65 @@ function OnboardingContent() {
   const router = useRouter();
   const preselectedPack = searchParams.get('pack');
 
+  const { data: session, status: sessionStatus } = useSession();
+  const orgId = (session as { user?: { orgId?: string } })?.user?.orgId;
+
   const [view, setView] = useState<View>(preselectedPack ? 'pack' : 'picker');
   const [selectedPackId, setSelectedPackId] = useState<string | null>(preselectedPack);
+  const [isResuming, setIsResuming] = useState(false);
+  const [initialFlowState, setInitialFlowState] = useState<Record<string, unknown> | undefined>();
+
+  const [rawSavedProgress] = useState<unknown>(() => {
+    try {
+      const raw = localStorage.getItem('tinyops_onboarding_progress');
+      if (!raw) return null;
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  });
+
+  const [savedProgress, setSavedProgress] = useState<OnboardingProgress | null>(null);
+
+  useEffect(() => {
+    if (preselectedPack) return;
+    if (sessionStatus !== 'authenticated' || !orgId || !rawSavedProgress) return;
+
+    const loaded = loadOnboardingProgress(orgId);
+    if (!loaded) return;
+
+    if (loaded.packId && !PACK_REGISTRY[loaded.packId]) {
+      clearOnboardingProgress();
+      return;
+    }
+
+    apiClient
+      .listPacks()
+      .then((data) => {
+        const packs = data as Array<{ id: string; activated: boolean }>;
+        const activatedPack = loaded.packId
+          ? packs.find((p) => p.id === loaded.packId && p.activated)
+          : null;
+        if (activatedPack) {
+          clearOnboardingProgress();
+        } else {
+          setSavedProgress(loaded);
+        }
+      })
+      .catch(() => {
+        setSavedProgress(loaded);
+      });
+  }, [sessionStatus, orgId, rawSavedProgress, preselectedPack]);
+
+  useEffect(() => {
+    const handler = (e: StorageEvent) => {
+      if (e.key === 'tinyops_onboarding_progress' && !e.newValue) {
+        setSavedProgress(null);
+      }
+    };
+    window.addEventListener('storage', handler);
+    return () => window.removeEventListener('storage', handler);
+  }, []);
 
   const handleSelectPack = (packId: string) => {
     setSelectedPackId(packId);
@@ -50,6 +115,27 @@ function OnboardingContent() {
   const handleBack = () => {
     setView('picker');
     setSelectedPackId(null);
+    setIsResuming(false);
+    setInitialFlowState(undefined);
+  };
+
+  const handleResume = () => {
+    if (!savedProgress) return;
+    setIsResuming(true);
+    setInitialFlowState(savedProgress.flowState);
+    setView(savedProgress.view);
+    setSelectedPackId(savedProgress.packId);
+    setSavedProgress(null);
+  };
+
+  const handleStartFresh = () => {
+    clearOnboardingProgress();
+    setSavedProgress(null);
+  };
+
+  const handleSkipSetup = () => {
+    clearOnboardingProgress();
+    router.push('/dashboard');
   };
 
   return (
@@ -65,13 +151,24 @@ function OnboardingContent() {
                   </div>
                   <span className="text-sm font-semibold">TinyOps</span>
                 </div>
-                <Link
-                  href="/dashboard"
+                <button
+                  onClick={handleSkipSetup}
                   className="text-2xs text-accent hover:text-accent-muted transition-colors"
                 >
                   Skip setup
-                </Link>
+                </button>
               </div>
+
+              <AnimatePresence>
+                {savedProgress && (
+                  <ResumeBanner
+                    key="resume"
+                    progress={savedProgress}
+                    onResume={handleResume}
+                    onStartFresh={handleStartFresh}
+                  />
+                )}
+              </AnimatePresence>
 
               <ProblemPicker
                 onSelectPack={handleSelectPack}
@@ -91,7 +188,12 @@ function OnboardingContent() {
                 exit={{ opacity: 0, x: -20 }}
                 transition={{ duration: 0.25 }}
               >
-                <PackOnboarding packId={selectedPackId} onBack={handleBack} />
+                <PackOnboarding
+                  packId={selectedPackId}
+                  onBack={handleBack}
+                  initialState={isResuming ? initialFlowState : undefined}
+                  isResuming={isResuming}
+                />
               </motion.div>
             )}
 
@@ -103,7 +205,10 @@ function OnboardingContent() {
                 exit={{ opacity: 0, x: -20 }}
                 transition={{ duration: 0.25 }}
               >
-                <CustomRuleOnboarding onBack={handleBack} />
+                <CustomRuleOnboarding
+                  onBack={handleBack}
+                  initialState={isResuming ? initialFlowState : undefined}
+                />
               </motion.div>
             )}
 
@@ -115,7 +220,10 @@ function OnboardingContent() {
                 exit={{ opacity: 0, x: -20 }}
                 transition={{ duration: 0.25 }}
               >
-                <OnboardingScanFlow onBack={handleBack} onComplete={() => router.push('/dashboard')} />
+                <OnboardingScanFlow
+                  onBack={handleBack}
+                  onComplete={() => router.push('/dashboard')}
+                />
               </motion.div>
             )}
 

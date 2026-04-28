@@ -3,6 +3,8 @@
 import { motion, useReducedMotion } from 'framer-motion';
 import { useCallback } from 'react';
 import { cn } from '@/lib/utils';
+import { TERMINOLOGY } from '@tinyops/shared';
+import { TransitionHint } from '@/components/ui/transition-hint';
 
 type RuleMode = 'disabled' | 'shadow' | 'live';
 
@@ -13,9 +15,9 @@ interface RuleStateControlProps {
 }
 
 const modes: { value: RuleMode; label: string }[] = [
-  { value: 'disabled', label: 'Off' },
-  { value: 'shadow', label: 'Shadow' },
-  { value: 'live', label: 'Live' },
+  { value: 'disabled', label: TERMINOLOGY.ruleModes.disabled.label },
+  { value: 'shadow', label: TERMINOLOGY.ruleModes.shadow.label },
+  { value: 'live', label: TERMINOLOGY.ruleModes.live.label },
 ];
 
 const pillColors: Record<RuleMode, string> = {
@@ -51,43 +53,46 @@ export function RuleStateControl({ mode, onChange, disabled }: RuleStateControlP
   );
 
   return (
-    <div
-      className={cn(
-        'relative flex rounded-lg border border-edge',
-        disabled && 'opacity-40 pointer-events-none',
-      )}
-      role="radiogroup"
-      aria-label="Rule mode"
-      onKeyDown={handleKeyDown}
-    >
-      <motion.div
-        className={cn('absolute inset-y-0.5 rounded-md', pillColors[mode])}
-        style={{ width: `${100 / modes.length}%` }}
-        animate={{ x: `${currentIndex * 100}%` }}
-        transition={
-          reducedMotion
-            ? { duration: 0 }
-            : { type: 'spring', stiffness: 400, damping: 28 }
-        }
-      />
+    <div className="space-y-1">
+      <div
+        className={cn(
+          'relative flex rounded-lg border border-edge',
+          disabled && 'opacity-40 pointer-events-none',
+        )}
+        role="radiogroup"
+        aria-label="Rule mode"
+        onKeyDown={handleKeyDown}
+      >
+        <motion.div
+          className={cn('absolute inset-y-0.5 rounded-md', pillColors[mode])}
+          style={{ width: `${100 / modes.length}%` }}
+          animate={{ x: `${currentIndex * 100}%` }}
+          transition={
+            reducedMotion
+              ? { duration: 0 }
+              : { type: 'spring', stiffness: 400, damping: 28 }
+          }
+        />
 
-      {modes.map((m) => (
-        <button
-          key={m.value}
-          role="radio"
-          aria-checked={mode === m.value}
-          tabIndex={mode === m.value ? 0 : -1}
-          disabled={disabled}
-          onClick={() => onChange(m.value)}
-          className={cn(
-            'relative z-10 flex-1 px-3 py-1.5 text-xs font-medium transition-colors',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:ring-inset',
-            mode === m.value ? textColors[m.value] : 'text-content-tertiary hover:text-content-secondary',
-          )}
-        >
-          {m.label}
-        </button>
-      ))}
+        {modes.map((m) => (
+          <button
+            key={m.value}
+            role="radio"
+            aria-checked={mode === m.value}
+            tabIndex={mode === m.value ? 0 : -1}
+            disabled={disabled}
+            onClick={() => onChange(m.value)}
+            className={cn(
+              'relative z-10 flex-1 px-3 py-1.5 text-xs font-medium transition-colors',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:ring-inset',
+              mode === m.value ? textColors[m.value] : 'text-content-tertiary hover:text-content-secondary',
+            )}
+          >
+            {m.label}
+          </button>
+        ))}
+      </div>
+      <TransitionHint storageKey="tinyops_term_watch_seen" previousTerm="Shadow" />
     </div>
   );
 }

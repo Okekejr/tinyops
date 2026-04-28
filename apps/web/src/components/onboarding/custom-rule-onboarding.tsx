@@ -1,8 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import Link from 'next/link';
 import {
   Github,
   Triangle,
@@ -21,8 +20,11 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { ruleTemplates, type RuleTemplate } from '@/lib/templates';
 import { useRouter } from 'next/navigation';
+import { useSession } from 'next-auth/react';
 import { apiClient } from '@/lib/api-client';
 import { RepoPickerCombobox } from '@/components/rule-builder/repo-picker';
+import { saveOnboardingProgress, clearOnboardingProgress } from '@/lib/onboarding-persistence';
+import { ProgressSavedIndicator } from './progress-saved-indicator';
 
 const providers = [
   { id: 'github', name: 'GitHub', icon: Github, desc: 'PRs, issues, and webhooks', fields: [{ name: 'token', label: 'Personal Access Token', placeholder: 'ghp_...', type: 'password' }] },
@@ -84,20 +86,87 @@ function injectRepoIntoYaml(yaml: string, repo: string): string {
 
 interface CustomRuleOnboardingProps {
   onBack: () => void;
+  initialState?: Record<string, unknown>;
 }
 
-export function CustomRuleOnboarding({ onBack }: CustomRuleOnboardingProps) {
-  const [step, setStep] = useState(1);
-  const [selectedProvider, setSelectedProvider] = useState<string | null>(null);
-  const [selectedTemplate, setSelectedTemplate] = useState<RuleTemplate | null>(null);
+export function CustomRuleOnboarding({ onBack, initialState }: CustomRuleOnboardingProps) {
+  const hydratedStep = initialState && typeof initialState.step === 'number' && initialState.step > 1
+    ? initialState.step : 1;
+  const [step, setStep] = useState(hydratedStep);
+  const [selectedProvider, setSelectedProvider] = useState<string | null>(
+    initialState && typeof initialState.selectedProvider === 'string' ? initialState.selectedProvider : null,
+  );
+  const [selectedTemplate, setSelectedTemplate] = useState<RuleTemplate | null>(() => {
+    if (initialState && typeof initialState.selectedTemplate === 'string') {
+      return ruleTemplates.find(t => t.id === initialState.selectedTemplate) ?? null;
+    }
+    return null;
+  });
   const [credentials, setCredentials] = useState<Record<string, string>>({});
   const [connecting, setConnecting] = useState(false);
-  const [connected, setConnected] = useState(false);
+  const [connected, setConnected] = useState(!!initialState && hydratedStep > 1);
   const [connectError, setConnectError] = useState('');
-  const [selectedRepo, setSelectedRepo] = useState('');
+  const [selectedRepo, setSelectedRepo] = useState(
+    initialState && typeof initialState.selectedRepo === 'string' ? initialState.selectedRepo : '',
+  );
   const [testStatus, setTestStatus] = useState<'idle' | 'creating' | 'testing' | 'success' | 'error'>('idle');
   const [testError, setTestError] = useState('');
+  const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
   const router = useRouter();
+
+  const { data: session } = useSession();
+  const orgId = (session as { user?: { orgId?: string } })?.user?.orgId ?? '';
+  const highWaterStepRef = useRef(hydratedStep);
+
+  useEffect(() => {
+    if (!initialState || !selectedProvider || hydratedStep <= 1) return;
+    const provider = providers.find(p => p.id === selectedProvider);
+    if (provider && provider.fields.length === 0) return;
+    apiClient.checkIntegrationHealth(selectedProvider)
+      .then(({ healthy }) => {
+        if (!healthy) {
+          setConnected(false);
+          setStep(1);
+        }
+      })
+      .catch(() => {
+        setConnected(false);
+        setStep(1);
+      });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const saveCustomProgress = useCallback((currentStep: number) => {
+    if (!orgId || currentStep < 2 || currentStep > 2) return;
+    saveOnboardingProgress(orgId, {
+      view: 'custom',
+      packId: null,
+      flowState: {
+        step: currentStep,
+        selectedProvider: selectedProvider ?? '',
+        selectedTemplate: selectedTemplate?.id ?? '',
+        selectedRepo,
+      },
+      meta: {
+        packName: 'Custom Rule',
+        stepLabel: currentStep === 2 ? 'Select template' : 'Connect integration',
+        totalSteps: 3,
+        currentStep,
+        completedSummary: [
+          selectedProvider ? `${providers.find(p => p.id === selectedProvider)?.name ?? selectedProvider} connected` : '',
+          selectedTemplate ? `Template: ${selectedTemplate.name}` : '',
+        ].filter(Boolean).join('. ') + '.',
+      },
+    });
+    setLastSavedAt(Date.now());
+  }, [orgId, selectedProvider, selectedTemplate, selectedRepo]);
+
+  const handleStepForward = (next: number) => {
+    setStep(next);
+    if (next > highWaterStepRef.current) {
+      highWaterStepRef.current = next;
+      if (next === 2) saveCustomProgress(next);
+    }
+  };
 
   const handleProviderSelect = (id: string) => {
     if (id !== selectedProvider) {
@@ -141,6 +210,7 @@ export function CustomRuleOnboarding({ onBack }: CustomRuleOnboardingProps) {
         // test may fail but rule is created
       }
       setTestStatus('success');
+      clearOnboardingProgress();
       setTimeout(() => router.push('/dashboard'), 2000);
     } catch (e) {
       setTestError((e as Error).message || 'Failed to create rule');
@@ -167,11 +237,15 @@ export function CustomRuleOnboarding({ onBack }: CustomRuleOnboardingProps) {
 
   return (
     <div className="space-y-0">
-      <motion.div
-        className="h-1 bg-accent origin-left rounded-full mb-8"
-        animate={{ width: `${progress}%` }}
-        transition={{ duration: 0.4, ease: [0.25, 0.46, 0.45, 0.94] }}
-      />
+      <div className="flex items-center gap-2 mb-1">
+        <motion.div
+          className="h-1 bg-accent origin-left rounded-full flex-1"
+          animate={{ width: `${progress}%` }}
+          transition={{ duration: 0.4, ease: [0.25, 0.46, 0.45, 0.94] }}
+        />
+        <ProgressSavedIndicator savedAt={lastSavedAt} />
+      </div>
+      <div className="mb-7" />
 
       <div className="flex items-center justify-between mb-8">
         <div className="flex items-center gap-2.5">
@@ -182,9 +256,12 @@ export function CustomRuleOnboarding({ onBack }: CustomRuleOnboardingProps) {
         </div>
         <div className="flex items-center gap-2">
           <span className="text-2xs text-content-tertiary">Step {step} of 3</span>
-          <Link href="/dashboard" className="text-2xs text-accent hover:text-accent-muted transition-colors ml-3">
+          <button
+            onClick={() => { clearOnboardingProgress(); router.push('/dashboard'); }}
+            className="text-2xs text-accent hover:text-accent-muted transition-colors ml-3"
+          >
             Skip setup
-          </Link>
+          </button>
         </div>
       </div>
 
@@ -398,7 +475,7 @@ export function CustomRuleOnboarding({ onBack }: CustomRuleOnboardingProps) {
               (step === 1 && !canProceedFromStep1) ||
               (step === 2 && (!selectedTemplate || (templateUsesGitHub && !selectedRepo)))
             }
-            onClick={() => setStep(step + 1)}
+            onClick={() => handleStepForward(step + 1)}
           >
             Continue
             <ArrowRight className="h-3.5 w-3.5" />

@@ -531,7 +531,7 @@ function RulesPageContent() {
                       )}
                       <RepoBadge rule={rule} onFilter={updateRepoFilter} getLabel={getChipLabel} />
                       {rule.mode === 'shadow' && (
-                        <Badge variant="shadow">Shadow</Badge>
+                        <Badge variant="shadow">Watch</Badge>
                       )}
                       {!!rule.scheduleGuard && (
                         <span title={describeScheduleGuard(rule.scheduleGuard as Record<string, unknown>)}>

@@ -17,6 +17,7 @@ import { useSession } from 'next-auth/react';
 import { OverrideList } from '@/components/policies/override-list';
 import { cn } from '@/lib/utils';
 import type { Policy, PolicyEvaluation, PolicyConditionGroup } from '@tinyops/shared';
+import { TransitionHint } from '@/components/ui/transition-hint';
 
 type PolicyDetail = Policy & { readyToPromote: boolean };
 
@@ -202,7 +203,7 @@ export default function PolicyDetailPage() {
             </p>
           </div>
           <div className="rounded-xl border border-edge bg-surface-secondary/30 p-4">
-            <p className="text-2xs text-content-tertiary uppercase tracking-wide">Evaluations</p>
+            <p className="text-2xs text-content-tertiary uppercase tracking-wide">Checks run</p>
             <p className="text-xl font-semibold text-content-primary mt-1">{policy.evaluationCount}</p>
           </div>
           <div className="rounded-xl border border-edge bg-surface-secondary/30 p-4">
@@ -222,7 +223,7 @@ export default function PolicyDetailPage() {
             <div>
               <p className="text-sm font-medium text-content-primary">Ready to promote</p>
               <p className="text-xs text-content-tertiary mt-0.5">
-                This policy has been observing for 7+ days with {policy.evaluationCount} evaluations.
+                This policy has been observing for 7+ days with {policy.evaluationCount} checks.
                 {complianceRate !== null && ` ${complianceRate}% pass rate.`}
               </p>
             </div>
@@ -232,10 +233,15 @@ export default function PolicyDetailPage() {
           </motion.div>
         )}
 
+        {activeTab === 'evaluations' && (
+          <div className="mb-2">
+            <TransitionHint storageKey="tinyops_term_checks_seen" previousTerm="Evaluations" />
+          </div>
+        )}
         <Tabs
           tabs={[
             { id: 'overview', label: 'Overview' },
-            { id: 'evaluations', label: 'Evaluations' },
+            { id: 'evaluations', label: 'Check history' },
             { id: 'overrides', label: 'Overrides' },
             { id: 'settings', label: 'Settings' },
           ]}
@@ -275,9 +281,9 @@ export default function PolicyDetailPage() {
               {evaluations.length === 0 ? (
                 <div className="text-center py-12">
                   <Clock className="h-8 w-8 text-content-tertiary mx-auto mb-3" />
-                  <p className="text-sm text-content-secondary">No evaluations yet</p>
+                  <p className="text-sm text-content-secondary">No checks yet</p>
                   <p className="text-xs text-content-tertiary mt-1">
-                    This policy will evaluate PRs once the webhook is connected.
+                    This policy will run the next time a PR is pushed.
                   </p>
                 </div>
               ) : (
@@ -299,7 +305,7 @@ export default function PolicyDetailPage() {
               <div className="rounded-xl border border-danger/20 p-4">
                 <p className="text-sm font-medium text-danger mb-1">Delete Policy</p>
                 <p className="text-xs text-content-tertiary mb-3">
-                  This will permanently remove this policy and all its evaluation history.
+                  This will permanently remove this policy and all its check history.
                 </p>
                 <Button
                   variant="danger"

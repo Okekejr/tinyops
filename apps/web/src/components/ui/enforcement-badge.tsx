@@ -23,7 +23,7 @@ export function EnforcementBadge({ level, className }: EnforcementBadgeProps) {
         config.className,
         className,
       )}
-      aria-label={`Enforcement level: ${config.label}`}
+      aria-label={`Policy response: ${config.label}`}
     >
       {config.label}
     </span>
