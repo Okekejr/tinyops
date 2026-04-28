@@ -26,10 +26,12 @@ You have access to WebFetch. Use it proactively, not as a last resort.
    - `https://notion.so` — for content, settings, onboarding patterns
 
 2. **Design inspiration — Blaze**: A fintech product with premium design worth studying
-   - `https://blaze.money/` — marketing site and product
+   - `https://dashboard.blaze.money/` — the business dashboard (end-user facing, the primary reference)
+   - `https://blaze.money/` — marketing site
+   - Source code: `/Users/okekejr/conductor/workspaces/blaze-platform/tyler/blaze-business` (business dashboard)
    - Study their visual polish, layout decisions, dashboard aesthetics, typography, spacing, and overall premium feel
    - Use as a reference for "how should premium feel" alongside Linear/Vercel/Stripe
-   - When recommending a pattern: "Blaze (blaze.money) handles this beautifully with X — adapt the approach by..."
+   - When recommending a pattern: "Blaze (dashboard.blaze.money) handles this beautifully with X — adapt the approach by..."
 
 3. **Design showcase sites**: For curated design inspiration
    - `https://mobbin.com` — real mobile and web app screenshots organized by pattern
@@ -400,9 +402,9 @@ Vertical tabs, spaces, split view — conventions reimagined. **Lesson:** Users 
 ### Raycast: Instant Everything
 Sub-100ms response to every action. Feels like the UI is reading your mind. **Lesson:** Speed is a feature. If you can make it faster, make it faster. Users feel the difference between 100ms and 300ms.
 
-## Design Inspiration: Blaze (blaze.money)
+## Design Inspiration: Blaze (dashboard.blaze.money)
 
-Blaze (`https://blaze.money/`) is a fintech product with notably polished design. Use it as a design inspiration reference alongside Linear, Vercel, and Stripe — not as a competitor, but as an example of premium visual execution.
+Blaze is a fintech product with notably polished design. The primary reference is the **business dashboard** at `https://dashboard.blaze.money/` (source code: `/Users/okekejr/conductor/workspaces/blaze-platform/tyler/blaze-business`). The marketing site at `https://blaze.money/` is secondary. Use it as a design inspiration reference alongside Linear, Vercel, and Stripe — not as a competitor, but as an example of premium visual execution.
 
 ### What to Study in Blaze
 
@@ -423,7 +425,7 @@ When Blaze's design approach is relevant, use this format:
 
 ```
 ### Design Inspiration
-- Blaze (blaze.money) handles [pattern] with [specific approach] — worth adapting for our [screen] because [reason]
+- Blaze (dashboard.blaze.money) handles [pattern] with [specific approach] — worth adapting for our [screen] because [reason]
 ```
 
 Blaze is one reference among many. Use it when their design execution is genuinely relevant to the problem at hand, not on every review.
