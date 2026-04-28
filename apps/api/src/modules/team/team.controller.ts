@@ -156,12 +156,18 @@ export class TeamController {
   @Get('activity')
   async getActivity(
     @Req() req: AuthenticatedRequest,
-    @Query('page') page?: string,
+    @Query('since') since?: string,
     @Query('pageSize') pageSize?: string,
+    @Query('filter') filter?: string,
   ) {
-    const p = page ? parseInt(page, 10) : 1;
     const ps = pageSize ? Math.min(parseInt(pageSize, 10) || 20, 100) : 20;
-    return this.teamService.getActivity(req.user.orgId, isNaN(p) ? 1 : p, ps);
+    const sinceDate = since ? new Date(since) : undefined;
+    const validSince = sinceDate && !isNaN(sinceDate.getTime()) ? sinceDate : undefined;
+    return this.teamService.getActivity(req.user.orgId, {
+      since: validSince,
+      pageSize: ps,
+      filter: filter || undefined,
+    });
   }
 }
 
@@ -169,6 +175,17 @@ export class TeamController {
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
 export class AuditLogController {
   constructor(private readonly teamService: TeamService) {}
+
+  @Get('health')
+  async getHealth(@Req() req: AuthenticatedRequest) {
+    return this.teamService.getAuditHealth(req.user.orgId);
+  }
+
+  @Get('failed-events')
+  @Roles('owner', 'admin')
+  async getFailedEvents(@Req() req: AuthenticatedRequest) {
+    return this.teamService.getFailedAuditEvents(req.user.orgId);
+  }
 
   @Get()
   async search(

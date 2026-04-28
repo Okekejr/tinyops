@@ -13,3 +13,4 @@ export { policyOverrides } from './policy-overrides';
 export { auditEvents } from './audit-events';
 export { approvals, approvalResponses } from './approvals';
 export { teamInvitations } from './team-invitations';
+export { failedAuditEvents } from './failed-audit-events';

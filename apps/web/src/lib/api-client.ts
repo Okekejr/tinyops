@@ -232,11 +232,14 @@ export const apiClient = {
 
   // Team
   getTeamMembers: () => request<TeamMember[]>('/api/team/members'),
-  getTeamActivity: (params?: { since?: string; pageSize?: number }) => {
+  getTeamActivity: (params?: { since?: string; pageSize?: number; filter?: string }) => {
     const qs = new URLSearchParams();
     if (params?.since) qs.set('since', params.since);
     if (params?.pageSize) qs.set('pageSize', String(params.pageSize));
-    return request<{ data: AuditEvent[]; page: number; pageSize: number }>(`/api/team/activity?${qs}`);
+    if (params?.filter) qs.set('filter', params.filter);
+    return request<{ data: AuditEvent[]; hasMore: boolean; nextCursor: string | null }>(
+      `/api/team/activity?${qs}`,
+    );
   },
   sendInvitation: (email: string, role: string) =>
     request<{ status: string; email: string; role: string }>('/api/team/invitations', {
@@ -289,6 +292,25 @@ export const apiClient = {
     if (filters?.search) qs.set('search', filters.search);
     return request<{ data: AuditEvent[]; total: number; page: number; pageSize: number }>(`/api/audit-log?${qs}`);
   },
+  getAuditHealth: () =>
+    request<{
+      status: 'healthy' | 'degraded';
+      totalEvents: number;
+      failedCount: number;
+      coverage: number;
+      period: string;
+    }>('/api/audit-log/health'),
+
+  getFailedAuditEvents: () =>
+    request<Array<{
+      id: string;
+      orgId: string;
+      payload: Record<string, unknown>;
+      errorMessage: string;
+      errorStack: string | null;
+      createdAt: string;
+    }>>('/api/audit-log/failed-events'),
+
   exportAuditLog: (filters?: { action?: string; actorId?: string; resourceType?: string; from?: string; to?: string }) => {
     const qs = new URLSearchParams();
     if (filters?.action) qs.set('action', filters.action);

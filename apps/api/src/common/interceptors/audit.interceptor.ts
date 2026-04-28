@@ -5,8 +5,8 @@ import {
   CallHandler,
 } from '@nestjs/common';
 import { Observable, tap } from 'rxjs';
-import { getDb, auditEvents } from '@tinyops/db';
 import type { AuthenticatedRequest } from '../../modules/auth/guards/jwt.guard';
+import { AuditWriterService } from '../services/audit-writer.service';
 
 interface AuditMeta {
   action: string;
@@ -27,6 +27,8 @@ export function Audit(meta: AuditMeta): MethodDecorator {
 
 @Injectable()
 export class AuditInterceptor implements NestInterceptor {
+  constructor(private readonly auditWriter: AuditWriterService) {}
+
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const handler = context.getHandler();
     const meta: AuditMeta | undefined = Reflect.getMetadata(
@@ -42,27 +44,22 @@ export class AuditInterceptor implements NestInterceptor {
     if (!user?.orgId) return next.handle();
 
     return next.handle().pipe(
-      tap(async (result) => {
-        try {
-          const db = getDb();
-          await db.insert(auditEvents).values({
-            orgId: user.orgId,
-            actorId: user.userId,
-            action: meta.action,
-            resourceType: meta.resourceType,
-            resourceId:
-              meta.getResourceId?.(request.body, result) ??
-              (result as { id?: string })?.id ??
-              null,
-            resourceName:
-              meta.getResourceName?.(request.body, result) ??
-              (result as { name?: string })?.name ??
-              null,
-            metadata: meta.getMetadata?.(request.body, result) ?? null,
-          });
-        } catch (error) {
-          console.warn('Audit write failed:', (error as Error).message);
-        }
+      tap((result) => {
+        void this.auditWriter.write({
+          orgId: user.orgId,
+          actorId: user.userId,
+          action: meta.action,
+          resourceType: meta.resourceType,
+          resourceId:
+            meta.getResourceId?.(request.body, result) ??
+            (result as { id?: string })?.id ??
+            null,
+          resourceName:
+            meta.getResourceName?.(request.body, result) ??
+            (result as { name?: string })?.name ??
+            null,
+          metadata: meta.getMetadata?.(request.body, result) ?? null,
+        });
       }),
     );
   }
