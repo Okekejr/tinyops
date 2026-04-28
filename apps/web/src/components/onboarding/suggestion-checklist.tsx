@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { Check, AlertTriangle, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -15,6 +15,7 @@ interface SuggestionChecklistProps {
   appliedIds?: Set<string>;
   failedItems?: Array<{ suggestion: PolicySuggestion; error: string }>;
   retryMode?: boolean;
+  isFirstVisit?: boolean;
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -34,6 +35,7 @@ export function SuggestionChecklist({
   appliedIds = new Set(),
   failedItems = [],
   retryMode = false,
+  isFirstVisit = true,
 }: SuggestionChecklistProps) {
   const shouldReduceMotion = useReducedMotion();
   const [selected, setSelected] = useState<Set<string>>(() => {
@@ -44,6 +46,21 @@ export function SuggestionChecklist({
     return initial;
   });
   const [expandedRepos, setExpandedRepos] = useState<Set<string>>(new Set());
+
+  const selectedCount = selected.size;
+  const overQuota = selectedCount > remainingQuota;
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && selectedCount > 0 && !overQuota) {
+        const items = suggestions.filter(s => selected.has(s.id) && s.templateId !== null);
+        onApply(items);
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [selected, suggestions, onApply, selectedCount, overQuota]);
 
   const toggle = (id: string) => {
     if (appliedIds.has(id)) return;
@@ -62,9 +79,6 @@ export function SuggestionChecklist({
   };
 
   const deselectAll = () => setSelected(new Set());
-
-  const selectedCount = selected.size;
-  const overQuota = selectedCount > remainingQuota;
 
   const grouped = CATEGORY_ORDER
     .map((cat) => ({
@@ -88,11 +102,22 @@ export function SuggestionChecklist({
         </p>
       </div>
 
+      {remainingQuota !== Infinity && (
+        <div className="rounded-lg border border-edge bg-surface-secondary/30 px-4 py-3 text-xs text-content-secondary">
+          {isFirstVisit
+            ? `Your plan covers ${remainingQuota} ${remainingQuota === 1 ? 'policy' : 'policies'} — plenty to get started. Pick your priorities below.`
+            : <>Your plan includes {remainingQuota} more {remainingQuota === 1 ? 'policy' : 'policies'}. Pick your priorities below.{' '}
+                <a href="/settings/billing" className="text-accent hover:text-accent-muted">Upgrade for unlimited</a>
+              </>
+          }
+        </div>
+      )}
+
       <div className="flex items-center justify-between">
-        <button onClick={selectAll} className="text-2xs text-accent hover:text-accent-muted">
+        <button onClick={selectAll} aria-label={`Select all ${suggestions.length - appliedIds.size} policies`} className="text-2xs text-accent hover:text-accent-muted">
           Select all ({suggestions.length - appliedIds.size})
         </button>
-        <button onClick={deselectAll} className="text-2xs text-content-tertiary hover:text-content-secondary">
+        <button onClick={deselectAll} aria-label="Deselect all policies" className="text-2xs text-content-tertiary hover:text-content-secondary">
           Deselect all
         </button>
       </div>
@@ -144,7 +169,14 @@ export function SuggestionChecklist({
                       )}
                     </button>
                     <div className="flex-1 space-y-1.5 min-w-0">
-                      <p className="text-sm font-medium text-content-primary">{suggestion.name}</p>
+                      <p className="text-sm font-medium text-content-primary">
+                        {suggestion.name}
+                        {!suggestion.templateId && (
+                          <span className="text-2xs font-medium text-content-tertiary bg-surface-tertiary px-1.5 py-0.5 rounded-full ml-2">
+                            Coming soon
+                          </span>
+                        )}
+                      </p>
                       <p className="text-xs text-content-tertiary">{suggestion.reason}</p>
                       <div className="text-2xs text-content-tertiary">
                         Applies to:{' '}
@@ -176,6 +208,23 @@ export function SuggestionChecklist({
                           </>
                         )}
                       </div>
+                      {suggestion.githubEquivalent && (
+                        <>
+                          <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                            <div className="rounded-lg bg-danger/5 border border-danger/10 p-2.5">
+                              <span className="text-2xs text-danger/60 block mb-0.5">GitHub Today</span>
+                              <span className="text-content-secondary">{suggestion.githubEquivalent.label}</span>
+                            </div>
+                            <div className="rounded-lg bg-success/5 border border-success/10 p-2.5">
+                              <span className="text-2xs text-success/60 block mb-0.5">TinyOps Policy</span>
+                              <span className="text-content-primary font-medium">{suggestion.name}</span>
+                            </div>
+                          </div>
+                          <p className="text-2xs text-content-tertiary mt-1.5">
+                            TinyOps policies are independent of GitHub settings. Changes here won&apos;t affect your GitHub rules.
+                          </p>
+                        </>
+                      )}
                       {failError && (
                         <p className="text-2xs text-danger flex items-center gap-1">
                           <AlertTriangle className="h-3 w-3 shrink-0" />
@@ -189,8 +238,8 @@ export function SuggestionChecklist({
                         </p>
                       )}
                     </div>
-                    <span className="text-2xs font-medium text-accent/80 bg-accent/10 px-2 py-0.5 rounded-full shrink-0">
-                      Watch-only
+                    <span className="text-2xs font-medium text-accent/80 bg-accent/10 px-2 py-0.5 rounded-full shrink-0" title="These policies watch your PRs and report results, but won't prevent merging. Think of it as a trial run.">
+                      Observing (won&apos;t block)
                     </span>
                   </div>
                 </motion.div>
@@ -208,7 +257,7 @@ export function SuggestionChecklist({
       )}
 
       <p className="text-2xs text-content-tertiary text-center max-w-sm mx-auto mt-2">
-        Watch-only mode observes without blocking. You&apos;ll see reports before enforcing anything.
+        A policy is an automated check on your pull requests. It watches for issues and reports them — nothing is blocked until you choose.
       </p>
 
       <div className="flex items-center justify-between pt-2">
@@ -219,14 +268,19 @@ export function SuggestionChecklist({
           size="sm"
           disabled={selectedCount === 0 || overQuota}
           onClick={() => {
-            const items = suggestions.filter((s) => selected.has(s.id));
+            const items = suggestions.filter((s) => selected.has(s.id) && s.templateId !== null);
             onApply(items);
           }}
         >
           {retryMode
             ? `Retry remaining (${selectedCount})`
-            : `Apply ${selectedCount} ${selectedCount === 1 ? 'policy' : 'policies'} in watch-only mode`}
+            : `Apply ${selectedCount} ${selectedCount === 1 ? 'policy' : 'policies'} in observe mode`}
         </Button>
+        {retryMode && selectedCount > 0 && !overQuota && (
+          <span className="text-2xs text-content-tertiary ml-1 hidden sm:inline">
+            {typeof navigator !== 'undefined' && navigator.platform?.includes('Mac') ? '⌘' : 'Ctrl'}+Enter
+          </span>
+        )}
       </div>
     </div>
   );

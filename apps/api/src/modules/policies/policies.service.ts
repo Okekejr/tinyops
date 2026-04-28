@@ -1,4 +1,4 @@
-import { Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Injectable, ForbiddenException, NotFoundException, ConflictException } from '@nestjs/common';
 import { getDb, policies, policyEvaluations, organizations } from '@tinyops/db';
 import { eq, and, sql, desc } from 'drizzle-orm';
 import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
@@ -28,8 +28,38 @@ export class PoliciesService {
   async create(orgId: string, input: CreatePolicyInput) {
     await this.enforcePolicyLimit(orgId);
 
-    const slug = await this.generateSlug(orgId, input.name);
     const db = getDb();
+
+    // Deduplication: check for existing active policy with same template or name
+    if (input.templateId) {
+      const existing = await db.query.policies.findFirst({
+        where: and(
+          eq(policies.orgId, orgId),
+          eq(policies.templateId, input.templateId),
+          eq(policies.isActive, true),
+        ),
+      });
+      if (existing) {
+        throw new ConflictException(
+          `A policy using the "${input.templateId}" template already exists: "${existing.name}"`,
+        );
+      }
+    } else if (input.name) {
+      const existing = await db.query.policies.findFirst({
+        where: and(
+          eq(policies.orgId, orgId),
+          eq(policies.name, input.name),
+          eq(policies.isActive, true),
+        ),
+      });
+      if (existing) {
+        throw new ConflictException(
+          `A policy named "${input.name}" already exists`,
+        );
+      }
+    }
+
+    const slug = await this.generateSlug(orgId, input.name);
 
     const [policy] = await db
       .insert(policies)

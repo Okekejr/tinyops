@@ -1,12 +1,20 @@
 export interface OrgScanFinding {
   id: string;
   severity: 'critical' | 'warning' | 'info';
-  category: 'branch-protection' | 'codeowners' | 'review-policy';
+  category: 'branch-protection' | 'codeowners' | 'review-policy' | 'ci-workflow';
   title: string;
   detail: string;
   repo: string;
   repoUrl?: string;
   suggestedTemplateId?: string;
+  githubProtection?: {
+    requiredReviewers: number;
+    dismissStaleReviews: boolean;
+    requireStatusChecks: boolean;
+    statusCheckContexts: string[];
+    enforceAdmins: boolean;
+    restrictPushes: boolean;
+  };
 }
 
 export interface PolicySuggestion {
@@ -19,6 +27,10 @@ export interface PolicySuggestion {
   enforcementLevel: 'advisory';
   preChecked: boolean;
   category: 'branch-protection' | 'code-review' | 'testing' | 'pr-quality';
+  githubEquivalent?: {
+    label: string;
+    status: 'none' | 'partial' | 'full';
+  };
 }
 
 export interface OrgScanResult {
@@ -26,6 +38,7 @@ export interface OrgScanResult {
   suggestions: PolicySuggestion[];
   summary: {
     totalRepos: number;
+    totalAvailable?: number;
     reposScanned: number;
     unprotectedRepos: number;
     issuesFound: number;

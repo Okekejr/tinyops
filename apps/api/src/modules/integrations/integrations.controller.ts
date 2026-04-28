@@ -28,6 +28,31 @@ export class IntegrationsController {
     return this.orgScanService.scanOrg(req.user.orgId);
   }
 
+  @Get('github/scan-permissions')
+  @Roles('owner', 'admin')
+  async checkScanPermissions(@Req() req: AuthenticatedRequest) {
+    return this.orgScanService.checkScanPermissions(req.user.orgId);
+  }
+
+  @Get('github/scan-progress')
+  @Roles('owner', 'admin')
+  async getScanProgress(@Req() req: AuthenticatedRequest) {
+    return this.orgScanService.getProgress(req.user.orgId);
+  }
+
+  @Post('github/scan-cache/invalidate')
+  @Roles('owner', 'admin')
+  async invalidateScanCache(@Req() req: AuthenticatedRequest) {
+    this.orgScanService.invalidateCache(req.user.orgId);
+    return { invalidated: true };
+  }
+
+  @Get('github/scan-status')
+  @Roles('owner', 'admin')
+  async getScanStatus(@Req() req: AuthenticatedRequest) {
+    return this.orgScanService.getLastScanTime(req.user.orgId);
+  }
+
   @Post(':provider/connect')
   @Roles('owner', 'admin')
   @Audit({ action: 'integration.connected', resourceType: 'integration' })

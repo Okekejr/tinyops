@@ -109,6 +109,14 @@ export const apiClient = {
     request<{ healthy: boolean }>(`/api/integrations/${provider}/health`),
   scanOrg: (signal?: AbortSignal) =>
     request<OrgScanResult>('/api/integrations/github/scan-org', { method: 'POST', signal }),
+  checkScanPermissions: () =>
+    request<{ canScan: boolean; scopeIssue?: string; adminIssue?: boolean }>('/api/integrations/github/scan-permissions'),
+  getScanProgress: () =>
+    request<{ total: number; scanned: number; currentRepo: string } | null>('/api/integrations/github/scan-progress'),
+  invalidateScanCache: () =>
+    request<{ invalidated: boolean }>('/api/integrations/github/scan-cache/invalidate', { method: 'POST' }),
+  getScanStatus: () =>
+    request<{ lastScanAt: string | null; repoCount: number }>('/api/integrations/github/scan-status'),
   getProviderChecks: (provider: string) =>
     request<{ name: string; description: string; returnType: string; status?: string }[]>(
       `/api/integrations/${provider}/checks`,
