@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
@@ -16,6 +16,7 @@ import { usePermissions } from '@/hooks/use-permissions';
 import { useSession } from 'next-auth/react';
 import { OverrideList } from '@/components/policies/override-list';
 import { cn } from '@/lib/utils';
+import { computeHealth, needsAttention } from '@/lib/policy-health';
 import type { Policy, PolicyEvaluation, PolicyConditionGroup } from '@tinyops/shared';
 import { TransitionHint } from '@/components/ui/transition-hint';
 
@@ -99,6 +100,8 @@ export default function PolicyDetailPage() {
   const [activeTab, setActiveTab] = useState('overview');
   const [deleting, setDeleting] = useState(false);
   const [promoting, setPromoting] = useState(false);
+
+  const health = useMemo(() => policy ? computeHealth(policy) : null, [policy]);
 
   useEffect(() => {
     Promise.all([
@@ -195,7 +198,7 @@ export default function PolicyDetailPage() {
           </button>
         </div>
 
-        <div className="grid grid-cols-3 gap-3 mb-6">
+        <div className={cn('grid gap-3 mb-6', (policy.errorCount ?? 0) > 0 ? 'grid-cols-4' : 'grid-cols-3')}>
           <div className="rounded-xl border border-edge bg-surface-secondary/30 p-4">
             <p className="text-2xs text-content-tertiary uppercase tracking-wide">Compliance</p>
             <p className="text-xl font-semibold text-content-primary mt-1">
@@ -212,9 +215,80 @@ export default function PolicyDetailPage() {
               {(policy.repos as string[]).length || 'All'}
             </p>
           </div>
+          {(policy.errorCount ?? 0) > 0 && (
+            <div className="rounded-xl border border-warning/20 bg-warning/5 p-4">
+              <p className="text-2xs text-warning uppercase tracking-wide">Check errors</p>
+              <p className="text-xl font-semibold text-warning mt-1">{policy.errorCount}</p>
+            </div>
+          )}
         </div>
 
-        {policy.readyToPromote && (
+        {health && (() => {
+          if (health.level === 'healthy' || health.level === 'paused') return null;
+
+          const errorCount = policy.errorCount ?? 0;
+          const isErrorRateIssue = errorCount > 0;
+
+          const bannerConfig = {
+            'awaiting': {
+              border: 'border-content-tertiary/30',
+              bg: 'bg-surface-secondary/50',
+              title: 'Awaiting first check',
+              description: 'This policy will run the next time a PR is pushed to a connected repo.',
+              action: null as { label: string; tab: string } | null,
+            },
+            'erroring': isErrorRateIssue
+              ? {
+                  border: 'border-warning/30',
+                  bg: 'bg-warning/5',
+                  title: 'Check errors detected',
+                  description: `${errorCount} evaluation errors — checks were skipped to avoid blocking PRs.`,
+                  action: { label: 'View check history', tab: 'evaluations' },
+                }
+              : {
+                  border: 'border-warning/30',
+                  bg: 'bg-warning/5',
+                  title: 'High failure rate',
+                  description: `${policy.failCount} of ${policy.evaluationCount} checks failed.`,
+                  action: { label: 'View check history', tab: 'evaluations' },
+                },
+            'circuit-breaker': {
+              border: 'border-warning/30',
+              bg: 'bg-warning/5',
+              title: 'Temporarily paused',
+              description: 'Checks are paused after repeated failures. Will retry automatically.',
+              action: { label: 'View check history', tab: 'evaluations' },
+            },
+          };
+
+          const config = bannerConfig[health.level as keyof typeof bannerConfig];
+          if (!config) return null;
+
+          return (
+            <motion.div
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              className={cn('rounded-xl border px-4 py-3 mb-6', config.border, config.bg)}
+            >
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-medium text-content-primary">{config.title}</p>
+                  <p className="text-xs text-content-tertiary mt-0.5">{config.description}</p>
+                </div>
+                {config.action && (
+                  <button
+                    onClick={() => setActiveTab(config.action!.tab)}
+                    className="text-xs text-accent hover:text-accent-muted transition-colors whitespace-nowrap ml-4"
+                  >
+                    {config.action.label}
+                  </button>
+                )}
+              </div>
+            </motion.div>
+          );
+        })()}
+
+        {policy.readyToPromote && health && !needsAttention(health) && (
           <motion.div
             initial={{ opacity: 0, y: -4 }}
             animate={{ opacity: 1, y: 0 }}

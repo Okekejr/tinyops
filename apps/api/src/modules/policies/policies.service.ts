@@ -127,6 +127,7 @@ export class PoliciesService {
               evaluationCount: 0,
               passCount: 0,
               failCount: 0,
+              errorCount: 0,
             }
           : {}),
         updatedAt: new Date(),
@@ -184,12 +185,23 @@ export class PoliciesService {
         evaluationCount: 0,
         passCount: 0,
         failCount: 0,
+        errorCount: 0,
         updatedAt: new Date(),
       })
       .where(eq(policies.id, id))
       .returning();
 
     return updated;
+  }
+
+  async incrementErrorCount(id: string) {
+    const db = getDb();
+    await db
+      .update(policies)
+      .set({
+        errorCount: sql`${policies.errorCount} + 1`,
+      })
+      .where(eq(policies.id, id));
   }
 
   async updateStats(id: string, passed: boolean) {
