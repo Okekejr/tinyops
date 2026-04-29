@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { NotFoundException, ForbiddenException, ConflictException } from '@nestjs/common';
+import { AppException } from '../../common/app-exception';
 
 let queryResults: unknown[][] = [];
 let queryIndex = 0;
@@ -78,35 +78,35 @@ describe('OverridesService', () => {
   describe('requestOverride', () => {
     it('rejects cross-org evaluationId', async () => {
       queryResults = [[]];
-      await expect(service.requestOverride(validInput)).rejects.toThrow(NotFoundException);
+      await expect(service.requestOverride(validInput)).rejects.toThrow(AppException);
     });
 
     it('rejects cross-org policyId', async () => {
       queryResults = [[{ id: 'eval1' }], []];
-      await expect(service.requestOverride(validInput)).rejects.toThrow(NotFoundException);
+      await expect(service.requestOverride(validInput)).rejects.toThrow(AppException);
     });
 
     it('handles duplicate pending (23505)', async () => {
       const err = Object.assign(new Error('unique'), { code: '23505' });
       queryResults = [[{ id: 'eval1' }], [{ id: 'pol1' }], err as never];
-      await expect(service.requestOverride(validInput)).rejects.toThrow(ConflictException);
+      await expect(service.requestOverride(validInput)).rejects.toThrow(AppException);
     });
   });
 
   describe('approve', () => {
     it('rejects non-existent override', async () => {
       queryResults = [[]];
-      await expect(service.approve('id1', 'org1', 'user2')).rejects.toThrow(NotFoundException);
+      await expect(service.approve('id1', 'org1', 'user2')).rejects.toThrow(AppException);
     });
 
     it('rejects self-approval', async () => {
       queryResults = [[{ requestedBy: 'user1', expiresAt: new Date(Date.now() + 100000) }]];
-      await expect(service.approve('id1', 'org1', 'user1')).rejects.toThrow(ForbiddenException);
+      await expect(service.approve('id1', 'org1', 'user1')).rejects.toThrow(AppException);
     });
 
     it('rejects expired override', async () => {
       queryResults = [[{ requestedBy: 'user2', expiresAt: new Date(Date.now() - 100000) }]];
-      await expect(service.approve('id1', 'org1', 'user1')).rejects.toThrow(ForbiddenException);
+      await expect(service.approve('id1', 'org1', 'user1')).rejects.toThrow(AppException);
     });
 
     it('rejects already-resolved', async () => {
@@ -114,31 +114,31 @@ describe('OverridesService', () => {
         [{ requestedBy: 'user2', expiresAt: new Date(Date.now() + 100000) }],
         [],
       ];
-      await expect(service.approve('id1', 'org1', 'user1')).rejects.toThrow(NotFoundException);
+      await expect(service.approve('id1', 'org1', 'user1')).rejects.toThrow(AppException);
     });
   });
 
   describe('deny', () => {
     it('rejects non-existent override', async () => {
       queryResults = [[]];
-      await expect(service.deny('id1', 'org1', 'user1')).rejects.toThrow(NotFoundException);
+      await expect(service.deny('id1', 'org1', 'user1')).rejects.toThrow(AppException);
     });
 
     it('rejects expired override', async () => {
       queryResults = [[{ expiresAt: new Date(Date.now() - 100000) }]];
-      await expect(service.deny('id1', 'org1', 'user1')).rejects.toThrow(ForbiddenException);
+      await expect(service.deny('id1', 'org1', 'user1')).rejects.toThrow(AppException);
     });
 
     it('rejects already-resolved', async () => {
       queryResults = [[{ expiresAt: new Date(Date.now() + 100000) }], []];
-      await expect(service.deny('id1', 'org1', 'user1')).rejects.toThrow(NotFoundException);
+      await expect(service.deny('id1', 'org1', 'user1')).rejects.toThrow(AppException);
     });
   });
 
   describe('findById', () => {
     it('rejects wrong orgId', async () => {
       queryResults = [[]];
-      await expect(service.findById('id1', 'wrong-org')).rejects.toThrow(NotFoundException);
+      await expect(service.findById('id1', 'wrong-org')).rejects.toThrow(AppException);
     });
   });
 });

@@ -1,8 +1,9 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, HttpStatus } from '@nestjs/common';
 import { getDb, freezeWindows, organizations } from '@tinyops/db';
 import { isInRecurringFreezeWindow } from '@tinyops/shared';
 import { eq, and } from 'drizzle-orm';
 import type { FreezeWindowStatus, RecurrenceRule } from '@tinyops/shared';
+import { AppException } from '../../common/app-exception';
 
 interface CreateFreezeWindowDto {
   name: string;
@@ -30,7 +31,7 @@ export class FreezeWindowService {
     const db = getDb();
     const existing = await db.select().from(freezeWindows).where(eq(freezeWindows.orgId, orgId));
     if (existing.length >= this.MAX_WINDOWS_PER_ORG) {
-      throw new BadRequestException(`Maximum of ${this.MAX_WINDOWS_PER_ORG} freeze windows per organization. Delete expired windows to create new ones.`);
+      throw new AppException({ code: 'CONFLICT', message: `Maximum of ${this.MAX_WINDOWS_PER_ORG} freeze windows per organization. Delete expired windows to create new ones.`, status: HttpStatus.CONFLICT });
     }
     const [window] = await db
       .insert(freezeWindows)
@@ -69,7 +70,7 @@ export class FreezeWindowService {
 
   async update(id: string, orgId: string, data: UpdateFreezeWindowDto) {
     const existing = await this.findByIdAndOrg(id, orgId);
-    if (!existing) throw new NotFoundException('Freeze window not found');
+    if (!existing) throw new AppException({ code: 'NOT_FOUND', message: 'Freeze window not found', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     const db = getDb();
     const updates: Record<string, unknown> = { updatedAt: new Date() };
@@ -90,7 +91,7 @@ export class FreezeWindowService {
 
   async delete(id: string, orgId: string) {
     const existing = await this.findByIdAndOrg(id, orgId);
-    if (!existing) throw new NotFoundException('Freeze window not found');
+    if (!existing) throw new AppException({ code: 'NOT_FOUND', message: 'Freeze window not found', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     const db = getDb();
     await db
@@ -100,7 +101,7 @@ export class FreezeWindowService {
 
   async endEarly(id: string, orgId: string) {
     const existing = await this.findByIdAndOrg(id, orgId);
-    if (!existing) throw new NotFoundException('Freeze window not found');
+    if (!existing) throw new AppException({ code: 'NOT_FOUND', message: 'Freeze window not found', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     const db = getDb();
     const [updated] = await db
@@ -112,7 +113,7 @@ export class FreezeWindowService {
   }
 
   async quickFreeze(orgId: string, durationMinutes: number, reason?: string, userId?: string) {
-    if (durationMinutes <= 0) throw new BadRequestException('Duration must be positive');
+    if (durationMinutes <= 0) throw new AppException({ code: 'VALIDATION_FAILED', message: 'Duration must be positive', status: HttpStatus.BAD_REQUEST });
 
     const now = new Date();
     const endsAt = new Date(now.getTime() + durationMinutes * 60_000);

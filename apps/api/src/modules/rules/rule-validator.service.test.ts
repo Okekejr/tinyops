@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { RuleValidatorService } from './rule-validator.service';
-import { BadRequestException } from '@nestjs/common';
+import { AppException } from '../../common/app-exception';
 import type { RuleInput } from '@tinyops/shared';
 
 const validator = new RuleValidatorService();
@@ -20,7 +20,7 @@ describe('RuleValidatorService', () => {
       const rule = makeRule({
         condition: { provider: 'github', check: 'pr.files', operator: 'none_match', value: '*.test.*' },
       });
-      expect(() => validator.validate(rule, 'free')).toThrow(BadRequestException);
+      expect(() => validator.validate(rule, 'free')).toThrow(AppException);
     });
 
     it('rejects pr.labels check with poll trigger', () => {
@@ -28,7 +28,7 @@ describe('RuleValidatorService', () => {
         trigger: { type: 'poll', interval: '1h' },
         condition: { provider: 'github', check: 'pr.labels', operator: 'any_match', value: 'urgent' },
       });
-      expect(() => validator.validate(rule, 'free')).toThrow(BadRequestException);
+      expect(() => validator.validate(rule, 'free')).toThrow(AppException);
     });
 
     it('allows pr.files check with webhook trigger', () => {
@@ -50,7 +50,7 @@ describe('RuleValidatorService', () => {
   describe('poll interval enforcement', () => {
     it('rejects poll interval below plan minimum (free: 15m)', () => {
       const rule = makeRule({ trigger: { type: 'poll', interval: '5m' } });
-      expect(() => validator.validate(rule, 'free')).toThrow(BadRequestException);
+      expect(() => validator.validate(rule, 'free')).toThrow(AppException);
     });
 
     it('accepts poll interval at plan minimum (free: 15m)', () => {
@@ -74,14 +74,14 @@ describe('RuleValidatorService', () => {
       const rule = makeRule({
         condition: { provider: 'github', check: 'repo.open_issues', operator: 'gt', value: 10 },
       });
-      expect(() => validator.validate(rule, 'free')).toThrow(BadRequestException);
+      expect(() => validator.validate(rule, 'free')).toThrow(AppException);
     });
 
     it('rejects GitHub action without repo', () => {
       const rule = makeRule({
         action: { provider: 'github', method: 'create_issue', params: { title: 'Test' } },
       });
-      expect(() => validator.validate(rule, 'free')).toThrow(BadRequestException);
+      expect(() => validator.validate(rule, 'free')).toThrow(AppException);
     });
 
     it('accepts GitHub condition with repo', () => {

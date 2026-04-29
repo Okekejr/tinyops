@@ -2,12 +2,13 @@ import {
   Injectable,
   CanActivate,
   ExecutionContext,
-  ForbiddenException,
+  HttpStatus,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { OrgRole } from '@tinyops/shared';
 import { ROLES_KEY } from '../decorators/roles.decorator';
 import type { AuthenticatedRequest } from './jwt.guard';
+import { AppException } from '../../../common/app-exception';
 
 @Injectable()
 export class RolesGuard implements CanActivate {
@@ -26,9 +27,12 @@ export class RolesGuard implements CanActivate {
     const userRole = request.user?.orgRole as OrgRole;
 
     if (!requiredRoles.includes(userRole)) {
-      throw new ForbiddenException(
-        'Insufficient permissions for this action',
-      );
+      throw new AppException({
+        code: 'FORBIDDEN',
+        message: 'Insufficient permissions for this action',
+        status: HttpStatus.FORBIDDEN,
+        recoverable: false,
+      });
     }
     return true;
   }

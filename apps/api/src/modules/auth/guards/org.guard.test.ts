@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { OrgGuard } from './org.guard';
-import { ForbiddenException, ExecutionContext } from '@nestjs/common';
+import { ExecutionContext } from '@nestjs/common';
+import { AppException } from '../../../common/app-exception';
 
 function createMockContext(
   user: { orgId?: string } | undefined,
@@ -24,22 +25,22 @@ describe('OrgGuard', () => {
 
   it('rejects request without orgId', () => {
     const context = createMockContext({});
-    expect(() => guard.canActivate(context)).toThrow(ForbiddenException);
+    expect(() => guard.canActivate(context)).toThrow(AppException);
   });
 
   it('rejects request without user', () => {
     const context = createMockContext(undefined);
-    expect(() => guard.canActivate(context)).toThrow(ForbiddenException);
+    expect(() => guard.canActivate(context)).toThrow(AppException);
   });
 
   it('rejects request accessing different org via params', () => {
     const context = createMockContext({ orgId: 'o1' }, { orgId: 'o2' });
-    expect(() => guard.canActivate(context)).toThrow(ForbiddenException);
+    expect(() => guard.canActivate(context)).toThrow(AppException);
   });
 
   it('rejects request accessing different org via body', () => {
     const context = createMockContext({ orgId: 'o1' }, {}, { orgId: 'o2' });
-    expect(() => guard.canActivate(context)).toThrow(ForbiddenException);
+    expect(() => guard.canActivate(context)).toThrow(AppException);
   });
 
   it('allows request when param orgId matches user orgId', () => {

@@ -1,5 +1,5 @@
 import { getSession } from 'next-auth/react';
-import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate, AuditEvent, TeamMember, OrgScanResult, ScanStatusResponse, SwitchStatusResponse, PrScanStatusResponse } from '@tinyops/shared';
+import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate, AuditEvent, TeamMember, OrgScanResult, ScanStatusResponse, SwitchStatusResponse, PrScanStatusResponse, ErrorCode } from '@tinyops/shared';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -7,7 +7,10 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
-    public details?: Record<string, string>,
+    public details?: Record<string, unknown>,
+    public code?: ErrorCode,
+    public requestId?: string,
+    public recoverable?: boolean,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -37,6 +40,9 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
       data.message ?? `Request failed: ${res.status}`,
       res.status,
       data.details,
+      data.code,
+      data.requestId,
+      data.recoverable,
     );
   }
 

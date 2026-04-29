@@ -76,7 +76,7 @@ export default function ApprovalsPage() {
         m.forEach((member) => map.set(member.userId, member.name ?? member.email));
         setMembers(map);
       })
-      .catch(() => {});
+      .catch((e) => { console.error(e); });
   }, []);
 
   useEffect(() => {

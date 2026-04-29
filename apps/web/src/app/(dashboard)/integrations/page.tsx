@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, ApiError } from '@/lib/api-client';
 import {
   Github,
   Triangle,
@@ -19,6 +19,7 @@ import { Badge } from '@/components/ui/badge';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
 import { cn } from '@/lib/utils';
 import { formatErrorForUser } from '@/lib/format-error';
+import { InlineError } from '@/components/ui/inline-error';
 
 type Provider = 'github' | 'vercel' | 'supabase' | 'slack' | 'email';
 
@@ -239,8 +240,10 @@ export default function IntegrationsPage() {
   );
   const [integrationConfigs, setIntegrationConfigs] = useState<Record<string, Record<string, unknown>>>({});
   const [healthStatus, setHealthStatus] = useState<Record<string, boolean | undefined>>({});
+  const [fetchError, setFetchError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadIntegrations = () => {
+    setFetchError(null);
     apiClient.getIntegrations()
       .then((data) => {
         const state: Record<string, boolean> = { email: true };
@@ -252,7 +255,13 @@ export default function IntegrationsPage() {
         setConnectedState((prev) => ({ ...prev, ...state }));
         setIntegrationConfigs(configs);
       })
-      .catch(() => {});
+      .catch(() => {
+        setFetchError('Unable to load integrations — your existing connections are unaffected.');
+      });
+  };
+
+  useEffect(() => {
+    loadIntegrations();
   }, []);
 
   useEffect(() => {
@@ -263,7 +272,12 @@ export default function IntegrationsPage() {
     for (const providerId of connectedProviders) {
       apiClient.checkIntegrationHealth(providerId)
         .then((res) => setHealthStatus((prev) => ({ ...prev, [providerId]: res.healthy })))
-        .catch(() => setHealthStatus((prev) => ({ ...prev, [providerId]: false })));
+        .catch((e) => {
+          if (e instanceof ApiError && (e.code === 'SESSION_EXPIRED' || e.status === 401)) {
+            setHealthStatus((prev) => ({ ...prev, [providerId]: false }));
+          }
+          // Network error: leave health status unchanged (unknown, not broken)
+        });
     }
   }, [connectedState]);
 
@@ -273,6 +287,12 @@ export default function IntegrationsPage() {
         <h2 className="text-xl font-semibold text-content-primary tracking-tight">Integrations</h2>
         <p className="text-sm text-content-tertiary mt-1">Connect your dev stack to unlock triggers, conditions, and actions</p>
       </div>
+
+      {fetchError && (
+        <div className="mb-6">
+          <InlineError message={fetchError} onRetry={loadIntegrations} />
+        </div>
+      )}
 
       <StaggerList className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {providers.map((provider) => {
@@ -330,12 +350,13 @@ export default function IntegrationsPage() {
                     size="sm"
                     className="text-content-tertiary hover:text-danger"
                     onClick={() => setDisconnectingProvider(provider)}
+                    disabled={!!fetchError}
                   >
                     <Unplug className="h-3.5 w-3.5" />
                     Disconnect
                   </Button>
                 ) : (
-                  <Button variant="secondary" size="sm" onClick={() => setConnectingProvider(provider)}>
+                  <Button variant="secondary" size="sm" onClick={() => setConnectingProvider(provider)} disabled={!!fetchError}>
                     Connect
                   </Button>
                 )}

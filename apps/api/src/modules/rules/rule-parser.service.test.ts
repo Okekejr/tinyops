@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { RuleParserService } from './rule-parser.service';
-import { BadRequestException } from '@nestjs/common';
+import { AppException } from '../../common/app-exception';
 
 const parser = new RuleParserService();
 
@@ -49,14 +49,14 @@ action:
     });
 
     it('throws on invalid YAML syntax', () => {
-      expect(() => parser.parseOne('{ invalid: yaml: : }')).toThrow(BadRequestException);
+      expect(() => parser.parseOne('{ invalid: yaml: : }')).toThrow(AppException);
     });
 
     it('throws on missing required fields', () => {
       const yaml = `
 name: bad-rule
 `;
-      expect(() => parser.parseOne(yaml)).toThrow(BadRequestException);
+      expect(() => parser.parseOne(yaml)).toThrow(AppException);
     });
 
     it('throws on unknown operator', () => {
@@ -75,7 +75,7 @@ action:
   method: send
   params: {}
 `;
-      expect(() => parser.parseOne(yaml)).toThrow(BadRequestException);
+      expect(() => parser.parseOne(yaml)).toThrow(AppException);
     });
   });
 
@@ -128,7 +128,7 @@ action:
     method: send
     params: {}
 `;
-      expect(() => parser.parseOne(yaml)).toThrow(BadRequestException);
+      expect(() => parser.parseOne(yaml)).toThrow(AppException);
     });
   });
 });

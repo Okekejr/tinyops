@@ -6,6 +6,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Check, X, Clock, SkipForward } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
 import { Skeleton } from '@/components/ui/skeleton';
+import { InlineError } from '@/components/ui/inline-error';
+import { formatErrorForUser } from '@/lib/format-error';
 import type { Execution } from '@tinyops/shared';
 
 const statusIcons: Record<string, { icon: typeof Check; color: string }> = {
@@ -28,15 +30,24 @@ function formatRelativeTime(value: string | Date): string {
 export function RecentActivity() {
   const [executions, setExecutions] = useState<Execution[]>([]);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const fetchActivity = () => {
+    setLoading(true);
+    setFetchError(null);
     apiClient
       .getExecutions({ pageSize: 10 })
       .then((res) => {
         setExecutions(res.data ?? []);
       })
-      .catch(() => {})
+      .catch((e) => {
+        setFetchError(formatErrorForUser(e));
+      })
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    fetchActivity();
   }, []);
 
   if (loading) {
@@ -52,6 +63,14 @@ export function RecentActivity() {
             </div>
           ))}
         </div>
+      </div>
+    );
+  }
+
+  if (fetchError) {
+    return (
+      <div className="rounded-xl border border-edge bg-surface-secondary p-5">
+        <InlineError message="Unable to load recent activity" onRetry={fetchActivity} />
       </div>
     );
   }

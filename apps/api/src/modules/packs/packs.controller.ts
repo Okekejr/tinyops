@@ -6,13 +6,14 @@ import {
   Body,
   UseGuards,
   Req,
-  BadRequestException,
+  HttpStatus,
 } from '@nestjs/common';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { PacksService } from './packs.service';
 import { PACK_REGISTRY, type PlanType } from '@tinyops/shared';
+import { AppException } from '../../common/app-exception';
 
 @Controller('api/packs')
 @UseGuards(JwtGuard, OrgGuard)
@@ -50,13 +51,13 @@ export class PacksController {
     @Body() body: Record<string, unknown>,
   ) {
     const pack = PACK_REGISTRY[packId];
-    if (!pack) throw new BadRequestException(`Unknown pack: ${packId}`);
+    if (!pack) throw new AppException({ code: 'VALIDATION_FAILED', message: `Unknown pack: ${packId}`, status: HttpStatus.BAD_REQUEST });
 
     if (packId === 'pr-health' && !body.repo) {
-      throw new BadRequestException('repo is required for PR Health pack');
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'repo is required for PR Health pack', status: HttpStatus.BAD_REQUEST });
     }
     if (packId === 'deploy-safety' && !body.repo) {
-      throw new BadRequestException('repo is required for Deploy Safety pack');
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'repo is required for Deploy Safety pack', status: HttpStatus.BAD_REQUEST });
     }
 
     const org = await this.organizationsService.findById(req.user.orgId);

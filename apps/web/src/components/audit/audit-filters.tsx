@@ -9,6 +9,8 @@ interface AuditFiltersProps {
   dateRange: string;
   search: string;
   members: { id: string; name: string | null; email: string }[];
+  membersDisabled?: boolean;
+  membersDisabledTitle?: string;
   onActionChange: (value: string) => void;
   onActorIdChange: (value: string) => void;
   onResourceTypeChange: (value: string) => void;
@@ -58,6 +60,8 @@ export function AuditFilters({
   dateRange,
   search,
   members,
+  membersDisabled,
+  membersDisabledTitle,
   onActionChange,
   onActorIdChange,
   onResourceTypeChange,
@@ -80,8 +84,10 @@ export function AuditFilters({
       <select
         value={actorId}
         onChange={(e) => onActorIdChange(e.target.value)}
-        className={selectClass}
+        className={cn(selectClass, membersDisabled && 'opacity-50 cursor-not-allowed')}
         aria-label="Filter by member"
+        disabled={membersDisabled}
+        title={membersDisabled ? membersDisabledTitle : undefined}
       >
         <option value="">All Members</option>
         {members.map((m) => (

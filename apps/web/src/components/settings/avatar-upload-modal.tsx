@@ -183,7 +183,7 @@ export function AvatarUploadModal({
           const url = URL.createObjectURL(blob);
           setCroppedPreview((prev) => { if (prev) URL.revokeObjectURL(prev); return url; });
         })
-        .catch(() => {});
+        .catch((e) => { toast.error(formatErrorForUser(e)); });
     }
   }, [imageSrc]);
 

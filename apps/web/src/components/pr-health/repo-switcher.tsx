@@ -51,7 +51,7 @@ export function RepoSwitcher({
           setOpen(true);
         }
       }
-    }).catch(() => {});
+    }).catch((e) => { console.error(e); });
   }, []);
 
   // Cooldown check when popover opens
@@ -60,7 +60,7 @@ export function RepoSwitcher({
     apiClient.getPrSwitchCooldown().then((res) => {
       setCooldownMs(res.active ? res.remainingMs : 0);
       setCooldownChecked(true);
-    }).catch(() => { setCooldownChecked(true); });
+    }).catch((e) => { console.error(e); setCooldownChecked(true); });
   }, [open]);
 
   // Countdown timer

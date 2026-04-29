@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, RefreshCw, BarChart3 } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
+import { formatErrorForUser } from '@/lib/format-error';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
 import { Button } from '@/components/ui/button';
 import { ProtectionScore } from '@/components/dashboard/protection-score';
@@ -57,8 +58,8 @@ export default function DashboardPage() {
         setData(res as DashboardSummary);
         setError(null);
       })
-      .catch(() => {
-        setError('Failed to load dashboard');
+      .catch((e) => {
+        setError(formatErrorForUser(e));
       })
       .finally(() => {
         setLoading(false);

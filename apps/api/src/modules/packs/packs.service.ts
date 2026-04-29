@@ -1,4 +1,4 @@
-import { Injectable, HttpException, NotFoundException } from '@nestjs/common';
+import { Injectable, HttpStatus } from '@nestjs/common';
 import { getDb, rules } from '@tinyops/db';
 import { eq, and, desc } from 'drizzle-orm';
 import {
@@ -14,6 +14,7 @@ import {
 } from '@tinyops/shared';
 import { RulesService } from '../rules/rules.service';
 import { IntegrationsService } from '../integrations/integrations.service';
+import { AppException } from '../../common/app-exception';
 
 export interface PackStatus {
   packId: string;
@@ -98,7 +99,7 @@ export class PacksService {
     const yamlStrings = this.generatePackYaml(packId, config, connectedIntegrations);
 
     if (yamlStrings.length === 0) {
-      throw new HttpException('No rules could be created — required integrations are not connected', 400);
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'No rules could be created — required integrations are not connected', status: HttpStatus.BAD_REQUEST });
     }
 
     return this.rulesService.activatePack(orgId, packId, yamlStrings, orgPlan);
@@ -188,7 +189,7 @@ export class PacksService {
 
   private assertPackExists(packId: string): void {
     if (!PACK_REGISTRY[packId]) {
-      throw new NotFoundException(`Pack '${packId}' not found`);
+      throw new AppException({ code: 'NOT_FOUND', message: `Pack '${packId}' not found`, status: HttpStatus.NOT_FOUND, recoverable: false });
     }
   }
 }
