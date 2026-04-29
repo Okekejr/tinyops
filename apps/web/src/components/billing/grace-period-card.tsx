@@ -1,8 +1,8 @@
 'use client';
 
 import { AlertTriangle } from 'lucide-react';
-import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { showErrorToast } from '@/lib/error-toast';
 import { useBillingStatus } from '@/contexts/billing-status-context';
 import { apiClient } from '@/lib/api-client';
 import { SUPPORT_EMAIL } from '@/lib/constants';
@@ -27,8 +27,8 @@ export function GracePeriodCard() {
       } else {
         window.location.href = '/settings?tab=billing';
       }
-    } catch {
-      toast.error('Failed to open billing portal');
+    } catch (e) {
+      showErrorToast(e);
     }
   };
 

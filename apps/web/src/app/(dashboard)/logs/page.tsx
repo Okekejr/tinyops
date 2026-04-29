@@ -1,10 +1,12 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { apiClient } from '@/lib/api-client';
 import { formatErrorForUser } from '@/lib/format-error';
 import { sanitizeExecutionError } from '@/lib/sanitize-execution-error';
+import { usePoll } from '@/hooks/use-poll';
+import { StaleDataBanner } from '@/components/ui/stale-indicator';
 import {
   CheckCircle2,
   XCircle,
@@ -142,51 +144,45 @@ export default function LogsPage() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [showShadow, setShowShadow] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const [logs, setLogs] = useState<LogEntry[]>([]);
-  const [error, setError] = useState<string | null>(null);
 
-  const fetchLogs = useCallback(() => {
-    setRefreshing(true);
-    apiClient.getExecutions({ status: statusFilter === 'all' ? undefined : statusFilter as 'success', pageSize: 50 })
-      .then((res) => {
-        setLogs((res.data ?? []).map((e) => ({
-          id: e.id,
-          ruleName: e.ruleId ?? 'Unknown',
-          status: e.status,
-          mode: (e as unknown as { mode: string }).mode ?? 'live',
-          durationMs: e.durationMs ?? 0,
-          startedAt: e.startedAt ? new Date(e.startedAt).toISOString() : new Date().toISOString(),
-          triggerData: e.triggerData,
-          conditionResult: e.conditionResult != null ? { passed: Boolean(e.conditionResult), actualValue: null } : null,
-          conditionData: (e as unknown as { conditionData: unknown }).conditionData ?? null,
-          actionResult: e.actionResult,
-          error: e.error ?? null,
-        })));
-      })
-      .catch((e) => {
-        setError(formatErrorForUser(e));
-        setLogs([]);
-      })
-      .finally(() => setRefreshing(false));
-  }, [statusFilter]);
+  const fetchExecutions = useCallback(
+    () => apiClient.getExecutions({
+      status: statusFilter === 'all' ? undefined : statusFilter as 'success',
+      pageSize: 50,
+    }),
+    [statusFilter],
+  );
 
-  useEffect(() => { fetchLogs(); }, [fetchLogs]);
+  const { data: rawData, loading, error, refresh, isStale, lastSuccessAt } = usePoll(fetchExecutions, 30_000);
+
+  // Immediate re-fetch when filter changes (usePoll doesn't restart on fn change).
+  // `refresh` is a stable useCallback([], []) reference, so this only fires on statusFilter change.
+  useEffect(() => { refresh(); }, [statusFilter, refresh]);
+
+  const logs: LogEntry[] = useMemo(() => {
+    if (!rawData?.data) return [];
+    return rawData.data.map((e) => ({
+      id: e.id,
+      ruleName: e.ruleId ?? 'Unknown',
+      status: e.status,
+      mode: (e as unknown as { mode: string }).mode ?? 'live',
+      durationMs: e.durationMs ?? 0,
+      startedAt: e.startedAt ? new Date(e.startedAt).toISOString() : new Date().toISOString(),
+      triggerData: e.triggerData,
+      conditionResult: e.conditionResult != null ? { passed: Boolean(e.conditionResult), actualValue: null } : null,
+      conditionData: (e as unknown as { conditionData: unknown }).conditionData ?? null,
+      actionResult: e.actionResult,
+      error: e.error ?? null,
+    }));
+  }, [rawData]);
+
+  const refreshing = loading && !rawData;
 
   const statuses = ['all', 'success', 'failure', 'skipped', 'timeout'];
 
   const filtered = logs
     .filter((l) => showShadow || l.mode !== 'shadow')
     .filter((l) => statusFilter === 'all' || l.status === statusFilter);
-
-  const handleRefresh = useCallback(() => {
-    fetchLogs();
-  }, [fetchLogs]);
-
-  useEffect(() => {
-    const interval = setInterval(handleRefresh, 30_000);
-    return () => clearInterval(interval);
-  }, [handleRefresh]);
 
   const exportCsv = () => {
     const headers = 'Rule,Status,Simulated,Duration,Time,Error\n';
@@ -209,8 +205,8 @@ export default function LogsPage() {
           <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-danger/10">
             <AlertTriangle className="h-6 w-6 text-danger" />
           </div>
-          <p className="text-sm text-content-secondary">{error}</p>
-          <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>
+          <p className="text-sm text-content-secondary">{formatErrorForUser(error)}</p>
+          <Button variant="secondary" size="sm" onClick={() => refresh()}>
             <RefreshCw className="h-3.5 w-3.5" />
             Retry
           </Button>
@@ -227,7 +223,7 @@ export default function LogsPage() {
           <p className="text-sm text-content-tertiary mt-1">{logs.length} executions</p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="ghost" size="sm" onClick={handleRefresh}>
+          <Button variant="ghost" size="sm" onClick={() => refresh()}>
             <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
             Refresh
           </Button>
@@ -237,6 +233,8 @@ export default function LogsPage() {
           </Button>
         </div>
       </div>
+
+      <StaleDataBanner visible={isStale} onRetry={refresh} context="Execution logs" lastSuccessAt={lastSuccessAt} />
 
       <div className="flex items-center gap-2 mb-6">
         <Filter className="h-3.5 w-3.5 text-content-tertiary" />

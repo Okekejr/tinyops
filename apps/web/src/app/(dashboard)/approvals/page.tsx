@@ -11,10 +11,11 @@ import { ApprovalCard } from '@/components/approvals/approval-card';
 import { ShortcutBar } from '@/components/approvals/shortcut-bar';
 import { ShortcutHelp } from '@/components/approvals/shortcut-help';
 import { usePoll } from '@/hooks/use-poll';
+import { StaleDataBanner } from '@/components/ui/stale-indicator';
 import { usePermissions } from '@/hooks/use-permissions';
 import { useApprovalShortcuts } from '@/hooks/use-approval-shortcuts';
 import { apiClient } from '@/lib/api-client';
-import { formatErrorForUser } from '@/lib/format-error';
+import { showErrorToast } from '@/lib/error-toast';
 import type { ApprovalSummary, TeamMember } from '@tinyops/shared';
 
 type PollData = { data: ApprovalSummary[]; page: number; pageSize: number };
@@ -54,7 +55,7 @@ export default function ApprovalsPage() {
     return apiClient.getApprovals('pending');
   }, []);
 
-  const { data, loading, setData, error, refresh } = usePoll<PollData>(fetchApprovals, 15000);
+  const { data, loading, setData, error, refresh, isStale, lastSuccessAt } = usePoll<PollData>(fetchApprovals, 15000);
   const approvals = data?.data ?? [];
 
   useEffect(() => {
@@ -157,7 +158,7 @@ export default function ApprovalsPage() {
       });
       setActiveIndex(index);
       setRolledBackIds(prev => new Set(prev).add(removed.id));
-      toast.error(formatErrorForUser(e));
+      showErrorToast(e);
       setTimeout(() => {
         setRolledBackIds(prev => {
           const next = new Set(prev);
@@ -194,7 +195,7 @@ export default function ApprovalsPage() {
       });
       setActiveIndex(index);
       setRolledBackIds(prev => new Set(prev).add(removed.id));
-      toast.error(formatErrorForUser(e));
+      showErrorToast(e);
       setTimeout(() => {
         setRolledBackIds(prev => {
           const next = new Set(prev);
@@ -321,6 +322,8 @@ export default function ApprovalsPage() {
             ? Shortcuts
           </Button>
         </div>
+
+        <StaleDataBanner visible={isStale} onRetry={refresh} context="Pending approvals" lastSuccessAt={lastSuccessAt} />
 
         {!canApprove && approvals.length > 0 && (
           <div className="rounded-lg border border-edge bg-surface-secondary/30 px-4 py-3 mb-4">

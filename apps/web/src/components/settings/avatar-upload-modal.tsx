@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { apiClient } from '@/lib/api-client';
 import { getCroppedImg } from '@/lib/crop-image';
 import { formatErrorForUser } from '@/lib/format-error';
+import { showErrorToast } from '@/lib/error-toast';
 import { cn } from '@/lib/utils';
 
 type ModalState = 'dropzone' | 'crop' | 'uploading';
@@ -271,7 +272,7 @@ export function AvatarUploadModal({
       toast.success('Custom avatar removed');
       onClose();
     } catch (e) {
-      toast.error(formatErrorForUser(e));
+      showErrorToast(e);
     } finally {
       setRemoving(false);
       setConfirmRemove(false);

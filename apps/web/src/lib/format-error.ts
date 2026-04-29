@@ -2,36 +2,46 @@ import { ApiError } from './api-client';
 import { capitalize } from './utils';
 import type { ErrorCode } from '@tinyops/shared';
 
-const CODE_MESSAGES: Partial<Record<ErrorCode, (error: ApiError) => string>> = {
-  VALIDATION_FAILED: (e) => e.message,
-  SESSION_EXPIRED: () => 'Session expired. Sign in again.',
-  FORBIDDEN: (e) => e.message || 'Insufficient permissions for this action.',
+const CODE_MESSAGES: Partial<Record<ErrorCode, (error: ApiError) => FormattedError>> = {
+  VALIDATION_FAILED: (e) => ({ message: e.message }),
+  SESSION_EXPIRED: () => ({ message: 'Session expired', description: 'Sign in again to continue.', persistent: true }),
+  FORBIDDEN: (e) => ({ message: e.message || 'Insufficient permissions', description: 'Contact your team admin for access.' }),
   PLAN_LIMIT_EXCEEDED: (e) => {
     const d = e.details;
     if (d?.resource && d?.limit) {
-      return `${capitalize(String(d.resource))} limit reached (${d.used}/${d.limit}).`;
+      return { message: `${capitalize(String(d.resource))} limit reached`, description: `${d.used}/${d.limit} used. Upgrade for more.`, persistent: true };
     }
-    return 'Plan limit reached. Upgrade for more.';
+    return { message: 'Plan limit reached', description: 'Upgrade to continue.', persistent: true };
   },
-  PAYMENT_REQUIRED: () => 'Payment required. Check your billing settings.',
-  NOT_FOUND: () => 'Resource not found.',
-  CONFLICT: (e) => e.message,
-  GONE: (e) => e.message || 'This resource is no longer available.',
+  PAYMENT_REQUIRED: () => ({ message: 'Payment required', description: 'Check your billing settings.', persistent: true }),
+  NOT_FOUND: () => ({ message: 'Resource not found.' }),
+  CONFLICT: (e) => ({ message: e.message }),
+  GONE: (e) => ({ message: e.message || 'This resource is no longer available.' }),
   RATE_LIMITED: (e) => {
     const retryMs = e.details?.retryAfterMs;
     if (typeof retryMs === 'number') {
-      return `Rate limit reached. Try again in ${Math.ceil(retryMs / 1000)}s.`;
+      return { message: `Rate limit reached. Try again in ${Math.ceil(retryMs / 1000)}s.` };
     }
-    return 'Rate limit reached. Try again in a moment.';
+    return { message: 'Rate limit reached. Try again in a moment.' };
   },
   INTERNAL_ERROR: (e) => {
     const ref = e.requestId;
-    return ref ? `Server error. Try again. (ref: ${ref})` : 'Server error. Try again.';
+    return { message: ref ? `Server error — if this persists, contact support (ref: ${ref})` : 'Server error. Try again.' };
   },
-  SERVICE_UNAVAILABLE: () => 'Service temporarily unavailable. Try again.',
+  SERVICE_UNAVAILABLE: () => ({ message: 'Service temporarily unavailable. Try again.' }),
 };
 
+export interface FormattedError {
+  message: string;
+  description?: string;
+  persistent?: boolean;
+}
+
 export function formatErrorForUser(error: unknown): string {
+  return formatError(error).message;
+}
+
+export function formatError(error: unknown): FormattedError {
   if (error instanceof ApiError) {
     if (error.code) {
       const handler = CODE_MESSAGES[error.code];
@@ -40,24 +50,45 @@ export function formatErrorForUser(error: unknown): string {
 
     if (error.status >= 500) {
       const ref = error.requestId ?? (typeof error.details?.requestId === 'string' ? error.details.requestId : undefined);
-      return ref ? `Server error. Try again. (ref: ${ref})` : 'Server error. Try again.';
+      return {
+        message: ref
+          ? `Server error — if this persists, contact support (ref: ${ref})`
+          : 'Server error. Try again.',
+      };
     }
-    if (error.status === 401) return 'Session expired. Sign in again.';
-    if (error.status === 402) return 'Upgrade required for this action.';
-    if (error.status === 403) return 'Insufficient permissions for this action.';
-    if (error.status === 404) return 'Resource not found.';
-    if (error.status === 409) return error.message;
-    if (error.status === 422) return error.message;
-    if (error.status === 429) return 'Rate limit reached. Try again in a moment.';
-    return error.message;
+    if (error.status === 401) {
+      return {
+        message: 'Session expired',
+        description: 'Sign in again to continue.',
+        persistent: true,
+      };
+    }
+    if (error.status === 402) {
+      return {
+        message: 'Plan limit reached',
+        description: 'Upgrade to continue.',
+        persistent: true,
+      };
+    }
+    if (error.status === 403) {
+      return {
+        message: 'Insufficient permissions',
+        description: 'Contact your team admin for access.',
+      };
+    }
+    if (error.status === 404) return { message: 'Resource not found.' };
+    if (error.status === 409) return { message: error.message };
+    if (error.status === 422) return { message: error.message };
+    if (error.status === 429) return { message: 'Rate limit reached. Try again in a moment.' };
+    return { message: error.message };
   }
   if (error instanceof TypeError && error.message.includes('fetch')) {
-    return 'Connection failed. Check your network.';
+    return { message: "Couldn't reach the server. Retrying..." };
   }
   if (error instanceof Error) {
     if (error.message.includes('network') || error.message.includes('Failed to fetch')) {
-      return 'Connection failed. Check your network.';
+      return { message: "Couldn't reach the server. Retrying..." };
     }
   }
-  return 'Unexpected error. Try again.';
+  return { message: 'Unexpected error. Try again.' };
 }

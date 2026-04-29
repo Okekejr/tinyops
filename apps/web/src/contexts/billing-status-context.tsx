@@ -10,18 +10,20 @@ interface BillingStatusContextValue {
   billingStatus: BillingStatus | null;
   loading: boolean;
   refresh: () => Promise<void>;
+  isStale: boolean;
 }
 
 const BillingStatusContext = createContext<BillingStatusContextValue>({
   billingStatus: null,
   loading: true,
   refresh: async () => {},
+  isStale: false,
 });
 
 export function BillingStatusProvider({ children }: { children: React.ReactNode }) {
   const [pollInterval, setPollInterval] = useState(300_000);
 
-  const { data, loading, refresh } = usePoll(
+  const { data, loading, refresh, isStale } = usePoll(
     () => apiClient.getBillingStatus(),
     pollInterval,
   );
@@ -45,7 +47,7 @@ export function BillingStatusProvider({ children }: { children: React.ReactNode 
   }, [refresh]);
 
   return (
-    <BillingStatusContext.Provider value={{ billingStatus: data, loading, refresh }}>
+    <BillingStatusContext.Provider value={{ billingStatus: data, loading, refresh, isStale }}>
       {children}
     </BillingStatusContext.Provider>
   );

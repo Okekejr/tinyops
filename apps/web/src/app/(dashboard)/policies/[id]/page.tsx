@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { motion } from 'framer-motion';
 import { ArrowLeft, ArrowUpRight, Trash2, Check, X, Clock, AlertCircle, AlertTriangle, PauseCircle, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
+import { showErrorToast } from '@/lib/error-toast';
 import { Tooltip } from '@/components/ui/tooltip';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -187,7 +188,7 @@ export default function PolicyDetailPage() {
       setPolicy({ ...updated, readyToPromote: policy.readyToPromote } as PolicyDetail);
     } catch (e) {
       setPolicy((prev) => prev ? { ...prev, isActive: wasActive } as PolicyDetail : prev);
-      toast.error(formatErrorForUser(e));
+      showErrorToast(e);
     }
   };
 
@@ -198,7 +199,7 @@ export default function PolicyDetailPage() {
       setPolicy(updated as PolicyDetail);
       toast.success('Circuit breaker reset — policy is active again. If errors continue, check your integration settings.');
     } catch (e) {
-      toast.error(formatErrorForUser(e));
+      showErrorToast(e);
     }
   };
 

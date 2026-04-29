@@ -13,6 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
 import { formatErrorForUser } from '@/lib/format-error';
+import { showErrorToast } from '@/lib/error-toast';
 import { cn } from '@/lib/utils';
 import { computeHealth, needsAttention, type HealthState } from '@/lib/policy-health';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -114,7 +115,7 @@ export default function PoliciesPage() {
       setDeleteTarget(null);
       toast.success('Policy deleted');
     } catch (e) {
-      toast.error(formatErrorForUser(e));
+      showErrorToast(e);
     } finally {
       setDeleting(false);
     }
@@ -133,7 +134,7 @@ export default function PoliciesPage() {
       setPolicies((prev) =>
         prev.map((p) => (p.id === policy.id ? { ...p, isActive: policy.isActive } : p)),
       );
-      toast.error(formatErrorForUser(e));
+      showErrorToast(e);
     }
   };
 

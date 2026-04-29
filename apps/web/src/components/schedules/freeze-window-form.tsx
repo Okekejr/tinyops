@@ -6,7 +6,7 @@ import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
-import { formatErrorForUser } from '@/lib/format-error';
+import { showErrorToast } from '@/lib/error-toast';
 import { cn } from '@/lib/utils';
 
 const inputClass =
@@ -90,7 +90,7 @@ export function FreezeWindowForm({ onClose, onCreated }: Props) {
       toast.success('Freeze window created. Rules that skip during freezes will respect this schedule.');
       onCreated();
     } catch (e) {
-      toast.error(formatErrorForUser(e));
+      showErrorToast(e);
     } finally {
       setCreating(false);
     }

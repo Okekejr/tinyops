@@ -1,0 +1,56 @@
+import { toast } from 'sonner';
+import { formatError } from './format-error';
+import { ApiError } from './api-client';
+
+interface ErrorToastOptions {
+  onRetry?: () => void;
+}
+
+export function showErrorToast(
+  error: unknown,
+  options?: ErrorToastOptions,
+) {
+  const formatted = formatError(error);
+  const status = error instanceof ApiError ? error.status : 0;
+
+  const ref = error instanceof ApiError ? error.details?.requestId : undefined;
+  const toastId = ref ? `error-${status}-${ref}` : `error-${status || 'unknown'}`;
+
+  let action: { label: string; onClick: () => void } | undefined;
+
+  if (status === 401) {
+    action = {
+      label: 'Sign in',
+      onClick: async () => {
+        const { signIn } = await import('next-auth/react');
+        signIn(undefined, { callbackUrl: window.location.href });
+      },
+    };
+  } else if (status === 402) {
+    const href = '/settings?tab=billing';
+    const currentPath = window.location.pathname + window.location.search;
+    if (currentPath !== href) {
+      action = {
+        label: 'Upgrade',
+        onClick: () => { window.location.href = href; },
+      };
+    }
+  } else if (status === 403) {
+    action = {
+      label: 'View team',
+      onClick: () => { window.location.href = '/settings?tab=team'; },
+    };
+  } else if (options?.onRetry) {
+    action = { label: 'Retry', onClick: options.onRetry };
+  }
+
+  const persistent = formatted.persistent || !!action;
+
+  toast.error(formatted.message, {
+    id: toastId,
+    description: formatted.description,
+    action,
+    duration: persistent ? Infinity : 5000,
+    className: action ? 'border-l-2 border-l-danger/40' : undefined,
+  });
+}

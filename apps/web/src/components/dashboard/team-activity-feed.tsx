@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { Users, AlertCircle, RefreshCw, Check, X, ArrowUp, ChevronRight } from 'lucide-react';
 import { toast } from 'sonner';
-import { formatErrorForUser } from '@/lib/format-error';
+import { showErrorToast } from '@/lib/error-toast';
 import Link from 'next/link';
 import { apiClient } from '@/lib/api-client';
 import { Avatar } from '@/components/ui/avatar';
@@ -244,7 +244,7 @@ export function TeamActivityFeed({ canManageMembers, onInviteClick }: Props) {
                                   await apiClient.approveRequest(event.resourceId!);
                                   toast.success('Approved');
                                   refresh();
-                                } catch (err) { toast.error(formatErrorForUser(err)); }
+                                } catch (err) { showErrorToast(err); }
                               }}
                             >
                               <Check className="h-3 w-3" />
@@ -258,7 +258,7 @@ export function TeamActivityFeed({ canManageMembers, onInviteClick }: Props) {
                                   await apiClient.denyRequest(event.resourceId!);
                                   toast.success('Denied');
                                   refresh();
-                                } catch (err) { toast.error(formatErrorForUser(err)); }
+                                } catch (err) { showErrorToast(err); }
                               }}
                             >
                               <X className="h-3 w-3" />
