@@ -47,3 +47,19 @@ export interface OrgScanResult {
   partialReason?: string;
   cachedAt?: string;
 }
+
+export type ScanPhase = 'connecting' | 'discovering' | 'scanning' | 'analyzing' | 'complete' | 'failed';
+
+export interface ScanStatusResponse {
+  scanId: string;
+  status: 'running' | 'completed' | 'failed';
+  phase: ScanPhase;
+  progress: {
+    total: number;
+    scanned: number;
+    currentRepo: string;
+    recentRepos: string[];
+  } | null;
+  result?: OrgScanResult;
+  error?: string;
+}

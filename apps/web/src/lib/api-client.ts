@@ -1,5 +1,5 @@
 import { getSession } from 'next-auth/react';
-import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate, AuditEvent, TeamMember, OrgScanResult } from '@tinyops/shared';
+import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate, AuditEvent, TeamMember, OrgScanResult, ScanStatusResponse } from '@tinyops/shared';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -107,12 +107,15 @@ export const apiClient = {
   },
   checkIntegrationHealth: (provider: string) =>
     request<{ healthy: boolean }>(`/api/integrations/${provider}/health`),
-  scanOrg: (signal?: AbortSignal) =>
-    request<OrgScanResult>('/api/integrations/github/scan-org', { method: 'POST', signal }),
+  startScan: (signal?: AbortSignal) =>
+    request<{ scanId: string; status: 'running' | 'completed' | 'cached' }>('/api/integrations/github/scan-org', { method: 'POST', signal }),
   checkScanPermissions: () =>
     request<{ canScan: boolean; scopeIssue?: string; adminIssue?: boolean }>('/api/integrations/github/scan-permissions'),
-  getScanProgress: () =>
-    request<{ total: number; scanned: number; currentRepo: string } | null>('/api/integrations/github/scan-progress'),
+  pollScanState: async (): Promise<ScanStatusResponse | null> => {
+    const res = await request<ScanStatusResponse | Record<string, never>>('/api/integrations/github/scan-progress');
+    if (!res || !('scanId' in res)) return null;
+    return res as ScanStatusResponse;
+  },
   invalidateScanCache: () =>
     request<{ invalidated: boolean }>('/api/integrations/github/scan-cache/invalidate', { method: 'POST' }),
   getScanStatus: () =>
