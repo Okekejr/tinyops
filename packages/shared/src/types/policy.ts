@@ -25,6 +25,7 @@ export interface Policy {
   evaluationCount: number;
   passCount: number;
   failCount: number;
+  errorCount: number;
   lastEvaluatedAt?: string;
   circuitBreakerTrippedAt?: string;
   createdAt: string;

@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { getDb, policyEvaluations } from '@tinyops/db';
 import { eq, and, gte, sql } from 'drizzle-orm';
-import type { EnforcementLevel, ConditionEvalResult, PolicyConditionGroup } from '@tinyops/shared';
+import type { EnforcementLevel, ConditionEvalResult, PolicyConditionGroup, ConditionConfig } from '@tinyops/shared';
 import { ConditionService } from '../engine/condition.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { PoliciesService } from './policies.service';
@@ -24,6 +24,10 @@ const CIRCUIT_BREAKER_COOLDOWN_MS = 30 * 60 * 1000;
 @Injectable()
 export class EnforcementService {
   private readonly logger = new Logger(EnforcementService.name);
+
+  private get frontendUrl(): string {
+    return process.env.FRONTEND_URL ?? 'http://localhost:3000';
+  }
 
   constructor(
     private readonly conditionService: ConditionService,
@@ -67,14 +71,22 @@ export class EnforcementService {
     const results: EvaluationResult[] = [];
 
     const evaluationPromises = matchingPolicies.map(async (policy) => {
+      await this.postCommitStatus(orgId, repo, sha, {
+        state: 'pending',
+        context: `TinyOps/${policy.slug}`,
+        description: 'Evaluating...',
+        target_url: `${this.frontendUrl}/policies/${policy.id}`,
+      });
+
       if (Date.now() > deadline) {
-        return this.postTimeoutStatus(orgId, repo, sha, policy.slug);
+        await this.policiesService.incrementErrorCount(policy.id);
+        return this.postTimeoutStatus(orgId, repo, sha, policy.slug, policy.id);
       }
 
       try {
         const circuitOpen = await this.checkCircuitBreaker(policy);
         if (circuitOpen) {
-          return this.postCircuitBreakerStatus(orgId, repo, sha, policy.slug);
+          return this.postCircuitBreakerStatus(orgId, repo, sha, policy.slug, policy.id);
         }
 
         const startTime = Date.now();
@@ -109,9 +121,8 @@ export class EnforcementService {
 
         await this.policiesService.updateStats(policy.id, passed);
 
-        const frontendUrl = process.env.FRONTEND_URL ?? 'http://localhost:3000';
         const targetUrl = evaluation
-          ? `${frontendUrl}/violations/${evaluation.id}?policy=${encodeURIComponent(policy.name)}&passed=${evaluation.passed}`
+          ? `${this.frontendUrl}/violations/${evaluation.id}?policy=${encodeURIComponent(policy.name)}&passed=${evaluation.passed}`
           : undefined;
 
         await this.postCommitStatus(orgId, repo, sha, {
@@ -141,7 +152,8 @@ export class EnforcementService {
         }
       } catch (err) {
         this.logger.error(`Fail-open for policy ${policy.slug}: ${err}`);
-        await this.postFailOpenStatus(orgId, repo, sha, policy.slug, String(err));
+        await this.policiesService.incrementErrorCount(policy.id);
+        await this.postFailOpenStatus(orgId, repo, sha, policy.slug, policy.id);
       }
     });
 
@@ -165,7 +177,7 @@ export class EnforcementService {
   }
 
   private formatDescription(
-    slug: string,
+    _slug: string,
     level: EnforcementLevel,
     passed: boolean,
     results: ConditionEvalResult[],
@@ -173,18 +185,86 @@ export class EnforcementService {
     if (passed) return 'All checks passing';
 
     const failedResult = results.find((r) => !r.passed);
-    const reason = failedResult?.message ?? 'Condition not met';
-    const shortReason = reason.length > 100 ? reason.slice(0, 97) + '...' : reason;
+    if (!failedResult) return 'Policy conditions not met';
+
+    const humanMessage = this.humanizeConditionFailure(
+      failedResult.condition,
+      failedResult.actualValue,
+    );
 
     switch (level) {
       case 'advisory':
-        return `Advisory: ${shortReason}`.slice(0, 140);
+        return this.truncateDescription(`Observing: ${humanMessage}`);
       case 'warn':
-        return `${shortReason} (warning only)`.slice(0, 140);
+        return this.truncateDescription(`Warning: ${humanMessage}`);
       case 'block':
-        return shortReason.slice(0, 140);
+        return this.truncateDescription(humanMessage);
       default:
-        return shortReason.slice(0, 140);
+        return this.truncateDescription(humanMessage);
+    }
+  }
+
+  private truncateDescription(msg: string): string {
+    if (msg.length <= 140) return msg;
+    return msg.slice(0, 137) + '...';
+  }
+
+  private humanizeCheckName(check: string): string {
+    const names: Record<string, string> = {
+      'pr.lines_changed': 'PR size',
+      'pr.files': 'Files changed',
+      'pr.age': 'PR age (days)',
+      'pr.labels': 'Labels',
+      'pr.review_status': 'Review status',
+      'pr.reviewers': 'Reviewers',
+      'pr.title': 'PR title',
+      'pr.body': 'PR description',
+      'repo.open_prs': 'Open PRs',
+      'repo.open_issues': 'Open issues',
+      'billing.mtd': 'Monthly spend',
+      'billing.projected': 'Projected spend',
+    };
+    return names[check] ?? check.replace(/[._]/g, ' ');
+  }
+
+  private formatValue(value: unknown): string {
+    if (value === null || value === undefined) return 'none';
+    if (Array.isArray(value)) return value.length > 3 ? `${value.length} items` : value.join(', ');
+    return String(value);
+  }
+
+  private humanizeConditionFailure(condition: ConditionConfig, actualValue: unknown): string {
+    const checkName = this.humanizeCheckName(condition.check);
+    const actual = this.formatValue(actualValue);
+    const expected = this.formatValue(condition.value);
+
+    switch (condition.operator) {
+      case 'gt':
+        return `${checkName} is ${actual} (must be > ${expected})`;
+      case 'lt':
+        return `${checkName} is ${actual} (limit: ${expected})`;
+      case 'gte':
+        return `${checkName} is ${actual} (must be >= ${expected})`;
+      case 'lte':
+        return `${checkName} is ${actual} (max: ${expected})`;
+      case 'eq':
+        return `${checkName} is ${actual} (expected: ${expected})`;
+      case 'contains':
+        return `${checkName} missing "${expected}"`;
+      case 'not_contains':
+        return `${checkName} contains "${expected}"`;
+      case 'matches':
+        return `${checkName} doesn't match pattern "${expected}"`;
+      case 'any_match':
+        return `No match for "${expected}" in ${checkName}`;
+      case 'none_match':
+        return `${checkName} matches "${expected}" (not allowed)`;
+      case 'is_empty':
+        return `${checkName} is not empty`;
+      case 'is_not_empty':
+        return `${checkName} is empty`;
+      default:
+        return `${checkName}: condition not met`;
     }
   }
 
@@ -275,27 +355,30 @@ export class EnforcementService {
     }
   }
 
-  private async postTimeoutStatus(orgId: string, repo: string, sha: string, slug: string) {
+  private async postTimeoutStatus(orgId: string, repo: string, sha: string, slug: string, policyId: string) {
     await this.postCommitStatus(orgId, repo, sha, {
       state: 'success',
       context: `TinyOps/${slug}`,
-      description: 'Check timed out (passed by default)',
+      description: 'Timed out — skipped to keep your PR unblocked',
+      target_url: `${this.frontendUrl}/policies/${policyId}`,
     });
   }
 
-  private async postCircuitBreakerStatus(orgId: string, repo: string, sha: string, slug: string) {
+  private async postCircuitBreakerStatus(orgId: string, repo: string, sha: string, slug: string, policyId: string) {
     await this.postCommitStatus(orgId, repo, sha, {
       state: 'success',
       context: `TinyOps/${slug}`,
-      description: 'Check paused (investigating)',
+      description: 'Temporarily paused — will retry automatically in 30 min',
+      target_url: `${this.frontendUrl}/policies/${policyId}`,
     });
   }
 
-  private async postFailOpenStatus(orgId: string, repo: string, sha: string, slug: string, error: string) {
+  private async postFailOpenStatus(orgId: string, repo: string, sha: string, slug: string, policyId: string) {
     await this.postCommitStatus(orgId, repo, sha, {
       state: 'success',
       context: `TinyOps/${slug}`,
-      description: 'Check unavailable (passed by default)',
+      description: 'Skipped — passed to keep your PR unblocked',
+      target_url: `${this.frontendUrl}/policies/${policyId}`,
     });
   }
 }

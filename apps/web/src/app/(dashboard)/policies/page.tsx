@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Shield, Plus, MoreHorizontal, Trash2, Eye, Pause, Play, AlertTriangle } from 'lucide-react';
@@ -13,12 +13,14 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { computeHealth, needsAttention, type HealthState } from '@/lib/policy-health';
+import { Tooltip } from '@/components/ui/tooltip';
 import type { Policy } from '@tinyops/shared';
 
-type FilterType = 'all' | 'pr' | 'active' | 'advisory';
+type FilterType = 'all' | 'attention' | 'pr' | 'active' | 'advisory';
 
 function ComplianceBar({ pass, total }: { pass: number; total: number }) {
-  if (total === 0) return <span className="text-2xs text-content-tertiary">No data</span>;
+  if (total === 0) return <span className="text-2xs text-content-tertiary">Awaiting</span>;
   const pct = Math.round((pass / total) * 100);
   return (
     <div className="flex items-center gap-2">
@@ -33,14 +35,22 @@ function ComplianceBar({ pass, total }: { pass: number; total: number }) {
   );
 }
 
-function StatusDot({ policy }: { policy: Policy }) {
-  if (!policy.isActive) return <div className="h-2 w-2 rounded-full bg-content-tertiary" aria-label="Paused" />;
-  const failRate = policy.evaluationCount > 0 ? policy.failCount / policy.evaluationCount : 0;
-  if (policy.enforcementLevel === 'block' && failRate > 0.5)
-    return <div className="h-2 w-2 rounded-full bg-danger" aria-label="Requires action" />;
-  if (failRate > 0.2)
-    return <div className="h-2 w-2 rounded-full bg-warning" aria-label="Warning" />;
-  return <div className="h-2 w-2 rounded-full bg-success" aria-label="Active" />;
+function HealthIndicator({ health }: { health: HealthState }) {
+  return (
+    <Tooltip content={health.tooltip}>
+      <div className="flex items-center gap-1.5">
+        <div
+          className={cn('h-2.5 w-2.5 rounded-full shrink-0', health.dotClass)}
+          aria-label={health.label}
+        />
+        {health.level !== 'healthy' && (
+          <span className={cn('text-2xs font-medium whitespace-nowrap', health.textClass)}>
+            {health.label}
+          </span>
+        )}
+      </div>
+    </Tooltip>
+  );
 }
 
 export default function PoliciesPage() {
@@ -57,7 +67,15 @@ export default function PoliciesPage() {
     }).catch(() => setLoading(false));
   }, []);
 
+  const healthMap = useMemo(
+    () => new Map(policies.map((p) => [p.id, computeHealth(p)])),
+    [policies],
+  );
+
+  const attentionCount = policies.filter((p) => needsAttention(healthMap.get(p.id)!)).length;
+
   const filtered = policies.filter((p) => {
+    if (filter === 'attention') return needsAttention(healthMap.get(p.id)!);
     if (filter === 'pr') return p.type === 'pr';
     if (filter === 'active') return p.isActive;
     if (filter === 'advisory') return p.enforcementLevel === 'advisory';
@@ -67,7 +85,7 @@ export default function PoliciesPage() {
   const stats = {
     total: policies.length,
     active: policies.filter((p) => p.isActive).length,
-    warnings: policies.filter((p) => p.enforcementLevel === 'warn' && p.failCount > 0).length,
+    attention: attentionCount,
     repos: new Set(policies.flatMap((p) => p.repos.length > 0 ? p.repos : ['all'])).size,
   };
 
@@ -112,14 +130,19 @@ export default function PoliciesPage() {
         {!loading && policies.length > 0 && (
           <div className="grid grid-cols-4 gap-3 mb-6">
             {[
-              { label: 'Total', value: stats.total },
-              { label: 'Active', value: stats.active },
-              { label: 'Warnings', value: stats.warnings },
-              { label: 'Repos', value: stats.repos },
+              { label: 'Total', value: stats.total, highlight: false },
+              { label: 'Active', value: stats.active, highlight: false },
+              { label: 'Attention', value: stats.attention, highlight: stats.attention > 0 },
+              { label: 'Repos', value: stats.repos, highlight: false },
             ].map((s) => (
               <div key={s.label} className="rounded-xl border border-edge bg-surface-secondary/30 p-4">
                 <p className="text-2xs text-content-tertiary uppercase tracking-wide">{s.label}</p>
-                <p className="text-xl font-semibold text-content-primary mt-1">{s.value}</p>
+                <p className={cn(
+                  'text-xl font-semibold mt-1',
+                  s.highlight ? 'text-warning' : 'text-content-primary',
+                )}>
+                  {s.value}
+                </p>
               </div>
             ))}
           </div>
@@ -128,11 +151,12 @@ export default function PoliciesPage() {
         {!loading && policies.length > 0 && (
           <div className="flex gap-1.5 mb-4" role="radiogroup" aria-label="Filter policies">
             {([
-              { key: 'all', label: 'All' },
-              { key: 'pr', label: 'PR Policies' },
-              { key: 'active', label: 'Active' },
-              { key: 'advisory', label: 'Observing' },
-            ] as const).map((f) => (
+              { key: 'all' as FilterType, label: 'All' },
+              { key: 'attention' as FilterType, label: `Needs attention${attentionCount > 0 ? ` (${attentionCount})` : ''}` },
+              { key: 'pr' as FilterType, label: 'PR Policies' },
+              { key: 'active' as FilterType, label: 'Active' },
+              { key: 'advisory' as FilterType, label: 'Observing' },
+            ]).map((f) => (
               <button
                 key={f.key}
                 role="radio"
@@ -184,10 +208,19 @@ export default function PoliciesPage() {
           </motion.div>
         )}
 
+        {!loading && filtered.length === 0 && filter === 'attention' && (
+          <div className="text-center py-12">
+            <p className="text-sm text-content-secondary">All clear</p>
+            <p className="text-xs text-content-tertiary mt-1">No policies need attention right now.</p>
+          </div>
+        )}
+
         {!loading && filtered.length > 0 && (
           <div role="list" className="space-y-1">
             <AnimatePresence mode="popLayout">
-              {filtered.map((policy, index) => (
+              {filtered.map((policy, index) => {
+                const health = healthMap.get(policy.id)!;
+                return (
                 <motion.div
                   key={policy.id}
                   role="listitem"
@@ -195,10 +228,14 @@ export default function PoliciesPage() {
                   initial={{ opacity: 0, y: 4 }}
                   animate={{ opacity: 1, y: 0, transition: { delay: index * 0.03, duration: 0.2 } }}
                   exit={{ opacity: 0, scale: 0.98 }}
-                  className="group grid grid-cols-[1fr_80px_80px_100px_40px] items-center gap-3 rounded-xl border border-edge px-4 py-3 hover:bg-surface-secondary/50 transition-colors"
+                  className={cn(
+                    'group grid grid-cols-[1fr_80px_80px_100px_40px] items-center gap-3 rounded-xl border border-edge border-l-[3px] px-4 py-3 hover:bg-surface-secondary/50 transition-colors',
+                    health.borderClass,
+                    health.level === 'paused' && 'opacity-60',
+                  )}
                 >
                   <Link href={`/policies/${policy.id}`} className="flex items-center gap-3 min-w-0">
-                    <StatusDot policy={policy} />
+                    <HealthIndicator health={health} />
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-content-primary truncate">{policy.name}</p>
                       {policy.description && (
@@ -227,7 +264,8 @@ export default function PoliciesPage() {
                     />
                   </div>
                 </motion.div>
-              ))}
+                );
+              })}
             </AnimatePresence>
           </div>
         )}
