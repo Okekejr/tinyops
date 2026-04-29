@@ -1,9 +1,13 @@
 import { Controller, Get, Post, Put, Param, Body, Query, UseGuards, Req, BadRequestException } from '@nestjs/common';
+import { z } from 'zod';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { PrHealthService } from './pr-health.service';
 import type { PlanType } from '@tinyops/shared';
+
+const repoSchema = z.object({ newRepo: z.string().min(1).regex(/^[\w.-]+\/[\w.-]+$/) });
+const scanSchema = z.object({ repo: z.string().min(1).regex(/^[\w.-]+\/[\w.-]+$/) });
 
 @Controller('api/pr-health')
 @UseGuards(JwtGuard, OrgGuard)
@@ -15,15 +19,32 @@ export class PrHealthController {
 
   @Post('switch-repo')
   async switchRepo(@Req() req: AuthenticatedRequest, @Body() body: { newRepo: string }) {
-    if (!body.newRepo) throw new BadRequestException('newRepo is required');
+    const parsed = repoSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException('newRepo must be a valid owner/repo string');
     const org = await this.organizationsService.findById(req.user.orgId);
-    return this.prHealthService.switchRepo(req.user.orgId, body.newRepo, (org?.plan ?? 'free') as PlanType);
+    return this.prHealthService.startSwitch(req.user.orgId, parsed.data.newRepo, (org?.plan ?? 'free') as PlanType) ?? {};
+  }
+
+  @Get('switch-status')
+  async switchStatus(@Req() req: AuthenticatedRequest) {
+    return this.prHealthService.getSwitchState(req.user.orgId) ?? {};
+  }
+
+  @Get('switch-cooldown')
+  async switchCooldown(@Req() req: AuthenticatedRequest) {
+    return this.prHealthService.getCooldownState(req.user.orgId);
   }
 
   @Post('scan')
   async scan(@Req() req: AuthenticatedRequest, @Body() body: { repo: string }) {
-    if (!body.repo) throw new BadRequestException('repo is required');
-    return this.prHealthService.scanRepository(req.user.orgId, body.repo);
+    const parsed = scanSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException('repo must be a valid owner/repo string');
+    return this.prHealthService.startScan(req.user.orgId, parsed.data.repo) ?? {};
+  }
+
+  @Get('scan-status')
+  async scanStatus(@Req() req: AuthenticatedRequest) {
+    return this.prHealthService.getScanState(req.user.orgId) ?? {};
   }
 
   @Post('activate')

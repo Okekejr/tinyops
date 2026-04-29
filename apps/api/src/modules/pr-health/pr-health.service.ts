@@ -1,30 +1,23 @@
 import { Injectable, HttpException, NotFoundException } from '@nestjs/common';
 import { getDb, findings, rules } from '@tinyops/db';
 import { eq, and, lt } from 'drizzle-orm';
-import { PR_HEALTH_PACK_ID, PR_HEALTH_RULES, SCORE_WEIGHTS, type PlanType } from '@tinyops/shared';
+import {
+  PR_HEALTH_PACK_ID,
+  PR_HEALTH_RULES,
+  SCORE_WEIGHTS,
+  type PlanType,
+  type Finding,
+  type ScanResult,
+  type SwitchPhase,
+  type SwitchProgress,
+  type SwitchStatusResponse,
+  type PrScanPhase,
+  type PrScanProgress,
+  type PrScanStatusResponse,
+} from '@tinyops/shared';
 import { RuleParserService } from '../rules/rule-parser.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { RulesService } from '../rules/rules.service';
-
-export interface Finding {
-  prNumber: number;
-  prTitle: string;
-  author: string;
-  rule: string;
-  severity: 'warning' | 'ok';
-  detail: string;
-  value: number | null;
-  url: string;
-}
-
-export interface ScanResult {
-  repo: string;
-  totalPrs: number;
-  findings: Finding[];
-  score: number;
-  scannedAt: string;
-  empty: boolean;
-}
 
 @Injectable()
 export class PrHealthService {
@@ -32,14 +25,45 @@ export class PrHealthService {
   private readonly SWITCH_COOLDOWN_MS = 5 * 60 * 1000;
   private readonly UNDO_WINDOW_MS = 30 * 1000;
 
+  // Async switch-repo state
+  private switchStateMap = new Map<string, {
+    switchId: string;
+    targetRepo: string;
+    status: 'running' | 'completed' | 'failed';
+    phase: SwitchPhase;
+    progress: SwitchProgress | null;
+    result?: ScanResult;
+    error?: string;
+    completedAt?: number;
+  }>();
+  private switchInProgress = new Set<string>();
+  private switchCleanupTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  // Async scan state
+  private scanStateMap = new Map<string, {
+    scanId: string;
+    status: 'running' | 'completed' | 'failed';
+    phase: PrScanPhase;
+    progress: PrScanProgress | null;
+    result?: ScanResult;
+    error?: string;
+    partial?: boolean;
+    partialReason?: string;
+    completedAt?: number;
+  }>();
+  private scanInProgress = new Set<string>();
+  private scanCleanupTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly SCAN_TIMEOUT_MS = 90_000;
+
   constructor(
     private readonly integrationsService: IntegrationsService,
     private readonly rulesService: RulesService,
     private readonly parser: RuleParserService,
   ) {}
 
+  // ── Switch-repo: cooldown ──────────────────────────────────────────
+
   private enforceSwitchCooldown(orgId: string, targetRepo: string): void {
-    // Evict stale entries to prevent unbounded growth
     const now = Date.now();
     if (this.switchCooldowns.size > 100) {
       for (const [key, entry] of this.switchCooldowns) {
@@ -62,15 +86,96 @@ export class PrHealthService {
     );
   }
 
-  async switchRepo(orgId: string, newRepo: string, plan: PlanType): Promise<ScanResult> {
-    if (!/^[\w.-]+\/[\w.-]+$/.test(newRepo)) {
-      throw new HttpException('Invalid repository format. Expected owner/repo.', 400);
+  getCooldownState(orgId: string): { active: boolean; remainingMs: number } {
+    const entry = this.switchCooldowns.get(orgId);
+    if (!entry) return { active: false, remainingMs: 0 };
+    const elapsed = Date.now() - entry.at;
+    if (elapsed >= this.SWITCH_COOLDOWN_MS) {
+      this.switchCooldowns.delete(orgId);
+      return { active: false, remainingMs: 0 };
+    }
+    return { active: true, remainingMs: this.SWITCH_COOLDOWN_MS - elapsed };
+  }
+
+  // ── Switch-repo: fire-and-forget ───────────────────────────────────
+
+  startSwitch(orgId: string, newRepo: string, plan: PlanType): { switchId: string; status: 'running' } {
+    if (this.switchInProgress.has(orgId)) {
+      return { switchId: orgId, status: 'running' };
     }
 
     this.enforceSwitchCooldown(orgId, newRepo);
 
-    // Optimistic lock: record cooldown immediately to prevent concurrent switches.
-    // Cleared on failure so the user can retry.
+    if (!/^[\w.-]+\/[\w.-]+$/.test(newRepo)) {
+      throw new HttpException('Invalid repository format. Expected owner/repo.', 400);
+    }
+
+    this.switchStateMap.set(orgId, {
+      switchId: orgId,
+      targetRepo: newRepo,
+      status: 'running',
+      phase: 'validating',
+      progress: null,
+    });
+    this.switchInProgress.add(orgId);
+    clearTimeout(this.switchCleanupTimers.get(orgId));
+
+    this.executeSwitch(orgId, newRepo, plan)
+      .then((result) => {
+        const state = this.switchStateMap.get(orgId);
+        if (state) {
+          state.status = 'completed';
+          state.phase = 'complete';
+          state.result = result;
+          state.completedAt = Date.now();
+        }
+      })
+      .catch((err) => {
+        const state = this.switchStateMap.get(orgId);
+        if (state) {
+          state.status = 'failed';
+          state.phase = 'failed';
+          state.error = err.message ?? 'Switch failed';
+          state.completedAt = Date.now();
+        }
+        this.switchCooldowns.delete(orgId);
+      })
+      .finally(() => {
+        this.switchInProgress.delete(orgId);
+        const timer = setTimeout(() => {
+          const state = this.switchStateMap.get(orgId);
+          if (state && state.status !== 'running') {
+            this.switchStateMap.delete(orgId);
+          }
+          this.switchCleanupTimers.delete(orgId);
+        }, 60_000);
+        this.switchCleanupTimers.set(orgId, timer);
+      });
+
+    return { switchId: orgId, status: 'running' };
+  }
+
+  getSwitchState(orgId: string): SwitchStatusResponse | null {
+    const state = this.switchStateMap.get(orgId);
+    if (!state) return null;
+    return {
+      switchId: state.switchId,
+      targetRepo: state.targetRepo,
+      status: state.status,
+      phase: state.phase,
+      progress: state.progress,
+      result: state.result,
+      error: state.error,
+    };
+  }
+
+  private async executeSwitch(orgId: string, newRepo: string, plan: PlanType): Promise<ScanResult> {
+    const updatePhase = (phase: SwitchPhase) => {
+      const state = this.switchStateMap.get(orgId);
+      if (state) state.phase = phase;
+    };
+
+    // Phase: validating
     const currentStatus = await this.getPackStatus(orgId);
     const previousRepo = currentStatus.repo as string | null;
     this.switchCooldowns.set(orgId, { at: Date.now(), previousRepo: previousRepo ?? newRepo });
@@ -82,8 +187,12 @@ export class PrHealthService {
       throw new HttpException(`Repository "${newRepo}" not found or not accessible.`, 404);
     }
 
+    // Phase: deactivating
+    updatePhase('deactivating');
     await this.deactivatePack(orgId);
 
+    // Phase: activating
+    updatePhase('activating');
     let rollbackSucceeded = false;
     try {
       await this.activatePack(orgId, newRepo, plan);
@@ -105,22 +214,160 @@ export class PrHealthService {
       );
     }
 
-    // Switch succeeded. Scan is best-effort — failure should not report switch as failed.
+    // Phase: scanning — wait for any in-progress standalone scan to finish first
+    if (this.scanInProgress.has(orgId)) {
+      try {
+        await new Promise<void>((resolve) => {
+          const check = () => {
+            if (!this.scanInProgress.has(orgId)) { resolve(); return; }
+            setTimeout(check, 500);
+          };
+          check();
+        });
+      } catch { /* proceed with our own scan */ }
+    }
+
+    updatePhase('scanning');
+    const state = this.switchStateMap.get(orgId);
+    if (state) {
+      state.progress = { phase: 'scanning', scanProgress: { scanned: 0, total: 0 } };
+    }
+
+    const onProgress = (scanned: number, total: number) => {
+      const s = this.switchStateMap.get(orgId);
+      if (s?.progress) {
+        s.progress.scanProgress = { scanned, total };
+      }
+    };
+
     try {
-      return await this.scanRepository(orgId, newRepo);
-    } catch {
+      return await this.executeScan(orgId, newRepo, onProgress);
+    } catch (err) {
       return {
         repo: newRepo,
         totalPrs: 0,
         findings: [],
-        score: 100,
+        score: null,
         scannedAt: new Date().toISOString(),
         empty: true,
+        partial: true,
+        partialReason: `Scan failed: ${(err as Error).message}`,
       };
     }
   }
 
-  async scanRepository(orgId: string, repoFullName: string): Promise<ScanResult> {
+  // ── Scan: fire-and-forget ──────────────────────────────────────────
+
+  startScan(orgId: string, repo: string): { scanId: string; status: 'running' } {
+    if (this.scanInProgress.has(orgId)) {
+      return { scanId: orgId, status: 'running' };
+    }
+
+    this.scanStateMap.set(orgId, {
+      scanId: orgId,
+      status: 'running',
+      phase: 'connecting',
+      progress: null,
+    });
+    this.scanInProgress.add(orgId);
+    clearTimeout(this.scanCleanupTimers.get(orgId));
+
+    const onProgress = (scanned: number, total: number, currentPr?: { number: number; title: string }) => {
+      const state = this.scanStateMap.get(orgId);
+      if (state) state.progress = { scanned, total, currentPr };
+    };
+
+    this.executeScan(orgId, repo, onProgress)
+      .then((result) => {
+        const state = this.scanStateMap.get(orgId);
+        if (state) {
+          state.status = 'completed';
+          state.phase = 'complete';
+          state.result = result;
+          if (result.partial) {
+            state.partial = true;
+            state.partialReason = result.partialReason;
+          }
+          state.completedAt = Date.now();
+        }
+      })
+      .catch((err) => {
+        const state = this.scanStateMap.get(orgId);
+        if (state) {
+          state.status = 'failed';
+          state.phase = 'failed';
+          state.error = err.message ?? 'Scan failed';
+          state.completedAt = Date.now();
+        }
+      })
+      .finally(() => {
+        this.scanInProgress.delete(orgId);
+        const timer = setTimeout(() => {
+          const state = this.scanStateMap.get(orgId);
+          if (state && state.status !== 'running') {
+            this.scanStateMap.delete(orgId);
+          }
+          this.scanCleanupTimers.delete(orgId);
+        }, 60_000);
+        this.scanCleanupTimers.set(orgId, timer);
+      });
+
+    return { scanId: orgId, status: 'running' };
+  }
+
+  getScanState(orgId: string): PrScanStatusResponse | null {
+    const state = this.scanStateMap.get(orgId);
+    if (!state) return null;
+    return {
+      scanId: state.scanId,
+      status: state.status,
+      phase: state.phase,
+      progress: state.progress,
+      result: state.result,
+      error: state.error,
+      partial: state.partial,
+      partialReason: state.partialReason,
+    };
+  }
+
+  async scanRepository(orgId: string, repo: string): Promise<ScanResult> {
+    const { status } = this.startScan(orgId, repo);
+    if (status === 'running') {
+      const start = Date.now();
+      const TIMEOUT = this.SCAN_TIMEOUT_MS + 30_000; // backend timeout + buffer
+      return new Promise((resolve, reject) => {
+        const check = () => {
+          if (Date.now() - start > TIMEOUT) {
+            reject(new Error('Scan timed out'));
+            return;
+          }
+          const state = this.scanStateMap.get(orgId);
+          if (!state || state.status === 'running') {
+            setTimeout(check, 500);
+            return;
+          }
+          if (state.status === 'completed' && state.result) resolve(state.result);
+          else reject(new Error(state?.error ?? 'Scan failed'));
+        };
+        check();
+      });
+    }
+    throw new Error('Unexpected scan state');
+  }
+
+  // ── Scan: core execution ───────────────────────────────────────────
+
+  private async executeScan(
+    orgId: string,
+    repoFullName: string,
+    onProgress?: (scanned: number, total: number, currentPr?: { number: number; title: string }) => void,
+  ): Promise<ScanResult> {
+    onProgress?.(0, 0);
+
+    // Phase: fetching_prs
+    const scanState = this.scanStateMap.get(orgId);
+    if (scanState) scanState.phase = 'fetching_prs';
+
     let prs: Array<Record<string, unknown>>;
     try {
       prs = (await this.integrationsService.fetchData(
@@ -147,57 +394,93 @@ export class PrHealthService {
       return { repo: repoFullName, totalPrs: 0, findings: [], score: 100, scannedAt: new Date().toISOString(), empty: true };
     }
 
+    // Phase: analyzing
+    if (scanState) scanState.phase = 'analyzing';
+    onProgress?.(0, prs.length);
+
     const allFindings: Finding[] = [];
     const BATCH_SIZE = 10;
+    let scannedSoFar = 0;
+    let fileFailures = 0;
+    const scanStart = Date.now();
 
-    for (let i = 0; i < prs.length; i += BATCH_SIZE) {
-      const batch = prs.slice(i, i + BATCH_SIZE);
-      const fileResults = await Promise.allSettled(
-        batch.map((pr) =>
-          this.integrationsService.fetchData(orgId, 'github', 'pr.files', {
-            repo: repoFullName,
-            prNumber: pr.number as number,
-          }),
-        ),
-      );
-
-      for (let j = 0; j < batch.length; j++) {
-        const pr = batch[j];
-        const prNum = pr.number as number;
-        const prTitle = pr.title as string;
-        const author = pr.author as string;
-        const age = pr.age as number;
-        const linesChanged = pr.linesChanged as number;
-        const url = pr.url as string;
-        let prHasIssue = false;
-
-        if (age > 7) {
-          allFindings.push({ prNumber: prNum, prTitle, author, rule: 'stale_pr', severity: 'warning', detail: `Open for ${age} days`, value: age, url });
-          prHasIssue = true;
+    try {
+      for (let i = 0; i < prs.length; i += BATCH_SIZE) {
+        if (Date.now() - scanStart > this.SCAN_TIMEOUT_MS) {
+          break;
         }
 
-        if (linesChanged > 500) {
-          allFindings.push({ prNumber: prNum, prTitle, author, rule: 'oversized_pr', severity: 'warning', detail: `${linesChanged} lines changed`, value: linesChanged, url });
-          prHasIssue = true;
-        }
+        const batch = prs.slice(i, i + BATCH_SIZE);
+        const fileResults = await Promise.allSettled(
+          batch.map((pr) =>
+            this.integrationsService.fetchData(orgId, 'github', 'pr.files', {
+              repo: repoFullName,
+              prNumber: pr.number as number,
+            }),
+          ),
+        );
 
-        const fileResult = fileResults[j];
-        if (fileResult.status === 'fulfilled') {
-          const files = fileResult.value as string[];
-          const hasTests = files.some((f) => /\.(test|spec)\./i.test(f));
-          if (!hasTests) {
-            allFindings.push({ prNumber: prNum, prTitle, author, rule: 'missing_tests', severity: 'warning', detail: 'No test files in diff', value: 0, url });
+        for (let j = 0; j < batch.length; j++) {
+          const pr = batch[j];
+          const prNum = pr.number as number;
+          const prTitle = pr.title as string;
+          const author = pr.author as string;
+          const age = pr.age as number;
+          const linesChanged = pr.linesChanged as number;
+          const url = pr.url as string;
+          let prHasIssue = false;
+
+          onProgress?.(scannedSoFar, prs.length, { number: prNum, title: prTitle });
+
+          if (age > 7) {
+            allFindings.push({ prNumber: prNum, prTitle, author, rule: 'stale_pr', severity: 'warning', detail: `Open for ${age} days`, value: age, url });
             prHasIssue = true;
           }
+
+          if (linesChanged > 500) {
+            allFindings.push({ prNumber: prNum, prTitle, author, rule: 'oversized_pr', severity: 'warning', detail: `${linesChanged} lines changed`, value: linesChanged, url });
+            prHasIssue = true;
+          }
+
+          const fileResult = fileResults[j];
+          if (fileResult.status === 'fulfilled') {
+            const files = fileResult.value as string[];
+            const hasTests = files.some((f) => /\.(test|spec)\./i.test(f));
+            if (!hasTests) {
+              allFindings.push({ prNumber: prNum, prTitle, author, rule: 'missing_tests', severity: 'warning', detail: 'No test files in diff', value: 0, url });
+              prHasIssue = true;
+            }
+          } else {
+            fileFailures++;
+          }
+
+          if (!prHasIssue) {
+            allFindings.push({ prNumber: prNum, prTitle, author, rule: 'healthy', severity: 'ok', detail: 'All checks passed', value: null, url });
+          }
+
+          scannedSoFar++;
         }
 
-        if (!prHasIssue) {
-          allFindings.push({ prNumber: prNum, prTitle, author, rule: 'healthy', severity: 'ok', detail: 'All checks passed', value: null, url });
-        }
+        onProgress?.(scannedSoFar, prs.length);
       }
+    } catch (err) {
+      // Batch loop threw — persist partial results and re-throw
+      if (allFindings.length > 0) {
+        await this.upsertFindings(orgId, repoFullName, allFindings);
+      }
+      throw err;
     }
 
+    const timedOut = Date.now() - scanStart > this.SCAN_TIMEOUT_MS;
     const totalPrs = prs.length;
+    const partial = timedOut || fileFailures > 0 || scannedSoFar < totalPrs;
+    let partialReason: string | undefined;
+    if (timedOut) {
+      partialReason = `Scan timed out after processing ${scannedSoFar} of ${totalPrs} PRs`;
+    } else if (fileFailures > 0) {
+      partialReason = `${fileFailures} of ${totalPrs} PRs could not be fully checked`;
+    }
+
     const uniqueIssues = new Map<string, number>();
     for (const f of allFindings) {
       if (f.severity !== 'warning') continue;
@@ -207,13 +490,24 @@ export class PrHealthService {
       }
     }
     const totalWeight = Array.from(uniqueIssues.values()).reduce((a, b) => a + b, 0);
-    const maxPossibleWeight = totalPrs * (3 + 2 + 2);
+    const maxPossibleWeight = (scannedSoFar || 1) * (3 + 2 + 2);
     const score = Math.round(Math.max(0, 100 - (totalWeight / maxPossibleWeight) * 100));
 
     await this.upsertFindings(orgId, repoFullName, allFindings);
 
-    return { repo: repoFullName, totalPrs, findings: allFindings, score, scannedAt: new Date().toISOString(), empty: false };
+    return {
+      repo: repoFullName,
+      totalPrs: scannedSoFar,
+      findings: allFindings,
+      score,
+      scannedAt: new Date().toISOString(),
+      empty: scannedSoFar === 0,
+      partial: partial || undefined,
+      partialReason,
+    };
   }
+
+  // ── Persistence ────────────────────────────────────────────────────
 
   private async upsertFindings(orgId: string, repo: string, newFindings: Finding[]) {
     const db = getDb();
@@ -255,6 +549,8 @@ export class PrHealthService {
       .set({ status: 'resolved', resolvedAt: now })
       .where(and(eq(findings.orgId, orgId), eq(findings.repo, repo), eq(findings.status, 'active'), lt(findings.lastSeenAt, now)));
   }
+
+  // ── Unchanged methods ──────────────────────────────────────────────
 
   async shouldAlert(orgId: string, repo: string, prNumber: number, rule: string): Promise<boolean> {
     const db = getDb();

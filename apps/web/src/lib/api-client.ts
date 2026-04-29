@@ -1,5 +1,5 @@
 import { getSession } from 'next-auth/react';
-import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate, AuditEvent, TeamMember, OrgScanResult, ScanStatusResponse } from '@tinyops/shared';
+import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate, AuditEvent, TeamMember, OrgScanResult, ScanStatusResponse, SwitchStatusResponse, PrScanStatusResponse } from '@tinyops/shared';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -143,14 +143,23 @@ export const apiClient = {
   getDashboardAnalytics: (period: '7d' | '30d' = '7d') =>
     request<DashboardAnalytics>(`/api/analytics/dashboard?period=${period}`),
 
-  // PR Health Pack
-  switchRepo: (newRepo: string) =>
-    request<unknown>('/api/pr-health/switch-repo', {
+  // PR Health Pack — async fire-and-poll
+  startPrSwitch: (newRepo: string) =>
+    request<SwitchStatusResponse>('/api/pr-health/switch-repo', {
       method: 'POST',
       body: JSON.stringify({ newRepo }),
     }),
-  scanRepository: (repo: string) =>
-    request<unknown>('/api/pr-health/scan', { method: 'POST', body: JSON.stringify({ repo }) }),
+  getPrSwitchStatus: () =>
+    request<SwitchStatusResponse | Record<string, never>>('/api/pr-health/switch-status'),
+  getPrSwitchCooldown: () =>
+    request<{ active: boolean; remainingMs: number }>('/api/pr-health/switch-cooldown'),
+  startPrScan: (repo: string) =>
+    request<PrScanStatusResponse>('/api/pr-health/scan', {
+      method: 'POST',
+      body: JSON.stringify({ repo }),
+    }),
+  getPrScanStatus: () =>
+    request<PrScanStatusResponse | Record<string, never>>('/api/pr-health/scan-status'),
   activatePrHealthPack: (repo: string) =>
     request<unknown>('/api/pr-health/activate', { method: 'POST', body: JSON.stringify({ repo }) }),
   deactivatePrHealthPack: () =>

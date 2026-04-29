@@ -235,7 +235,7 @@ export default function PrHealthOnboardingPage() {
                   </motion.div>
 
                   {!scanResult.empty && (
-                    <HealthScoreGauge score={scanResult.score} size="lg" />
+                    <HealthScoreGauge score={scanResult.score ?? 0} size="lg" />
                   )}
 
                   <div className="space-y-3 text-left">
