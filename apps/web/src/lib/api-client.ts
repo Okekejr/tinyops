@@ -396,7 +396,7 @@ export const apiClient = {
   getApprovals: (status?: string) => {
     const qs = new URLSearchParams();
     if (status) qs.set('status', status);
-    return request<{ data: unknown[]; page: number; pageSize: number }>(`/api/approvals?${qs}`);
+    return request<{ data: import('@tinyops/shared').ApprovalSummary[]; page: number; pageSize: number }>(`/api/approvals?${qs}`);
   },
   getApproval: (id: string) => request<unknown>(`/api/approvals/${id}`),
   requestApproval: (ruleId: string, actionType: string, notes?: string) =>
