@@ -26,6 +26,10 @@ import { MemberRow } from '@/components/team/member-row';
 import { InviteModal } from '@/components/team/invite-modal';
 import { apiClient } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
+import { useBillingStatus } from '@/contexts/billing-status-context';
+import { GracePeriodCard } from '@/components/billing/grace-period-card';
+import { PaymentRecoveryForm } from '@/components/billing/payment-recovery-form';
+import { RecoveryConfirmation } from '@/components/billing/recovery-confirmation';
 import type { TeamMember } from '@tinyops/shared';
 
 const tabs = [
@@ -42,14 +46,15 @@ const inputClass =
 function UsageMeter({ label, used, limit }: { label: string; used: number; limit: number | string }) {
   const isUnlimited = limit === -1 || limit === 'Unlimited';
   const percentage = isUnlimited ? 10 : (used / (limit as number)) * 100;
-  const isNearLimit = !isUnlimited && percentage > 80;
+  const exceeded = !isUnlimited && used > (limit as number);
+  const isNearLimit = !isUnlimited && (percentage > 80 || exceeded);
 
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
         <span className="text-xs text-content-secondary">{label}</span>
         <span className="text-xs font-mono text-content-tertiary">
-          {used} / {isUnlimited ? '∞' : limit}
+          {used} / {isUnlimited ? '∞' : limit}{exceeded ? ' (over limit)' : ''}
         </span>
       </div>
       <div className="h-1.5 rounded-full bg-surface-tertiary overflow-hidden">
@@ -682,28 +687,87 @@ function ApprovalSettingsSection() {
 }
 
 function BillingTab() {
+  const [portalLoading, setPortalLoading] = useState(false);
+  const { billingStatus, loading } = useBillingStatus();
+
+  const handleManageBilling = async () => {
+    setPortalLoading(true);
+    try {
+      const { url } = await apiClient.createPortalSession();
+      window.location.href = url;
+    } catch {
+      toast.error('Failed to open billing portal');
+    } finally {
+      setPortalLoading(false);
+    }
+  };
+
+  if (loading || !billingStatus) {
+    return (
+      <div className="space-y-8">
+        <Skeleton className="h-24 rounded-xl" />
+        <Skeleton className="h-32 rounded-xl" />
+      </div>
+    );
+  }
+
+  const { plan, paymentStatus, usage, isBillingManager, hasStripeCustomer } = billingStatus;
+  const planLabel = plan.charAt(0).toUpperCase() + plan.slice(1);
+  const isPastDue = paymentStatus === 'past_due';
+  const isUnpaid = paymentStatus === 'unpaid';
+  const proPriceId = process.env.NEXT_PUBLIC_STRIPE_PRO_MONTHLY_PRICE_ID;
+
   return (
     <div className="space-y-8">
-      <div className="rounded-xl border border-accent/20 bg-accent/[0.02] p-6">
-        <div className="flex items-center justify-between mb-4">
+      <RecoveryConfirmation />
+      {(isPastDue || isUnpaid) && <GracePeriodCard />}
+      {isUnpaid && <PaymentRecoveryForm />}
+
+      <div className={cn(
+        'rounded-xl border p-6',
+        isPastDue ? 'border-warning/20 bg-warning/[0.02]' : 'border-accent/20 bg-accent/[0.02]',
+      )}>
+        <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent/10">
-              <Zap className="h-5 w-5 text-accent" />
+            <div className={cn(
+              'flex h-10 w-10 items-center justify-center rounded-xl',
+              isPastDue ? 'bg-warning/10' : 'bg-accent/10',
+            )}>
+              <Zap className={cn('h-5 w-5', isPastDue ? 'text-warning' : 'text-accent')} />
             </div>
             <div>
-              <p className="text-sm font-semibold text-content-primary">Free Plan</p>
-              <p className="text-xs text-content-tertiary">Perfect for getting started</p>
+              <p className="text-sm font-semibold text-content-primary">{planLabel} Plan</p>
+              <p className="text-xs text-content-tertiary">
+                {isPastDue && 'Payment issue — '}
+                {plan === 'free' ? 'Perfect for getting started' : `$${plan === 'pro' ? '19' : plan === 'team' ? '49' : '99'}/mo`}
+              </p>
             </div>
           </div>
-          <Button size="sm">Upgrade to Pro</Button>
+          <div className="flex items-center gap-2">
+            {hasStripeCustomer && isBillingManager && (
+              <Button variant="ghost" size="sm" onClick={handleManageBilling} disabled={portalLoading}>
+                Manage Billing
+              </Button>
+            )}
+            {plan === 'free' && proPriceId && (
+              <Button size="sm" onClick={async () => {
+                try {
+                  const { url } = await apiClient.createCheckoutSession(proPriceId);
+                  window.location.href = url;
+                } catch { toast.error('Failed to start checkout'); }
+              }}>
+                Upgrade to Pro
+              </Button>
+            )}
+          </div>
         </div>
       </div>
 
       <div className="space-y-4">
         <h3 className="text-sm font-medium text-content-primary">Current Usage</h3>
-        <UsageMeter label="Rules" used={3} limit={5} />
-        <UsageMeter label="Executions today" used={47} limit={100} />
-        <UsageMeter label="Integrations" used={2} limit={2} />
+        <UsageMeter label="Rules" used={usage.rules.used} limit={usage.rules.limit} />
+        <UsageMeter label="Executions today" used={usage.executionsPerDay.used} limit={usage.executionsPerDay.limit} />
+        <UsageMeter label="Integrations" used={usage.integrations.used} limit={usage.integrations.limit} />
       </div>
 
       <div className="grid grid-cols-4 gap-3">
@@ -712,14 +776,14 @@ function BillingTab() {
           { name: 'Pro', price: '$19/mo', features: '50 rules, 5K/day' },
           { name: 'Team', price: '$49/mo', features: 'Unlimited rules' },
           { name: 'Business', price: '$99/mo', features: 'Everything + SSO' },
-        ].map((plan) => (
-          <div key={plan.name} className={cn(
+        ].map((p) => (
+          <div key={p.name} className={cn(
             'rounded-xl border p-4 text-center transition-colors',
-            plan.name === 'Free' ? 'border-accent/30 bg-accent/[0.02]' : 'border-edge hover:border-edge-secondary',
+            p.name.toLowerCase() === plan ? 'border-accent/30 bg-accent/[0.02]' : 'border-edge hover:border-edge-secondary',
           )}>
-            <p className="text-sm font-semibold text-content-primary">{plan.name}</p>
-            <p className="text-lg font-bold text-content-primary mt-1">{plan.price}</p>
-            <p className="text-2xs text-content-tertiary mt-1">{plan.features}</p>
+            <p className="text-sm font-semibold text-content-primary">{p.name}</p>
+            <p className="text-lg font-bold text-content-primary mt-1">{p.price}</p>
+            <p className="text-2xs text-content-tertiary mt-1">{p.features}</p>
           </div>
         ))}
       </div>

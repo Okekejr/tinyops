@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, text, timestamp, uniqueIndex, jsonb } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, text, integer, timestamp, uniqueIndex, jsonb } from 'drizzle-orm/pg-core';
 import { users } from './users';
 
 export const organizations = pgTable('organizations', {
@@ -11,6 +11,10 @@ export const organizations = pgTable('organizations', {
   plan: varchar('plan', { length: 20 }).default('free').notNull(),
   stripeCustomerId: varchar('stripe_customer_id', { length: 255 }),
   stripeSubscriptionId: varchar('stripe_subscription_id', { length: 255 }),
+  paymentStatus: varchar('payment_status', { length: 20 }).default('active').notNull(),
+  paymentFailedAt: timestamp('payment_failed_at', { withTimezone: true }),
+  paymentFailAttempts: integer('payment_fail_attempts').default(0).notNull(),
+  downgradeNotifiedAt: timestamp('downgrade_notified_at', { withTimezone: true }),
   timezone: varchar('timezone', { length: 64 }).notNull().default('UTC'),
   approvalSettings: jsonb('approval_settings'),
   githubAvatarUrl: text('github_avatar_url'),

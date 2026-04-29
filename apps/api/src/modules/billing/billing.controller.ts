@@ -49,6 +49,19 @@ export class BillingController {
     return this.billingService.getUsage(req.user.orgId);
   }
 
+  @Get('status')
+  @UseGuards(JwtGuard, OrgGuard)
+  async getStatus(@Req() req: AuthenticatedRequest) {
+    return this.billingService.getBillingStatus(req.user.orgId, req.user.userId);
+  }
+
+  @Post('downgrade-notified')
+  @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  async markDowngradeNotified(@Req() req: AuthenticatedRequest) {
+    return this.billingService.markDowngradeNotified(req.user.orgId);
+  }
+
   @Post('webhooks/stripe')
   async handleWebhook(
     @Req() req: RawBodyRequest<Request>,

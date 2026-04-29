@@ -9,6 +9,7 @@ function mockBillingService(): BillingService {
     handleSubscriptionUpdated: vi.fn().mockResolvedValue(undefined),
     handleSubscriptionDeleted: vi.fn().mockResolvedValue(undefined),
     handlePaymentFailed: vi.fn().mockResolvedValue(undefined),
+    handlePaymentSucceeded: vi.fn().mockResolvedValue(undefined),
   } as unknown as BillingService;
 }
 
@@ -68,6 +69,15 @@ describe('StripeWebhookService', () => {
 
     await service.handleEvent(event);
     expect(billing.handlePaymentFailed).toHaveBeenCalledOnce();
+  });
+
+  it('handles invoice.payment_succeeded', async () => {
+    const event = makeEvent('invoice.payment_succeeded', {
+      customer: 'cus_123',
+    });
+
+    await service.handleEvent(event);
+    expect(billing.handlePaymentSucceeded).toHaveBeenCalledOnce();
   });
 
   it('ignores unknown event types', async () => {

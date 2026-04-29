@@ -1,8 +1,10 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import Stripe from 'stripe';
-import { getDb, organizations, rules, executions, integrations } from '@tinyops/db';
+import { getDb, organizations, rules, executions, integrations, users, orgMembers } from '@tinyops/db';
 import { eq, sql, and, desc, gte, isNull } from 'drizzle-orm';
 import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
+import { EmailProvider } from '../integrations/providers/email.provider';
+import { Queue } from 'bullmq';
 
 let stripeInstance: Stripe | null = null;
 
@@ -28,6 +30,8 @@ const PRICE_MAP: Record<string, { plan: PlanType }> = {
 
 @Injectable()
 export class BillingService {
+  private emailProvider = new EmailProvider();
+
   async createCheckoutSession(orgId: string, priceId: string): Promise<{ url: string }> {
     const stripe = getStripe();
     const db = getDb();
@@ -107,12 +111,65 @@ export class BillingService {
     };
   }
 
+  // ── Billing Status (Phase 4) ────────────────────────────────────────
+
+  async getBillingStatus(orgId: string, userId: string) {
+    const db = getDb();
+
+    const [org] = await db
+      .select()
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1);
+    if (!org) throw new BadRequestException('Organization not found');
+
+    const [member] = await db
+      .select({ role: orgMembers.role })
+      .from(orgMembers)
+      .where(and(eq(orgMembers.orgId, orgId), eq(orgMembers.userId, userId)))
+      .limit(1);
+
+    const isOwner = org.ownerId === userId;
+    const isAdmin = member?.role === 'admin';
+    const isBillingManager = isOwner || isAdmin;
+
+    const usage = await this.getUsage(orgId);
+
+    return {
+      orgId,
+      plan: (org.plan ?? 'free') as PlanType,
+      paymentStatus: (org.paymentStatus ?? 'active') as string,
+      paymentFailedAt: org.paymentFailedAt?.toISOString() ?? null,
+      paymentFailAttempts: org.paymentFailAttempts ?? 0,
+      downgradeNotifiedAt: org.downgradeNotifiedAt?.toISOString() ?? null,
+      isBillingManager,
+      hasStripeCustomer: !!org.stripeCustomerId,
+      hasActiveSubscription: !!org.stripeSubscriptionId,
+      usage,
+    };
+  }
+
+  async markDowngradeNotified(orgId: string) {
+    const db = getDb();
+    await db
+      .update(organizations)
+      .set({ downgradeNotifiedAt: new Date(), updatedAt: new Date() })
+      .where(eq(organizations.id, orgId));
+  }
+
+  // ── Webhook handlers ────────────────────────────────────────────────
+
   async handleCheckoutCompleted(session: Stripe.Checkout.Session) {
     const orgId = session.metadata?.orgId;
     if (!orgId) return;
 
-    const subscriptionId = session.subscription as string;
-    const customerId = session.customer as string;
+    const subscriptionId = typeof session.subscription === 'string'
+      ? session.subscription
+      : session.subscription?.id;
+    const customerId = typeof session.customer === 'string'
+      ? session.customer
+      : session.customer?.id;
+    if (!subscriptionId || !customerId) return;
 
     const lineItems = await getStripe().checkout.sessions.listLineItems(session.id);
     const priceId = lineItems.data[0]?.price?.id;
@@ -124,8 +181,14 @@ export class BillingService {
       plan: newPlan,
       stripeCustomerId: customerId,
       stripeSubscriptionId: subscriptionId,
+      paymentStatus: 'active',
+      paymentFailedAt: null,
+      paymentFailAttempts: 0,
+      downgradeNotifiedAt: null,
       updatedAt: new Date(),
     }).where(eq(organizations.id, orgId));
+
+    await this.reEnableDowngradeDisabledRules(orgId);
   }
 
   async handleSubscriptionUpdated(subscription: Stripe.Subscription) {
@@ -143,6 +206,21 @@ export class BillingService {
         updatedAt: new Date(),
       }).where(eq(organizations.id, org.id));
     }
+
+    if (org.paymentStatus !== 'active' && subscription.status === 'active') {
+      await this.reEnableDowngradeDisabledRules(org.id);
+
+      await db
+        .update(organizations)
+        .set({
+          paymentStatus: 'active',
+          paymentFailedAt: null,
+          paymentFailAttempts: 0,
+          downgradeNotifiedAt: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(organizations.id, org.id));
+    }
   }
 
   async handleSubscriptionDeleted(subscription: Stripe.Subscription) {
@@ -154,6 +232,7 @@ export class BillingService {
 
     await db.update(organizations).set({
       plan: 'free',
+      paymentStatus: 'unpaid',
       stripeSubscriptionId: null,
       updatedAt: new Date(),
     }).where(eq(organizations.id, org.id));
@@ -163,21 +242,214 @@ export class BillingService {
       .where(and(eq(rules.orgId, org.id), sql`${rules.mode} != 'disabled'`))
       .orderBy(desc(rules.createdAt));
 
+    const disabledCount = orgRules.length > maxRules ? orgRules.length - maxRules : 0;
+
     if (orgRules.length > maxRules) {
       const toDisable = orgRules.slice(maxRules);
       for (const rule of toDisable) {
-        await db.update(rules).set({ mode: 'disabled', enabled: false, updatedAt: new Date() }).where(eq(rules.id, rule.id));
+        await db
+          .update(rules)
+          .set({
+            previousMode: rule.mode,
+            mode: 'disabled',
+            enabled: false,
+            disabledByDowngrade: true,
+            updatedAt: new Date(),
+          })
+          .where(eq(rules.id, rule.id));
+      }
+    }
+
+    // org reflects pre-update plan name for the email (intentional)
+    await this.sendDowngradeEmail(org, disabledCount);
+  }
+
+  async handlePaymentFailed(invoice: Stripe.Invoice) {
+    if (!invoice.customer) return;
+    const customerId = typeof invoice.customer === 'string'
+      ? invoice.customer
+      : invoice.customer.id;
+    const db = getDb();
+
+    const [org] = await db
+      .select()
+      .from(organizations)
+      .where(eq(organizations.stripeCustomerId, customerId))
+      .limit(1);
+    if (!org) return;
+
+    if (org.plan === 'free') return;
+    if (org.paymentStatus === 'unpaid') return;
+
+    const isFirstFailure = org.paymentStatus === 'active';
+    const attemptCount = (org.paymentFailAttempts ?? 0) + 1;
+
+    await db
+      .update(organizations)
+      .set({
+        paymentStatus: 'past_due',
+        paymentFailedAt: isFirstFailure ? new Date() : org.paymentFailedAt,
+        paymentFailAttempts: attemptCount,
+        updatedAt: new Date(),
+      })
+      .where(eq(organizations.id, org.id));
+
+    await this.sendPaymentFailureEmail(org, attemptCount);
+
+    if (isFirstFailure) {
+      let connection: import('ioredis').default | undefined;
+      let queue: Queue | undefined;
+      try {
+        const IORedis = (await import('ioredis')).default;
+        connection = new IORedis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
+          maxRetriesPerRequest: null,
+        });
+        queue = new Queue('payment-failure-emails', { connection });
+        await queue.add('day3', { orgId: org.id, emailType: 'day3' }, { delay: 3 * 86400000 });
+        await queue.add('day7', { orgId: org.id, emailType: 'day7' }, { delay: 7 * 86400000 });
+        await queue.add('day12', { orgId: org.id, emailType: 'day12' }, { delay: 12 * 86400000 });
+      } catch {
+        // Email scheduling failure should not block webhook processing
+      } finally {
+        await queue?.close().catch(() => {});
+        await connection?.quit().catch(() => {});
       }
     }
   }
 
-  async handlePaymentFailed(invoice: Stripe.Invoice) {
-    const customerId = invoice.customer as string;
+  async handlePaymentSucceeded(invoice: Stripe.Invoice) {
+    if (!invoice.customer) return;
+    const customerId = typeof invoice.customer === 'string'
+      ? invoice.customer
+      : invoice.customer.id;
     const db = getDb();
 
-    const [org] = await db.select().from(organizations).where(eq(organizations.stripeCustomerId, customerId)).limit(1);
+    const [org] = await db
+      .select()
+      .from(organizations)
+      .where(eq(organizations.stripeCustomerId, customerId))
+      .limit(1);
     if (!org) return;
 
-    console.warn(`Payment failed for org ${org.id} (${org.name}), attempt ${invoice.attempt_count}`);
+    if (org.paymentStatus === 'active') return;
+    if (!org.stripeSubscriptionId) return;
+
+    if (org.paymentStatus === 'unpaid') {
+      await this.reEnableDowngradeDisabledRules(org.id);
+    }
+
+    await db
+      .update(organizations)
+      .set({
+        paymentStatus: 'active',
+        paymentFailedAt: null,
+        paymentFailAttempts: 0,
+        updatedAt: new Date(),
+      })
+      .where(eq(organizations.id, org.id));
+  }
+
+  // ── Rule re-enablement helper ───────────────────────────────────────
+
+  private async reEnableDowngradeDisabledRules(orgId: string) {
+    const db = getDb();
+    const disabledRules = await db
+      .select({ id: rules.id, previousMode: rules.previousMode })
+      .from(rules)
+      .where(and(eq(rules.orgId, orgId), eq(rules.disabledByDowngrade, true)));
+
+    for (const rule of disabledRules) {
+      await db
+        .update(rules)
+        .set({
+          mode: rule.previousMode ?? 'live',
+          enabled: true,
+          disabledByDowngrade: false,
+          previousMode: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(rules.id, rule.id));
+    }
+  }
+
+  // ── Email helpers ───────────────────────────────────────────────────
+
+  private async sendEmail(to: string, subject: string, body: string) {
+    const result = await this.emailProvider.executeAction({}, 'send', { to, subject, body });
+    if (!result.success) {
+      console.warn(`Billing email failed: ${result.error}`);
+    }
+  }
+
+  private async sendPaymentFailureEmail(
+    org: { id: string; name: string; ownerId: string; plan: string },
+    attemptCount: number,
+  ) {
+    if (attemptCount !== 1) return;
+
+    const db = getDb();
+    const [owner] = await db
+      .select({ email: users.email, name: users.name })
+      .from(users)
+      .where(eq(users.id, org.ownerId));
+    if (!owner?.email) return;
+
+    const settingsUrl = `${process.env.FRONTEND_URL ?? 'https://app.tinyops.dev'}/settings?tab=billing`;
+    const planName = org.plan.charAt(0).toUpperCase() + org.plan.slice(1);
+
+    await this.sendEmail(
+      owner.email,
+      `Payment failed for TinyOps ${planName}`,
+      [
+        `Hi ${owner.name ?? 'there'},`,
+        '',
+        `Your payment for TinyOps ${planName} failed on ${new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}.`,
+        '',
+        `We'll retry automatically in a few days. If you know your card details changed, you can update them here:`,
+        settingsUrl,
+        '',
+        `You'll need to sign in to update your payment details.`,
+        '',
+        '— TinyOps',
+        '',
+        '---',
+        `You're receiving this because you're the billing admin for ${org.name}.`,
+      ].join('\n'),
+    );
+  }
+
+  private async sendDowngradeEmail(
+    org: { id: string; name: string; ownerId: string; plan: string },
+    disabledRuleCount: number,
+  ) {
+    const db = getDb();
+    const [owner] = await db
+      .select({ email: users.email, name: users.name })
+      .from(users)
+      .where(eq(users.id, org.ownerId));
+    if (!owner?.email) return;
+
+    const settingsUrl = `${process.env.FRONTEND_URL ?? 'https://app.tinyops.dev'}/settings?tab=billing`;
+    const planName = org.plan.charAt(0).toUpperCase() + org.plan.slice(1);
+
+    await this.sendEmail(
+      owner.email,
+      `Your TinyOps plan has been downgraded to Free`,
+      [
+        `Hi ${owner.name ?? 'there'},`,
+        '',
+        `Your TinyOps ${planName} plan has been downgraded to Free.`,
+        '',
+        `What changed:`,
+        `- Rules: ${PLAN_LIMITS.free.maxRules} active (${disabledRuleCount} paused)`,
+        `- Executions: ${PLAN_LIMITS.free.maxExecutionsPerDay}/day`,
+        `- Protected repos: ${PLAN_LIMITS.free.maxProtectedRepos}`,
+        '',
+        `Your data is preserved. Upgrade anytime to restore access:`,
+        settingsUrl,
+        '',
+        '— TinyOps',
+      ].join('\n'),
+    );
   }
 }
