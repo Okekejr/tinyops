@@ -25,7 +25,7 @@ export class IntegrationsController {
   @Roles('owner', 'admin')
   @Audit({ action: 'integration.org-scan', resourceType: 'integration' })
   async scanOrg(@Req() req: AuthenticatedRequest) {
-    return this.orgScanService.scanOrg(req.user.orgId);
+    return this.orgScanService.startScan(req.user.orgId);
   }
 
   @Get('github/scan-permissions')
@@ -37,7 +37,7 @@ export class IntegrationsController {
   @Get('github/scan-progress')
   @Roles('owner', 'admin')
   async getScanProgress(@Req() req: AuthenticatedRequest) {
-    return this.orgScanService.getProgress(req.user.orgId);
+    return this.orgScanService.getScanState(req.user.orgId) ?? {};
   }
 
   @Post('github/scan-cache/invalidate')

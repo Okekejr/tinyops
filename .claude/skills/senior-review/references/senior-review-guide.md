@@ -255,6 +255,11 @@ Watch for these in both plans and code:
 - **No idempotency** -- same operation processed twice could cause duplicate side effects
 - **Hardcoded sleep instead of backoff** -- fixed delay after failure instead of exponential backoff
 - **Missing circuit breakers** -- no protection against cascading failures from external dependencies
+- **Synchronous endpoint for long-running work** -- HTTP handler that `await`s batch processing, external API loops, or scans before responding. The client freezes because the response doesn't arrive for 10-60+ seconds. Fix: return a job ID immediately, let the client poll a separate status endpoint. (See #140, #145, #146)
+- **Fake progress UI over a blocking request** -- frontend shows synthetic progress (timer-based messages, animated bars) while `await`ing a single long HTTP request. The progress is a lie — it fills to 100% but nothing happens because the response hasn't arrived. Fix: progress must reflect real server state from a polling endpoint, not client-side animation.
+- **In-memory state maps for cross-request data** -- using `Map<>` for progress tracking, rate limiting, or deduplication that is lost on restart, invisible to other instances, and races with request completion. Flag as a scaling concern; design to be Redis-portable.
+- **Progress state deleted on completion** -- cleaning up progress/status entries immediately when a job finishes, before the client can read the final state. Fix: retain completed state for 30-60 seconds with a TTL.
+- **Silent partial failures in batch operations** -- catch blocks that set `partial = true` or swallow errors per-item without surfacing to the caller or UI. The operation "succeeds" but returns incomplete results and the user has no idea.
 
 ## Important Notes
 

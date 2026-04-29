@@ -349,6 +349,8 @@ Each agent should:
 4. **Check state cleanup** — When does temporary state (progress maps, scan results, job status) get cleaned up? Can the client read it before cleanup? After cleanup?
 5. **Check error visibility** — If step 3 of 5 fails, does the user know? Or does the operation silently continue and eventually return a partial/wrong result?
 
+**Known pattern — synchronous endpoint masquerading as async:** An endpoint `await`s the full operation (scan, import, batch) while the frontend simultaneously polls a separate progress endpoint. The progress UI _appears_ to work (bar fills, messages rotate) but the page is actually frozen waiting on the main response. The progress bar hits 100% before the result arrives, creating a "full bar, nothing happening" state. This is the most dangerous variant because it passes code review — both the endpoint and the polling look correct in isolation. The bug only appears when you trace both flows together. See #140, #145, #146 for real examples.
+
 **Verification:** Read the full call chain across process boundaries. The bug is always at the boundary — where one side assumes something about the other's timing or state that isn't guaranteed.
 
 **Severity:**

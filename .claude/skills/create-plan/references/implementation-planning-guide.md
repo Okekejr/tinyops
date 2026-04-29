@@ -345,6 +345,15 @@ Tests are **not** optional or a trailing follow-up. The preferred approach is **
    - Each phase must have a "Tests" sub-section covering unit and integration tests
    - A phase is not considered complete until its tests are written and passing
 
+7. **Identify Long-Running Operations Early**:
+   - Any endpoint that calls external APIs in a loop, scans multiple items, or processes batches is a long-running operation
+   - Long-running operations MUST NOT block the HTTP response — return a job/scan ID immediately and let the client poll for progress
+   - Plan the async pattern explicitly: start endpoint (returns ID) → status/progress endpoint (polls) → result endpoint (fetches on completion)
+   - Progress tracking must use real server state, not synthetic frontend animations or timer-based status messages
+   - Plan for: stall detection, client-side timeouts, cancel/abort propagation, partial failure visibility, and page refresh recovery
+   - If progress state is in-memory (Map), note it as a scaling concern and design the structure to be Redis-portable
+   - **Why this matters:** Synchronous blocking endpoints that await batch operations are conversion killers — they freeze the UI with no feedback. See #140, #145, #146 for real examples in this codebase.
+
 ## Success Criteria Guidelines
 
 **Always separate success criteria into two categories:**
