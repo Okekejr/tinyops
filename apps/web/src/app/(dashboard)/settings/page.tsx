@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 import { toast } from 'sonner';
-import { formatErrorForUser } from '@/lib/format-error';
+import { showErrorToast } from '@/lib/error-toast';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -185,7 +185,7 @@ function ProfileTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => voi
         updateSession({ name: result.name }).catch(() => {});
       }
     } catch (e) {
-      toast.error(formatErrorForUser(e));
+      showErrorToast(e);
     } finally {
       setSaving(false);
     }
@@ -611,7 +611,7 @@ function OrganizationTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) =
         setSlugStatus('taken');
         toast.error('This slug was just taken by another organization. Try a different one.');
       } else {
-        toast.error(formatErrorForUser(e));
+        showErrorToast(e);
       }
     } finally {
       setSaving(false);
@@ -1046,7 +1046,7 @@ function TeamTab() {
       toast.success(`${member?.name ?? 'Member'} is now ${newRole === 'admin' ? 'an Admin' : 'a Member'}`);
       fetchTeam();
     } catch (e) {
-      toast.error(formatErrorForUser(e));
+      showErrorToast(e);
     }
   };
 
@@ -1060,7 +1060,7 @@ function TeamTab() {
       toast.success('Member removed');
       fetchTeam();
     } catch (e) {
-      toast.error(formatErrorForUser(e));
+      showErrorToast(e);
     }
   };
 
@@ -1074,7 +1074,7 @@ function TeamTab() {
       toast.success('Ownership transferred');
       fetchTeam();
     } catch (e) {
-      toast.error(formatErrorForUser(e));
+      showErrorToast(e);
     }
   };
 
@@ -1084,7 +1084,7 @@ function TeamTab() {
       toast.success('Invitation revoked');
       fetchTeam();
     } catch (e) {
-      toast.error(formatErrorForUser(e));
+      showErrorToast(e);
     }
   };
 
@@ -1170,7 +1170,7 @@ function TeamTab() {
                   variant="ghost"
                   size="sm"
                   onClick={async () => {
-                    try { await apiClient.resendInvitation(inv.id); toast.success('Invitation resent'); } catch (e) { toast.error(formatErrorForUser(e)); }
+                    try { await apiClient.resendInvitation(inv.id); toast.success('Invitation resent'); } catch (e) { showErrorToast(e); }
                   }}
                 >
                   Resend
@@ -1227,7 +1227,7 @@ function ApprovalSettingsSection() {
       await apiClient.updateApprovalSettings(updated);
       toast.success('Approval settings updated');
     } catch (e) {
-      toast.error(formatErrorForUser(e));
+      showErrorToast(e);
       setSettings(settings);
     }
   };
@@ -1264,8 +1264,8 @@ function BillingTab() {
     try {
       const { url } = await apiClient.createPortalSession();
       window.location.href = url;
-    } catch {
-      toast.error('Failed to open billing portal');
+    } catch (e) {
+      showErrorToast(e);
     } finally {
       setPortalLoading(false);
     }
@@ -1323,7 +1323,7 @@ function BillingTab() {
                 try {
                   const { url } = await apiClient.createCheckoutSession(proPriceId);
                   window.location.href = url;
-                } catch { toast.error('Failed to start checkout'); }
+                } catch (e) { showErrorToast(e); }
               }}>
                 Upgrade to Pro
               </Button>

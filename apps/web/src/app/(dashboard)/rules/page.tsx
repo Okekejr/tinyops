@@ -29,8 +29,8 @@ import { Avatar } from '@/components/ui/avatar';
 import { PageTransition } from '@/components/ui/motion';
 import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
-import { toast } from 'sonner';
 import { formatErrorForUser } from '@/lib/format-error';
+import { showErrorToast } from '@/lib/error-toast';
 
 import { describeScheduleGuard, getScheduleLabel } from '@/lib/schedule-utils';
 
@@ -327,7 +327,7 @@ function RulesPageContent() {
     try {
       await apiClient.deleteRule(deleteTarget.id);
       setRules((prev) => prev.filter((r) => r.id !== deleteTarget.id));
-    } catch (e) { toast.error(formatErrorForUser(e)); }
+    } catch (e) { showErrorToast(e); }
     setDeleteTarget(null);
   };
 

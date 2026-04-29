@@ -1,16 +1,18 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useCallback } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, RefreshCw, BarChart3 } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
 import { Button } from '@/components/ui/button';
+import { StaleDataBanner } from '@/components/ui/stale-indicator';
 import { ProtectionScore } from '@/components/dashboard/protection-score';
 import { ProtectionZone } from '@/components/dashboard/protection-zone';
 import { RecentActivity } from '@/components/dashboard/recent-activity';
 import { TeamActivityFeed } from '@/components/dashboard/team-activity-feed';
 import { usePermissions } from '@/hooks/use-permissions';
+import { usePoll } from '@/hooks/use-poll';
 import { SuggestedProtections } from '@/components/dashboard/suggested-protections';
 import { EmptyDashboard } from '@/components/dashboard/empty-dashboard';
 import { cn } from '@/lib/utils';
@@ -38,43 +40,16 @@ interface DashboardSummary {
 
 export default function DashboardPage() {
   const { canManageMembers } = usePermissions();
-  const [data, setData] = useState<DashboardSummary | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { data, loading, error, refresh, isStale, lastSuccessAt } = usePoll<DashboardSummary>(
+    () => apiClient.getDashboardSummary() as Promise<DashboardSummary>,
+    60_000,
+  );
   const [refreshing, setRefreshing] = useState(false);
-  const fetchingRef = useRef(false);
 
-  const fetchData = useCallback((showLoading = false) => {
-    if (fetchingRef.current) return;
-    fetchingRef.current = true;
-    if (showLoading) setLoading(true);
+  const handleRefresh = useCallback(() => {
     setRefreshing(true);
-    setError(null);
-
-    apiClient
-      .getDashboardSummary()
-      .then((res) => {
-        setData(res as DashboardSummary);
-        setError(null);
-      })
-      .catch(() => {
-        setError('Failed to load dashboard');
-      })
-      .finally(() => {
-        setLoading(false);
-        setRefreshing(false);
-        fetchingRef.current = false;
-      });
-  }, []);
-
-  useEffect(() => {
-    fetchData(true);
-  }, [fetchData]);
-
-  useEffect(() => {
-    const interval = setInterval(() => fetchData(false), 60_000);
-    return () => clearInterval(interval);
-  }, [fetchData]);
+    refresh().finally(() => setRefreshing(false));
+  }, [refresh]);
 
   if (error && !data) {
     return (
@@ -83,8 +58,8 @@ export default function DashboardPage() {
           <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-danger/10">
             <AlertTriangle className="h-6 w-6 text-danger" />
           </div>
-          <p className="text-sm text-content-secondary">{error}</p>
-          <Button variant="secondary" size="sm" onClick={() => fetchData(true)}>
+          <p className="text-sm text-content-secondary">Failed to load dashboard</p>
+          <Button variant="secondary" size="sm" onClick={() => refresh()}>
             <RefreshCw className="h-3.5 w-3.5" />
             Retry
           </Button>
@@ -120,13 +95,15 @@ export default function DashboardPage() {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => fetchData(false)}
+            onClick={handleRefresh}
           >
             <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
             Refresh
           </Button>
         </div>
       </div>
+
+      <StaleDataBanner visible={isStale} onRetry={refresh} context="Dashboard metrics" lastSuccessAt={lastSuccessAt} />
 
       <ProtectionScore
         score={data?.protectionScore ?? 0}

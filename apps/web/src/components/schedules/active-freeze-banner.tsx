@@ -6,7 +6,7 @@ import { CalendarOff } from 'lucide-react';
 import { usePoll } from '@/hooks/use-poll';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
-import { formatErrorForUser } from '@/lib/format-error';
+import { showErrorToast } from '@/lib/error-toast';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 
@@ -44,7 +44,7 @@ export function ActiveFreezeBanner() {
       refresh();
     } catch (e) {
       setDismissed(false);
-      toast.error(formatErrorForUser(e));
+      showErrorToast(e);
     }
   };
 

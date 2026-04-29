@@ -7,7 +7,7 @@ import { TableSkeleton } from '@/components/ui/skeleton';
 import { apiClient } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
-import { formatErrorForUser } from '@/lib/format-error';
+import { showErrorToast } from '@/lib/error-toast';
 
 interface Override {
   id: string;
@@ -110,7 +110,7 @@ export function OverrideList({ policyId, canApprove, currentUserId }: OverrideLi
       }
       await fetchOverrides();
     } catch (e) {
-      toast.error(formatErrorForUser(e));
+      showErrorToast(e);
     } finally {
       setRowAction(null);
     }

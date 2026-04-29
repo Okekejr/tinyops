@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
-import { formatErrorForUser } from '@/lib/format-error';
+import { showErrorToast } from '@/lib/error-toast';
 import { cn } from '@/lib/utils';
 import type { FreezeWindow, FreezeWindowStatus } from '@tinyops/shared';
 import { FreezeWindowForm } from './freeze-window-form';
@@ -76,7 +76,7 @@ export function FreezeWindowList() {
       toast.success('Freeze window ended.');
       refresh();
     } catch (e) {
-      toast.error(formatErrorForUser(e));
+      showErrorToast(e);
     }
     setMenuOpen(null);
   };
@@ -90,7 +90,7 @@ export function FreezeWindowList() {
       setDeleteTarget(null);
       refresh();
     } catch (e) {
-      toast.error(formatErrorForUser(e));
+      showErrorToast(e);
     } finally {
       setDeleting(false);
     }

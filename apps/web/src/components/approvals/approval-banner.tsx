@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Avatar } from '@/components/ui/avatar';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
-import { formatErrorForUser } from '@/lib/format-error';
+import { showErrorToast } from '@/lib/error-toast';
 
 interface ApprovalBannerProps {
   approval: {
@@ -59,7 +59,7 @@ export function ApprovalBanner({
       toast.success(`Rule ${ruleName} has been approved and enabled`);
       onResolved?.();
     } catch (e) {
-      toast.error(formatErrorForUser(e));
+      showErrorToast(e);
     } finally {
       setLoading(null);
     }
@@ -72,7 +72,7 @@ export function ApprovalBanner({
       toast.success('Request denied');
       onResolved?.();
     } catch (e) {
-      toast.error(formatErrorForUser(e));
+      showErrorToast(e);
     } finally {
       setLoading(null);
     }
