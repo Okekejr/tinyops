@@ -385,6 +385,7 @@ cleanupQueue.add('stale-check', {}, { repeat: { every: 5 * 60 * 1000 } }).catch(
 
 import { createPrHealthDigestWorker } from './workers/pr-health-digest.worker';
 import { createPaymentFailureEmailWorker } from './workers/payment-failure-email.worker';
+import { createAvatarCleanup } from './workers/avatar-cleanup.worker';
 
 let digestWorkerHandle: { worker: { close: () => Promise<void> } } | undefined;
 createPrHealthDigestWorker(connection)
@@ -395,6 +396,11 @@ let paymentEmailWorkerHandle: { worker: { close: () => Promise<void> } } | undef
 createPaymentFailureEmailWorker(connection)
   .then((handle) => { paymentEmailWorkerHandle = handle; logger.info('Payment failure email worker started'); })
   .catch((e) => logger.error({ error: String(e) }, 'Failed to start payment failure email worker'));
+
+let avatarCleanupHandle: { worker: { close: () => Promise<void> } } | null | undefined;
+createAvatarCleanup(connection)
+  .then((handle) => { avatarCleanupHandle = handle; if (handle) logger.info('Avatar cleanup worker started'); })
+  .catch((e) => logger.error({ error: String(e) }, 'Failed to start avatar cleanup worker'));
 
 registerAllRulesFromDb()
   .then(() => logger.info('All rules registered — worker fully operational'))
@@ -408,5 +414,6 @@ process.on('SIGTERM', async () => {
   await cleanupWorker.close();
   await digestWorkerHandle?.worker.close();
   await paymentEmailWorkerHandle?.worker.close();
+  await avatarCleanupHandle?.worker.close();
   process.exit(0);
 });

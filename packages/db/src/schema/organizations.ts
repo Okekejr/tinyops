@@ -18,6 +18,7 @@ export const organizations = pgTable('organizations', {
   timezone: varchar('timezone', { length: 64 }).notNull().default('UTC'),
   approvalSettings: jsonb('approval_settings'),
   githubAvatarUrl: text('github_avatar_url'),
+  avatarUrl: text('avatar_url'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 });

@@ -17,12 +17,14 @@ import { TeamModule } from './modules/team/team.module';
 import { ApprovalsModule } from './modules/approvals/approvals.module';
 import { RedisModule } from './redis.module';
 import { AuditModule } from './common/interceptors/audit.module';
+import { StorageModule } from './common/services/storage.module';
 import { HealthController } from './health.controller';
 
 @Module({
   imports: [
     RedisModule,
     AuditModule,
+    StorageModule,
     AuthModule,
     RulesModule,
     EngineModule,

@@ -103,14 +103,30 @@ export function Sidebar() {
   }, []);
 
   const [orgAvatarUrl, setOrgAvatarUrl] = useState<string | null>(null);
+  const [orgName, setOrgName] = useState('TinyOps');
   const [avatarError, setAvatarError] = useState(false);
 
   useEffect(() => {
     apiClient.getOrgProfile()
       .then((org) => {
-        if (org?.githubAvatarUrl) setOrgAvatarUrl(org.githubAvatarUrl);
+        const displayUrl = org?.avatarUrl || org?.githubAvatarUrl;
+        if (displayUrl) setOrgAvatarUrl(displayUrl);
+        if (org?.name) setOrgName(org.name);
       })
       .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail?.name !== undefined) setOrgName(detail.name || 'TinyOps');
+      if (detail?.avatarUrl !== undefined) {
+        setOrgAvatarUrl(detail.avatarUrl);
+        setAvatarError(false);
+      }
+    };
+    window.addEventListener('org-profile-updated', handler);
+    return () => window.removeEventListener('org-profile-updated', handler);
   }, []);
 
   const isActive = (item: NavItem) => {
@@ -133,7 +149,7 @@ export function Sidebar() {
             <Zap className="h-3.5 w-3.5 text-surface-primary" />
           </div>
         )}
-        <span className="text-sm font-semibold tracking-tight">TinyOps</span>
+        <span className="text-sm font-semibold tracking-tight truncate max-w-[120px]" title={orgName}>{orgName}</span>
         <span className="ml-auto rounded-full bg-surface-tertiary px-1.5 py-0.5 text-2xs text-content-tertiary font-medium">
           BETA
         </span>

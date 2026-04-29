@@ -1,6 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, HttpException, HttpStatus } from '@nestjs/common';
 import { getDb, organizations, users, orgMembers } from '@tinyops/db';
-import { eq } from 'drizzle-orm';
+import { eq, and, ne, sql } from 'drizzle-orm';
 import type { PlanType } from '@tinyops/shared';
 
 export interface OrgWithOwner {
@@ -40,5 +40,46 @@ export class OrganizationsService {
     const db = getDb();
     const members = await db.select().from(orgMembers).where(eq(orgMembers.orgId, orgId));
     return members.length;
+  }
+
+  async updateOrg(orgId: string, data: { name?: string; slug?: string; timezone?: string }) {
+    const db = getDb();
+
+    if (data.slug) {
+      const available = await this.isSlugAvailable(data.slug, orgId);
+      if (!available) {
+        throw new HttpException('This slug is already in use', HttpStatus.CONFLICT);
+      }
+    }
+
+    const setValues: Record<string, unknown> = { updatedAt: new Date() };
+    if (data.name !== undefined) setValues.name = data.name;
+    if (data.slug !== undefined) setValues.slug = data.slug;
+    if (data.timezone !== undefined) setValues.timezone = data.timezone;
+
+    const [updated] = await db
+      .update(organizations)
+      .set(setValues)
+      .where(eq(organizations.id, orgId))
+      .returning();
+
+    return updated;
+  }
+
+  async isSlugAvailable(slug: string, excludeOrgId: string): Promise<boolean> {
+    const db = getDb();
+    const [existing] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(organizations)
+      .where(and(eq(organizations.slug, slug), ne(organizations.id, excludeOrgId)));
+    return (existing?.count ?? 0) === 0;
+  }
+
+  async updateAvatarUrl(orgId: string, avatarUrl: string | null) {
+    const db = getDb();
+    await db
+      .update(organizations)
+      .set({ avatarUrl, updatedAt: new Date() })
+      .where(eq(organizations.id, orgId));
   }
 }
