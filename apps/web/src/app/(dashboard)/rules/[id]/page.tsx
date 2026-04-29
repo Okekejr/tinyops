@@ -40,6 +40,8 @@ import { ApprovalBanner } from '@/components/approvals/approval-banner';
 import { ApprovalModal } from '@/components/approvals/approval-modal';
 import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
+import { toast } from 'sonner';
+import { formatErrorForUser } from '@/lib/format-error';
 import { parseYamlToState, buildYaml, validateYamlSchema } from '@/lib/rule-yaml';
 import type { RuleFormState } from '@/lib/rule-yaml';
 import type { RuleMode } from '@tinyops/shared';
@@ -317,8 +319,9 @@ export default function RuleDetailPage() {
     setRule((prev) => prev ? { ...prev, mode: newMode } : prev);
     try {
       await apiClient.setRuleMode(ruleId, newMode);
-    } catch {
+    } catch (e) {
       setRule((prev) => prev ? { ...prev, mode: prevMode ?? 'live' } : prev);
+      toast.error(formatErrorForUser(e));
     }
   };
 
@@ -380,7 +383,7 @@ export default function RuleDetailPage() {
       setRule(updated);
       setEditing(false);
     } catch (e) {
-      setSaveError((e as Error).message);
+      setSaveError(formatErrorForUser(e));
     } finally {
       setSaving(false);
     }
@@ -419,7 +422,7 @@ export default function RuleDetailPage() {
       setRule(updated);
       setEditing(false);
     } catch (e) {
-      setSaveError((e as Error).message);
+      setSaveError(formatErrorForUser(e));
     } finally {
       setSaving(false);
     }

@@ -1,6 +1,6 @@
 export type ExecutionStatus = 'running' | 'success' | 'failure' | 'skipped' | 'timeout';
 
-export type ExecutionMode = 'live' | 'shadow' | 'test';
+export type ExecutionMode = 'live' | 'shadow';
 
 export interface Execution {
   id: string;

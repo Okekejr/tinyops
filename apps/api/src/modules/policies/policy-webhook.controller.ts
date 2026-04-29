@@ -1,4 +1,4 @@
-import { Controller, Post, Param, Req, Headers, HttpCode, Logger, UnauthorizedException } from '@nestjs/common';
+import { Controller, Post, Param, Req, Headers, HttpCode, UnauthorizedException } from '@nestjs/common';
 import { createHmac, timingSafeEqual } from 'crypto';
 import type { Request } from 'express';
 import { EnforcementService } from './enforcement.service';
@@ -6,10 +6,13 @@ import { PoliciesService } from './policies.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { getDb, organizations } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
+import { logger as rootLogger } from '../../common/logger';
+
+const log = rootLogger.child({ service: 'PolicyWebhookController' });
 
 @Controller('api/webhooks/github')
 export class PolicyWebhookController {
-  private readonly logger = new Logger(PolicyWebhookController.name);
+
   private readonly processedDeliveries = new Map<string, number>();
 
   constructor(
@@ -85,11 +88,11 @@ export class PolicyWebhookController {
     const sha = typeof head?.sha === 'string' ? head.sha : null;
 
     if (!repo || !prNumber || !sha) {
-      this.logger.warn(`Incomplete PR payload from ${orgId}: repo=${repo}, pr=${prNumber}, sha=${sha}`);
+      log.warn({ orgId, repo, prNumber, sha }, 'Incomplete PR payload');
       return { ok: false, error: 'Incomplete pull_request payload: missing repo, prNumber, or sha' };
     }
 
-    this.logger.log(`Policy evaluation: ${repo}#${prNumber} (${action}) sha=${sha.slice(0, 7)}`);
+    log.info({ repo, prNumber, action, sha: sha.slice(0, 7) }, 'Policy evaluation triggered');
 
     if (action === 'synchronize') {
       this.postPendingStatuses(orgId, repo, sha).catch(() => {});
@@ -98,7 +101,7 @@ export class PolicyWebhookController {
     this.enforcementService
       .evaluatePoliciesForPR(orgId, repo, prNumber, sha)
       .catch((err) => {
-        this.logger.error(`Background evaluation failed: ${err}`);
+        log.error({ err }, 'Background evaluation failed');
       });
 
     return { ok: true, processed: true };

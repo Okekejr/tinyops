@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { apiClient, ApiError } from '@/lib/api-client';
 import { usePermissions } from '@/hooks/use-permissions';
 import { toast } from 'sonner';
+import { formatErrorForUser } from '@/lib/format-error';
 
 interface ViolationData {
   evaluation: {
@@ -122,7 +123,7 @@ function ViolationDetailContent() {
     } catch (err) {
       const message = err instanceof ApiError && err.status === 409
         ? 'A pending override already exists for this evaluation'
-        : (err as Error).message;
+        : formatErrorForUser(err);
       setOverrideError(message);
       toast.error(message);
     } finally {

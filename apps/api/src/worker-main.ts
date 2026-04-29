@@ -13,6 +13,20 @@ import { SlackProvider } from './modules/integrations/providers/slack.provider';
 import { EmailProvider } from './modules/integrations/providers/email.provider';
 import type { BaseProvider } from './modules/integrations/base.provider';
 
+function sanitizeExecutionError(error: unknown): string {
+  const raw = String(error);
+
+  if (raw.includes('Integration') && raw.includes('not connected')) return 'Integration is not connected. Check your integrations in Settings.';
+  if (raw.includes('Unknown provider')) return 'Rule references a provider that is not available. Edit the rule to fix the condition or action.';
+  if (raw.includes('Token requires')) return 'Authentication token lacks required permissions. Reconnect the integration with the correct scopes.';
+  if (raw.includes('ENCRYPTION_KEY') || raw.includes('STRIPE_SECRET_KEY')) return 'Server configuration error. Contact support.';
+  if (raw.includes('Rate limit') || raw.includes('429')) return 'External API rate limit reached. The rule will retry on the next schedule.';
+  if (raw.includes('timed out') || raw.includes('timeout')) return 'Operation timed out. The rule will retry on the next schedule.';
+
+  logger.warn({ rawError: raw }, 'Unmapped execution error pattern');
+  return 'Unexpected error during execution. Contact support if this persists.';
+}
+
 const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
 const connection = new IORedis(redisUrl, { maxRetriesPerRequest: null });
 
@@ -314,7 +328,7 @@ const ruleWorker = new Worker(
     } catch (error) {
       await db.update(executions).set({
         status: 'failure',
-        error: String(error),
+        error: sanitizeExecutionError(error),
         completedAt: new Date(),
         durationMs: Date.now() - startTime,
       }).where(and(eq(executions.id, execution.id), isNull(executions.completedAt)));

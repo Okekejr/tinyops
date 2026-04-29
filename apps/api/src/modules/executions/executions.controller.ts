@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Query, UseGuards, Req } from '@nestjs/common';
+import { Controller, Get, Param, Query, UseGuards, Req, NotFoundException } from '@nestjs/common';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
 import { ExecutionsService } from './executions.service';
@@ -28,7 +28,7 @@ export class ExecutionsController {
   async findOne(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     const execution = await this.executionsService.findById(id);
     if (!execution || execution.orgId !== req.user.orgId) {
-      return null;
+      throw new NotFoundException('Execution not found');
     }
     return execution;
   }

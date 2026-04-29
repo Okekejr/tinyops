@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
+import { formatErrorForUser } from '@/lib/format-error';
 import { cn } from '@/lib/utils';
 
 const FIXED_DURATIONS = [
@@ -91,7 +92,7 @@ export function QuickFreezePopover({ onClose, onCreated }: Props) {
       });
       onCreated();
     } catch (e) {
-      toast.error(`Failed: ${(e as Error).message}`);
+      toast.error(formatErrorForUser(e));
     } finally {
       setActivating(false);
     }

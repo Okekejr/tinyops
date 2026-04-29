@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
 import { cn } from '@/lib/utils';
+import { formatErrorForUser } from '@/lib/format-error';
 
 type Provider = 'github' | 'vercel' | 'supabase' | 'slack' | 'email';
 
@@ -66,7 +67,7 @@ function ConnectModal({
         onConnect();
       }, 1500);
     } catch (e) {
-      setError((e as Error).message || 'Failed to connect. Check your credentials.');
+      setError(formatErrorForUser(e));
     } finally {
       setValidating(false);
     }

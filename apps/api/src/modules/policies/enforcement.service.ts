@@ -1,10 +1,13 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { getDb, policyEvaluations } from '@tinyops/db';
 import { eq, and, gte, sql } from 'drizzle-orm';
 import type { EnforcementLevel, ConditionEvalResult, PolicyConditionGroup, ConditionConfig } from '@tinyops/shared';
 import { ConditionService } from '../engine/condition.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { PoliciesService } from './policies.service';
+import { logger as rootLogger } from '../../common/logger';
+
+const log = rootLogger.child({ service: 'EnforcementService' });
 
 interface EvaluationResult {
   policyId: string;
@@ -23,7 +26,6 @@ const CIRCUIT_BREAKER_COOLDOWN_MS = 30 * 60 * 1000;
 
 @Injectable()
 export class EnforcementService {
-  private readonly logger = new Logger(EnforcementService.name);
 
   private get frontendUrl(): string {
     return process.env.FRONTEND_URL ?? 'http://localhost:3000';
@@ -61,7 +63,7 @@ export class EnforcementService {
         const data = await this.integrationsService.fetchData(orgId, provider, check, { repo, prNumber });
         dataMap.set(key, data);
       } catch (err) {
-        this.logger.warn(`Failed to fetch ${key} for org ${orgId}: ${err}`);
+        log.warn({ check: key, orgId, err }, 'Failed to fetch data');
         dataMap.set(key, null);
       }
     });
@@ -98,7 +100,7 @@ export class EnforcementService {
             durationMs: Date.now() - evalStart,
           });
         } catch (insertErr) {
-          this.logger.error(`Failed to insert timeout eval row: ${insertErr}`);
+          log.error({ err: insertErr }, 'Failed to insert timeout eval row');
         }
         await this.policiesService.incrementErrorCount(policy.id);
         return this.postTimeoutStatus(orgId, repo, sha, policy.slug, policy.id);
@@ -123,7 +125,7 @@ export class EnforcementService {
               errorMessage: 'Skipped — circuit breaker is active',
             });
           } catch (insertErr) {
-            this.logger.error(`Failed to insert circuit breaker skip eval row: ${insertErr}`);
+            log.error({ err: insertErr }, 'Failed to insert circuit breaker skip eval row');
           }
           return this.postCircuitBreakerStatus(orgId, repo, sha, policy.slug, policy.id);
         }
@@ -190,7 +192,7 @@ export class EnforcementService {
           await this.checkAndTripCircuitBreaker(policy.id);
         }
       } catch (err) {
-        this.logger.error(`Fail-open for policy ${policy.slug}: ${err}`);
+        log.error({ policySlug: policy.slug, err }, 'Fail-open for policy');
         try {
           const db = getDb();
           await db.insert(policyEvaluations).values({
@@ -208,7 +210,7 @@ export class EnforcementService {
             durationMs: Date.now() - evalStart,
           });
         } catch (insertErr) {
-          this.logger.error(`Failed to insert error eval row: ${insertErr}`);
+          log.error({ err: insertErr }, 'Failed to insert error eval row');
         }
         await this.policiesService.incrementErrorCount(policy.id);
         await this.postFailOpenStatus(orgId, repo, sha, policy.slug, policy.id);
@@ -341,7 +343,7 @@ export class EnforcementService {
         target_url: params.target_url,
       }, { repo });
     } catch (err) {
-      this.logger.error(`Failed to post commit status: ${err}`);
+      log.error({ err }, 'Failed to post commit status');
     }
   }
 
@@ -374,7 +376,7 @@ export class EnforcementService {
         number: prNumber,
       }, { repo });
     } catch (err) {
-      this.logger.warn(`Failed to post PR comment: ${err}`);
+      log.warn({ err }, 'Failed to post PR comment');
     }
   }
 
@@ -409,7 +411,7 @@ export class EnforcementService {
     const { total, failed } = recentEvals[0] ?? { total: 0, failed: 0 };
     if (total >= CIRCUIT_BREAKER_MIN_EVALS && failed / total > CIRCUIT_BREAKER_THRESHOLD) {
       await this.policiesService.tripCircuitBreaker(policyId);
-      this.logger.warn(`Circuit breaker tripped for policy ${policyId}: ${failed}/${total} failures in last hour`);
+      log.warn({ policyId, failed, total }, 'Circuit breaker tripped for policy');
     }
   }
 

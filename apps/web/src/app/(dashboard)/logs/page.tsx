@@ -3,6 +3,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { apiClient } from '@/lib/api-client';
+import { formatErrorForUser } from '@/lib/format-error';
+import { sanitizeExecutionError } from '@/lib/sanitize-execution-error';
 import {
   CheckCircle2,
   XCircle,
@@ -128,7 +130,7 @@ function ExpandedDetail({ log }: { log: LogEntry }) {
         {log.error && (
           <div className="rounded-lg bg-danger/5 p-3 border border-danger/20 col-span-2 min-w-0">
             <p className="text-2xs text-danger uppercase tracking-wider mb-2">Error</p>
-            <p className="text-xs text-danger/80 font-mono break-all">{log.error}</p>
+            <p className="text-xs text-danger/80 font-mono break-all">{sanitizeExecutionError(log.error)}</p>
           </div>
         )}
       </div>
@@ -142,6 +144,7 @@ export default function LogsPage() {
   const [showShadow, setShowShadow] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [logs, setLogs] = useState<LogEntry[]>([]);
+  const [error, setError] = useState<string | null>(null);
 
   const fetchLogs = useCallback(() => {
     setRefreshing(true);
@@ -161,7 +164,10 @@ export default function LogsPage() {
           error: e.error ?? null,
         })));
       })
-      .catch(() => setLogs([]))
+      .catch((e) => {
+        setError(formatErrorForUser(e));
+        setLogs([]);
+      })
       .finally(() => setRefreshing(false));
   }, [statusFilter]);
 
@@ -195,6 +201,23 @@ export default function LogsPage() {
     a.click();
     URL.revokeObjectURL(url);
   };
+
+  if (error && logs.length === 0) {
+    return (
+      <PageTransition>
+        <div className="flex flex-col items-center justify-center min-h-[400px] gap-4">
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-danger/10">
+            <AlertTriangle className="h-6 w-6 text-danger" />
+          </div>
+          <p className="text-sm text-content-secondary">{error}</p>
+          <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>
+            <RefreshCw className="h-3.5 w-3.5" />
+            Retry
+          </Button>
+        </div>
+      </PageTransition>
+    );
+  }
 
   return (
     <PageTransition>

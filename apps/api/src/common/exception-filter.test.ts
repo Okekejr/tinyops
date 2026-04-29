@@ -44,14 +44,17 @@ describe('GlobalExceptionFilter', () => {
     }));
   });
 
-  it('handles generic Error as 500', () => {
+  it('handles generic Error as 500 with sanitized message and requestId', () => {
     const { host, response } = createMockHost();
     filter.catch(new Error('Something broke'), host);
     expect(response.status).toHaveBeenCalledWith(500);
     expect(response.json).toHaveBeenCalledWith(expect.objectContaining({
       statusCode: 500,
-      message: 'Something broke',
+      message: 'An unexpected error occurred',
     }));
+    const body = response.json.mock.calls[0][0];
+    expect(body.details).toBeDefined();
+    expect(body.details.requestId).toMatch(/^[0-9a-f]{8}$/);
   });
 
   it('handles non-Error thrown values', () => {

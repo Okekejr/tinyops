@@ -1,13 +1,14 @@
-import { Injectable, NotFoundException, ForbiddenException, ConflictException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException, ConflictException } from '@nestjs/common';
 import { getDb, policyOverrides, policyEvaluations, policies } from '@tinyops/db';
 import { eq, and, desc } from 'drizzle-orm';
 import { IntegrationsService } from '../integrations/integrations.service';
+import { logger as rootLogger } from '../../common/logger';
 
+const log = rootLogger.child({ service: 'OverridesService' });
 const OVERRIDE_DURATION_HOURS = 24;
 
 @Injectable()
 export class OverridesService {
-  private readonly logger = new Logger(OverridesService.name);
 
   constructor(private readonly integrationsService: IntegrationsService) {}
 
@@ -121,7 +122,7 @@ export class OverridesService {
       .returning({ id: policyEvaluations.id });
 
     if (evalResult.length === 0) {
-      this.logger.warn(`Override ${overrideId} approved but evaluation ${updated.evaluationId} not found in org ${orgId}`);
+      log.warn({ overrideId, evaluationId: updated.evaluationId, orgId }, 'Override approved but evaluation not found');
     }
 
     try {

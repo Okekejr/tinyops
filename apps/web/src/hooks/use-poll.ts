@@ -9,6 +9,8 @@ export function usePoll<T>(
 ) {
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<unknown>(null);
+  const [consecutiveErrors, setConsecutiveErrors] = useState(0);
   const fnRef = useRef(fn);
   fnRef.current = fn;
 
@@ -16,8 +18,11 @@ export function usePoll<T>(
     try {
       const result = await fnRef.current();
       setData(result);
-    } catch {
-      // silently fail on poll errors
+      setError(null);
+      setConsecutiveErrors(0);
+    } catch (e) {
+      setError(e);
+      setConsecutiveErrors((c) => c + 1);
     } finally {
       setLoading(false);
     }
@@ -30,5 +35,5 @@ export function usePoll<T>(
     return () => clearInterval(id);
   }, [intervalMs, enabled, refresh]);
 
-  return { data, loading, refresh, setData };
+  return { data, loading, refresh, setData, error, isStale: consecutiveErrors >= 3 };
 }

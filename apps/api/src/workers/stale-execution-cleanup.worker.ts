@@ -1,5 +1,8 @@
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
 import type { ExecutionsService } from '../modules/executions/executions.service';
+import { logger as rootLogger } from '../common/logger';
+
+const log = rootLogger.child({ service: 'StaleCleanupWorker' });
 
 export async function createStaleExecutionCleanup(
   connection: ConnectionOptions,
@@ -17,14 +20,14 @@ export async function createStaleExecutionCleanup(
       const staleThreshold = new Date(Date.now() - 5 * 60 * 1000);
       const count = await executionsService.markStaleAsTimeout(staleThreshold);
       if (count > 0) {
-        console.log(`Marked ${count} stale executions as timeout`);
+        log.info({ count }, 'Marked stale executions as timeout');
       }
     },
     { connection },
   );
 
   worker.on('failed', (job, err) => {
-    console.error(`Stale cleanup job ${job?.id} failed:`, err.message);
+    log.error({ jobId: job?.id, err }, 'Stale cleanup job failed');
   });
 
   return { queue: cleanupQueue, worker };
