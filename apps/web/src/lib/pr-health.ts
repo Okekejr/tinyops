@@ -1,26 +1,4 @@
-export interface Finding {
-  prNumber: number;
-  prTitle: string;
-  author: string;
-  rule: 'stale_pr' | 'oversized_pr' | 'missing_tests' | 'healthy';
-  severity: 'warning' | 'ok';
-  detail: string;
-  value: number | null;
-  url: string;
-  id?: string;
-  status?: string;
-  lastSeenAt?: string;
-  lastAlertedAt?: string;
-}
-
-export interface ScanResult {
-  repo: string;
-  totalPrs: number;
-  findings: Finding[];
-  score: number;
-  scannedAt: string;
-  empty: boolean;
-}
+export type { Finding, ScanResult } from '@tinyops/shared';
 
 export interface HealthScore {
   score: number;

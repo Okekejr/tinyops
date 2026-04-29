@@ -3,7 +3,7 @@ import { getDb, rules, findings, organizations, users, orgMembers } from '@tinyo
 import { eq, and, gt } from 'drizzle-orm';
 import { PR_HEALTH_PACK_ID, SCORE_WEIGHTS } from '@tinyops/shared';
 import { EmailProvider } from '../integrations/providers/email.provider';
-import type { Finding } from './pr-health.service';
+import type { Finding } from '@tinyops/shared';
 
 @Injectable()
 export class PrHealthDigestService {

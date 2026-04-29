@@ -19,6 +19,7 @@ export * from './utils/schedule-guard';
 export * from './constants/policy-templates';
 export * from './types/audit';
 export * from './types/org-scan';
+export * from './types/pr-health';
 export * from './types/team';
 export * from './types/integration-bridge';
 export * from './constants/permissions';

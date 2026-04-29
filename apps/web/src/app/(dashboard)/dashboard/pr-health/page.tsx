@@ -31,6 +31,7 @@ export default function PrHealthPage() {
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [switchedRepo, setSwitchedRepo] = useState<string | null>(null);
+  const [scanInProgress, setScanInProgress] = useState(false);
 
   useEffect(() => {
     loadData();
@@ -42,6 +43,12 @@ export default function PrHealthPage() {
       setPackStatus(status);
 
       if (status.activated && status.repo) {
+        try {
+          const scanStatus = await apiClient.getPrScanStatus();
+          if (scanStatus && 'scanId' in scanStatus && (scanStatus as { status: string }).status === 'running') {
+            setScanInProgress(true);
+          }
+        } catch { /* ignore */ }
         try {
           const [score, activeFindings] = await Promise.all([
             apiClient.getPrHealthScore(status.repo) as Promise<HealthScore>,
@@ -67,17 +74,35 @@ export default function PrHealthPage() {
   const handleRefresh = async () => {
     if (!packStatus?.repo || refreshing) return;
     setRefreshing(true);
+    let pollCount = 0;
+    const MAX_POLLS = 45;
     try {
-      await apiClient.scanRepository(packStatus.repo);
-      const [score, activeFindings] = await Promise.all([
-        apiClient.getPrHealthScore(packStatus.repo) as Promise<HealthScore>,
-        apiClient.getPrHealthFindings(packStatus.repo) as Promise<Finding[]>,
-      ]);
-      setHealthScore(score);
-      setFindings(activeFindings);
+      await apiClient.startPrScan(packStatus.repo);
+      const pollUntilDone = async () => {
+        pollCount++;
+        try {
+          const status = await apiClient.getPrScanStatus();
+          if ('scanId' in status && (status as { status: string }).status === 'running' && pollCount < MAX_POLLS) {
+            setTimeout(pollUntilDone, 2000);
+            return;
+          }
+          const [score, activeFindings] = await Promise.all([
+            apiClient.getPrHealthScore(packStatus.repo!) as Promise<HealthScore>,
+            apiClient.getPrHealthFindings(packStatus.repo!) as Promise<Finding[]>,
+          ]);
+          setHealthScore(score);
+          setFindings(activeFindings);
+          setScanInProgress(false);
+        } catch {
+          if (pollCount < 3) {
+            setTimeout(pollUntilDone, 2000);
+            return;
+          }
+        }
+        setRefreshing(false);
+      };
+      pollUntilDone();
     } catch {
-      // Refresh failed silently
-    } finally {
       setRefreshing(false);
     }
   };
@@ -222,6 +247,16 @@ export default function PrHealthPage() {
           >
             Reconnect &rarr;
           </button>
+        </div>
+      )}
+
+      {/* Scan In-Progress Banner */}
+      {scanInProgress && (
+        <div className="flex items-center gap-2 rounded-lg bg-accent/5 border border-accent/10 px-4 py-2">
+          <RefreshCw className="h-3.5 w-3.5 text-accent animate-spin" />
+          <span className="text-sm text-content-secondary">
+            Scan in progress... results will appear shortly.
+          </span>
         </div>
       )}
 

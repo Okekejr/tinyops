@@ -6,6 +6,8 @@ import { ChevronDown } from 'lucide-react';
 import { RepoPickerCombobox } from '@/components/rule-builder/repo-picker';
 import { RepoSwitchConfirm } from './repo-switch-confirm';
 import { cn } from '@/lib/utils';
+import { apiClient } from '@/lib/api-client';
+import type { SwitchStatusResponse } from '@tinyops/shared';
 
 interface RepoSwitcherProps {
   currentRepo: string;
@@ -32,8 +34,46 @@ export function RepoSwitcher({
   const [selectedRepo, setSelectedRepo] = useState<string | null>(null);
   const [isSwitching, setIsSwitching] = useState(false);
   const [dotState, setDotState] = useState<'normal' | 'transitioning'>('normal');
+  const [cooldownMs, setCooldownMs] = useState(0);
+  const [cooldownChecked, setCooldownChecked] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+
+  // Check for in-progress switch on mount (resume-on-return)
+  useEffect(() => {
+    apiClient.getPrSwitchStatus().then((status) => {
+      if (status && 'switchId' in status) {
+        const s = status as SwitchStatusResponse;
+        if (s.status === 'running' && s.targetRepo) {
+          setSelectedRepo(s.targetRepo);
+          setIsSwitching(true);
+          setDotState('transitioning');
+          setOpen(true);
+        }
+      }
+    }).catch(() => {});
+  }, []);
+
+  // Cooldown check when popover opens
+  useEffect(() => {
+    if (!open) { setCooldownChecked(false); return; }
+    apiClient.getPrSwitchCooldown().then((res) => {
+      setCooldownMs(res.active ? res.remainingMs : 0);
+      setCooldownChecked(true);
+    }).catch(() => { setCooldownChecked(true); });
+  }, [open]);
+
+  // Countdown timer
+  useEffect(() => {
+    if (cooldownMs <= 0) return;
+    const timer = setInterval(() => {
+      setCooldownMs((prev) => {
+        const next = prev - 1000;
+        return next <= 0 ? 0 : next;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cooldownMs > 0]);
 
   // Click-outside — suppressed during switching phase
   useEffect(() => {
@@ -49,15 +89,20 @@ export function RepoSwitcher({
     return () => document.removeEventListener('mousedown', handler);
   }, [open, isSwitching]);
 
-  // Escape key — suppressed during switching phase
+  // Escape key — during switching, triggers cancel/close instead of being suppressed
   useEffect(() => {
     if (!open) return;
     const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isSwitching) {
-        setOpen(false);
-        setSelectedRepo(null);
-        triggerRef.current?.focus();
+      if (e.key !== 'Escape') return;
+      if (isSwitching) {
+        // Let the switch-confirm component handle the cancel/close via its own buttons
+        // Don't close the popover — just prevent default
+        e.preventDefault();
+        return;
       }
+      setOpen(false);
+      setSelectedRepo(null);
+      triggerRef.current?.focus();
     };
     document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);
@@ -268,9 +313,16 @@ export function RepoSwitcher({
                   />
 
                   <div className="border-t border-edge mt-3 pt-3 flex items-center gap-2 px-1">
-                    <span className="text-2xs text-content-tertiary">
-                      Free plan: 1 repo at a time
-                    </span>
+                    {cooldownMs > 0 && (
+                      <span className="text-2xs text-warning">
+                        Switch again in {Math.ceil(cooldownMs / 1000)}s
+                      </span>
+                    )}
+                    {!cooldownMs && (
+                      <span className="text-2xs text-content-tertiary">
+                        Free plan: 1 repo at a time
+                      </span>
+                    )}
                     {onUpgradeClick && (
                       <button
                         onClick={() => { setOpen(false); onUpgradeClick(); }}

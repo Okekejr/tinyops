@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Finding } from './pr-health.service';
+import type { Finding } from '@tinyops/shared';
 
 export interface SlackBlockKitMessage {
   text: string;
