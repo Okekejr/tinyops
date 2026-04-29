@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 import { toast } from 'sonner';
+import { formatErrorForUser } from '@/lib/format-error';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -134,15 +135,6 @@ function ProfileTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => voi
   const canSave = isDirty && !nameError && !passwordError && !confirmError
     && (!newPassword || (currentPassword.length > 0 && confirmPassword === newPassword));
 
-  const normalizeError = (message: string): string => {
-    if (message.includes('fetch') || message.includes('network') || message.includes('Failed')) {
-      return 'Unable to save changes. Check your connection and try again.';
-    }
-    if (message.includes('500') || message.includes('Internal')) {
-      return 'Something went wrong on our end. Please try again in a moment.';
-    }
-    return message;
-  };
 
   const handleSave = useCallback(async () => {
     if (!canSave || saving) return;
@@ -181,7 +173,7 @@ function ProfileTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => voi
         updateSession({ name: result.name }).catch(() => {});
       }
     } catch (e) {
-      toast.error(normalizeError((e as Error).message));
+      toast.error(formatErrorForUser(e));
     } finally {
       setSaving(false);
     }
@@ -477,7 +469,7 @@ function TeamTab() {
       toast.success(`${member?.name ?? 'Member'} is now ${newRole === 'admin' ? 'an Admin' : 'a Member'}`);
       fetchTeam();
     } catch (e) {
-      toast.error((e as Error).message);
+      toast.error(formatErrorForUser(e));
     }
   };
 
@@ -491,7 +483,7 @@ function TeamTab() {
       toast.success('Member removed');
       fetchTeam();
     } catch (e) {
-      toast.error((e as Error).message);
+      toast.error(formatErrorForUser(e));
     }
   };
 
@@ -505,7 +497,7 @@ function TeamTab() {
       toast.success('Ownership transferred');
       fetchTeam();
     } catch (e) {
-      toast.error((e as Error).message);
+      toast.error(formatErrorForUser(e));
     }
   };
 
@@ -515,7 +507,7 @@ function TeamTab() {
       toast.success('Invitation revoked');
       fetchTeam();
     } catch (e) {
-      toast.error((e as Error).message);
+      toast.error(formatErrorForUser(e));
     }
   };
 
@@ -601,7 +593,7 @@ function TeamTab() {
                   variant="ghost"
                   size="sm"
                   onClick={async () => {
-                    try { await apiClient.resendInvitation(inv.id); toast.success('Invitation resent'); } catch (e) { toast.error((e as Error).message); }
+                    try { await apiClient.resendInvitation(inv.id); toast.success('Invitation resent'); } catch (e) { toast.error(formatErrorForUser(e)); }
                   }}
                 >
                   Resend
@@ -658,7 +650,7 @@ function ApprovalSettingsSection() {
       await apiClient.updateApprovalSettings(updated);
       toast.success('Approval settings updated');
     } catch (e) {
-      toast.error((e as Error).message);
+      toast.error(formatErrorForUser(e));
       setSettings(settings);
     }
   };

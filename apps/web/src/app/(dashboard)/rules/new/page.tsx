@@ -25,6 +25,7 @@ import { describeCron, nextRunTime } from '@/lib/rule-sentence';
 import type { RuleFormState } from '@/lib/rule-yaml';
 import type { RuleMode } from '@tinyops/shared';
 import { cn } from '@/lib/utils';
+import { formatErrorForUser } from '@/lib/format-error';
 
 const CodeEditor = dynamic(() => import('@/components/rule-builder/code-editor').then((m) => ({ default: m.CodeEditor })), { ssr: false });
 
@@ -269,7 +270,7 @@ export default function NewRulePage() {
         router.push('/rules');
       }
     } catch (e) {
-      setError((e as Error).message || 'Failed to create rule');
+      setError(formatErrorForUser(e));
     } finally {
       setCreating(false);
     }
@@ -478,7 +479,7 @@ export default function NewRulePage() {
             </div>
 
             {error && (
-              <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} className="mt-4 rounded-lg border border-danger/30 bg-danger/5 px-4 py-3">
+              <motion.div role="alert" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} className="mt-4 rounded-lg border border-danger/30 bg-danger/5 px-4 py-3">
                 <p className="text-xs text-danger">{error}</p>
               </motion.div>
             )}

@@ -5,6 +5,9 @@ import { eq, sql, and, desc, gte, isNull } from 'drizzle-orm';
 import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
 import { EmailProvider } from '../integrations/providers/email.provider';
 import { Queue } from 'bullmq';
+import { logger as rootLogger } from '../../common/logger';
+
+const log = rootLogger.child({ service: 'BillingService' });
 
 let stripeInstance: Stripe | null = null;
 
@@ -377,7 +380,7 @@ export class BillingService {
   private async sendEmail(to: string, subject: string, body: string) {
     const result = await this.emailProvider.executeAction({}, 'send', { to, subject, body });
     if (!result.success) {
-      console.warn(`Billing email failed: ${result.error}`);
+      log.warn({ error: result.error }, 'Billing email failed');
     }
   }
 

@@ -20,6 +20,8 @@ import { OrganizationsService } from '../organizations/organizations.service';
 import { getDb, users } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
 import type { PlanType } from '@tinyops/shared';
+import { sendInvitationSchema, changeMemberRoleSchema } from '@tinyops/shared';
+import { validate } from '../../common/validate';
 
 @Controller('api/team')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
@@ -38,13 +40,14 @@ export class TeamController {
   @Roles('owner', 'admin')
   async sendInvitation(
     @Req() req: AuthenticatedRequest,
-    @Body() body: { email: string; role: string },
+    @Body() body: Record<string, unknown>,
   ) {
+    const { email, role } = validate(sendInvitationSchema, body);
     const org = await this.organizationsService.findById(req.user.orgId);
     return this.teamService.sendInvitation(
       req.user.orgId,
-      body.email,
-      body.role,
+      email,
+      role,
       req.user.userId,
       (org?.plan ?? 'free') as PlanType,
     );
@@ -101,12 +104,13 @@ export class TeamController {
   async changeRole(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
-    @Body() body: { role: string },
+    @Body() body: Record<string, unknown>,
   ) {
+    const { role } = validate(changeMemberRoleSchema, body);
     return this.teamService.changeRole(
       req.user.orgId,
       id,
-      body.role,
+      role,
       req.user.userId,
       req.user.orgRole,
     );

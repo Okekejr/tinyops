@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
+import { formatErrorForUser } from '@/lib/format-error';
 import { cn } from '@/lib/utils';
 import type { BusinessHoursSchedule } from '@tinyops/shared';
 import Link from 'next/link';
@@ -109,7 +110,7 @@ export function BusinessHoursEditor() {
       setSaved(true);
       toast.success('Business hours saved. Changes may take up to a minute to apply to running rules.');
     } catch (e) {
-      toast.error(`Failed to save: ${(e as Error).message}`);
+      toast.error(formatErrorForUser(e));
     } finally {
       setSaving(false);
     }

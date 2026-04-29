@@ -130,13 +130,7 @@ export class OrgScanService {
   }
 
   private async executeScan(orgId: string): Promise<OrgScanResult> {
-    let creds: Record<string, unknown>;
-    try {
-      creds = await this.integrationsService.getCredentials(orgId, 'github');
-    } catch (e) {
-      if (e instanceof NotFoundException) throw e;
-      throw e;
-    }
+    const creds = await this.integrationsService.getCredentials(orgId, 'github');
 
     const provider = this.integrationsService.getProvider('github') as GitHubProvider;
     const findings: OrgScanFinding[] = [];

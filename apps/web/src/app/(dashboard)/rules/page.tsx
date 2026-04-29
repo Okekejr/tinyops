@@ -21,6 +21,7 @@ import {
   Eye,
   FolderGit2,
   X,
+  AlertTriangle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -28,6 +29,8 @@ import { Avatar } from '@/components/ui/avatar';
 import { PageTransition } from '@/components/ui/motion';
 import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
+import { toast } from 'sonner';
+import { formatErrorForUser } from '@/lib/format-error';
 
 import { describeScheduleGuard, getScheduleLabel } from '@/lib/schedule-utils';
 
@@ -220,6 +223,7 @@ function RulesPageContent() {
   const [search, setSearch] = useState('');
   const [rules, setRules] = useState<RuleRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<RuleRow | null>(null);
   const [repoFilter, setRepoFilter] = useState<string | null>(searchParams.get('repo'));
   const chipBarRef = useRef<HTMLDivElement>(null);
@@ -305,7 +309,7 @@ function RulesPageContent() {
           });
         }
       })
-      .catch(() => setRules([]))
+      .catch((e) => { setRules([]); setError(formatErrorForUser(e)); })
       .finally(() => setLoading(false));
   };
 
@@ -323,7 +327,7 @@ function RulesPageContent() {
     try {
       await apiClient.deleteRule(deleteTarget.id);
       setRules((prev) => prev.filter((r) => r.id !== deleteTarget.id));
-    } catch { /* keep rule in list */ }
+    } catch (e) { toast.error(formatErrorForUser(e)); }
     setDeleteTarget(null);
   };
 
@@ -372,6 +376,23 @@ function RulesPageContent() {
     const matchesRepo = !repoFilter || repo === repoFilter;
     return matchesSearch && matchesRepo;
   });
+
+  if (error && rules.length === 0) {
+    return (
+      <PageTransition>
+        <div className="flex flex-col items-center justify-center min-h-[400px] gap-4">
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-danger/10">
+            <AlertTriangle className="h-6 w-6 text-danger" />
+          </div>
+          <p className="text-sm text-content-secondary">{error}</p>
+          <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>
+            <RefreshCw className="h-3.5 w-3.5" />
+            Retry
+          </Button>
+        </div>
+      </PageTransition>
+    );
+  }
 
   if (showEmpty) return <PageTransition><EmptyState /></PageTransition>;
 

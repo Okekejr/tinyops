@@ -24,3 +24,5 @@ export * from './types/team';
 export * from './types/integration-bridge';
 export * from './constants/permissions';
 export * from './constants/terminology';
+export * from './validation/override-schema';
+export * from './validation/team-schema';

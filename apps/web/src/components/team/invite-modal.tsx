@@ -6,6 +6,7 @@ import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
+import { formatErrorForUser } from '@/lib/format-error';
 import { cn } from '@/lib/utils';
 
 interface InviteModalProps {
@@ -57,7 +58,7 @@ export function InviteModal({ open, onClose, onInvited }: InviteModalProps) {
       onInvited?.();
       onClose();
     } catch (e) {
-      setError((e as Error).message);
+      setError(formatErrorForUser(e));
     } finally {
       setSubmitting(false);
     }
@@ -98,11 +99,14 @@ export function InviteModal({ open, onClose, onInvited }: InviteModalProps) {
                   <label className="text-xs font-medium text-content-secondary">Email address</label>
                   <input
                     type="email"
+                    id="invite-email"
                     value={email}
                     onChange={(e) => { setEmail(e.target.value); setError(''); }}
                     placeholder="colleague@company.com"
                     className="w-full h-9 px-3 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
                     autoFocus
+                    aria-describedby={error ? 'invite-email-error' : undefined}
+                    aria-invalid={!!error}
                     onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
                   />
                 </div>
@@ -138,7 +142,7 @@ export function InviteModal({ open, onClose, onInvited }: InviteModalProps) {
                 </div>
 
                 {error && (
-                  <p className="text-xs text-danger">{error}</p>
+                  <p id="invite-email-error" role="alert" className="text-xs text-danger">{error}</p>
                 )}
               </div>
 

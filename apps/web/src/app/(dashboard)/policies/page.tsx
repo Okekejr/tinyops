@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Shield, Plus, MoreHorizontal, Trash2, Eye, Pause, Play, AlertTriangle } from 'lucide-react';
+import { Shield, Plus, MoreHorizontal, Trash2, Eye, Pause, Play, AlertTriangle, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { EnforcementBadge } from '@/components/ui/enforcement-badge';
@@ -12,6 +12,7 @@ import { PageTransition } from '@/components/ui/motion';
 import { Skeleton } from '@/components/ui/skeleton';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
+import { formatErrorForUser } from '@/lib/format-error';
 import { cn } from '@/lib/utils';
 import { computeHealth, needsAttention, type HealthState } from '@/lib/policy-health';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -67,6 +68,7 @@ function HealthIndicator({ health }: { health: HealthState }) {
 export default function PoliciesPage() {
   const [policies, setPolicies] = useState<Policy[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterType>('all');
   const [deleteTarget, setDeleteTarget] = useState<Policy | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -75,7 +77,10 @@ export default function PoliciesPage() {
     apiClient.getPolicies().then((data) => {
       setPolicies(data);
       setLoading(false);
-    }).catch(() => setLoading(false));
+    }).catch((e) => {
+      setError(formatErrorForUser(e));
+      setLoading(false);
+    });
   }, []);
 
   const healthMap = useMemo(
@@ -109,17 +114,27 @@ export default function PoliciesPage() {
       setDeleteTarget(null);
       toast.success('Policy deleted');
     } catch (e) {
-      toast.error(`Failed to delete: ${(e as Error).message}`);
+      toast.error(formatErrorForUser(e));
     } finally {
       setDeleting(false);
     }
   };
 
   const handleToggle = async (policy: Policy) => {
-    const updated = policy.isActive
-      ? await apiClient.deactivatePolicy(policy.id)
-      : await apiClient.activatePolicy(policy.id);
-    setPolicies((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    setPolicies((prev) =>
+      prev.map((p) => (p.id === policy.id ? { ...p, isActive: !p.isActive } : p)),
+    );
+    try {
+      const updated = policy.isActive
+        ? await apiClient.deactivatePolicy(policy.id)
+        : await apiClient.activatePolicy(policy.id);
+      setPolicies((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    } catch (e) {
+      setPolicies((prev) =>
+        prev.map((p) => (p.id === policy.id ? { ...p, isActive: policy.isActive } : p)),
+      );
+      toast.error(formatErrorForUser(e));
+    }
   };
 
   return (
@@ -194,7 +209,20 @@ export default function PoliciesPage() {
           </div>
         )}
 
-        {!loading && policies.length === 0 && (
+        {error && policies.length === 0 && (
+          <div className="flex flex-col items-center justify-center min-h-[400px] gap-4">
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-danger/10">
+              <AlertTriangle className="h-6 w-6 text-danger" />
+            </div>
+            <p className="text-sm text-content-secondary">{error}</p>
+            <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>
+              <RefreshCw className="h-3.5 w-3.5" />
+              Retry
+            </Button>
+          </div>
+        )}
+
+        {!loading && !error && policies.length === 0 && (
           <motion.div
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}

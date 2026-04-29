@@ -26,7 +26,15 @@ import { ActionService } from '../engine/action.service';
 import { ExecutionsService } from '../executions/executions.service';
 import { WebhookDeliveriesService } from '../webhooks/webhook-deliveries.service';
 import { WebhookService } from '../webhooks/webhook.service';
+import { z } from 'zod';
 import type { PlanType, ConditionConfig, RuleMode } from '@tinyops/shared';
+import { validate } from '../../common/validate';
+
+const setModeSchema = z.object({
+  mode: z.enum(['disabled', 'shadow', 'live'], {
+    errorMap: () => ({ message: 'mode must be one of: disabled, shadow, live' }),
+  }),
+});
 
 @Controller('api/rules')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
@@ -148,11 +156,8 @@ export class RulesController {
     @Param('id') id: string,
     @Body() body: { mode: string },
   ) {
-    const validModes = ['disabled', 'shadow', 'live'];
-    if (!validModes.includes(body.mode)) {
-      throw new BadRequestException(`Invalid mode: ${body.mode}. Must be one of: ${validModes.join(', ')}`);
-    }
-    return this.rulesService.setMode(id, req.user.orgId, body.mode as RuleMode);
+    const { mode } = validate(setModeSchema, body);
+    return this.rulesService.setMode(id, req.user.orgId, mode);
   }
 
   @Get(':id/deliveries')
@@ -235,9 +240,16 @@ export class RulesController {
     try {
       let conditionData: unknown = null;
       if (conditionConfig) {
-        const provider = conditionConfig.provider as string;
-        const check = conditionConfig.check as string;
-        const repo = conditionConfig.repo as string | undefined;
+        const cc = conditionConfig as Record<string, unknown>;
+        if (typeof cc.provider !== 'string' || !cc.provider) {
+          return { message: 'Rule has invalid condition: missing provider', steps: [], success: false };
+        }
+        if (typeof cc.check !== 'string' || !cc.check) {
+          return { message: 'Rule has invalid condition: missing check', steps: [], success: false };
+        }
+        const provider = cc.provider;
+        const check = cc.check;
+        const repo = typeof cc.repo === 'string' ? cc.repo : undefined;
         steps.push({ type: 'condition_fetch', label: `Fetching ${provider}.${check}`, status: 'info' });
         try {
           conditionData = await this.integrationsService.fetchData(req.user.orgId, provider, check, { repo });
@@ -249,8 +261,8 @@ export class RulesController {
 
         const result = this.conditionService.evaluate(conditionConfig as unknown as ConditionConfig, conditionData);
         const conditionDetail = {
-          check: conditionConfig.check as string,
-          operator: conditionConfig.operator as string,
+          check,
+          operator: typeof cc.operator === 'string' ? cc.operator : 'eq',
           expectedValue: conditionConfig.value,
           actualValue: result.actualValue,
           passed: result.passed,

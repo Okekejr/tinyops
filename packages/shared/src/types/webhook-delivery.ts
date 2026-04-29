@@ -12,17 +12,10 @@ export interface WebhookDelivery {
   statusCode: number;
   requestHeaders: Record<string, string> | null;
   requestBody: unknown;
-  requestBodySize: number;
+  requestBodySize: number | null;
   sourceIp: string | null;
   requestId: string | null;
   rejectReason: string | null;
   executionId: string | null;
   receivedAt: string;
-}
-
-export interface WebhookDeliveryFilters {
-  ruleId: string;
-  status?: WebhookDeliveryStatus;
-  limit?: number;
-  offset?: number;
 }

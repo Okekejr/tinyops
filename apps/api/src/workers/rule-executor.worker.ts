@@ -1,5 +1,8 @@
 import { Worker, type ConnectionOptions } from 'bullmq';
 import type { ExecutorService, StoredRule } from '../modules/engine/executor.service';
+import { logger as rootLogger } from '../common/logger';
+
+const log = rootLogger.child({ service: 'RuleExecutorWorker' });
 
 export function createRuleExecutorWorker(
   connection: ConnectionOptions,
@@ -22,7 +25,7 @@ export function createRuleExecutorWorker(
   );
 
   worker.on('failed', (job, err) => {
-    console.error(`Rule execution job ${job?.id} failed:`, err.message);
+    log.error({ jobId: job?.id, err }, 'Rule execution job failed');
   });
 
   return worker;

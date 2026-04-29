@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { ArrowLeft, ArrowUpRight, Trash2, Check, X, Clock, AlertCircle, PauseCircle } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Trash2, Check, X, Clock, AlertCircle, AlertTriangle, PauseCircle, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { Tooltip } from '@/components/ui/tooltip';
 import { Button } from '@/components/ui/button';
@@ -18,6 +18,7 @@ import { usePermissions } from '@/hooks/use-permissions';
 import { useSession } from 'next-auth/react';
 import { OverrideList } from '@/components/policies/override-list';
 import { cn } from '@/lib/utils';
+import { formatErrorForUser } from '@/lib/format-error';
 import { computeHealth, needsAttention } from '@/lib/policy-health';
 import type { Policy, PolicyEvaluation, PolicyConditionGroup } from '@tinyops/shared';
 import { TransitionHint } from '@/components/ui/transition-hint';
@@ -128,6 +129,7 @@ export default function PolicyDetailPage() {
   const [policy, setPolicy] = useState<PolicyDetail | null>(null);
   const [evaluations, setEvaluations] = useState<PolicyEvaluation[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState('overview');
   const [deleting, setDeleting] = useState(false);
   const [promoting, setPromoting] = useState(false);
@@ -152,7 +154,10 @@ export default function PolicyDetailPage() {
       setPolicy(p);
       setEvaluations(e);
       setLoading(false);
-    }).catch(() => setLoading(false));
+    }).catch((e) => {
+      setLoadError(formatErrorForUser(e));
+      setLoading(false);
+    });
   }, [id]);
 
   const handleDelete = async () => {
@@ -173,10 +178,17 @@ export default function PolicyDetailPage() {
 
   const handleToggle = async () => {
     if (!policy) return;
-    const updated = policy.isActive
-      ? await apiClient.deactivatePolicy(id)
-      : await apiClient.activatePolicy(id);
-    setPolicy({ ...updated, readyToPromote: policy.readyToPromote } as PolicyDetail);
+    const wasActive = policy.isActive;
+    setPolicy((prev) => prev ? { ...prev, isActive: !prev.isActive } as PolicyDetail : prev);
+    try {
+      const updated = wasActive
+        ? await apiClient.deactivatePolicy(id)
+        : await apiClient.activatePolicy(id);
+      setPolicy({ ...updated, readyToPromote: policy.readyToPromote } as PolicyDetail);
+    } catch (e) {
+      setPolicy((prev) => prev ? { ...prev, isActive: wasActive } as PolicyDetail : prev);
+      toast.error(formatErrorForUser(e));
+    }
   };
 
   const handleResetCircuitBreaker = async () => {
@@ -186,7 +198,7 @@ export default function PolicyDetailPage() {
       setPolicy(updated as PolicyDetail);
       toast.success('Circuit breaker reset — policy is active again. If errors continue, check your integration settings.');
     } catch (e) {
-      toast.error(`Failed to reset: ${(e as Error).message}`);
+      toast.error(formatErrorForUser(e));
     }
   };
 
@@ -197,6 +209,23 @@ export default function PolicyDetailPage() {
           <Skeleton className="h-10 w-64" />
           <Skeleton className="h-24 rounded-xl" />
           <Skeleton className="h-64 rounded-xl" />
+        </div>
+      </PageTransition>
+    );
+  }
+
+  if (loadError && !policy) {
+    return (
+      <PageTransition>
+        <div className="flex flex-col items-center justify-center min-h-[400px] gap-4">
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-danger/10">
+            <AlertTriangle className="h-6 w-6 text-danger" />
+          </div>
+          <p className="text-sm text-content-secondary">{loadError}</p>
+          <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>
+            <RefreshCw className="h-3.5 w-3.5" />
+            Retry
+          </Button>
         </div>
       </PageTransition>
     );
