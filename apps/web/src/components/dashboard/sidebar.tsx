@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useSession, signOut } from 'next-auth/react';
+import Image from 'next/image';
 
 interface NavItem {
   label: string;
@@ -140,10 +141,12 @@ export function Sidebar() {
     <aside className="fixed inset-y-0 left-0 z-30 flex w-[240px] flex-col border-r border-edge bg-surface-primary">
       <div className="flex h-14 items-center gap-2.5 px-5 border-b border-edge">
         {orgAvatarUrl && !avatarError ? (
-          <img
+          <Image
             src={orgAvatarUrl}
             alt={session?.user?.name ? `${session.user.name}'s organization` : 'Organization'}
-            className="h-7 w-7 rounded-lg object-cover ring-1 ring-edge/50"
+            width={28}
+            height={28}
+            className="rounded-lg object-cover ring-1 ring-edge/50"
             onError={() => setAvatarError(true)}
           />
         ) : (
