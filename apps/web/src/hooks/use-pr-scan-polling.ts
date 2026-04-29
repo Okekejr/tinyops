@@ -72,7 +72,7 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
             setPhase(status.phase);
             if (status.progress) setProgress(status.progress);
           }
-        }).catch(() => {});
+        }).catch((e) => { console.error(e); });
       }
     };
     document.addEventListener('visibilitychange', handler);

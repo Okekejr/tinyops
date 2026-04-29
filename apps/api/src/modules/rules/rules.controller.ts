@@ -9,9 +9,9 @@ import {
   Query,
   UseGuards,
   Req,
-  BadRequestException,
-  NotFoundException,
+  HttpStatus,
 } from '@nestjs/common';
+import { AppException } from '../../common/app-exception';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
 import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
@@ -73,7 +73,7 @@ export class RulesController {
   @Get(':id/confidence')
   async getConfidence(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);
-    if (!rule) throw new NotFoundException('Rule not found');
+    if (!rule) throw new AppException({ code: 'NOT_FOUND', message: 'Rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     const org = await this.organizationsService.findById(req.user.orgId);
     const plan = (org?.plan ?? 'free') as PlanType;
@@ -168,7 +168,7 @@ export class RulesController {
     @Query('offset') offset?: string,
   ) {
     const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);
-    if (!rule) throw new NotFoundException('Rule not found');
+    if (!rule) throw new AppException({ code: 'NOT_FOUND', message: 'Rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });
     return this.deliveriesService.findByRuleId(id, {
       limit: limit ? parseInt(limit, 10) : 50,
       offset: offset ? parseInt(offset, 10) : 0,
@@ -181,7 +181,7 @@ export class RulesController {
     @Param('id') id: string,
   ) {
     const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);
-    if (!rule) throw new NotFoundException('Rule not found');
+    if (!rule) throw new AppException({ code: 'NOT_FOUND', message: 'Rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });
     const lastReceivedAt = await this.deliveriesService.getLastReceivedAt(id);
     return { lastReceivedAt: lastReceivedAt?.toISOString() ?? null };
   }
@@ -205,8 +205,8 @@ export class RulesController {
   @Post(':id/test-webhook')
   async testWebhook(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);
-    if (!rule) throw new NotFoundException('Rule not found');
-    if (!rule.webhookSecret) throw new BadRequestException('Rule is not a webhook rule');
+    if (!rule) throw new AppException({ code: 'NOT_FOUND', message: 'Rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });
+    if (!rule.webhookSecret) throw new AppException({ code: 'VALIDATION_FAILED', message: 'Rule is not a webhook rule', status: HttpStatus.BAD_REQUEST });
     return this.webhookService.receiveWebhook({
       ruleId: rule.id,
       secret: rule.webhookSecret,

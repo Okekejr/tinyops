@@ -76,7 +76,7 @@ export default function NewPolicyPage() {
   }, [step]);
 
   useEffect(() => {
-    apiClient.getPolicyTemplates().then(setTemplates).catch(() => {});
+    apiClient.getPolicyTemplates().then(setTemplates).catch((e) => { console.error(e); });
   }, []);
 
   useEffect(() => {
@@ -183,7 +183,7 @@ export default function NewPolicyPage() {
       const err = e as ApiError;
       if (err.details && Object.keys(err.details).length > 0) {
         setError('__structured__');
-        setFieldErrors(err.details);
+        setFieldErrors(err.details as Record<string, string>);
       } else {
         setError(err.message || 'Failed to create policy');
         setFieldErrors(null);

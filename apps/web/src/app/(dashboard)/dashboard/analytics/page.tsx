@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { AlertTriangle, RefreshCw, ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
 import { apiClient } from '@/lib/api-client';
+import { formatErrorForUser } from '@/lib/format-error';
 import type { DashboardAnalytics } from '@tinyops/shared';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
 import { Button } from '@/components/ui/button';
@@ -39,8 +40,8 @@ export default function AnalyticsPage() {
         setData(res);
         setError(null);
       })
-      .catch(() => {
-        setError('Failed to load analytics');
+      .catch((e) => {
+        setError(formatErrorForUser(e));
       })
       .finally(() => {
         setLoading(false);

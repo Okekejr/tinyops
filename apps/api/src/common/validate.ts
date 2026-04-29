@@ -1,5 +1,6 @@
-import { BadRequestException } from '@nestjs/common';
+import { HttpStatus } from '@nestjs/common';
 import type { ZodType, ZodTypeDef } from 'zod';
+import { AppException } from './app-exception';
 
 export function validate<Output, Def extends ZodTypeDef, Input>(
   schema: ZodType<Output, Def, Input>,
@@ -16,8 +17,10 @@ export function validate<Output, Def extends ZodTypeDef, Input>(
     }
   }
 
-  throw new BadRequestException({
+  throw new AppException({
+    code: 'VALIDATION_FAILED',
     message: 'Validation failed',
-    errors: fields,
+    status: HttpStatus.BAD_REQUEST,
+    details: { fields },
   });
 }

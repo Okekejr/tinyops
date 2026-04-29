@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { HttpException, NotFoundException } from '@nestjs/common';
+import { HttpException } from '@nestjs/common';
+import { AppException } from '../../common/app-exception';
 import { PacksService } from './packs.service';
 
 vi.mock('@tinyops/db', () => {
@@ -70,7 +71,7 @@ describe('PacksService', () => {
     it('throws NotFoundException for unknown pack', async () => {
       await expect(
         service.activatePack('org-1', 'unknown-pack', {}, 'free'),
-      ).rejects.toThrow(NotFoundException);
+      ).rejects.toThrow(AppException);
     });
 
     it('generates Vercel rule for cost-guard when Vercel is connected', async () => {
@@ -187,7 +188,7 @@ describe('PacksService', () => {
     it('throws NotFoundException for unknown pack', async () => {
       await expect(
         service.deactivatePack('org-1', 'nonexistent'),
-      ).rejects.toThrow(NotFoundException);
+      ).rejects.toThrow(AppException);
     });
   });
 
@@ -195,7 +196,7 @@ describe('PacksService', () => {
     it('throws NotFoundException for unknown pack', async () => {
       await expect(
         service.getPackStatus('org-1', 'bad-id'),
-      ).rejects.toThrow(NotFoundException);
+      ).rejects.toThrow(AppException);
     });
 
     it('returns activated: false when no rules exist', async () => {

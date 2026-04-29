@@ -1,10 +1,11 @@
-import { Controller, Get, Post, Put, Param, Body, Query, UseGuards, Req, BadRequestException } from '@nestjs/common';
+import { Controller, Get, Post, Put, Param, Body, Query, UseGuards, Req, HttpStatus } from '@nestjs/common';
 import { z } from 'zod';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { PrHealthService } from './pr-health.service';
 import type { PlanType } from '@tinyops/shared';
+import { AppException } from '../../common/app-exception';
 
 const repoSchema = z.object({ newRepo: z.string().min(1).regex(/^[\w.-]+\/[\w.-]+$/) });
 const scanSchema = z.object({ repo: z.string().min(1).regex(/^[\w.-]+\/[\w.-]+$/) });
@@ -20,7 +21,7 @@ export class PrHealthController {
   @Post('switch-repo')
   async switchRepo(@Req() req: AuthenticatedRequest, @Body() body: { newRepo: string }) {
     const parsed = repoSchema.safeParse(body);
-    if (!parsed.success) throw new BadRequestException('newRepo must be a valid owner/repo string');
+    if (!parsed.success) throw new AppException({ code: 'VALIDATION_FAILED', message: 'newRepo must be a valid owner/repo string', status: HttpStatus.BAD_REQUEST });
     const org = await this.organizationsService.findById(req.user.orgId);
     return this.prHealthService.startSwitch(req.user.orgId, parsed.data.newRepo, (org?.plan ?? 'free') as PlanType) ?? {};
   }
@@ -38,7 +39,7 @@ export class PrHealthController {
   @Post('scan')
   async scan(@Req() req: AuthenticatedRequest, @Body() body: { repo: string }) {
     const parsed = scanSchema.safeParse(body);
-    if (!parsed.success) throw new BadRequestException('repo must be a valid owner/repo string');
+    if (!parsed.success) throw new AppException({ code: 'VALIDATION_FAILED', message: 'repo must be a valid owner/repo string', status: HttpStatus.BAD_REQUEST });
     return this.prHealthService.startScan(req.user.orgId, parsed.data.repo) ?? {};
   }
 
@@ -49,7 +50,7 @@ export class PrHealthController {
 
   @Post('activate')
   async activate(@Req() req: AuthenticatedRequest, @Body() body: { repo: string }) {
-    if (!body.repo) throw new BadRequestException('repo is required');
+    if (!body.repo) throw new AppException({ code: 'VALIDATION_FAILED', message: 'repo is required', status: HttpStatus.BAD_REQUEST });
     const org = await this.organizationsService.findById(req.user.orgId);
     return this.prHealthService.activatePack(req.user.orgId, body.repo, (org?.plan ?? 'free') as PlanType);
   }
@@ -66,19 +67,19 @@ export class PrHealthController {
 
   @Get('score')
   async score(@Req() req: AuthenticatedRequest, @Query('repo') repo: string) {
-    if (!repo) throw new BadRequestException('repo query param is required');
+    if (!repo) throw new AppException({ code: 'VALIDATION_FAILED', message: 'repo query param is required', status: HttpStatus.BAD_REQUEST });
     return this.prHealthService.getHealthScore(req.user.orgId, repo);
   }
 
   @Get('findings')
   async getFindings(@Req() req: AuthenticatedRequest, @Query('repo') repo: string) {
-    if (!repo) throw new BadRequestException('repo query param is required');
+    if (!repo) throw new AppException({ code: 'VALIDATION_FAILED', message: 'repo query param is required', status: HttpStatus.BAD_REQUEST });
     return this.prHealthService.getActiveFindings(req.user.orgId, repo);
   }
 
   @Post('findings/:id/snooze')
   async snooze(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: { days: number }) {
-    if (!body.days || body.days < 1) throw new BadRequestException('days must be a positive number');
+    if (!body.days || body.days < 1) throw new AppException({ code: 'VALIDATION_FAILED', message: 'days must be a positive number', status: HttpStatus.BAD_REQUEST });
     await this.prHealthService.snoozeFinding(req.user.orgId, id, body.days);
     return { success: true };
   }
@@ -96,7 +97,7 @@ export class PrHealthController {
     @Body() body: { value: number },
   ) {
     if (body.value === undefined || body.value === null || body.value < 0) {
-      throw new BadRequestException('value must be a non-negative number');
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'value must be a non-negative number', status: HttpStatus.BAD_REQUEST });
     }
     return this.prHealthService.updateRuleThreshold(req.user.orgId, ruleId, body.value);
   }

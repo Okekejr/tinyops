@@ -8,13 +8,14 @@ import {
   Body,
   UseGuards,
   Req,
-  BadRequestException,
+  HttpStatus,
 } from '@nestjs/common';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
 import { BusinessHoursService } from './business-hours.service';
 import { FreezeWindowService } from './freeze-window.service';
 import type { BusinessHoursSchedule } from '@tinyops/shared';
+import { AppException } from '../../common/app-exception';
 
 @Controller('api/schedules')
 @UseGuards(JwtGuard, OrgGuard)
@@ -35,7 +36,7 @@ export class SchedulesController {
     @Req() req: AuthenticatedRequest,
     @Body() body: { schedule: BusinessHoursSchedule },
   ) {
-    if (!body.schedule) throw new BadRequestException('schedule is required');
+    if (!body.schedule) throw new AppException({ code: 'VALIDATION_FAILED', message: 'schedule is required', status: HttpStatus.BAD_REQUEST });
     return this.businessHoursService.upsert(req.user.orgId, body.schedule);
   }
 
@@ -56,11 +57,11 @@ export class SchedulesController {
     @Req() req: AuthenticatedRequest,
     @Body() body: { timezone: string },
   ) {
-    if (!body.timezone) throw new BadRequestException('timezone is required');
+    if (!body.timezone) throw new AppException({ code: 'VALIDATION_FAILED', message: 'timezone is required', status: HttpStatus.BAD_REQUEST });
     try {
       Intl.DateTimeFormat(undefined, { timeZone: body.timezone });
     } catch {
-      throw new BadRequestException(`Invalid timezone: ${body.timezone}`);
+      throw new AppException({ code: 'VALIDATION_FAILED', message: `Invalid timezone: ${body.timezone}`, status: HttpStatus.BAD_REQUEST });
     }
     return this.businessHoursService.setOrgTimezone(req.user.orgId, body.timezone);
   }
@@ -75,8 +76,8 @@ export class SchedulesController {
     @Req() req: AuthenticatedRequest,
     @Body() body: { name: string; description?: string; startsAt: string; endsAt: string; isRecurring?: boolean; recurrenceRule?: unknown },
   ) {
-    if (!body.name) throw new BadRequestException('name is required');
-    if (!body.startsAt || !body.endsAt) throw new BadRequestException('startsAt and endsAt are required');
+    if (!body.name) throw new AppException({ code: 'VALIDATION_FAILED', message: 'name is required', status: HttpStatus.BAD_REQUEST });
+    if (!body.startsAt || !body.endsAt) throw new AppException({ code: 'VALIDATION_FAILED', message: 'startsAt and endsAt are required', status: HttpStatus.BAD_REQUEST });
     return this.freezeWindowService.create(req.user.orgId, body as Parameters<FreezeWindowService['create']>[1], req.user.userId);
   }
 
@@ -88,7 +89,7 @@ export class SchedulesController {
   @Get('freeze-windows/:id')
   async getFreezeWindow(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     const window = await this.freezeWindowService.findById(id);
-    if (!window || window.orgId !== req.user.orgId) throw new BadRequestException('Freeze window not found');
+    if (!window || window.orgId !== req.user.orgId) throw new AppException({ code: 'NOT_FOUND', message: 'Freeze window not found', status: HttpStatus.NOT_FOUND, recoverable: false });
     return window;
   }
 
@@ -118,7 +119,7 @@ export class SchedulesController {
     @Body() body: { durationMinutes: number; reason?: string },
   ) {
     if (!body.durationMinutes || body.durationMinutes <= 0) {
-      throw new BadRequestException('durationMinutes must be a positive number');
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'durationMinutes must be a positive number', status: HttpStatus.BAD_REQUEST });
     }
     return this.freezeWindowService.quickFreeze(
       req.user.orgId,

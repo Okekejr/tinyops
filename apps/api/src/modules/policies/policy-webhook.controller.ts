@@ -1,4 +1,4 @@
-import { Controller, Post, Param, Req, Headers, HttpCode, UnauthorizedException } from '@nestjs/common';
+import { Controller, Post, Param, Req, Headers, HttpCode, HttpStatus } from '@nestjs/common';
 import { createHmac, timingSafeEqual } from 'crypto';
 import type { Request } from 'express';
 import { EnforcementService } from './enforcement.service';
@@ -7,6 +7,7 @@ import { IntegrationsService } from '../integrations/integrations.service';
 import { getDb, organizations } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
 import { logger as rootLogger } from '../../common/logger';
+import { AppException } from '../../common/app-exception';
 
 const log = rootLogger.child({ service: 'PolicyWebhookController' });
 
@@ -39,14 +40,14 @@ export class PolicyWebhookController {
     const secret = await this.getWebhookSecret(orgId);
     if (secret) {
       if (!signature) {
-        throw new UnauthorizedException('Missing X-Hub-Signature-256 header');
+        throw new AppException({ code: 'SESSION_EXPIRED', message: 'Missing X-Hub-Signature-256 header', status: HttpStatus.UNAUTHORIZED, recoverable: false });
       }
       const rawBody = JSON.stringify(req.body);
       const expected = 'sha256=' + createHmac('sha256', secret).update(rawBody).digest('hex');
       const sigBuf = Buffer.from(signature);
       const expBuf = Buffer.from(expected);
       if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) {
-        throw new UnauthorizedException('Invalid webhook signature');
+        throw new AppException({ code: 'SESSION_EXPIRED', message: 'Invalid webhook signature', status: HttpStatus.UNAUTHORIZED, recoverable: false });
       }
     }
 

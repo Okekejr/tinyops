@@ -1,4 +1,4 @@
-import { Injectable, HttpException, NotFoundException } from '@nestjs/common';
+import { Injectable, HttpStatus } from '@nestjs/common';
 import { getDb, findings, rules } from '@tinyops/db';
 import { eq, and, lt } from 'drizzle-orm';
 import {
@@ -18,6 +18,7 @@ import {
 import { RuleParserService } from '../rules/rule-parser.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { RulesService } from '../rules/rules.service';
+import { AppException } from '../../common/app-exception';
 
 @Injectable()
 export class PrHealthService {
@@ -80,10 +81,11 @@ export class PrHealthService {
     }
     if (targetRepo === last.previousRepo && elapsed < this.UNDO_WINDOW_MS) return;
     const remaining = Math.ceil((this.SWITCH_COOLDOWN_MS - elapsed) / 1000);
-    throw new HttpException(
-      `You recently switched repos. To prevent GitHub rate limits, please wait ${remaining} seconds before switching again.`,
-      429,
-    );
+    throw new AppException({
+      code: 'RATE_LIMITED',
+      message: `You recently switched repos. To prevent GitHub rate limits, please wait ${remaining} seconds before switching again.`,
+      status: HttpStatus.TOO_MANY_REQUESTS,
+    });
   }
 
   getCooldownState(orgId: string): { active: boolean; remainingMs: number } {
@@ -107,7 +109,7 @@ export class PrHealthService {
     this.enforceSwitchCooldown(orgId, newRepo);
 
     if (!/^[\w.-]+\/[\w.-]+$/.test(newRepo)) {
-      throw new HttpException('Invalid repository format. Expected owner/repo.', 400);
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'Invalid repository format. Expected owner/repo.', status: HttpStatus.BAD_REQUEST });
     }
 
     this.switchStateMap.set(orgId, {
@@ -184,7 +186,7 @@ export class PrHealthService {
       await this.integrationsService.fetchData(orgId, 'github', 'repo.open_issues', { repo: newRepo });
     } catch {
       this.switchCooldowns.delete(orgId);
-      throw new HttpException(`Repository "${newRepo}" not found or not accessible.`, 404);
+      throw new AppException({ code: 'NOT_FOUND', message: `Repository "${newRepo}" not found or not accessible.`, status: HttpStatus.NOT_FOUND, recoverable: false });
     }
 
     // Phase: deactivating
@@ -206,12 +208,13 @@ export class PrHealthService {
         }
       }
       this.switchCooldowns.delete(orgId);
-      throw new HttpException(
-        rollbackSucceeded
+      throw new AppException({
+        code: 'SERVICE_UNAVAILABLE',
+        message: rollbackSucceeded
           ? 'Something went wrong switching repos. Your previous monitoring has been restored.'
           : 'Something went wrong and we couldn\'t restore your previous monitoring. Please set up monitoring again for your preferred repo.',
-        500,
-      );
+        status: HttpStatus.INTERNAL_SERVER_ERROR,
+      });
     }
 
     // Phase: scanning — wait for any in-progress standalone scan to finish first
@@ -379,15 +382,15 @@ export class PrHealthService {
     } catch (err: unknown) {
       const msg = (err as Error).message ?? '';
       if (msg.includes('401') || msg.includes('Bad credentials')) {
-        throw new HttpException('GitHub token expired or invalid. Please reconnect GitHub.', 401);
+        throw new AppException({ code: 'SESSION_EXPIRED', message: 'GitHub token expired or invalid. Please reconnect GitHub.', status: HttpStatus.UNAUTHORIZED, recoverable: false });
       }
       if (msg.includes('404')) {
-        throw new HttpException(`Repository "${repoFullName}" not found or not accessible.`, 404);
+        throw new AppException({ code: 'NOT_FOUND', message: `Repository "${repoFullName}" not found or not accessible.`, status: HttpStatus.NOT_FOUND, recoverable: false });
       }
       if (msg.includes('403') || msg.includes('rate limit')) {
-        throw new HttpException('GitHub API rate limit reached. Please try again in a few minutes.', 429);
+        throw new AppException({ code: 'RATE_LIMITED', message: 'GitHub API rate limit reached. Please try again in a few minutes.', status: HttpStatus.TOO_MANY_REQUESTS });
       }
-      throw new HttpException('Failed to connect to GitHub. Please try again.', 502);
+      throw new AppException({ code: 'SERVICE_UNAVAILABLE', message: 'Failed to connect to GitHub. Please try again.', status: HttpStatus.BAD_GATEWAY });
     }
 
     if (prs.length === 0) {
@@ -673,7 +676,7 @@ export class PrHealthService {
       .from(rules)
       .where(and(eq(rules.id, ruleId), eq(rules.orgId, orgId), eq(rules.packId, PR_HEALTH_PACK_ID)));
 
-    if (!rule) throw new NotFoundException('Pack rule not found');
+    if (!rule) throw new AppException({ code: 'NOT_FOUND', message: 'Pack rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     const yaml = rule.yamlSource;
     const updatedYaml = yaml.replace(

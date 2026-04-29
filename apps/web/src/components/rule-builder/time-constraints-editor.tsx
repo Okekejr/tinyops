@@ -44,7 +44,7 @@ export function TimeConstraintsEditor({ value, onChange }: Props) {
         const sunOff = !schedule.sunday?.enabled;
         setBusinessHoursExcludesWeekends(satOff && sunOff);
       }
-    }).catch(() => {});
+    }).catch((e) => { console.error(e); });
   }, [hasAnyConstraint]);
 
   const handleExpand = () => {

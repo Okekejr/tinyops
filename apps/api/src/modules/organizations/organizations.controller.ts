@@ -8,7 +8,6 @@ import {
   Body,
   Query,
   UseGuards,
-  HttpException,
   HttpStatus,
 } from '@nestjs/common';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
@@ -21,6 +20,7 @@ import { OrganizationsService } from './organizations.service';
 import { StorageService } from '../../common/services/storage.service';
 import { updateOrgSchema } from './dto/update-org.dto';
 import { SlugCheckThrottleGuard } from '../../common/guards/simple-throttle.guard';
+import { AppException } from '../../common/app-exception';
 
 const SLUG_REGEX = /^[a-z0-9][a-z0-9-]*[a-z0-9]$/;
 const AVATAR_KEY_REGEX = /^avatars\/[a-f0-9-]+\/\d+\.(webp|jpg|png)$/;
@@ -63,15 +63,16 @@ export class OrganizationsController {
   async updateProfile(@Req() req: AuthenticatedRequest, @Body() body: Record<string, unknown>) {
     const parsed = updateOrgSchema.safeParse(body);
     if (!parsed.success) {
-      throw new HttpException(
-        parsed.error.errors[0]?.message ?? 'Invalid input',
-        HttpStatus.UNPROCESSABLE_ENTITY,
-      );
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: parsed.error.errors[0]?.message ?? 'Invalid input',
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+      });
     }
 
     const data = parsed.data;
     if (!data.name && !data.slug && !data.timezone) {
-      throw new HttpException('No fields to update', HttpStatus.UNPROCESSABLE_ENTITY);
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'No fields to update', status: HttpStatus.UNPROCESSABLE_ENTITY });
     }
 
     const updated = await this.organizationsService.updateOrg(req.user.orgId, data);
@@ -91,15 +92,16 @@ export class OrganizationsController {
     @Body() body: { contentType?: string },
   ) {
     if (!this.storage.isConfigured()) {
-      throw new HttpException('Storage is not configured', HttpStatus.SERVICE_UNAVAILABLE);
+      throw new AppException({ code: 'SERVICE_UNAVAILABLE', message: 'Storage is not configured', status: HttpStatus.SERVICE_UNAVAILABLE });
     }
 
     const contentType = body.contentType;
     if (!contentType || !ALLOWED_CONTENT_TYPES.includes(contentType)) {
-      throw new HttpException(
-        'Content type must be image/png, image/jpeg, or image/webp',
-        HttpStatus.UNPROCESSABLE_ENTITY,
-      );
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'Content type must be image/png, image/jpeg, or image/webp',
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+      });
     }
 
     const ext = contentType === 'image/jpeg' ? 'jpg' : contentType === 'image/png' ? 'png' : 'webp';
@@ -119,21 +121,21 @@ export class OrganizationsController {
   })
   async confirmAvatar(@Req() req: AuthenticatedRequest, @Body() body: { key?: string }) {
     if (!this.storage.isConfigured()) {
-      throw new HttpException('Storage is not configured', HttpStatus.SERVICE_UNAVAILABLE);
+      throw new AppException({ code: 'SERVICE_UNAVAILABLE', message: 'Storage is not configured', status: HttpStatus.SERVICE_UNAVAILABLE });
     }
 
     const key = body.key;
     if (!key || !AVATAR_KEY_REGEX.test(key)) {
-      throw new HttpException('Invalid avatar key', HttpStatus.BAD_REQUEST);
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'Invalid avatar key', status: HttpStatus.BAD_REQUEST });
     }
 
     if (!key.startsWith(`avatars/${req.user.orgId}/`)) {
-      throw new HttpException('Insufficient permissions for this action', HttpStatus.FORBIDDEN);
+      throw new AppException({ code: 'FORBIDDEN', message: 'Insufficient permissions for this action', status: HttpStatus.FORBIDDEN, recoverable: false });
     }
 
     const size = await this.storage.getObjectSize(key);
     if (size > MAX_AVATAR_SIZE) {
-      throw new HttpException('Avatar must be under 2MB', HttpStatus.PAYLOAD_TOO_LARGE);
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'Avatar must be under 2MB', status: HttpStatus.PAYLOAD_TOO_LARGE });
     }
 
     const org = await this.organizationsService.findById(req.user.orgId);
@@ -174,7 +176,7 @@ export class OrganizationsController {
   @UseGuards(JwtGuard, OrgGuard, SlugCheckThrottleGuard)
   async checkSlug(@Req() req: AuthenticatedRequest, @Query('slug') slug: string) {
     if (!slug || slug.length < 3 || !SLUG_REGEX.test(slug)) {
-      throw new HttpException('Invalid slug format', HttpStatus.UNPROCESSABLE_ENTITY);
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'Invalid slug format', status: HttpStatus.UNPROCESSABLE_ENTITY });
     }
 
     const available = await this.organizationsService.isSlugAvailable(slug, req.user.orgId);

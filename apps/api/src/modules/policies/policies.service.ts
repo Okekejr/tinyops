@@ -1,8 +1,9 @@
-import { Injectable, ForbiddenException, NotFoundException, ConflictException } from '@nestjs/common';
+import { Injectable, HttpStatus } from '@nestjs/common';
 import { getDb, policies, policyEvaluations, organizations } from '@tinyops/db';
 import { eq, and, sql, desc } from 'drizzle-orm';
 import { PLAN_LIMITS, type PlanType, type CreatePolicyInput, type UpdatePolicyInput } from '@tinyops/shared';
 import { IntegrationsService } from '../integrations/integrations.service';
+import { AppException } from '../../common/app-exception';
 
 @Injectable()
 export class PoliciesService {
@@ -23,9 +24,11 @@ export class PoliciesService {
         ),
       });
       if (existing) {
-        throw new ConflictException(
-          `A policy using the "${input.templateId}" template already exists: "${existing.name}"`,
-        );
+        throw new AppException({
+          code: 'CONFLICT',
+          message: `A policy using the "${input.templateId}" template already exists: "${existing.name}"`,
+          status: HttpStatus.CONFLICT,
+        });
       }
     } else if (input.name) {
       const existing = await db.query.policies.findFirst({
@@ -36,9 +39,11 @@ export class PoliciesService {
         ),
       });
       if (existing) {
-        throw new ConflictException(
-          `A policy named "${input.name}" already exists`,
-        );
+        throw new AppException({
+          code: 'CONFLICT',
+          message: `A policy named "${input.name}" already exists`,
+          status: HttpStatus.CONFLICT,
+        });
       }
     }
 
@@ -86,7 +91,7 @@ export class PoliciesService {
       .where(conditions)
       .limit(1);
 
-    if (!policy) throw new NotFoundException('Policy not found');
+    if (!policy) throw new AppException({ code: 'NOT_FOUND', message: 'Policy not found', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     const readyToPromote = this.checkReadyToPromote(policy);
     return { ...policy, readyToPromote };
@@ -176,7 +181,7 @@ export class PoliciesService {
           : null;
 
     if (!nextLevel) {
-      throw new ForbiddenException('Policy is already at the highest enforcement level');
+      throw new AppException({ code: 'FORBIDDEN', message: 'Policy is already at the highest enforcement level', status: HttpStatus.FORBIDDEN, recoverable: false });
     }
 
     const db = getDb();
@@ -361,9 +366,12 @@ export class PoliciesService {
       .where(eq(policies.orgId, orgId));
 
     if (existing.length >= limit) {
-      throw new ForbiddenException(
-        `You've reached the ${limit}-policy limit on the ${plan} plan. Upgrade to add more.`,
-      );
+      throw new AppException({
+        code: 'PLAN_LIMIT_EXCEEDED',
+        message: `You've reached the ${limit}-policy limit on the ${plan} plan. Upgrade to add more.`,
+        status: HttpStatus.FORBIDDEN,
+        details: { resource: 'policy' },
+      });
     }
   }
 }

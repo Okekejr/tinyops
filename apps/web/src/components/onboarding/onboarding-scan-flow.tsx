@@ -151,7 +151,7 @@ export function OnboardingScanFlow({ onBack, onComplete }: OnboardingScanFlowPro
             setPermissionsWarning('Some repos need admin access to fully scan. Results may be partial for repos where you lack admin privileges.');
           }
         })
-        .catch(() => {});
+        .catch((e) => { console.error(e); });
     }
   }, [step]);
 

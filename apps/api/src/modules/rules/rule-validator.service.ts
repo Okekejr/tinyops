@@ -1,5 +1,6 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, HttpStatus } from '@nestjs/common';
 import { type RuleInput, PLAN_LIMITS, parseIntervalMinutes, type PlanType } from '@tinyops/shared';
+import { AppException } from '../../common/app-exception';
 
 const WEBHOOK_ONLY_CHECKS = ['pr.files', 'pr.labels', 'pr.review_status'];
 
@@ -16,10 +17,10 @@ export class RuleValidatorService {
     if (isWebhook) return;
 
     if (rule.condition?.provider === 'github' && !rule.condition.repo) {
-      throw new BadRequestException('GitHub conditions require a repository to be specified');
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'GitHub conditions require a repository to be specified', status: HttpStatus.BAD_REQUEST });
     }
     if (rule.action.provider === 'github' && !rule.action.repo) {
-      throw new BadRequestException('GitHub actions require a repository to be specified');
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'GitHub actions require a repository to be specified', status: HttpStatus.BAD_REQUEST });
     }
   }
 
@@ -31,10 +32,12 @@ export class RuleValidatorService {
     );
 
     if (isWebhookOnly && rule.trigger.type !== 'webhook') {
-      throw new BadRequestException(
-        `The check "${rule.condition.check}" requires a webhook trigger because it depends on event payload data. ` +
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: `The check "${rule.condition.check}" requires a webhook trigger because it depends on event payload data. ` +
           `Schedule and poll triggers cannot provide this context.`,
-      );
+        status: HttpStatus.BAD_REQUEST,
+      });
     }
   }
 
@@ -46,9 +49,12 @@ export class RuleValidatorService {
     const minAllowed = PLAN_LIMITS[orgPlan].minPollIntervalMin;
 
     if (intervalMin < minAllowed) {
-      throw new BadRequestException(
-        `Minimum poll interval for ${orgPlan} plan is ${minAllowed} minutes. Upgrade for faster polling.`,
-      );
+      throw new AppException({
+        code: 'PLAN_LIMIT_EXCEEDED',
+        message: `Minimum poll interval for ${orgPlan} plan is ${minAllowed} minutes. Upgrade for faster polling.`,
+        status: HttpStatus.FORBIDDEN,
+        details: { resource: 'poll_interval' },
+      });
     }
   }
 }

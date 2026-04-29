@@ -4,6 +4,7 @@ import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { History, Download, AlertCircle, RefreshCw } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
+import { formatErrorForUser } from '@/lib/format-error';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
@@ -61,7 +62,7 @@ function FailedEventsView() {
     setError(null);
     apiClient.getFailedAuditEvents()
       .then(setEvents)
-      .catch(() => setError('Unable to load failed events'))
+      .catch((e) => setError(formatErrorForUser(e)))
       .finally(() => setLoading(false));
   }, []);
 
@@ -156,11 +157,15 @@ function AuditLogContent() {
   const [dateRange, setDateRange] = useState(searchParams.get('dateRange') ?? '30d');
   const [search, setSearch] = useState(searchParams.get('search') ?? '');
   const [members, setMembers] = useState<{ id: string; name: string | null; email: string }[]>([]);
+  const [membersError, setMembersError] = useState(false);
 
   useEffect(() => {
     apiClient.getTeamMembers().then((m) => {
       setMembers(m.map((member) => ({ id: member.userId, name: member.name, email: member.email })));
-    }).catch(() => {});
+    }).catch((e) => {
+      console.error(e);
+      setMembersError(true);
+    });
   }, []);
 
   const updateUrl = useCallback((params: Record<string, string>) => {
@@ -192,7 +197,7 @@ function AuditLogContent() {
         }
         setTotal(res.total);
       })
-      .catch(() => setError('Unable to load audit log'))
+      .catch((e) => setError(formatErrorForUser(e)))
       .finally(() => setLoading(false));
   }, [page, action, actorId, resourceType, dateRange, search]);
 
@@ -269,6 +274,8 @@ function AuditLogContent() {
           dateRange={dateRange}
           search={search}
           members={members}
+          membersDisabled={membersError}
+          membersDisabledTitle="Team members unavailable"
           onActionChange={setAction}
           onActorIdChange={setActorId}
           onResourceTypeChange={setResourceType}

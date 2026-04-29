@@ -175,14 +175,14 @@ function ProfileTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => voi
               await apiClient.updateProfile({ name: previousName });
               setName(previousName);
               setInitialName(previousName);
-              updateSession({ name: previousName }).catch(() => {});
+              updateSession({ name: previousName }).catch((e) => { console.error(e); });
               toast.success('Name reverted');
             } catch { /* best effort */ }
           },
         } : undefined,
       });
       if (payload.name) {
-        updateSession({ name: result.name }).catch(() => {});
+        updateSession({ name: result.name }).catch((e) => { console.error(e); });
       }
     } catch (e) {
       showErrorToast(e);
@@ -1030,7 +1030,7 @@ function TeamTab() {
         setMembers(m as TeamMember[]);
         setInvitations(inv as { id: string; email: string; role: string; createdAt: string }[]);
       })
-      .catch(() => {})
+      .catch((e) => { console.error(e); })
       .finally(() => setLoading(false));
   }, [canManage]);
 
@@ -1215,7 +1215,7 @@ function ApprovalSettingsSection() {
         setSettings({ requireApprovalFor: (data as { requireApprovalFor: string[] }).requireApprovalFor });
       }
       setLoaded(true);
-    }).catch(() => setLoaded(true));
+    }).catch((e) => { console.error(e); setLoaded(true); });
   }, []);
 
   const toggle = async (key: string) => {

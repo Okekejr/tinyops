@@ -18,7 +18,7 @@ export default function SchedulesPage() {
       apiClient.getFreezeWindows(),
     ]).then(([bh, fw]) => {
       setHasConfig(!!bh.schedule || fw.length > 0);
-    }).catch(() => setHasConfig(true));
+    }).catch((e) => { console.error(e); setHasConfig(true); });
   }, []);
 
   const [showEditor, setShowEditor] = useState(false);

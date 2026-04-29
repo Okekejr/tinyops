@@ -5,6 +5,8 @@ import { Shield, ShieldAlert, ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { apiClient } from '@/lib/api-client';
 import { Skeleton } from '@/components/ui/skeleton';
+import { InlineError } from '@/components/ui/inline-error';
+import { formatErrorForUser } from '@/lib/format-error';
 import { cn } from '@/lib/utils';
 
 interface AuditHealth {
@@ -18,12 +20,19 @@ interface AuditHealth {
 export function AuditHealthCard() {
   const [health, setHealth] = useState<AuditHealth | null>(null);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadHealth = () => {
+    setLoading(true);
+    setFetchError(null);
     apiClient.getAuditHealth()
       .then(setHealth)
-      .catch(() => {})
+      .catch((e) => { setFetchError(formatErrorForUser(e)); })
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    loadHealth();
   }, []);
 
   if (loading) {
@@ -32,6 +41,14 @@ export function AuditHealthCard() {
         <Skeleton className="h-5 w-40 mb-3" />
         <Skeleton className="h-4 w-64 mb-2" />
         <Skeleton className="h-2 w-full" />
+      </div>
+    );
+  }
+
+  if (fetchError) {
+    return (
+      <div className="rounded-xl border border-edge bg-surface-secondary p-5">
+        <InlineError message="Unable to load audit health" onRetry={loadHealth} className="py-6" />
       </div>
     );
   }

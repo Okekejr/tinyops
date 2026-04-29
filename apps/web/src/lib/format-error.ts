@@ -1,4 +1,35 @@
 import { ApiError } from './api-client';
+import { capitalize } from './utils';
+import type { ErrorCode } from '@tinyops/shared';
+
+const CODE_MESSAGES: Partial<Record<ErrorCode, (error: ApiError) => FormattedError>> = {
+  VALIDATION_FAILED: (e) => ({ message: e.message }),
+  SESSION_EXPIRED: () => ({ message: 'Session expired', description: 'Sign in again to continue.', persistent: true }),
+  FORBIDDEN: (e) => ({ message: e.message || 'Insufficient permissions', description: 'Contact your team admin for access.' }),
+  PLAN_LIMIT_EXCEEDED: (e) => {
+    const d = e.details;
+    if (d?.resource && d?.limit) {
+      return { message: `${capitalize(String(d.resource))} limit reached`, description: `${d.used}/${d.limit} used. Upgrade for more.`, persistent: true };
+    }
+    return { message: 'Plan limit reached', description: 'Upgrade to continue.', persistent: true };
+  },
+  PAYMENT_REQUIRED: () => ({ message: 'Payment required', description: 'Check your billing settings.', persistent: true }),
+  NOT_FOUND: () => ({ message: 'Resource not found.' }),
+  CONFLICT: (e) => ({ message: e.message }),
+  GONE: (e) => ({ message: e.message || 'This resource is no longer available.' }),
+  RATE_LIMITED: (e) => {
+    const retryMs = e.details?.retryAfterMs;
+    if (typeof retryMs === 'number') {
+      return { message: `Rate limit reached. Try again in ${Math.ceil(retryMs / 1000)}s.` };
+    }
+    return { message: 'Rate limit reached. Try again in a moment.' };
+  },
+  INTERNAL_ERROR: (e) => {
+    const ref = e.requestId;
+    return { message: ref ? `Server error — if this persists, contact support (ref: ${ref})` : 'Server error. Try again.' };
+  },
+  SERVICE_UNAVAILABLE: () => ({ message: 'Service temporarily unavailable. Try again.' }),
+};
 
 export interface FormattedError {
   message: string;
@@ -12,8 +43,13 @@ export function formatErrorForUser(error: unknown): string {
 
 export function formatError(error: unknown): FormattedError {
   if (error instanceof ApiError) {
+    if (error.code) {
+      const handler = CODE_MESSAGES[error.code];
+      if (handler) return handler(error);
+    }
+
     if (error.status >= 500) {
-      const ref = error.details?.requestId;
+      const ref = error.requestId ?? (typeof error.details?.requestId === 'string' ? error.details.requestId : undefined);
       return {
         message: ref
           ? `Server error — if this persists, contact support (ref: ${ref})`

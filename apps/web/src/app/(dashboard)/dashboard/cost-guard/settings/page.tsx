@@ -11,6 +11,8 @@ import { ThresholdSlider } from '@/components/pr-health/threshold-slider';
 import { apiClient } from '@/lib/api-client';
 import { COST_GUARD_PACK_ID, COST_GUARD_RULES } from '@tinyops/shared';
 import { Skeleton } from '@/components/ui/skeleton';
+import { FullPageError } from '@/components/ui/full-page-error';
+import { formatErrorForUser } from '@/lib/format-error';
 
 interface RuleState {
   key: string;
@@ -27,6 +29,7 @@ interface RuleState {
 export default function CostGuardSettingsPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [ruleStates, setRuleStates] = useState<RuleState[]>([]);
   const [hasChanges, setHasChanges] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -37,6 +40,8 @@ export default function CostGuardSettingsPage() {
   }, []);
 
   const loadSettings = async () => {
+    setLoading(true);
+    setError(null);
     try {
       const packRules = (await apiClient.getPackRules(COST_GUARD_PACK_ID)) as Array<{
         id: string;
@@ -60,8 +65,8 @@ export default function CostGuardSettingsPage() {
         };
       });
       setRuleStates(states);
-    } catch {
-      // Failed to load
+    } catch (e) {
+      setError(formatErrorForUser(e));
     } finally {
       setLoading(false);
     }
@@ -115,6 +120,18 @@ export default function CostGuardSettingsPage() {
           <Skeleton className="h-20" />
           <Skeleton className="h-20" />
         </div>
+      </PageTransition>
+    );
+  }
+
+  if (error) {
+    return (
+      <PageTransition>
+        <FullPageError
+          title="Unable to load settings"
+          detail={error}
+          onRetry={loadSettings}
+        />
       </PageTransition>
     );
   }

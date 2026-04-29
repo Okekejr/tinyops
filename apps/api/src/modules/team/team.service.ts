@@ -1,11 +1,8 @@
 import {
   Injectable,
-  NotFoundException,
-  ForbiddenException,
-  ConflictException,
-  BadRequestException,
-  GoneException,
+  HttpStatus,
 } from '@nestjs/common';
+import { AppException } from '../../common/app-exception';
 import {
   getDb,
   orgMembers,
@@ -73,7 +70,7 @@ export class TeamService {
     orgPlan: PlanType,
   ) {
     if (!ALLOWED_INVITE_ROLES.includes(role as typeof ALLOWED_INVITE_ROLES[number])) {
-      throw new BadRequestException(`Invalid role: ${role}. Must be one of: ${ALLOWED_INVITE_ROLES.join(', ')}`);
+      throw new AppException({ code: 'VALIDATION_FAILED', message: `Invalid role: ${role}. Must be one of: ${ALLOWED_INVITE_ROLES.join(', ')}`, status: HttpStatus.BAD_REQUEST });
     }
 
     const db = getDb();
@@ -81,9 +78,7 @@ export class TeamService {
     const memberCount = await this.getMemberAndInviteCount(orgId);
     const limit = PLAN_LIMITS[orgPlan].maxTeamMembers;
     if (limit !== -1 && memberCount >= limit) {
-      throw new ForbiddenException(
-        `Your ${orgPlan} plan allows ${limit} team member${limit === 1 ? '' : 's'}. Upgrade to invite more.`,
-      );
+      throw new AppException({ code: 'PLAN_LIMIT_EXCEEDED', message: `Your ${orgPlan} plan allows ${limit} team member${limit === 1 ? '' : 's'}. Upgrade to invite more.`, status: HttpStatus.FORBIDDEN, details: { resource: 'team_members' } });
     }
 
     const [existingUser] = await db
@@ -105,7 +100,7 @@ export class TeamService {
         .limit(1);
 
       if (existingMember) {
-        throw new ConflictException('This person is already a member');
+        throw new AppException({ code: 'CONFLICT', message: 'This person is already a member', status: HttpStatus.CONFLICT });
       }
 
       await db.insert(orgMembers).values({
@@ -141,7 +136,7 @@ export class TeamService {
 
     if (existingInvite) {
       if (existingInvite.status === 'pending' && existingInvite.expiresAt > new Date()) {
-        throw new ConflictException('An invitation has already been sent to this email');
+        throw new AppException({ code: 'CONFLICT', message: 'An invitation has already been sent to this email', status: HttpStatus.CONFLICT });
       }
       await db
         .update(teamInvitations)
@@ -205,9 +200,9 @@ export class TeamService {
       )
       .limit(1);
 
-    if (!invitation) throw new NotFoundException('Invitation not found');
+    if (!invitation) throw new AppException({ code: 'NOT_FOUND', message: 'Invitation not found', status: HttpStatus.NOT_FOUND, recoverable: false });
     if (invitation.status !== 'pending')
-      throw new BadRequestException('Invitation is not pending');
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'Invitation is not pending', status: HttpStatus.BAD_REQUEST });
 
     const [org] = await db
       .select({ name: organizations.name })
@@ -238,9 +233,9 @@ export class TeamService {
       )
       .limit(1);
 
-    if (!invitation) throw new NotFoundException('Invitation not found');
+    if (!invitation) throw new AppException({ code: 'NOT_FOUND', message: 'Invitation not found', status: HttpStatus.NOT_FOUND, recoverable: false });
     if (invitation.status !== 'pending')
-      throw new BadRequestException('Invitation is not pending');
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'Invitation is not pending', status: HttpStatus.BAD_REQUEST });
 
     await db
       .update(teamInvitations)
@@ -258,15 +253,13 @@ export class TeamService {
       .where(eq(teamInvitations.token, token))
       .limit(1);
 
-    if (!invitation) throw new NotFoundException('Invitation not found');
+    if (!invitation) throw new AppException({ code: 'NOT_FOUND', message: 'Invitation not found', status: HttpStatus.NOT_FOUND, recoverable: false });
     if (invitation.status !== 'pending')
-      throw new ConflictException('This invitation has already been used');
+      throw new AppException({ code: 'CONFLICT', message: 'This invitation has already been used', status: HttpStatus.CONFLICT });
     if (invitation.expiresAt < new Date())
-      throw new GoneException('This invitation has expired');
+      throw new AppException({ code: 'GONE', message: 'This invitation has expired', status: HttpStatus.GONE, recoverable: false });
     if (invitation.email.toLowerCase() !== userEmail.toLowerCase())
-      throw new ForbiddenException(
-        `This invitation was sent to ${invitation.email}. Please sign in with that email to accept.`,
-      );
+      throw new AppException({ code: 'FORBIDDEN', message: `This invitation was sent to ${invitation.email}. Please sign in with that email to accept.`, status: HttpStatus.FORBIDDEN, recoverable: false });
 
     await db.transaction(async (tx) => {
       await tx
@@ -298,7 +291,7 @@ export class TeamService {
     actorRole: string,
   ) {
     if (!ALLOWED_INVITE_ROLES.includes(newRole as typeof ALLOWED_INVITE_ROLES[number])) {
-      throw new BadRequestException(`Invalid role: ${newRole}. Must be one of: ${ALLOWED_INVITE_ROLES.join(', ')}`);
+      throw new AppException({ code: 'VALIDATION_FAILED', message: `Invalid role: ${newRole}. Must be one of: ${ALLOWED_INVITE_ROLES.join(', ')}`, status: HttpStatus.BAD_REQUEST });
     }
 
     const db = getDb();
@@ -308,11 +301,11 @@ export class TeamService {
       .where(and(eq(orgMembers.id, memberId), eq(orgMembers.orgId, orgId)))
       .limit(1);
 
-    if (!member) throw new NotFoundException('Member not found');
+    if (!member) throw new AppException({ code: 'NOT_FOUND', message: 'Member not found', status: HttpStatus.NOT_FOUND, recoverable: false });
     if (member.role === 'owner')
-      throw new ForbiddenException('Cannot change the owner role directly. Use transfer ownership instead.');
+      throw new AppException({ code: 'FORBIDDEN', message: 'Cannot change the owner role directly. Use transfer ownership instead.', status: HttpStatus.FORBIDDEN, recoverable: false });
     if (newRole === 'admin' && actorRole !== 'owner')
-      throw new ForbiddenException('Only the owner can assign admin role');
+      throw new AppException({ code: 'FORBIDDEN', message: 'Only the owner can assign admin role', status: HttpStatus.FORBIDDEN, recoverable: false });
 
     const oldRole = member.role;
     const [updated] = await db
@@ -338,11 +331,11 @@ export class TeamService {
       .where(and(eq(orgMembers.id, memberId), eq(orgMembers.orgId, orgId)))
       .limit(1);
 
-    if (!member) throw new NotFoundException('Member not found');
+    if (!member) throw new AppException({ code: 'NOT_FOUND', message: 'Member not found', status: HttpStatus.NOT_FOUND, recoverable: false });
     if (member.userId === actorId)
-      throw new ForbiddenException('Cannot remove yourself');
+      throw new AppException({ code: 'FORBIDDEN', message: 'Cannot remove yourself', status: HttpStatus.FORBIDDEN, recoverable: false });
     if (member.role === 'owner')
-      throw new ForbiddenException('Cannot remove the owner');
+      throw new AppException({ code: 'FORBIDDEN', message: 'Cannot remove the owner', status: HttpStatus.FORBIDDEN, recoverable: false });
 
     if (member.role === 'admin') {
       const adminCount = await db
@@ -355,9 +348,7 @@ export class TeamService {
           ),
         );
       if (adminCount[0].count <= 1) {
-        throw new ForbiddenException(
-          'Cannot remove the last admin. Promote another member first.',
-        );
+        throw new AppException({ code: 'FORBIDDEN', message: 'Cannot remove the last admin. Promote another member first.', status: HttpStatus.FORBIDDEN, recoverable: false });
       }
     }
 
@@ -395,9 +386,9 @@ export class TeamService {
       )
       .limit(1);
 
-    if (!newOwnerMember) throw new NotFoundException('Target member not found');
+    if (!newOwnerMember) throw new AppException({ code: 'NOT_FOUND', message: 'Target member not found', status: HttpStatus.NOT_FOUND, recoverable: false });
     if (newOwnerMember.role !== 'admin')
-      throw new ForbiddenException('Can only transfer ownership to an admin');
+      throw new AppException({ code: 'FORBIDDEN', message: 'Can only transfer ownership to an admin', status: HttpStatus.FORBIDDEN, recoverable: false });
 
     await db.transaction(async (tx) => {
       await tx

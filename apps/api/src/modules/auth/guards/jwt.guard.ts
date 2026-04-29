@@ -2,8 +2,9 @@ import {
   Injectable,
   CanActivate,
   ExecutionContext,
-  UnauthorizedException,
+  HttpStatus,
 } from '@nestjs/common';
+import { AppException } from '../../../common/app-exception';
 import * as jwt from 'jsonwebtoken';
 import type { Request } from 'express';
 
@@ -24,29 +25,29 @@ export class JwtGuard implements CanActivate {
     const authHeader = request.headers.authorization;
 
     if (!authHeader?.startsWith('Bearer ')) {
-      throw new UnauthorizedException('Missing or invalid authorization header');
+      throw new AppException({ code: 'SESSION_EXPIRED', message: 'Missing or invalid authorization header', status: HttpStatus.UNAUTHORIZED, recoverable: false });
     }
 
     const token = authHeader.slice(7);
     const secret = process.env.NEXTAUTH_SECRET;
 
     if (!secret) {
-      throw new UnauthorizedException('Server misconfigured: missing auth secret');
+      throw new AppException({ code: 'SESSION_EXPIRED', message: 'Server misconfigured: missing auth secret', status: HttpStatus.UNAUTHORIZED, recoverable: false });
     }
 
     try {
       const decoded = jwt.verify(token, secret) as JwtPayload;
       if (!decoded.userId) {
-        throw new UnauthorizedException('Invalid token: missing userId');
+        throw new AppException({ code: 'SESSION_EXPIRED', message: 'Invalid token: missing userId', status: HttpStatus.UNAUTHORIZED, recoverable: false });
       }
       request.user = decoded;
       return true;
     } catch (error) {
       if (error instanceof jwt.TokenExpiredError) {
-        throw new UnauthorizedException('Token expired');
+        throw new AppException({ code: 'SESSION_EXPIRED', message: 'Token expired', status: HttpStatus.UNAUTHORIZED, recoverable: false });
       }
       if (error instanceof jwt.JsonWebTokenError) {
-        throw new UnauthorizedException('Invalid token');
+        throw new AppException({ code: 'SESSION_EXPIRED', message: 'Invalid token', status: HttpStatus.UNAUTHORIZED, recoverable: false });
       }
       throw error;
     }

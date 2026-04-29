@@ -129,7 +129,8 @@ export function CustomRuleOnboarding({ onBack, initialState }: CustomRuleOnboard
           setStep(1);
         }
       })
-      .catch(() => {
+      .catch((e) => {
+        console.error(e);
         setConnected(false);
         setStep(1);
       });

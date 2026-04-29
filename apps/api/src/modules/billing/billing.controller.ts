@@ -7,7 +7,7 @@ import {
   UseGuards,
   Headers,
   RawBodyRequest,
-  BadRequestException,
+  HttpStatus,
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
@@ -17,6 +17,7 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { BillingService } from './billing.service';
 import { StripeWebhookService } from './stripe-webhook.service';
+import { AppException } from '../../common/app-exception';
 
 @Controller('api/billing')
 export class BillingController {
@@ -32,7 +33,7 @@ export class BillingController {
     @Req() req: AuthenticatedRequest,
     @Body() body: { priceId: string },
   ) {
-    if (!body.priceId) throw new BadRequestException('priceId is required');
+    if (!body.priceId) throw new AppException({ code: 'VALIDATION_FAILED', message: 'priceId is required', status: HttpStatus.BAD_REQUEST });
     return this.billingService.createCheckoutSession(req.user.orgId, body.priceId);
   }
 
@@ -67,10 +68,10 @@ export class BillingController {
     @Req() req: RawBodyRequest<Request>,
     @Headers('stripe-signature') signature: string,
   ) {
-    if (!signature) throw new BadRequestException('Missing stripe-signature header');
+    if (!signature) throw new AppException({ code: 'VALIDATION_FAILED', message: 'Missing stripe-signature header', status: HttpStatus.BAD_REQUEST });
 
     const rawBody = req.rawBody;
-    if (!rawBody) throw new BadRequestException('Missing raw body');
+    if (!rawBody) throw new AppException({ code: 'VALIDATION_FAILED', message: 'Missing raw body', status: HttpStatus.BAD_REQUEST });
 
     const event = this.webhookService.verifyAndConstruct(rawBody, signature);
     return this.webhookService.handleEvent(event);

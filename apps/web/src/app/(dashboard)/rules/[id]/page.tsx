@@ -5,7 +5,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { motion, AnimatePresence } from 'framer-motion';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, ApiError } from '@/lib/api-client';
 import {
   ArrowLeft,
   Play,
@@ -22,6 +22,8 @@ import {
   Eye,
   Webhook,
 } from 'lucide-react';
+import { FullPageError } from '@/components/ui/full-page-error';
+import { InlineError } from '@/components/ui/inline-error';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { RuleStateControl } from '@/components/rules/rule-state-control';
@@ -181,6 +183,8 @@ export default function RuleDetailPage() {
   const [rule, setRule] = useState<RuleDetail | null>(null);
   const [executions, setExecutions] = useState<ExecutionRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [ruleNotFound, setRuleNotFound] = useState(false);
+  const [ruleError, setRuleError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [editYaml, setEditYaml] = useState('');
   const [saving, setSaving] = useState(false);
@@ -210,6 +214,7 @@ export default function RuleDetailPage() {
   const [activeTab, setActiveTab] = useState<'overview' | 'activity'>('overview');
   const [latestDelivery, setLatestDelivery] = useState<{ requestBody: unknown; receivedAt: string } | null>(null);
   const [deliveryCount, setDeliveryCount] = useState<number | null>(null);
+  const [deliveryError, setDeliveryError] = useState<string | null>(null);
   const [testingWebhook, setTestingWebhook] = useState(false);
   const [testWebhookResult, setTestWebhookResult] = useState<string | null>(null);
   const [pendingApproval, setPendingApproval] = useState<{
@@ -256,16 +261,27 @@ export default function RuleDetailPage() {
     scheduleGuard: editGuard,
   };
 
-  useEffect(() => {
-    Promise.all([
-      apiClient.getRule(ruleId),
-      apiClient.getExecutions({ ruleId, pageSize: 10 }),
-      apiClient.getPendingApprovalForRule(ruleId).catch(() => null),
-    ])
-      .then(([ruleData, execData, approvalData]) => {
-        setPendingApproval(approvalData as typeof pendingApproval);
+  const loadRule = () => {
+    setLoading(true);
+    setRuleError(null);
+    setRuleNotFound(false);
+    apiClient.getRule(ruleId)
+      .then((ruleData) => {
         const r = ruleData as unknown as RuleDetail;
         setRule(r);
+      })
+      .catch((e) => {
+        if (e instanceof ApiError && e.code === 'NOT_FOUND') {
+          setRuleNotFound(true);
+        } else {
+          setRuleError(formatErrorForUser(e));
+        }
+      })
+      .finally(() => setLoading(false));
+
+    // Executions fetched independently — failure does not block page
+    apiClient.getExecutions({ ruleId, pageSize: 10 })
+      .then((execData) => {
         setExecutions((execData.data ?? []).map((e) => ({
           id: e.id,
           status: e.status,
@@ -277,8 +293,16 @@ export default function RuleDetailPage() {
           error: e.error ?? null,
         })));
       })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+      .catch((e) => { console.error(e); });
+
+    // Approval fetched independently (optional — silent on failure)
+    apiClient.getPendingApprovalForRule(ruleId)
+      .then((approvalData) => { setPendingApproval(approvalData as typeof pendingApproval); })
+      .catch((e) => { console.error(e); });
+  };
+
+  useEffect(() => {
+    loadRule();
   }, [ruleId]);
 
   useEffect(() => {
@@ -297,13 +321,13 @@ export default function RuleDetailPage() {
           setLatestDelivery({ requestBody: deliveries[0].requestBody, receivedAt: deliveries[0].receivedAt });
         }
       })
-      .catch(() => { setDeliveryCount(0); });
+      .catch((e) => { console.error(e); setDeliveryError(formatErrorForUser(e)); });
   }, [rule, ruleId]);
 
   useEffect(() => {
     if (rule?.mode !== 'shadow') { setConfidence(null); return; }
     const fetchConfidence = () => {
-      apiClient.getRuleConfidence(ruleId).then(setConfidence).catch(() => {});
+      apiClient.getRuleConfidence(ruleId).then(setConfidence).catch((e) => { console.error(e); });
     };
     fetchConfidence();
     const interval = setInterval(fetchConfidence, 30_000);
@@ -436,6 +460,8 @@ export default function RuleDetailPage() {
   };
 
   if (loading) return <PageTransition><div className="flex items-center justify-center py-24"><p className="text-sm text-content-tertiary">Loading rule...</p></div></PageTransition>;
+  if (ruleNotFound) return <PageTransition><div className="flex items-center justify-center py-24"><p className="text-sm text-content-tertiary">Rule not found</p></div></PageTransition>;
+  if (ruleError) return <PageTransition><FullPageError title="Unable to load rule" detail={ruleError} onRetry={loadRule} /></PageTransition>;
   if (!rule) return <PageTransition><div className="flex items-center justify-center py-24"><p className="text-sm text-content-tertiary">Rule not found</p></div></PageTransition>;
 
   return (
@@ -747,7 +773,21 @@ export default function RuleDetailPage() {
               </motion.div>
             )}
 
-            {deliveryCount === 0 && rule.webhookSecret && (
+            {deliveryError && (
+              <InlineError message="Unable to load deliveries" className="py-6" onRetry={() => {
+                setDeliveryError(null);
+                apiClient.getRuleDeliveries(ruleId, 1, 0)
+                  .then((deliveries) => {
+                    setDeliveryCount(deliveries.length);
+                    if (deliveries.length > 0 && deliveries[0].status === 'accepted') {
+                      setLatestDelivery({ requestBody: deliveries[0].requestBody, receivedAt: deliveries[0].receivedAt });
+                    }
+                  })
+                  .catch((e) => { console.error(e); setDeliveryError(formatErrorForUser(e)); });
+              }} />
+            )}
+
+            {!deliveryError && deliveryCount === 0 && rule.webhookSecret && (
               <WebhookListeningIndicator
                 ruleId={rule.id}
                 webhookSecret={rule.webhookSecret}

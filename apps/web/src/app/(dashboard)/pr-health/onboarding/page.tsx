@@ -40,7 +40,7 @@ export default function PrHealthOnboardingPage() {
         setGithubConnected(healthy);
         if (healthy) setStep(2);
       })
-      .catch(() => {})
+      .catch((e) => { console.error(e); })
       .finally(() => setCheckingGithub(false));
   }, []);
 

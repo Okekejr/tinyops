@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Injectable, HttpStatus } from '@nestjs/common';
 import { getDb, integrations, rules, organizations } from '@tinyops/db';
 import { eq, and, or, sql, inArray } from 'drizzle-orm';
 import { PLAN_LIMITS, type Provider, type PlanType, type IntegrationBridge } from '@tinyops/shared';
@@ -9,6 +9,7 @@ import { VercelProvider } from './providers/vercel.provider';
 import { SupabaseProvider } from './providers/supabase.provider';
 import { SlackProvider } from './providers/slack.provider';
 import { EmailProvider } from './providers/email.provider';
+import { AppException } from '../../common/app-exception';
 
 @Injectable()
 export class IntegrationsService implements IntegrationBridge {
@@ -30,14 +31,14 @@ export class IntegrationsService implements IntegrationBridge {
 
   getProvider(name: string): BaseProvider {
     const provider = this.providers.get(name);
-    if (!provider) throw new BadRequestException(`Unknown provider: ${name}`);
+    if (!provider) throw new AppException({ code: 'VALIDATION_FAILED', message: `Unknown provider: ${name}`, status: HttpStatus.BAD_REQUEST });
     return provider;
   }
 
   async connect(orgId: string, providerName: string, credentials: Record<string, unknown>) {
     const provider = this.getProvider(providerName);
     const { valid, enriched } = await provider.validateCredentials(credentials);
-    if (!valid) throw new BadRequestException('Invalid credentials');
+    if (!valid) throw new AppException({ code: 'VALIDATION_FAILED', message: 'Invalid credentials', status: HttpStatus.BAD_REQUEST });
 
     const orgAvatarUrl = enriched._orgAvatarUrl as string | undefined;
     delete enriched._orgAvatarUrl;
@@ -102,7 +103,7 @@ export class IntegrationsService implements IntegrationBridge {
       .where(and(eq(integrations.orgId, orgId), eq(integrations.provider, providerName)))
       .limit(1);
 
-    if (!integration) throw new NotFoundException(`Integration ${providerName} not found`);
+    if (!integration) throw new AppException({ code: 'NOT_FOUND', message: `Integration ${providerName} not found`, status: HttpStatus.NOT_FOUND, recoverable: false });
 
     const dependentRules = await db
       .select()
@@ -158,7 +159,7 @@ export class IntegrationsService implements IntegrationBridge {
       .where(and(eq(integrations.orgId, orgId), eq(integrations.provider, providerName)))
       .limit(1);
 
-    if (!integration) throw new NotFoundException(`Integration ${providerName} not connected`);
+    if (!integration) throw new AppException({ code: 'NOT_FOUND', message: `Integration ${providerName} not connected`, status: HttpStatus.NOT_FOUND, recoverable: false });
     return decryptCredentials(integration.credentials as string);
   }
 
@@ -184,7 +185,7 @@ export class IntegrationsService implements IntegrationBridge {
     options: { page?: number; perPage?: number; search?: string },
   ) {
     if (providerName !== 'github') {
-      throw new BadRequestException('Repo listing is only supported for GitHub');
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'Repo listing is only supported for GitHub', status: HttpStatus.BAD_REQUEST });
     }
     const creds = await this.getCredentials(orgId, providerName);
     const provider = this.getProvider(providerName) as GitHubProvider;
@@ -233,9 +234,12 @@ export class IntegrationsService implements IntegrationBridge {
 
     const connected = await db.select().from(integrations).where(eq(integrations.orgId, orgId));
     if (connected.length >= limit) {
-      throw new ForbiddenException(
-        `You've reached the ${limit}-integration limit on the ${plan} plan. Upgrade to connect more services.`,
-      );
+      throw new AppException({
+        code: 'PLAN_LIMIT_EXCEEDED',
+        message: `You've reached the ${limit}-integration limit on the ${plan} plan. Upgrade to connect more services.`,
+        status: HttpStatus.FORBIDDEN,
+        details: { resource: 'integration' },
+      });
     }
   }
 }
