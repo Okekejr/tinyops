@@ -20,6 +20,7 @@ import {
   LogOut,
   Shield,
   History,
+  ClipboardCheck,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useSession, signOut } from 'next-auth/react';
@@ -63,6 +64,7 @@ const sections: NavSection[] = [
       { label: 'All Rules', href: '/rules', icon: Zap },
       { label: 'Schedules', href: '/schedules', icon: CalendarClock },
       { label: 'Activity', href: '/logs', icon: ScrollText },
+      { label: 'Approvals', href: '/approvals', icon: ClipboardCheck },
       { label: 'Audit Log', href: '/audit-log', icon: History },
       { label: 'Analytics', href: '/dashboard/analytics', icon: BarChart3 },
     ],
@@ -170,7 +172,7 @@ export function Sidebar() {
                     )}
                     <item.icon className={cn('relative z-10 h-4 w-4', active && 'text-accent')} />
                     <span className="relative z-10">{item.label}</span>
-                    {item.label === 'Audit Log' && pendingCount > 0 && (
+                    {item.label === 'Approvals' && pendingCount > 0 && (
                       <span className="relative z-10 ml-auto h-4 min-w-[16px] rounded-full bg-warning text-2xs text-surface-primary flex items-center justify-center font-medium px-1">
                         {pendingCount}
                       </span>

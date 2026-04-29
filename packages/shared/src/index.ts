@@ -26,3 +26,5 @@ export * from './constants/permissions';
 export * from './constants/terminology';
 export * from './validation/override-schema';
 export * from './validation/team-schema';
+export * from './types/approval';
+export * from './utils/generate-policy-name';
