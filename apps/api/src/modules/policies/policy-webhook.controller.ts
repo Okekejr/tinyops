@@ -61,23 +61,33 @@ export class PolicyWebhookController {
     }
 
     const body = req.body as Record<string, unknown>;
-    const action = body.action as string;
+    const action = typeof body.action === 'string' ? body.action : null;
+
+    if (!action) {
+      return { ok: false, error: 'Missing or invalid action field' };
+    }
 
     const relevantActions = ['opened', 'synchronize', 'reopened', 'labeled', 'unlabeled'];
     if (!relevantActions.includes(action)) {
       return { ok: true, processed: false, reason: `Ignored action: ${action}` };
     }
 
-    const pr = body.pull_request as Record<string, unknown>;
-    const repoData = body.repository as Record<string, unknown>;
+    const pr = body.pull_request as Record<string, unknown> | undefined;
+    const repoData = body.repository as Record<string, unknown> | undefined;
 
     if (!pr || !repoData) {
       return { ok: false, error: 'Missing pull_request or repository data' };
     }
 
-    const repo = repoData.full_name as string;
-    const prNumber = pr.number as number;
-    const sha = (pr.head as Record<string, unknown>).sha as string;
+    const repo = typeof repoData.full_name === 'string' ? repoData.full_name : null;
+    const prNumber = typeof pr.number === 'number' ? pr.number : null;
+    const head = pr.head as Record<string, unknown> | undefined;
+    const sha = typeof head?.sha === 'string' ? head.sha : null;
+
+    if (!repo || !prNumber || !sha) {
+      this.logger.warn(`Incomplete PR payload from ${orgId}: repo=${repo}, pr=${prNumber}, sha=${sha}`);
+      return { ok: false, error: 'Incomplete pull_request payload: missing repo, prNumber, or sha' };
+    }
 
     this.logger.log(`Policy evaluation: ${repo}#${prNumber} (${action}) sha=${sha.slice(0, 7)}`);
 
@@ -101,7 +111,10 @@ export class PolicyWebhookController {
       .from(organizations)
       .where(eq(organizations.id, orgId))
       .limit(1);
-    return (org as Record<string, unknown>)?.policyWebhookSecret as string | null ?? null;
+    // policyWebhookSecret column does not exist yet — always returns null.
+    const record = org as Record<string, unknown> | undefined;
+    const secret = record?.policyWebhookSecret;
+    return typeof secret === 'string' ? secret : null;
   }
 
   private async postPendingStatuses(orgId: string, repo: string, sha: string) {

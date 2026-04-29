@@ -1,7 +1,9 @@
 'use client';
 
+import { useState, useRef } from 'react';
 import { Plus, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { getOperatorsForCheck, CHECK_CATEGORIES, VALUE_HINTS } from '@tinyops/shared';
 
 interface Clause {
   provider: string;
@@ -34,7 +36,7 @@ const CHECKS: Record<string, { name: string; label: string }[]> = {
   ],
 };
 
-const OPERATORS = [
+const ALL_OPERATORS_LIST = [
   { value: 'gt', label: '>' },
   { value: 'lt', label: '<' },
   { value: 'eq', label: '=' },
@@ -42,6 +44,7 @@ const OPERATORS = [
   { value: 'lte', label: '<=' },
   { value: 'contains', label: 'contains' },
   { value: 'not_contains', label: 'not contains' },
+  { value: 'matches', label: 'matches' },
   { value: 'any_match', label: 'any match' },
   { value: 'none_match', label: 'none match' },
   { value: 'is_empty', label: 'is empty' },
@@ -52,6 +55,9 @@ const selectClass = 'h-9 px-2 rounded-lg bg-surface-secondary border border-edge
 const inputClass = 'h-9 px-3 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all';
 
 export function ClauseBuilder({ logic, conditions, onLogicChange, onConditionsChange }: ClauseBuilderProps) {
+  const [errors, setErrors] = useState<Record<number, string>>({});
+  const operatorRefs = useRef<Record<number, HTMLSelectElement | null>>({});
+
   const updateCondition = (index: number, field: keyof Clause, value: string) => {
     const updated = [...conditions];
     updated[index] = { ...updated[index], [field]: value };
@@ -59,6 +65,14 @@ export function ClauseBuilder({ logic, conditions, onLogicChange, onConditionsCh
       updated[index].check = '';
       updated[index].operator = '';
       updated[index].value = '';
+    }
+    if (field === 'check') {
+      const validOps = value ? getOperatorsForCheck(value) : [];
+      if (updated[index].operator && !validOps.includes(updated[index].operator)) {
+        updated[index].operator = '';
+        updated[index].value = '';
+        requestAnimationFrame(() => operatorRefs.current[index]?.focus());
+      }
     }
     onConditionsChange(updated);
   };
@@ -72,85 +86,116 @@ export function ClauseBuilder({ logic, conditions, onLogicChange, onConditionsCh
     onConditionsChange(conditions.filter((_, i) => i !== index));
   };
 
+  const validateValue = (index: number, clause: Clause) => {
+    if (['is_empty', 'is_not_empty'].includes(clause.operator)) {
+      setErrors((prev) => ({ ...prev, [index]: '' }));
+      return;
+    }
+    const category = CHECK_CATEGORIES[clause.check];
+    if (category === 'numeric' && clause.value && isNaN(Number(clause.value))) {
+      setErrors((prev) => ({ ...prev, [index]: 'Value must be a number' }));
+      return;
+    }
+    setErrors((prev) => ({ ...prev, [index]: '' }));
+  };
+
   return (
     <div>
       <p className="text-xs font-medium text-content-secondary mb-3">Conditions</p>
       <div className="space-y-2">
-        {conditions.map((clause, index) => (
-          <div key={index}>
-            {index > 0 && (
-              <div className="flex items-center gap-2 my-2">
-                <div className="h-px flex-1 bg-edge" />
-                <div className="flex gap-1" role="radiogroup" aria-label="Logic operator">
-                  {(['and', 'or'] as const).map((l) => (
-                    <button
-                      key={l}
-                      role="radio"
-                      aria-checked={logic === l}
-                      onClick={() => onLogicChange(l)}
-                      className={cn(
-                        'rounded px-2 py-0.5 text-2xs font-medium uppercase transition-colors',
-                        logic === l ? 'bg-accent/10 text-accent' : 'text-content-tertiary hover:text-content-secondary',
-                      )}
-                    >
-                      {l}
-                    </button>
-                  ))}
+        {conditions.map((clause, index) => {
+          const validOperators = clause.check
+            ? getOperatorsForCheck(clause.check)
+            : ALL_OPERATORS_LIST.map((o) => o.value);
+          const filteredOperators = ALL_OPERATORS_LIST.filter((o) => validOperators.includes(o.value));
+          const isNumeric = CHECK_CATEGORIES[clause.check] === 'numeric';
+
+          return (
+            <div key={index}>
+              {index > 0 && (
+                <div className="flex items-center gap-2 my-2">
+                  <div className="h-px flex-1 bg-edge" />
+                  <div className="flex gap-1" role="radiogroup" aria-label="Logic operator">
+                    {(['and', 'or'] as const).map((l) => (
+                      <button
+                        key={l}
+                        role="radio"
+                        aria-checked={logic === l}
+                        onClick={() => onLogicChange(l)}
+                        className={cn(
+                          'rounded px-2 py-0.5 text-2xs font-medium uppercase transition-colors',
+                          logic === l ? 'bg-accent/10 text-accent' : 'text-content-tertiary hover:text-content-secondary',
+                        )}
+                      >
+                        {l}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="h-px flex-1 bg-edge" />
                 </div>
-                <div className="h-px flex-1 bg-edge" />
-              </div>
-            )}
-            <div className="flex items-center gap-2">
-              <select
-                value={clause.provider}
-                onChange={(e) => updateCondition(index, 'provider', e.target.value)}
-                className={cn(selectClass, 'w-24')}
-              >
-                {PROVIDERS.map((p) => (
-                  <option key={p} value={p}>{p}</option>
-                ))}
-              </select>
-              <select
-                value={clause.check}
-                onChange={(e) => updateCondition(index, 'check', e.target.value)}
-                className={cn(selectClass, 'flex-1')}
-              >
-                <option value="">Select check...</option>
-                {(CHECKS[clause.provider] ?? []).map((c) => (
-                  <option key={c.name} value={c.name}>{c.label}</option>
-                ))}
-              </select>
-              <select
-                value={clause.operator}
-                onChange={(e) => updateCondition(index, 'operator', e.target.value)}
-                className={cn(selectClass, 'w-32')}
-              >
-                <option value="">Op...</option>
-                {OPERATORS.map((o) => (
-                  <option key={o.value} value={o.value}>{o.label}</option>
-                ))}
-              </select>
-              {!['is_empty', 'is_not_empty'].includes(clause.operator) && (
-                <input
-                  type="text"
-                  value={clause.value}
-                  onChange={(e) => updateCondition(index, 'value', e.target.value)}
-                  placeholder="value"
-                  className={cn(inputClass, 'w-28')}
-                />
               )}
-              {conditions.length > 1 && (
-                <button
-                  onClick={() => removeCondition(index)}
-                  className="flex h-9 w-9 items-center justify-center rounded-lg hover:bg-danger/10 text-content-tertiary hover:text-danger transition-colors"
-                  aria-label="Remove condition"
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                <select
+                  value={clause.provider}
+                  onChange={(e) => updateCondition(index, 'provider', e.target.value)}
+                  className={cn(selectClass, 'w-full sm:w-24')}
+                  aria-label="Condition provider"
                 >
-                  <X className="h-3.5 w-3.5" />
-                </button>
+                  {PROVIDERS.map((p) => (
+                    <option key={p} value={p}>{p}</option>
+                  ))}
+                </select>
+                <select
+                  value={clause.check}
+                  onChange={(e) => updateCondition(index, 'check', e.target.value)}
+                  className={cn(selectClass, 'w-full sm:flex-1')}
+                  aria-label="Check type"
+                >
+                  <option value="">Select check...</option>
+                  {(CHECKS[clause.provider] ?? []).map((c) => (
+                    <option key={c.name} value={c.name}>{c.label}</option>
+                  ))}
+                </select>
+                <select
+                  ref={(el) => { operatorRefs.current[index] = el; }}
+                  value={clause.operator}
+                  onChange={(e) => updateCondition(index, 'operator', e.target.value)}
+                  className={cn(selectClass, 'w-full sm:w-32')}
+                  aria-label="Operator"
+                >
+                  <option value="">Op...</option>
+                  {filteredOperators.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+                {!['is_empty', 'is_not_empty'].includes(clause.operator) && (
+                  <input
+                    type="text"
+                    inputMode={isNumeric ? 'numeric' : undefined}
+                    pattern={isNumeric ? '[0-9]*' : undefined}
+                    value={clause.value}
+                    onChange={(e) => updateCondition(index, 'value', e.target.value)}
+                    onBlur={() => validateValue(index, clause)}
+                    placeholder={VALUE_HINTS[clause.check] ?? 'value'}
+                    className={cn(inputClass, 'w-full sm:w-28')}
+                  />
+                )}
+                {conditions.length > 1 && (
+                  <button
+                    onClick={() => removeCondition(index)}
+                    className="flex h-9 w-9 items-center justify-center rounded-lg hover:bg-danger/10 text-content-tertiary hover:text-danger transition-colors"
+                    aria-label="Remove condition"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+              {errors[index] && (
+                <p className="text-2xs text-danger mt-1" role="alert">{errors[index]}</p>
               )}
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
       <button
         onClick={addCondition}

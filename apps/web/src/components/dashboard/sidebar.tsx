@@ -92,6 +92,17 @@ export function Sidebar() {
     return () => clearInterval(interval);
   }, []);
 
+  const [orgAvatarUrl, setOrgAvatarUrl] = useState<string | null>(null);
+  const [avatarError, setAvatarError] = useState(false);
+
+  useEffect(() => {
+    apiClient.getOrgProfile()
+      .then((org) => {
+        if (org?.githubAvatarUrl) setOrgAvatarUrl(org.githubAvatarUrl);
+      })
+      .catch(() => {});
+  }, []);
+
   const isActive = (item: NavItem) => {
     if (item.exactMatch) return pathname === item.href;
     return pathname === item.href || pathname.startsWith(item.href + '/');
@@ -100,9 +111,18 @@ export function Sidebar() {
   return (
     <aside className="fixed inset-y-0 left-0 z-30 flex w-[240px] flex-col border-r border-edge bg-surface-primary">
       <div className="flex h-14 items-center gap-2.5 px-5 border-b border-edge">
-        <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent">
-          <Zap className="h-3.5 w-3.5 text-surface-primary" />
-        </div>
+        {orgAvatarUrl && !avatarError ? (
+          <img
+            src={orgAvatarUrl}
+            alt={session?.user?.name ? `${session.user.name}'s organization` : 'Organization'}
+            className="h-7 w-7 rounded-lg object-cover ring-1 ring-edge/50"
+            onError={() => setAvatarError(true)}
+          />
+        ) : (
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent">
+            <Zap className="h-3.5 w-3.5 text-surface-primary" />
+          </div>
+        )}
         <span className="text-sm font-semibold tracking-tight">TinyOps</span>
         <span className="ml-auto rounded-full bg-surface-tertiary px-1.5 py-0.5 text-2xs text-content-tertiary font-medium">
           BETA
