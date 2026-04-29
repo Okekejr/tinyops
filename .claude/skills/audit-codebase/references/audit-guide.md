@@ -351,6 +351,12 @@ Each agent should:
 
 **Known pattern — synchronous endpoint masquerading as async:** An endpoint `await`s the full operation (scan, import, batch) while the frontend simultaneously polls a separate progress endpoint. The progress UI _appears_ to work (bar fills, messages rotate) but the page is actually frozen waiting on the main response. The progress bar hits 100% before the result arrives, creating a "full bar, nothing happening" state. This is the most dangerous variant because it passes code review — both the endpoint and the polling look correct in isolation. The bug only appears when you trace both flows together. See #140, #145, #146 for real examples.
 
+**Known pattern — React Strict Mode kills fire-and-forget requests:** In development, React mounts → unmounts → re-mounts. If a `useEffect` cleanup calls `abortController.abort()`, any in-flight `fetch` using that signal dies silently on the second mount. The component appears to work (renders, shows UI) but the POST that starts the background operation never completes. Symptom: the UI renders but nothing happens — no progress, no error. Fix: never pass AbortSignal to fire-and-forget POSTs that return immediately. Only use AbortSignal for long-lived requests where the user explicitly cancels. See #140 implementation.
+
+**Known pattern — NestJS null response crashes JSON.parse:** When a NestJS controller returns `null`, the HTTP response has an empty body (not the string `"null"`). The client's `res.json()` throws "Unexpected end of JSON input". Symptom: the polling endpoint silently errors, caught by the `catch {}` block, and the UI appears stuck. Fix: return `?? {}` from the controller and check for the empty object on the client with `!('expectedKey' in res)`. See #140 implementation.
+
+**Known pattern — polling loop exits on null and never retries:** If a poll function has `if (!status) return` without rescheduling the next poll, a single null response kills the loop permanently. Null can be a transient state (race between starting a background job and the first poll arriving). Symptom: the progress bar moves for 1-2 seconds (from synthetic trickle), then freezes forever — the loop is dead. Fix: always reschedule regardless of null; only exit on terminal states (completed, failed) or explicit cancellation. See #140 implementation.
+
 **Verification:** Read the full call chain across process boundaries. The bug is always at the boundary — where one side assumes something about the other's timing or state that isn't guaranteed.
 
 **Severity:**
@@ -360,6 +366,9 @@ Each agent should:
 - Silent failure in batch operation (user doesn't know items failed) = BUG
 - Polling interval doesn't match operation duration = WARNING
 - Progress percentage jumps/stalls due to mismatched total vs. completed timing = WARNING
+- React Strict Mode double-mount killing fire-and-forget requests = BUG
+- NestJS null response causing silent JSON.parse failure = BUG
+- Polling loop that exits on null instead of retrying = BUG
 
 ### Dimension 11: Performance & Scalability (standard+)
 

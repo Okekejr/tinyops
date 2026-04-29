@@ -354,6 +354,11 @@ Tests are **not** optional or a trailing follow-up. The preferred approach is **
    - If progress state is in-memory (Map), note it as a scaling concern and design the structure to be Redis-portable
    - **Why this matters:** Synchronous blocking endpoints that await batch operations are conversion killers — they freeze the UI with no feedback. See #140, #145, #146 for real examples in this codebase.
 
+8. **Plan for React Strict Mode and Null Responses**:
+   - React dev mode double-mounts components. Any `useEffect` cleanup that aborts an `AbortController` will kill in-flight fire-and-forget requests on the second mount. Plan: don't pass AbortSignal to POST requests that return immediately.
+   - NestJS controllers that return `null` produce empty HTTP bodies, not JSON `null`. The client's `res.json()` will throw. Plan: return `?? {}` from controllers and check for empty objects on the client.
+   - Polling loops must continue retrying when the status endpoint returns null (transient race at startup). Never exit the poll loop on null — only on terminal states (completed, failed) or explicit cancellation.
+
 ## Success Criteria Guidelines
 
 **Always separate success criteria into two categories:**
