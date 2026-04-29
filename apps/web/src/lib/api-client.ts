@@ -46,7 +46,67 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 export const apiClient = {
   // Organization
-  getOrgProfile: () => request<{ githubAvatarUrl?: string | null }>('/api/org/profile'),
+  getOrgProfile: () =>
+    request<{
+      id: string;
+      name: string;
+      slug: string;
+      plan: string;
+      timezone: string;
+      githubAvatarUrl: string | null;
+      avatarUrl: string | null;
+      createdAt: string;
+      updatedAt: string;
+    }>('/api/org/profile'),
+
+  updateOrgProfile: (data: { name?: string; slug?: string; timezone?: string }) =>
+    request<{ id: string; name: string; slug: string; timezone: string }>('/api/org/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+
+  getAvatarUploadUrl: (contentType: string) =>
+    request<{ uploadUrl: string; key: string; publicUrl: string }>('/api/org/avatar/presign', {
+      method: 'POST',
+      body: JSON.stringify({ contentType }),
+    }),
+
+  confirmAvatarUpload: (key: string) =>
+    request<{ avatarUrl: string }>('/api/org/avatar', {
+      method: 'PATCH',
+      body: JSON.stringify({ key }),
+    }),
+
+  deleteOrgAvatar: () =>
+    request<{ success: boolean }>('/api/org/avatar', { method: 'DELETE' }),
+
+  checkOrgSlug: (slug: string) =>
+    request<{ available: boolean }>(`/api/org/check-slug?slug=${encodeURIComponent(slug)}`),
+
+  uploadToPresignedUrl: (
+    url: string,
+    blob: Blob,
+    contentType: string,
+    onProgress?: (pct: number) => void,
+  ): Promise<void> => {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('PUT', url);
+      xhr.setRequestHeader('Content-Type', contentType);
+      if (onProgress) {
+        xhr.upload.onprogress = (e) => {
+          if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
+        };
+      }
+      xhr.onload = () => {
+        xhr.status >= 200 && xhr.status < 300
+          ? resolve()
+          : reject(new Error(`Upload failed: ${xhr.status}`));
+      };
+      xhr.onerror = () => reject(new Error('Upload failed: network error'));
+      xhr.send(blob);
+    });
+  },
 
   // Profile
   getProfile: () =>
