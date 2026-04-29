@@ -513,35 +513,46 @@ export class PrHealthService {
     const db = getDb();
     const now = new Date();
 
-    for (const f of newFindings) {
-      if (f.severity === 'ok') continue;
-      await db
-        .insert(findings)
-        .values({
-          orgId,
-          repo,
-          prNumber: f.prNumber,
-          prTitle: f.prTitle,
-          author: f.author,
-          rule: f.rule,
-          severity: f.severity,
-          detail: f.detail,
-          value: f.value,
-          url: f.url,
-          status: 'active',
-          lastSeenAt: now,
-        })
-        .onConflictDoUpdate({
-          target: [findings.orgId, findings.repo, findings.prNumber, findings.rule],
-          set: {
-            lastSeenAt: now,
-            detail: f.detail,
-            value: f.value,
-            status: 'active',
-            snoozedUntil: null,
-            resolvedAt: null,
-          },
-        });
+    const toUpsert = newFindings.filter((f) => f.severity !== 'ok');
+
+    if (toUpsert.length > 0) {
+      await db.transaction(async (tx) => {
+        const CHUNK_SIZE = 20;
+        for (let i = 0; i < toUpsert.length; i += CHUNK_SIZE) {
+          const chunk = toUpsert.slice(i, i + CHUNK_SIZE);
+          await Promise.all(
+            chunk.map((f) =>
+              tx
+                .insert(findings)
+                .values({
+                  orgId,
+                  repo,
+                  prNumber: f.prNumber,
+                  prTitle: f.prTitle,
+                  author: f.author,
+                  rule: f.rule,
+                  severity: f.severity,
+                  detail: f.detail,
+                  value: f.value,
+                  url: f.url,
+                  status: 'active',
+                  lastSeenAt: now,
+                })
+                .onConflictDoUpdate({
+                  target: [findings.orgId, findings.repo, findings.prNumber, findings.rule],
+                  set: {
+                    lastSeenAt: now,
+                    detail: f.detail,
+                    value: f.value,
+                    status: 'active',
+                    snoozedUntil: null,
+                    resolvedAt: null,
+                  },
+                }),
+            ),
+          );
+        }
+      });
     }
 
     await db

@@ -1,6 +1,7 @@
 import { Sidebar } from '@/components/dashboard/sidebar';
 import { Header } from '@/components/dashboard/header';
-import { ActiveFreezeBanner } from '@/components/schedules/active-freeze-banner';
+import { PaymentBannerSlot } from '@/components/billing/payment-banner-slot';
+import { DowngradeModal } from '@/components/billing/downgrade-modal';
 import { Providers } from './providers';
 import { Toaster } from 'sonner';
 
@@ -11,7 +12,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <Sidebar />
         <div className="pl-[240px]">
           <Header />
-          <ActiveFreezeBanner />
+          <PaymentBannerSlot />
+          <DowngradeModal />
           <main className="px-8 py-8">{children}</main>
         </div>
       </div>

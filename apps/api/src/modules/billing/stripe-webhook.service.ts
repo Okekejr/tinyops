@@ -51,6 +51,11 @@ export class StripeWebhookService {
           event.data.object as Stripe.Invoice,
         );
         break;
+      case 'invoice.payment_succeeded':
+        await this.billingService.handlePaymentSucceeded(
+          event.data.object as Stripe.Invoice,
+        );
+        break;
     }
 
     return { received: true };

@@ -370,11 +370,17 @@ const cleanupQueue = new Queue('cleanup', { connection });
 cleanupQueue.add('stale-check', {}, { repeat: { every: 5 * 60 * 1000 } }).catch(() => {});
 
 import { createPrHealthDigestWorker } from './workers/pr-health-digest.worker';
+import { createPaymentFailureEmailWorker } from './workers/payment-failure-email.worker';
 
 let digestWorkerHandle: { worker: { close: () => Promise<void> } } | undefined;
 createPrHealthDigestWorker(connection)
   .then((handle) => { digestWorkerHandle = handle; logger.info('PR Health digest worker started'); })
   .catch((e) => logger.error({ error: String(e) }, 'Failed to start PR Health digest worker'));
+
+let paymentEmailWorkerHandle: { worker: { close: () => Promise<void> } } | undefined;
+createPaymentFailureEmailWorker(connection)
+  .then((handle) => { paymentEmailWorkerHandle = handle; logger.info('Payment failure email worker started'); })
+  .catch((e) => logger.error({ error: String(e) }, 'Failed to start payment failure email worker'));
 
 registerAllRulesFromDb()
   .then(() => logger.info('All rules registered — worker fully operational'))
@@ -387,5 +393,6 @@ process.on('SIGTERM', async () => {
   await ruleWorker.close();
   await cleanupWorker.close();
   await digestWorkerHandle?.worker.close();
+  await paymentEmailWorkerHandle?.worker.close();
   process.exit(0);
 });

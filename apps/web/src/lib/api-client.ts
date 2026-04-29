@@ -140,6 +140,37 @@ export const apiClient = {
       `/api/integrations/${provider}/actions`,
     ),
   getUsage: () => request<unknown>('/api/billing/usage'),
+
+  getBillingStatus: () =>
+    request<{
+      orgId: string;
+      plan: string;
+      paymentStatus: 'active' | 'past_due' | 'unpaid';
+      paymentFailedAt: string | null;
+      paymentFailAttempts: number;
+      downgradeNotifiedAt: string | null;
+      isBillingManager: boolean;
+      hasStripeCustomer: boolean;
+      hasActiveSubscription: boolean;
+      usage: {
+        plan: string;
+        rules: { used: number; limit: number };
+        executionsPerDay: { used: number; limit: number };
+        integrations: { used: number; limit: number };
+      };
+    }>('/api/billing/status'),
+
+  createPortalSession: () =>
+    request<{ url: string }>('/api/billing/portal', { method: 'POST' }),
+
+  createCheckoutSession: (priceId: string) =>
+    request<{ url: string }>('/api/billing/checkout', {
+      method: 'POST',
+      body: JSON.stringify({ priceId }),
+    }),
+
+  markDowngradeNotified: () =>
+    request<void>('/api/billing/downgrade-notified', { method: 'POST' }),
   getDashboardAnalytics: (period: '7d' | '30d' = '7d') =>
     request<DashboardAnalytics>(`/api/analytics/dashboard?period=${period}`),
 
