@@ -4,11 +4,12 @@ import {
   Query,
   Req,
   UseGuards,
-  BadRequestException,
+  HttpStatus,
 } from '@nestjs/common';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
 import { AnalyticsService } from './analytics.service';
+import { AppException } from '../../common/app-exception';
 
 const VALID_PERIODS = ['7d', '30d'] as const;
 type Period = (typeof VALID_PERIODS)[number];
@@ -24,7 +25,7 @@ export class AnalyticsController {
     @Query('period') period: string = '7d',
   ) {
     if (!VALID_PERIODS.includes(period as Period)) {
-      throw new BadRequestException(`Invalid period: ${period}. Must be one of: ${VALID_PERIODS.join(', ')}`);
+      throw new AppException({ code: 'VALIDATION_FAILED', message: `Invalid period: ${period}. Must be one of: ${VALID_PERIODS.join(', ')}`, status: HttpStatus.BAD_REQUEST });
     }
     return this.analyticsService.getDashboard(req.user.orgId, period as Period);
   }

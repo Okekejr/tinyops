@@ -1,0 +1,24 @@
+import type { ErrorCode } from './error-codes';
+
+export type ErrorAction =
+  | 'retry'
+  | 'redirect_login'
+  | 'show_upgrade'
+  | 'show_inline'
+  | 'show_field_errors'
+  | 'show_message'
+  | 'auto_retry';
+
+export const ERROR_ACTION_MAP: Record<ErrorCode, ErrorAction> = {
+  VALIDATION_FAILED: 'show_field_errors',
+  SESSION_EXPIRED: 'redirect_login',
+  FORBIDDEN: 'show_message',
+  PLAN_LIMIT_EXCEEDED: 'show_upgrade',
+  PAYMENT_REQUIRED: 'show_upgrade',
+  NOT_FOUND: 'show_message',
+  CONFLICT: 'show_message',
+  GONE: 'show_message',
+  RATE_LIMITED: 'auto_retry',
+  INTERNAL_ERROR: 'retry',
+  SERVICE_UNAVAILABLE: 'retry',
+};

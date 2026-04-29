@@ -235,7 +235,7 @@ export function OrgScanReveal({ onComplete, onCancel }: OrgScanRevealProps) {
         apiClient.pollScanState().then(s => {
           if (s?.progress) setScanProgress(s.progress);
           if (s?.phase) setPhase(s.phase);
-        }).catch(() => {});
+        }).catch((e) => { console.error(e); });
       }
     };
     document.addEventListener('visibilitychange', handler);

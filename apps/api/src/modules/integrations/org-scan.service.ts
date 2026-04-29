@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import type { OrgScanResult, OrgScanFinding, PolicySuggestion, GitHubRepo, ScanPhase, ScanStatusResponse } from '@tinyops/shared';
 import { IntegrationsService } from './integrations.service';
 import { HttpError } from './base.provider';

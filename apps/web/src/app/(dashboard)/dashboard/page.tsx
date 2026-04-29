@@ -2,8 +2,10 @@
 
 import { useState, useCallback } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, RefreshCw, BarChart3 } from 'lucide-react';
+import { RefreshCw, BarChart3 } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
+import { formatErrorForUser } from '@/lib/format-error';
+import { FullPageError } from '@/components/ui/full-page-error';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
 import { Button } from '@/components/ui/button';
 import { StaleDataBanner } from '@/components/ui/stale-indicator';
@@ -54,16 +56,11 @@ export default function DashboardPage() {
   if (error && !data) {
     return (
       <PageTransition>
-        <div className="flex flex-col items-center justify-center min-h-[400px] gap-4">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-danger/10">
-            <AlertTriangle className="h-6 w-6 text-danger" />
-          </div>
-          <p className="text-sm text-content-secondary">Failed to load dashboard</p>
-          <Button variant="secondary" size="sm" onClick={() => refresh()}>
-            <RefreshCw className="h-3.5 w-3.5" />
-            Retry
-          </Button>
-        </div>
+        <FullPageError
+          title="Unable to load dashboard"
+          detail={formatErrorForUser(error)}
+          onRetry={() => refresh()}
+        />
       </PageTransition>
     );
   }

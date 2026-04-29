@@ -53,7 +53,8 @@ export function ProblemPicker({ onSelectPack, onSelectCustom, onSelectScan, onSe
         const items = data as PackWithStatus[];
         setPacks(items);
       })
-      .catch(() => {
+      .catch((e) => {
+        console.error(e);
         setPacks(
           Object.values(PACK_REGISTRY).map((p) => ({
             id: p.id,

@@ -1,8 +1,9 @@
-import { Injectable, NotFoundException, ForbiddenException, ConflictException } from '@nestjs/common';
+import { Injectable, HttpStatus } from '@nestjs/common';
 import { getDb, policyOverrides, policyEvaluations, policies } from '@tinyops/db';
 import { eq, and, desc } from 'drizzle-orm';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { logger as rootLogger } from '../../common/logger';
+import { AppException } from '../../common/app-exception';
 
 const log = rootLogger.child({ service: 'OverridesService' });
 const OVERRIDE_DURATION_HOURS = 24;
@@ -32,7 +33,7 @@ export class OverridesService {
         eq(policyEvaluations.orgId, input.orgId),
       ))
       .limit(1);
-    if (!evaluation) throw new NotFoundException('Evaluation not found');
+    if (!evaluation) throw new AppException({ code: 'NOT_FOUND', message: 'Evaluation not found', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     const [policy] = await db
       .select({ id: policies.id })
@@ -42,7 +43,7 @@ export class OverridesService {
         eq(policies.orgId, input.orgId),
       ))
       .limit(1);
-    if (!policy) throw new NotFoundException('Policy not found');
+    if (!policy) throw new AppException({ code: 'NOT_FOUND', message: 'Policy not found', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     const expiresAt = new Date(Date.now() + OVERRIDE_DURATION_HOURS * 60 * 60 * 1000);
 
@@ -66,7 +67,7 @@ export class OverridesService {
       return override;
     } catch (err: unknown) {
       if ((err as { code?: string }).code === '23505') {
-        throw new ConflictException('A pending override already exists for this evaluation');
+        throw new AppException({ code: 'CONFLICT', message: 'A pending override already exists for this evaluation', status: HttpStatus.CONFLICT });
       }
       throw err;
     }
@@ -87,9 +88,9 @@ export class OverridesService {
       ))
       .limit(1);
 
-    if (!existing) throw new NotFoundException('Override not found');
-    if (existing.expiresAt && existing.expiresAt < new Date()) throw new ForbiddenException('Override has expired');
-    if (existing.requestedBy === approvedBy) throw new ForbiddenException('Cannot approve your own override request');
+    if (!existing) throw new AppException({ code: 'NOT_FOUND', message: 'Override not found', status: HttpStatus.NOT_FOUND, recoverable: false });
+    if (existing.expiresAt && existing.expiresAt < new Date()) throw new AppException({ code: 'FORBIDDEN', message: 'Override has expired', status: HttpStatus.FORBIDDEN, recoverable: false });
+    if (existing.requestedBy === approvedBy) throw new AppException({ code: 'FORBIDDEN', message: 'Cannot approve your own override request', status: HttpStatus.FORBIDDEN, recoverable: false });
 
     const [updated] = await db
       .update(policyOverrides)
@@ -107,7 +108,7 @@ export class OverridesService {
       ))
       .returning();
 
-    if (!updated) throw new NotFoundException('Override not found or already resolved');
+    if (!updated) throw new AppException({ code: 'NOT_FOUND', message: 'Override not found or already resolved', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     const evalResult = await db
       .update(policyEvaluations)
@@ -161,9 +162,9 @@ export class OverridesService {
       ))
       .limit(1);
 
-    if (!existing) throw new NotFoundException('Override not found');
+    if (!existing) throw new AppException({ code: 'NOT_FOUND', message: 'Override not found', status: HttpStatus.NOT_FOUND, recoverable: false });
     if (existing.expiresAt && existing.expiresAt < new Date()) {
-      throw new ForbiddenException('Override has expired');
+      throw new AppException({ code: 'FORBIDDEN', message: 'Override has expired', status: HttpStatus.FORBIDDEN, recoverable: false });
     }
 
     const [updated] = await db
@@ -181,7 +182,7 @@ export class OverridesService {
       ))
       .returning();
 
-    if (!updated) throw new NotFoundException('Override not found or already resolved');
+    if (!updated) throw new AppException({ code: 'NOT_FOUND', message: 'Override not found or already resolved', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     try {
       await this.integrationsService.executeAction(orgId, 'github', 'pr_comment', {
@@ -218,7 +219,7 @@ export class OverridesService {
         eq(policyOverrides.orgId, orgId),
       ))
       .limit(1);
-    if (!override) throw new NotFoundException('Override not found');
+    if (!override) throw new AppException({ code: 'NOT_FOUND', message: 'Override not found', status: HttpStatus.NOT_FOUND, recoverable: false });
     return override;
   }
 }

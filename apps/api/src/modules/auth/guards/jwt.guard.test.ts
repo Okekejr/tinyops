@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { JwtGuard } from './jwt.guard';
-import { UnauthorizedException, ExecutionContext } from '@nestjs/common';
+import { ExecutionContext } from '@nestjs/common';
+import { AppException } from '../../../common/app-exception';
 import * as jwt from 'jsonwebtoken';
 
 const SECRET = 'test-secret-key';
@@ -35,12 +36,12 @@ describe('JwtGuard', () => {
 
   it('rejects missing authorization header', () => {
     const context = createMockContext();
-    expect(() => guard.canActivate(context)).toThrow(UnauthorizedException);
+    expect(() => guard.canActivate(context)).toThrow(AppException);
   });
 
   it('rejects non-Bearer token', () => {
     const context = createMockContext('Basic abc123');
-    expect(() => guard.canActivate(context)).toThrow(UnauthorizedException);
+    expect(() => guard.canActivate(context)).toThrow(AppException);
   });
 
   it('rejects expired token', () => {
@@ -50,18 +51,18 @@ describe('JwtGuard', () => {
       { expiresIn: '-1s' },
     );
     const context = createMockContext(`Bearer ${token}`);
-    expect(() => guard.canActivate(context)).toThrow(UnauthorizedException);
+    expect(() => guard.canActivate(context)).toThrow(AppException);
   });
 
   it('rejects token signed with wrong secret', () => {
     const token = jwt.sign({ userId: 'u1', orgId: 'o1', orgRole: 'owner' }, 'wrong-secret');
     const context = createMockContext(`Bearer ${token}`);
-    expect(() => guard.canActivate(context)).toThrow(UnauthorizedException);
+    expect(() => guard.canActivate(context)).toThrow(AppException);
   });
 
   it('rejects token without userId', () => {
     const token = jwt.sign({ orgId: 'o1' }, SECRET);
     const context = createMockContext(`Bearer ${token}`);
-    expect(() => guard.canActivate(context)).toThrow(UnauthorizedException);
+    expect(() => guard.canActivate(context)).toThrow(AppException);
   });
 });

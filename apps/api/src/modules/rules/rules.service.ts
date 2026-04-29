@@ -1,4 +1,5 @@
-import { Injectable, BadRequestException, NotFoundException, ForbiddenException, HttpException } from '@nestjs/common';
+import { Injectable, HttpStatus } from '@nestjs/common';
+import { AppException } from '../../common/app-exception';
 import { getDb, rules } from '@tinyops/db';
 import { eq, and, sql, isNull } from 'drizzle-orm';
 import { randomBytes } from 'crypto';
@@ -61,7 +62,7 @@ export class RulesService {
   async createBatch(orgId: string, yamlSource: string, orgPlan: PlanType) {
     const { rules: parsedRules, errors } = this.parser.parse(yamlSource);
     if (parsedRules.length === 0) {
-      throw new BadRequestException({ message: 'No valid rules found', errors });
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'No valid rules found', status: HttpStatus.BAD_REQUEST, details: { errors } });
     }
 
     for (const parsed of parsedRules) {
@@ -72,9 +73,7 @@ export class RulesService {
     if (limit !== -1) {
       const currentCount = await this.countByOrg(orgId);
       if (currentCount + parsedRules.length > limit) {
-        throw new ForbiddenException(
-          `Creating ${parsedRules.length} rules would exceed your ${orgPlan} plan limit (${currentCount}/${limit} used). Upgrade or reduce to ${limit - currentCount} rules.`,
-        );
+        throw new AppException({ code: 'PLAN_LIMIT_EXCEEDED', message: `Creating ${parsedRules.length} rules would exceed your ${orgPlan} plan limit (${currentCount}/${limit} used). Upgrade or reduce to ${limit - currentCount} rules.`, status: HttpStatus.FORBIDDEN, details: { resource: 'rules' } });
       }
     }
 
@@ -124,7 +123,7 @@ export class RulesService {
 
   async update(id: string, orgId: string, yamlSource: string, orgPlan: PlanType, userId?: string) {
     const existing = await this.findByIdAndOrg(id, orgId);
-    if (!existing) throw new NotFoundException('Rule not found');
+    if (!existing) throw new AppException({ code: 'NOT_FOUND', message: 'Rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     const parsed = this.parser.parseOne(yamlSource);
     this.validator.validate(parsed, orgPlan);
@@ -207,7 +206,7 @@ export class RulesService {
 
   async delete(id: string, orgId: string) {
     const existing = await this.findByIdAndOrg(id, orgId);
-    if (!existing) throw new NotFoundException('Rule not found');
+    if (!existing) throw new AppException({ code: 'NOT_FOUND', message: 'Rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     try {
       await this.scheduler.removeRuleJob({
@@ -225,14 +224,14 @@ export class RulesService {
 
   async toggle(id: string, orgId: string) {
     const existing = await this.findByIdAndOrg(id, orgId);
-    if (!existing) throw new NotFoundException('Rule not found');
+    if (!existing) throw new AppException({ code: 'NOT_FOUND', message: 'Rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });
     const newMode: RuleMode = existing.mode === 'disabled' ? 'live' : 'disabled';
     return this.setMode(id, orgId, newMode);
   }
 
   async setMode(id: string, orgId: string, mode: RuleMode) {
     const existing = await this.findByIdAndOrg(id, orgId);
-    if (!existing) throw new NotFoundException('Rule not found');
+    if (!existing) throw new AppException({ code: 'NOT_FOUND', message: 'Rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     const db = getDb();
     const updates: Record<string, unknown> = {
@@ -282,8 +281,8 @@ export class RulesService {
 
   async rotateWebhookSecret(id: string, orgId: string) {
     const existing = await this.findByIdAndOrg(id, orgId);
-    if (!existing) throw new NotFoundException('Rule not found');
-    if (!existing.webhookSecret) throw new BadRequestException('Rule is not a webhook rule');
+    if (!existing) throw new AppException({ code: 'NOT_FOUND', message: 'Rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });
+    if (!existing.webhookSecret) throw new AppException({ code: 'VALIDATION_FAILED', message: 'Rule is not a webhook rule', status: HttpStatus.BAD_REQUEST });
 
     const newSecret = randomBytes(32).toString('hex');
     const db = getDb();
@@ -307,7 +306,7 @@ export class RulesService {
 
   async setHmacSecret(id: string, orgId: string, enabled: boolean) {
     const existing = await this.findByIdAndOrg(id, orgId);
-    if (!existing) throw new NotFoundException('Rule not found');
+    if (!existing) throw new AppException({ code: 'NOT_FOUND', message: 'Rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     const hmacSecret = enabled ? randomBytes(32).toString('hex') : null;
     const db = getDb();
@@ -329,7 +328,7 @@ export class RulesService {
       .where(and(eq(rules.orgId, orgId), eq(rules.packId, packId)));
 
     if (existing.length > 0) {
-      throw new HttpException('Pack already activated', 409);
+      throw new AppException({ code: 'CONFLICT', message: 'Pack already activated', status: HttpStatus.CONFLICT });
     }
 
     const created = [];
@@ -401,9 +400,7 @@ export class RulesService {
 
     const currentCount = await this.countByOrg(orgId);
     if (currentCount >= limit) {
-      throw new ForbiddenException(
-        `You've reached the ${limit}-rule limit on the ${orgPlan} plan. Upgrade to create more rules.`,
-      );
+      throw new AppException({ code: 'PLAN_LIMIT_EXCEEDED', message: `You've reached the ${limit}-rule limit on the ${orgPlan} plan. Upgrade to create more rules.`, status: HttpStatus.FORBIDDEN, details: { resource: 'rules' } });
     }
   }
 }

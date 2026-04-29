@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
@@ -25,6 +25,7 @@ import {
 import { motion } from 'framer-motion';
 import { useSession, signOut } from 'next-auth/react';
 import Image from 'next/image';
+import { StaleDot } from '@/components/ui/stale-dot';
 
 interface NavItem {
   label: string;
@@ -84,12 +85,33 @@ export function Sidebar() {
   const { data: session } = useSession();
   const userName = session?.user?.name ?? session?.user?.email?.split('@')[0] ?? 'User';
   const userInitial = userName.charAt(0).toUpperCase();
-  const [pendingCount, setPendingCount] = useState(0);
-  const [attentionCount, setAttentionCount] = useState(0);
+  const [pendingCount, setPendingCount] = useState(() => {
+    if (typeof window === 'undefined') return 0;
+    const saved = sessionStorage.getItem('tinyops_approvalCount');
+    return saved ? Number(saved) : 0;
+  });
+  const [attentionCount, setAttentionCount] = useState(() => {
+    if (typeof window === 'undefined') return 0;
+    const saved = sessionStorage.getItem('tinyops_attentionCount');
+    return saved ? Number(saved) : 0;
+  });
+  const [approvalStale, setApprovalStale] = useState(false);
+  const [attentionStale, setAttentionStale] = useState(false);
+  const lastApprovalCount = useRef(pendingCount);
+  const lastAttentionCount = useRef(attentionCount);
 
   useEffect(() => {
     const fetchCount = () => {
-      apiClient.getPendingApprovalCount().then((r) => setPendingCount(r.count)).catch(() => {});
+      apiClient.getPendingApprovalCount().then((r) => {
+        setPendingCount(r.count);
+        lastApprovalCount.current = r.count;
+        sessionStorage.setItem('tinyops_approvalCount', String(r.count));
+        setApprovalStale(false);
+      }).catch((e) => {
+        console.error(e);
+        setPendingCount(lastApprovalCount.current);
+        setApprovalStale(true);
+      });
     };
     fetchCount();
     const interval = setInterval(fetchCount, 60_000);
@@ -98,7 +120,16 @@ export function Sidebar() {
 
   useEffect(() => {
     const fetchAttention = () => {
-      apiClient.getPolicyAttentionCount().then((r) => setAttentionCount(r.count)).catch(() => {});
+      apiClient.getPolicyAttentionCount().then((r) => {
+        setAttentionCount(r.count);
+        lastAttentionCount.current = r.count;
+        sessionStorage.setItem('tinyops_attentionCount', String(r.count));
+        setAttentionStale(false);
+      }).catch((e) => {
+        console.error(e);
+        setAttentionCount(lastAttentionCount.current);
+        setAttentionStale(true);
+      });
     };
     fetchAttention();
     const interval = setInterval(fetchAttention, 60_000);
@@ -116,7 +147,7 @@ export function Sidebar() {
         if (displayUrl) setOrgAvatarUrl(displayUrl);
         if (org?.name) setOrgName(org.name);
       })
-      .catch(() => {});
+      .catch((e) => { console.error(e); });
   }, []);
 
   useEffect(() => {
@@ -150,7 +181,7 @@ export function Sidebar() {
             onError={() => setAvatarError(true)}
           />
         ) : (
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent" aria-label="Organization profile unavailable">
             <Zap className="h-3.5 w-3.5 text-surface-primary" />
           </div>
         )}
@@ -196,6 +227,7 @@ export function Sidebar() {
                         {pendingCount}
                       </span>
                     )}
+                    {item.label === 'Approvals' && <StaleDot visible={approvalStale} />}
                     {item.label === 'Policies' && attentionCount > 0 && (
                       <span
                         className="relative z-10 ml-auto h-4 min-w-[16px] rounded-full bg-warning text-2xs text-surface-primary flex items-center justify-center font-medium px-1"
@@ -204,6 +236,7 @@ export function Sidebar() {
                         {attentionCount > 9 ? '9+' : attentionCount}
                       </span>
                     )}
+                    {item.label === 'Policies' && <StaleDot visible={attentionStale} />}
                     {active && item.label !== 'Audit Log' && (
                       <ChevronRight className="relative z-10 ml-auto h-3.5 w-3.5 text-content-tertiary" />
                     )}

@@ -1,9 +1,8 @@
 import {
   Injectable,
-  NotFoundException,
-  ForbiddenException,
-  BadRequestException,
+  HttpStatus,
 } from '@nestjs/common';
+import { AppException } from '../../common/app-exception';
 import {
   getDb,
   approvals,
@@ -34,7 +33,7 @@ export class ApprovalsService {
     const db = getDb();
 
     const rule = await this.rulesService.findByIdAndOrg(input.ruleId, input.orgId);
-    if (!rule) throw new NotFoundException('Rule not found');
+    if (!rule) throw new AppException({ code: 'NOT_FOUND', message: 'Rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     const expiresAt = new Date(Date.now() + APPROVAL_EXPIRY_HOURS * 60 * 60 * 1000);
 
@@ -74,9 +73,9 @@ export class ApprovalsService {
       .where(and(eq(approvals.id, approvalId), eq(approvals.orgId, orgId)))
       .limit(1);
 
-    if (!existing) throw new NotFoundException('Approval not found');
-    if (existing.expiresAt < new Date()) throw new BadRequestException('Approval has expired');
-    if (existing.requestedBy === responderId) throw new ForbiddenException('Cannot approve your own request');
+    if (!existing) throw new AppException({ code: 'NOT_FOUND', message: 'Approval not found', status: HttpStatus.NOT_FOUND, recoverable: false });
+    if (existing.expiresAt < new Date()) throw new AppException({ code: 'VALIDATION_FAILED', message: 'Approval has expired', status: HttpStatus.BAD_REQUEST });
+    if (existing.requestedBy === responderId) throw new AppException({ code: 'FORBIDDEN', message: 'Cannot approve your own request', status: HttpStatus.FORBIDDEN, recoverable: false });
 
     // Atomic status check — prevents double-approval TOCTOU race
     const [locked] = await db
@@ -89,7 +88,7 @@ export class ApprovalsService {
       ))
       .returning();
 
-    if (!locked) throw new BadRequestException('Approval is not pending');
+    if (!locked) throw new AppException({ code: 'VALIDATION_FAILED', message: 'Approval is not pending', status: HttpStatus.BAD_REQUEST });
 
     await db.insert(approvalResponses).values({
       approvalId,
@@ -156,8 +155,8 @@ export class ApprovalsService {
         .from(approvals)
         .where(and(eq(approvals.id, approvalId), eq(approvals.orgId, orgId)))
         .limit(1);
-      if (!existing) throw new NotFoundException('Approval not found');
-      throw new BadRequestException('Approval is not pending');
+      if (!existing) throw new AppException({ code: 'NOT_FOUND', message: 'Approval not found', status: HttpStatus.NOT_FOUND, recoverable: false });
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'Approval is not pending', status: HttpStatus.BAD_REQUEST });
     }
 
     await db.insert(approvalResponses).values({
@@ -186,9 +185,9 @@ export class ApprovalsService {
       .where(and(eq(approvals.id, approvalId), eq(approvals.orgId, orgId)))
       .limit(1);
 
-    if (!existing) throw new NotFoundException('Approval not found');
+    if (!existing) throw new AppException({ code: 'NOT_FOUND', message: 'Approval not found', status: HttpStatus.NOT_FOUND, recoverable: false });
     if (existing.status !== 'approved_execution_failed')
-      throw new BadRequestException('Only failed executions can be retried');
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'Only failed executions can be retried', status: HttpStatus.BAD_REQUEST });
 
     try {
       await this.executeApprovedAction(existing);
@@ -199,7 +198,7 @@ export class ApprovalsService {
         .returning();
       return updated;
     } catch (error) {
-      throw new BadRequestException(`Retry failed: ${(error as Error).message}`);
+      throw new AppException({ code: 'VALIDATION_FAILED', message: `Retry failed: ${(error as Error).message}`, status: HttpStatus.BAD_REQUEST });
     }
   }
 
@@ -228,7 +227,7 @@ export class ApprovalsService {
       .from(approvals)
       .where(and(eq(approvals.id, id), eq(approvals.orgId, orgId)))
       .limit(1);
-    if (!approval) throw new NotFoundException('Approval not found');
+    if (!approval) throw new AppException({ code: 'NOT_FOUND', message: 'Approval not found', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     const responses = await db
       .select()

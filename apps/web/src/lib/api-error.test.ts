@@ -35,4 +35,19 @@ describe('ApiError', () => {
       expect((e as ApiError).status).toBe(422);
     }
   });
+
+  it('populates code, requestId, recoverable', () => {
+    const err = new ApiError('Limit reached', 403, { resource: 'rules' }, 'PLAN_LIMIT_EXCEEDED', 'abc12345', true);
+    expect(err.code).toBe('PLAN_LIMIT_EXCEEDED');
+    expect(err.requestId).toBe('abc12345');
+    expect(err.recoverable).toBe(true);
+    expect(err.details).toEqual({ resource: 'rules' });
+  });
+
+  it('defaults code, requestId, recoverable to undefined', () => {
+    const err = new ApiError('test', 500);
+    expect(err.code).toBeUndefined();
+    expect(err.requestId).toBeUndefined();
+    expect(err.recoverable).toBeUndefined();
+  });
 });

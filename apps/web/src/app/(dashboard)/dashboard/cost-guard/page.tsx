@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/button';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
 import { apiClient } from '@/lib/api-client';
 import { Skeleton } from '@/components/ui/skeleton';
+import { FullPageError } from '@/components/ui/full-page-error';
+import { formatErrorForUser } from '@/lib/format-error';
 import { COST_GUARD_PACK_ID, COST_GUARD_RULES } from '@tinyops/shared';
 
 interface PackStatusResponse {
@@ -21,13 +23,20 @@ export default function CostGuardPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [packStatus, setPackStatus] = useState<PackStatusResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadPackStatus = () => {
+    setLoading(true);
+    setError(null);
     apiClient
       .getPackStatus(COST_GUARD_PACK_ID)
       .then((status) => setPackStatus(status))
-      .catch(() => {})
+      .catch((e) => { setError(formatErrorForUser(e)); })
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    loadPackStatus();
   }, []);
 
   if (loading) {
@@ -39,6 +48,18 @@ export default function CostGuardPage() {
             <Skeleton key={i} className="h-32" />
           ))}
         </div>
+      </PageTransition>
+    );
+  }
+
+  if (error) {
+    return (
+      <PageTransition>
+        <FullPageError
+          title="Unable to check setup status"
+          detail={error}
+          onRetry={loadPackStatus}
+        />
       </PageTransition>
     );
   }

@@ -191,7 +191,7 @@ export function RepoSwitchConfirm({
         setStalled(false);
         apiClient.getPrSwitchStatus().then((s) => {
           if (s && 'switchId' in s) updateFromStatus(s as SwitchStatusResponse);
-        }).catch(() => {});
+        }).catch((e) => { console.error(e); });
       }
     };
     document.addEventListener('visibilitychange', handler);

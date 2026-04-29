@@ -59,7 +59,7 @@ export function QuickStartFlow({ onBack, onComplete }: QuickStartFlowProps) {
           setStep('connect');
         }
       })
-      .catch(() => setStep('connect'));
+      .catch((e) => { console.error(e); setStep('connect'); });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadReposAndCheckDuplicates = useCallback(async () => {

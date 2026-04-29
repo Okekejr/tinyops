@@ -57,7 +57,8 @@ export function QuickFreezePopover({ onClose, onCreated }: Props) {
         return guard?.excludeFreezeWindows;
       }).length;
       setAffectedCount(count);
-    }).catch(() => {
+    }).catch((e) => {
+      console.error(e);
       setTomorrow9amMinutes(minutesUntilTomorrow9am('UTC'));
       setAffectedCount(0);
     });

@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, HttpStatus } from '@nestjs/common';
 import Stripe from 'stripe';
 import { getDb, organizations, rules, executions, integrations, users, orgMembers } from '@tinyops/db';
 import { eq, sql, and, desc, gte, isNull } from 'drizzle-orm';
@@ -6,6 +6,7 @@ import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
 import { EmailProvider } from '../integrations/providers/email.provider';
 import { Queue } from 'bullmq';
 import { logger as rootLogger } from '../../common/logger';
+import { AppException } from '../../common/app-exception';
 
 const log = rootLogger.child({ service: 'BillingService' });
 
@@ -40,7 +41,7 @@ export class BillingService {
     const db = getDb();
 
     const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
-    if (!org) throw new BadRequestException('Organization not found');
+    if (!org) throw new AppException({ code: 'NOT_FOUND', message: 'Organization not found', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     let customerId = org.stripeCustomerId;
     if (!customerId) {
@@ -69,7 +70,7 @@ export class BillingService {
     const db = getDb();
 
     const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
-    if (!org?.stripeCustomerId) throw new BadRequestException('No billing account found');
+    if (!org?.stripeCustomerId) throw new AppException({ code: 'NOT_FOUND', message: 'No billing account found', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     const session = await stripe.billingPortal.sessions.create({
       customer: org.stripeCustomerId,
@@ -83,7 +84,7 @@ export class BillingService {
     const db = getDb();
 
     const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
-    if (!org) throw new BadRequestException('Organization not found');
+    if (!org) throw new AppException({ code: 'NOT_FOUND', message: 'Organization not found', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     const plan = (org.plan ?? 'free') as PlanType;
     const limits = PLAN_LIMITS[plan];
@@ -124,7 +125,7 @@ export class BillingService {
       .from(organizations)
       .where(eq(organizations.id, orgId))
       .limit(1);
-    if (!org) throw new BadRequestException('Organization not found');
+    if (!org) throw new AppException({ code: 'NOT_FOUND', message: 'Organization not found', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     const [member] = await db
       .select({ role: orgMembers.role })

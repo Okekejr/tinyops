@@ -80,7 +80,8 @@ function OnboardingContent() {
           setSavedProgress(loaded);
         }
       })
-      .catch(() => {
+      .catch((e) => {
+        console.error(e);
         setSavedProgress(loaded);
       });
   }, [sessionStatus, orgId, rawSavedProgress, preselectedPack]);
