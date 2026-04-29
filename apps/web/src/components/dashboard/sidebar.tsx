@@ -82,6 +82,7 @@ export function Sidebar() {
   const userName = session?.user?.name ?? session?.user?.email?.split('@')[0] ?? 'User';
   const userInitial = userName.charAt(0).toUpperCase();
   const [pendingCount, setPendingCount] = useState(0);
+  const [attentionCount, setAttentionCount] = useState(0);
 
   useEffect(() => {
     const fetchCount = () => {
@@ -89,6 +90,15 @@ export function Sidebar() {
     };
     fetchCount();
     const interval = setInterval(fetchCount, 60_000);
+    return () => clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    const fetchAttention = () => {
+      apiClient.getPolicyAttentionCount().then((r) => setAttentionCount(r.count)).catch(() => {});
+    };
+    fetchAttention();
+    const interval = setInterval(fetchAttention, 60_000);
     return () => clearInterval(interval);
   }, []);
 
@@ -163,6 +173,14 @@ export function Sidebar() {
                     {item.label === 'Audit Log' && pendingCount > 0 && (
                       <span className="relative z-10 ml-auto h-4 min-w-[16px] rounded-full bg-warning text-2xs text-surface-primary flex items-center justify-center font-medium px-1">
                         {pendingCount}
+                      </span>
+                    )}
+                    {item.label === 'Policies' && attentionCount > 0 && (
+                      <span
+                        className="relative z-10 ml-auto h-4 min-w-[16px] rounded-full bg-warning text-2xs text-surface-primary flex items-center justify-center font-medium px-1"
+                        aria-label={`${attentionCount} ${attentionCount === 1 ? 'policy needs' : 'policies need'} attention`}
+                      >
+                        {attentionCount > 9 ? '9+' : attentionCount}
                       </span>
                     )}
                     {active && item.label !== 'Audit Log' && (

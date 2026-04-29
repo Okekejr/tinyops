@@ -2,9 +2,12 @@ import { Injectable, ForbiddenException, NotFoundException, ConflictException } 
 import { getDb, policies, policyEvaluations, organizations } from '@tinyops/db';
 import { eq, and, sql, desc } from 'drizzle-orm';
 import { PLAN_LIMITS, type PlanType, type CreatePolicyInput, type UpdatePolicyInput } from '@tinyops/shared';
+import { IntegrationsService } from '../integrations/integrations.service';
 
 @Injectable()
 export class PoliciesService {
+  constructor(private readonly integrationsService: IntegrationsService) {}
+
   async create(orgId: string, input: CreatePolicyInput) {
     await this.enforcePolicyLimit(orgId);
 
@@ -222,7 +225,22 @@ export class PoliciesService {
     const db = getDb();
     await db
       .update(policies)
-      .set({ circuitBreakerTrippedAt: new Date() })
+      .set({
+        circuitBreakerTrippedAt: new Date(),
+        circuitBreakerTripCount: sql`${policies.circuitBreakerTripCount} + 1`,
+      })
+      .where(eq(policies.id, id));
+  }
+
+  async resetCircuitBreaker(id: string) {
+    const db = getDb();
+    await db
+      .update(policies)
+      .set({
+        circuitBreakerTrippedAt: null,
+        circuitBreakerTripCount: 0,
+        errorCount: 0,
+      })
       .where(eq(policies.id, id));
   }
 
@@ -264,6 +282,32 @@ export class PoliciesService {
       .limit(pageSize)
       .offset(offset);
     return rows;
+  }
+
+  async validateConditionProviders(orgId: string, conditions: { logic: string; conditions: Array<{ provider: string; check: string }> }) {
+    const warnings: string[] = [];
+
+    let integrations: Array<{ provider: string; status: string }>;
+    try {
+      integrations = await this.integrationsService.listByOrg(orgId) as Array<{ provider: string; status: string }>;
+    } catch {
+      return warnings;
+    }
+
+    const checkedProviders = new Set<string>();
+    for (const condition of conditions.conditions) {
+      if (checkedProviders.has(condition.provider)) continue;
+      checkedProviders.add(condition.provider);
+
+      const connected = integrations.some(
+        (i) => i.provider === condition.provider && i.status === 'active',
+      );
+      if (!connected) {
+        warnings.push(`Provider "${condition.provider}" is not connected. This policy will error on every evaluation until you connect it.`);
+      }
+    }
+
+    return warnings;
   }
 
   private checkReadyToPromote(policy: typeof policies.$inferSelect): boolean {

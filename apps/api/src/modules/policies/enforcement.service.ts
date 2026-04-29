@@ -71,6 +71,8 @@ export class EnforcementService {
     const results: EvaluationResult[] = [];
 
     const evaluationPromises = matchingPolicies.map(async (policy) => {
+      const evalStart = Date.now();
+
       await this.postCommitStatus(orgId, repo, sha, {
         state: 'pending',
         context: `TinyOps/${policy.slug}`,
@@ -79,6 +81,25 @@ export class EnforcementService {
       });
 
       if (Date.now() > deadline) {
+        try {
+          const db = getDb();
+          await db.insert(policyEvaluations).values({
+            orgId,
+            policyId: policy.id,
+            repo,
+            prNumber,
+            sha,
+            passed: true,
+            status: 'timeout',
+            enforcementLevel: policy.enforcementLevel as EnforcementLevel,
+            conditionResults: [] as unknown as Record<string, unknown>,
+            statusPosted: 'success',
+            errorMessage: `Evaluation timed out after ${EVALUATION_TIMEOUT_MS}ms`,
+            durationMs: Date.now() - evalStart,
+          });
+        } catch (insertErr) {
+          this.logger.error(`Failed to insert timeout eval row: ${insertErr}`);
+        }
         await this.policiesService.incrementErrorCount(policy.id);
         return this.postTimeoutStatus(orgId, repo, sha, policy.slug, policy.id);
       }
@@ -86,6 +107,24 @@ export class EnforcementService {
       try {
         const circuitOpen = await this.checkCircuitBreaker(policy);
         if (circuitOpen) {
+          try {
+            const db = getDb();
+            await db.insert(policyEvaluations).values({
+              orgId,
+              policyId: policy.id,
+              repo,
+              prNumber,
+              sha,
+              passed: true,
+              status: 'circuit_breaker_skip',
+              enforcementLevel: policy.enforcementLevel as EnforcementLevel,
+              conditionResults: [] as unknown as Record<string, unknown>,
+              statusPosted: 'success',
+              errorMessage: 'Skipped — circuit breaker is active',
+            });
+          } catch (insertErr) {
+            this.logger.error(`Failed to insert circuit breaker skip eval row: ${insertErr}`);
+          }
           return this.postCircuitBreakerStatus(orgId, repo, sha, policy.slug, policy.id);
         }
 
@@ -152,6 +191,25 @@ export class EnforcementService {
         }
       } catch (err) {
         this.logger.error(`Fail-open for policy ${policy.slug}: ${err}`);
+        try {
+          const db = getDb();
+          await db.insert(policyEvaluations).values({
+            orgId,
+            policyId: policy.id,
+            repo,
+            prNumber,
+            sha,
+            passed: true,
+            status: 'error',
+            enforcementLevel: policy.enforcementLevel as EnforcementLevel,
+            conditionResults: [] as unknown as Record<string, unknown>,
+            statusPosted: 'success',
+            errorMessage: err instanceof Error ? err.message : String(err),
+            durationMs: Date.now() - evalStart,
+          });
+        } catch (insertErr) {
+          this.logger.error(`Failed to insert error eval row: ${insertErr}`);
+        }
         await this.policiesService.incrementErrorCount(policy.id);
         await this.postFailOpenStatus(orgId, repo, sha, policy.slug, policy.id);
       }
@@ -377,7 +435,7 @@ export class EnforcementService {
     await this.postCommitStatus(orgId, repo, sha, {
       state: 'success',
       context: `TinyOps/${slug}`,
-      description: 'Skipped — passed to keep your PR unblocked',
+      description: 'Skipped — passed to keep your PR unblocked (policy has errors, contact your TinyOps admin)',
       target_url: `${this.frontendUrl}/policies/${policyId}`,
     });
   }

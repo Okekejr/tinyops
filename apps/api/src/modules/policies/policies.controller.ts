@@ -31,6 +31,33 @@ export class PoliciesController {
     return POLICY_TEMPLATES;
   }
 
+  @Get('attention-count')
+  async getAttentionCount(@Req() req: AuthenticatedRequest) {
+    const all = await this.policiesService.findAll(req.user.orgId);
+    let count = 0;
+    for (const p of all) {
+      if (!p.isActive) continue;
+      const errorCount = p.errorCount ?? 0;
+      const totalAttempts = (p.evaluationCount ?? 0) + errorCount;
+      const hasCircuitBreaker = p.circuitBreakerTrippedAt &&
+        Date.now() - new Date(p.circuitBreakerTrippedAt).getTime() < 30 * 60 * 1000;
+      const hasErrorRate = errorCount > 0 && totalAttempts >= 5 && errorCount / totalAttempts > 0.05;
+      const hasHighFailRate = (p.evaluationCount ?? 0) >= 5 &&
+        ((p.failCount ?? 0) / (p.evaluationCount ?? 1)) > 0.2;
+      if (hasCircuitBreaker || hasErrorRate || hasHighFailRate) count++;
+    }
+    return { count };
+  }
+
+  @Post('validate-conditions')
+  async validateConditions(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { conditions: { logic: string; conditions: Array<{ provider: string; check: string }> } },
+  ) {
+    const warnings = await this.policiesService.validateConditionProviders(req.user.orgId, body.conditions);
+    return { warnings };
+  }
+
   @Post()
   @Audit({ action: 'policy.created', resourceType: 'policy' })
   async create(@Req() req: AuthenticatedRequest, @Body() body: Record<string, unknown>) {
@@ -83,6 +110,14 @@ export class PoliciesController {
   async promote(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     await this.policiesService.findById(id, req.user.orgId);
     return this.policiesService.promote(id);
+  }
+
+  @Post(':id/reset-circuit-breaker')
+  @Audit({ action: 'policy.circuit_breaker_reset', resourceType: 'policy' })
+  async resetCircuitBreaker(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    await this.policiesService.findById(id, req.user.orgId);
+    await this.policiesService.resetCircuitBreaker(id);
+    return { reset: true };
   }
 
   @Get(':id/evaluations')

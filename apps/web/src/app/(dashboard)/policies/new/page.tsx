@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion, useReducedMotion } from 'framer-motion';
-import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUpRight, Check } from 'lucide-react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { PageTransition } from '@/components/ui/motion';
@@ -58,6 +58,7 @@ export default function NewPolicyPage() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string> | null>(null);
+  const [conditionWarnings, setConditionWarnings] = useState<string[]>([]);
   const [nameError, setNameError] = useState('');
   const [showHint, setShowHint] = useState('');
   const hintTimeoutRef = useRef<NodeJS.Timeout>();
@@ -73,6 +74,23 @@ export default function NewPolicyPage() {
   useEffect(() => {
     apiClient.getPolicyTemplates().then(setTemplates).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    const validConditions = conditions.filter((c) => c.provider && c.check);
+    if (validConditions.length === 0) {
+      setConditionWarnings([]);
+      return;
+    }
+    const timeout = setTimeout(() => {
+      apiClient.validatePolicyConditions({
+        logic,
+        conditions: validConditions.map((c) => ({ provider: c.provider, check: c.check })),
+      })
+        .then((r) => setConditionWarnings(r.warnings))
+        .catch(() => setConditionWarnings([]));
+    }, 500);
+    return () => clearTimeout(timeout);
+  }, [conditions, logic]);
 
   const handleSelectTemplate = (template: PolicyTemplate) => {
     setPolicyType(template.type);
@@ -303,6 +321,21 @@ export default function NewPolicyPage() {
             </motion.div>
           )}
         </div>
+
+        {conditionWarnings.length > 0 && (
+          <div className="mt-4 rounded-lg border border-warning/30 bg-warning/5 px-4 py-3">
+            <p className="text-xs font-medium text-warning mb-1">Integration warnings</p>
+            {conditionWarnings.map((w, i) => (
+              <p key={i} className="text-xs text-content-tertiary">{w}</p>
+            ))}
+            <Link
+              href="/integrations"
+              className="inline-flex items-center gap-1 text-xs text-accent hover:text-accent-muted transition-colors mt-2"
+            >
+              Go to Integrations <ArrowUpRight className="h-3 w-3" />
+            </Link>
+          </div>
+        )}
 
         {error && (
           <motion.div
