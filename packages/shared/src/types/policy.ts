@@ -2,6 +2,7 @@ import type { ConditionConfig } from './rule';
 
 export type PolicyType = 'pr' | 'deploy' | 'org';
 export type EnforcementLevel = 'advisory' | 'warn' | 'block';
+export type EvaluationStatus = 'evaluated' | 'error' | 'timeout' | 'circuit_breaker_skip';
 
 export interface PolicyConditionGroup {
   logic: 'and' | 'or';
@@ -28,6 +29,7 @@ export interface Policy {
   errorCount: number;
   lastEvaluatedAt?: string;
   circuitBreakerTrippedAt?: string;
+  circuitBreakerTripCount: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -39,10 +41,12 @@ export interface PolicyEvaluation {
   prNumber: number;
   sha: string;
   passed: boolean;
+  status: EvaluationStatus;
   enforcementLevel: EnforcementLevel;
   conditionResults: ConditionEvalResult[];
   statusPosted?: string;
   violationMessage?: string;
+  errorMessage?: string;
   overrideBy?: string;
   overrideReason?: string;
   durationMs?: number;

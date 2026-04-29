@@ -36,13 +36,24 @@ function ComplianceBar({ pass, total }: { pass: number; total: number }) {
 }
 
 function HealthIndicator({ health }: { health: HealthState }) {
+  const isCircuitBreaker = health.level === 'circuit-breaker';
   return (
     <Tooltip content={health.tooltip}>
       <div className="flex items-center gap-1.5">
-        <div
-          className={cn('h-2.5 w-2.5 rounded-full shrink-0', health.dotClass)}
-          aria-label={health.label}
-        />
+        <div className="relative">
+          <div
+            className={cn('h-2.5 w-2.5 rounded-full shrink-0', health.dotClass)}
+            aria-label={health.label}
+          />
+          {isCircuitBreaker && (
+            <motion.div
+              className="absolute -inset-0.5 rounded-full border border-warning/40"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.3 }}
+            />
+          )}
+        </div>
         {health.level !== 'healthy' && (
           <span className={cn('text-2xs font-medium whitespace-nowrap', health.textClass)}>
             {health.label}
@@ -232,6 +243,7 @@ export default function PoliciesPage() {
                     'group grid grid-cols-[1fr_80px_80px_100px_40px] items-center gap-3 rounded-xl border border-edge border-l-[3px] px-4 py-3 hover:bg-surface-secondary/50 transition-colors',
                     health.borderClass,
                     health.level === 'paused' && 'opacity-60',
+                    health.level === 'circuit-breaker' && 'bg-warning/[0.02]',
                   )}
                 >
                   <Link href={`/policies/${policy.id}`} className="flex items-center gap-3 min-w-0">

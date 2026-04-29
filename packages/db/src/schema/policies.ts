@@ -37,6 +37,7 @@ export const policies = pgTable(
     errorCount: integer('error_count').default(0).notNull(),
     lastEvaluatedAt: timestamp('last_evaluated_at', { withTimezone: true }),
     circuitBreakerTrippedAt: timestamp('circuit_breaker_tripped_at', { withTimezone: true }),
+    circuitBreakerTripCount: integer('circuit_breaker_trip_count').default(0).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
   },

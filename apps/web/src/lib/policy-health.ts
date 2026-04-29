@@ -32,13 +32,17 @@ export function computeHealth(policy: Policy): HealthState {
     const elapsed = Date.now() - new Date(policy.circuitBreakerTrippedAt).getTime();
     if (elapsed < CIRCUIT_BREAKER_COOLDOWN_MS) {
       const remainingMin = Math.ceil((CIRCUIT_BREAKER_COOLDOWN_MS - elapsed) / 60_000);
+      const tripCount = policy.circuitBreakerTripCount ?? 0;
+      const isEscalated = tripCount >= 3;
       return {
         level: 'circuit-breaker',
-        dotClass: 'bg-warning',
-        textClass: 'text-warning',
-        borderClass: 'border-l-warning',
-        label: 'Paused (auto-retry)',
-        tooltip: `Temporarily paused after repeated failures. Will retry in ~${remainingMin} min.`,
+        dotClass: isEscalated ? 'bg-danger' : 'bg-warning',
+        textClass: isEscalated ? 'text-danger' : 'text-warning',
+        borderClass: isEscalated ? 'border-l-danger' : 'border-l-warning',
+        label: isEscalated ? `Paused (${tripCount}x)` : 'Paused (auto-retry)',
+        tooltip: isEscalated
+          ? `Circuit breaker tripped ${tripCount} times. This policy likely needs manual intervention. Will retry in ~${remainingMin} min.`
+          : `Temporarily paused after repeated failures. Will retry in ~${remainingMin} min.`,
       };
     }
   }
@@ -66,7 +70,7 @@ export function computeHealth(policy: Policy): HealthState {
       textClass: 'text-warning',
       borderClass: 'border-l-warning',
       label: 'Check errors',
-      tooltip: `${errorCount} evaluation errors out of ${totalAttempts} attempts — checks skipped to avoid blocking PRs.`,
+      tooltip: `${errorCount} evaluation errors out of ${totalAttempts} attempts. Checks auto-skip to avoid blocking PRs. At >80% failure in 1 hour, checks auto-pause for 30 min.`,
     };
   }
 

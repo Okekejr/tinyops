@@ -234,6 +234,15 @@ export const apiClient = {
   activatePolicy: (id: string) => request<Policy>(`/api/policies/${id}/activate`, { method: 'POST' }),
   deactivatePolicy: (id: string) => request<Policy>(`/api/policies/${id}/deactivate`, { method: 'POST' }),
   promotePolicy: (id: string) => request<Policy>(`/api/policies/${id}/promote`, { method: 'POST' }),
+  resetCircuitBreaker: (id: string) =>
+    request<{ reset: boolean }>(`/api/policies/${id}/reset-circuit-breaker`, { method: 'POST' }),
+  getPolicyAttentionCount: () =>
+    request<{ count: number }>('/api/policies/attention-count'),
+  validatePolicyConditions: (conditions: { logic: string; conditions: Array<{ provider: string; check: string }> }) =>
+    request<{ warnings: string[] }>('/api/policies/validate-conditions', {
+      method: 'POST',
+      body: JSON.stringify({ conditions }),
+    }),
   getPolicyEvaluations: (id: string, page = 1, pageSize = 20) =>
     request<PolicyEvaluation[]>(`/api/policies/${id}/evaluations?page=${page}&pageSize=${pageSize}`),
   getPolicyTemplates: () => request<PolicyTemplate[]>('/api/policies/templates'),
