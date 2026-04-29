@@ -11,6 +11,7 @@ interface ScopePickerProps {
 export function ScopePicker({ repos, onChange }: ScopePickerProps) {
   const [mode, setMode] = useState<'all' | 'specific'>(repos.length > 0 ? 'specific' : 'all');
   const [repoInput, setRepoInput] = useState('');
+  const [repoError, setRepoError] = useState('');
 
   const handleModeChange = (newMode: 'all' | 'specific') => {
     setMode(newMode);
@@ -19,10 +20,18 @@ export function ScopePicker({ repos, onChange }: ScopePickerProps) {
 
   const addRepo = () => {
     const trimmed = repoInput.trim();
-    if (trimmed && !repos.includes(trimmed)) {
-      onChange([...repos, trimmed]);
-      setRepoInput('');
+    if (!trimmed) return;
+    if (repos.includes(trimmed)) {
+      setRepoError('This repository is already added');
+      return;
     }
+    if (!/^[^/\s]+\/[^/\s]+$/.test(trimmed)) {
+      setRepoError('Must be in owner/repo format (e.g. acme/api)');
+      return;
+    }
+    setRepoError('');
+    onChange([...repos, trimmed]);
+    setRepoInput('');
   };
 
   const removeRepo = (repo: string) => {
@@ -53,12 +62,12 @@ export function ScopePicker({ repos, onChange }: ScopePickerProps) {
 
       {mode === 'specific' && (
         <div>
-          <div className="flex gap-2 mb-3">
+          <div className="flex gap-2 mb-1">
             <input
               type="text"
               placeholder="owner/repo"
               value={repoInput}
-              onChange={(e) => setRepoInput(e.target.value)}
+              onChange={(e) => { setRepoInput(e.target.value); setRepoError(''); }}
               onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), addRepo())}
               className="flex-1 h-9 px-3 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
             />
@@ -69,8 +78,14 @@ export function ScopePicker({ repos, onChange }: ScopePickerProps) {
               Add
             </button>
           </div>
+          <p className="text-2xs text-content-tertiary mt-1">
+            Format: owner/repo — e.g. acme/api
+          </p>
+          {repoError && (
+            <p className="text-2xs text-danger mt-1" role="alert">{repoError}</p>
+          )}
           {repos.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-1.5 mt-3">
               {repos.map((repo) => (
                 <span
                   key={repo}

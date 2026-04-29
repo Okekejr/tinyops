@@ -17,8 +17,9 @@ import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { Audit } from '../../common/interceptors/audit.interceptor';
+import { validate } from '../../common/validate';
 import { PoliciesService } from './policies.service';
-import { POLICY_TEMPLATES } from '@tinyops/shared';
+import { POLICY_TEMPLATES, createPolicySchema, updatePolicySchema } from '@tinyops/shared';
 
 @Controller('api/policies')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
@@ -33,16 +34,8 @@ export class PoliciesController {
   @Post()
   @Audit({ action: 'policy.created', resourceType: 'policy' })
   async create(@Req() req: AuthenticatedRequest, @Body() body: Record<string, unknown>) {
-    return this.policiesService.create(req.user.orgId, {
-      name: body.name as string,
-      description: body.description as string | undefined,
-      type: body.type as string,
-      enforcementLevel: body.enforcementLevel as string | undefined,
-      conditions: body.conditions,
-      repos: body.repos as string[] | undefined,
-      message: body.message as string | undefined,
-      templateId: body.templateId as string | undefined,
-    });
+    const input = validate(createPolicySchema, body);
+    return this.policiesService.create(req.user.orgId, input);
   }
 
   @Get()
@@ -59,14 +52,8 @@ export class PoliciesController {
   @Audit({ action: 'policy.edited', resourceType: 'policy' })
   async update(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: Record<string, unknown>) {
     await this.policiesService.findById(id, req.user.orgId);
-    return this.policiesService.update(id, {
-      name: body.name as string | undefined,
-      description: body.description as string | undefined,
-      enforcementLevel: body.enforcementLevel as string | undefined,
-      conditions: body.conditions,
-      repos: body.repos as string[] | undefined,
-      message: body.message as string | undefined,
-    });
+    const input = validate(updatePolicySchema, body);
+    return this.policiesService.update(id, input);
   }
 
   @Delete(':id')

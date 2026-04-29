@@ -4,7 +4,11 @@ import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAna
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
 export class ApiError extends Error {
-  constructor(message: string, public status: number) {
+  constructor(
+    message: string,
+    public status: number,
+    public details?: Record<string, string>,
+  ) {
     super(message);
     this.name = 'ApiError';
   }
@@ -28,8 +32,12 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, { ...options, headers });
 
   if (!res.ok) {
-    const error = await res.json().catch(() => ({ message: res.statusText }));
-    throw new ApiError(error.message ?? `Request failed: ${res.status}`, res.status);
+    const data = await res.json().catch(() => ({ message: res.statusText }));
+    throw new ApiError(
+      data.message ?? `Request failed: ${res.status}`,
+      res.status,
+      data.details,
+    );
   }
 
   if (res.status === 204) return undefined as T;
@@ -37,6 +45,9 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 }
 
 export const apiClient = {
+  // Organization
+  getOrgProfile: () => request<{ githubAvatarUrl?: string | null }>('/api/org/profile'),
+
   // Profile
   getProfile: () =>
     request<{ userId: string; orgId: string; orgRole: string; name: string | null; email: string | null; avatarUrl: string | null; isOAuth: boolean }>('/api/auth/profile'),

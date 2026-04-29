@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, timestamp, uniqueIndex, jsonb } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, text, timestamp, uniqueIndex, jsonb } from 'drizzle-orm/pg-core';
 import { users } from './users';
 
 export const organizations = pgTable('organizations', {
@@ -13,6 +13,7 @@ export const organizations = pgTable('organizations', {
   stripeSubscriptionId: varchar('stripe_subscription_id', { length: 255 }),
   timezone: varchar('timezone', { length: 64 }).notNull().default('UTC'),
   approvalSettings: jsonb('approval_settings'),
+  githubAvatarUrl: text('github_avatar_url'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 });

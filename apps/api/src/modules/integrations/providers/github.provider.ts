@@ -104,9 +104,25 @@ export class GitHubProvider extends BaseProvider {
     }
 
     const user = await res.json() as { login: string; avatar_url: string };
+
+    let orgAvatarUrl: string | undefined;
+    try {
+      const orgsRes = await fetch('https://api.github.com/user/orgs?per_page=1', {
+        headers: this.headers(creds),
+      });
+      if (orgsRes.ok) {
+        const orgs = (await orgsRes.json()) as { avatar_url?: string }[];
+        if (orgs.length > 0 && typeof orgs[0].avatar_url === 'string') {
+          orgAvatarUrl = orgs[0].avatar_url;
+        }
+      }
+    } catch {
+      // Best-effort — don't fail credential validation for avatar fetch
+    }
+
     return {
       valid: true,
-      enriched: { ...creds, _username: user.login, _avatarUrl: user.avatar_url },
+      enriched: { ...creds, _username: user.login, _avatarUrl: user.avatar_url, _orgAvatarUrl: orgAvatarUrl },
     };
   }
 

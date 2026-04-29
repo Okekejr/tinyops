@@ -39,6 +39,9 @@ export class IntegrationsService implements IntegrationBridge {
     const { valid, enriched } = await provider.validateCredentials(credentials);
     if (!valid) throw new BadRequestException('Invalid credentials');
 
+    const orgAvatarUrl = enriched._orgAvatarUrl as string | undefined;
+    delete enriched._orgAvatarUrl;
+
     const encrypted = encryptCredentials(enriched);
     const config = credentials.repo ? { hasLegacyRepo: true } : {};
     const db = getDb();
@@ -59,6 +62,14 @@ export class IntegrationsService implements IntegrationBridge {
         .set({ credentials: encrypted, config, status: 'active', updatedAt: new Date() })
         .where(eq(integrations.id, existing[0].id))
         .returning();
+
+      if (providerName === 'github' && orgAvatarUrl) {
+        await db
+          .update(organizations)
+          .set({ githubAvatarUrl: orgAvatarUrl })
+          .where(eq(organizations.id, orgId));
+      }
+
       return { ...updated, _username: enriched._username };
     }
 
@@ -72,6 +83,14 @@ export class IntegrationsService implements IntegrationBridge {
         status: 'active',
       })
       .returning();
+
+    if (providerName === 'github' && orgAvatarUrl) {
+      await db
+        .update(organizations)
+        .set({ githubAvatarUrl: orgAvatarUrl })
+        .where(eq(organizations.id, orgId));
+    }
+
     return { ...created, _username: enriched._username };
   }
 

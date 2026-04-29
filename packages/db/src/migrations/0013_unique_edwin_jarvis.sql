@@ -1,0 +1,1 @@
+ALTER TABLE "organizations" ADD COLUMN "github_avatar_url" text;

@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
@@ -11,7 +11,7 @@ import { PolicyTypePicker } from '@/components/policy-builder/policy-type-picker
 import { ClauseBuilder } from '@/components/policy-builder/clause-builder';
 import { EnforcementPicker } from '@/components/policy-builder/enforcement-picker';
 import { ScopePicker } from '@/components/policy-builder/scope-picker';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, ApiError } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import type { PolicyTemplate } from '@tinyops/shared';
 
@@ -22,8 +22,27 @@ const steps = [
   { id: 4, label: 'Scope', description: 'Where does it apply?' },
 ];
 
+const FIELD_LABELS: Record<string, string> = {
+  name: 'Policy name',
+  type: 'Policy type',
+  enforcementLevel: 'Enforcement level',
+  'conditions.logic': 'Condition logic',
+  message: 'Violation message',
+};
+
+function humanizeFieldPath(path: string): string {
+  if (path === '_root') return 'Policy';
+  if (FIELD_LABELS[path]) return FIELD_LABELS[path];
+  const condMatch = path.match(/^conditions\.conditions\.(\d+)\.(.+)$/);
+  if (condMatch) return `Condition ${Number(condMatch[1]) + 1} — ${condMatch[2]}`;
+  const repoMatch = path.match(/^repos\.(\d+)$/);
+  if (repoMatch) return `Repository ${Number(repoMatch[1]) + 1}`;
+  return path;
+}
+
 export default function NewPolicyPage() {
   const router = useRouter();
+  const prefersReducedMotion = useReducedMotion();
   const [step, setStep] = useState(1);
   const [templates, setTemplates] = useState<PolicyTemplate[]>([]);
 
@@ -38,6 +57,18 @@ export default function NewPolicyPage() {
 
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string> | null>(null);
+  const [nameError, setNameError] = useState('');
+  const [showHint, setShowHint] = useState('');
+  const hintTimeoutRef = useRef<NodeJS.Timeout>();
+  const errorRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => () => clearTimeout(hintTimeoutRef.current), []);
+
+  useEffect(() => {
+    setShowHint('');
+    clearTimeout(hintTimeoutRef.current);
+  }, [step]);
 
   useEffect(() => {
     apiClient.getPolicyTemplates().then(setTemplates).catch(() => {});
@@ -65,10 +96,31 @@ export default function NewPolicyPage() {
   const isEnforcementValid = !!enforcementLevel;
   const isCreateReady = !!name.trim() && isTypeValid && isConditionsValid && isEnforcementValid;
 
-  const handleCreate = async () => {
+  const getStepHint = useCallback(() => {
+    if (step === 1 && !isTypeValid) return 'Select a policy type';
+    if (step === 2 && !isConditionsValid) return 'Add at least one complete condition (provider, check, and operator)';
+    if (step === 3 && !isEnforcementValid) return 'Choose an enforcement level';
+    return '';
+  }, [step, isTypeValid, isConditionsValid, isEnforcementValid]);
+
+  const validateName = () => {
+    const trimmed = name.trim();
+    if (trimmed.length > 0 && trimmed.length < 2) {
+      setNameError('Policy name must be at least 2 characters');
+    } else if (trimmed.length > 64) {
+      setNameError('Policy name must be 64 characters or fewer');
+    } else if (trimmed && !/^[a-zA-Z0-9][a-zA-Z0-9 _-]*$/.test(trimmed)) {
+      setNameError('Must start with a letter or number');
+    } else {
+      setNameError('');
+    }
+  };
+
+  const handleCreate = useCallback(async () => {
     if (!isCreateReady) return;
     setCreating(true);
     setError('');
+    setFieldErrors(null);
     try {
       const policy = await apiClient.createPolicy({
         name: name.trim(),
@@ -91,11 +143,42 @@ export default function NewPolicyPage() {
       });
       router.push(`/policies/${policy.id}`);
     } catch (e) {
-      setError((e as Error).message || 'Failed to create policy');
+      const err = e as ApiError;
+      if (err.details && Object.keys(err.details).length > 0) {
+        setError('__structured__');
+        setFieldErrors(err.details);
+      } else {
+        setError(err.message || 'Failed to create policy');
+        setFieldErrors(null);
+      }
+      requestAnimationFrame(() => errorRef.current?.focus());
     } finally {
       setCreating(false);
     }
-  };
+  }, [isCreateReady, name, policyType, enforcementLevel, logic, conditions, repos, message, templateId, router]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target;
+      if (
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        (target instanceof HTMLInputElement && target.type !== 'button')
+      ) return;
+
+      if (e.key === 'Enter' && !e.metaKey && step < 4) {
+        e.preventDefault();
+        const hint = getStepHint();
+        if (!hint) setStep(step + 1);
+      }
+      if (e.key === 'Enter' && e.metaKey && isCreateReady) {
+        e.preventDefault();
+        handleCreate();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [step, isCreateReady, getStepHint, handleCreate]);
 
   return (
     <PageTransition>
@@ -148,7 +231,7 @@ export default function NewPolicyPage() {
 
         <div className="rounded-xl border border-edge p-6 bg-surface-secondary/30">
           {step === 1 && (
-            <motion.div key="type" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }}>
+            <motion.div key="type" initial={prefersReducedMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }}>
               <PolicyTypePicker
                 value={policyType}
                 onChange={setPolicyType}
@@ -158,7 +241,7 @@ export default function NewPolicyPage() {
             </motion.div>
           )}
           {step === 2 && (
-            <motion.div key="conditions" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }}>
+            <motion.div key="conditions" initial={prefersReducedMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }}>
               <ClauseBuilder
                 logic={logic}
                 conditions={conditions}
@@ -168,31 +251,53 @@ export default function NewPolicyPage() {
             </motion.div>
           )}
           {step === 3 && (
-            <motion.div key="enforcement" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }}>
+            <motion.div key="enforcement" initial={prefersReducedMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }}>
               <EnforcementPicker value={enforcementLevel} onChange={setEnforcementLevel} />
               <div className="mt-6">
-                <label className="text-xs font-medium text-content-secondary">Violation Message (optional)</label>
+                <label className="text-xs font-medium text-content-secondary flex items-center gap-1.5">
+                  Violation Message (optional)
+                  <span className="text-2xs text-content-tertiary font-normal">
+                    — shown on GitHub commit status and in TinyOps violations
+                  </span>
+                </label>
                 <textarea
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
+                  maxLength={500}
                   placeholder="Message shown when a PR doesn't meet this policy's requirements..."
                   rows={3}
                   className="mt-1.5 w-full px-3 py-2 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all resize-none"
                 />
+                {message.length > 0 && (
+                  <p className={cn(
+                    'text-2xs mt-1 text-right',
+                    message.length >= 500 ? 'text-danger' :
+                    message.length > 450 ? 'text-warning' : 'text-content-tertiary',
+                  )}>
+                    {500 - message.length} remaining
+                  </p>
+                )}
               </div>
             </motion.div>
           )}
           {step === 4 && (
-            <motion.div key="scope" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }}>
+            <motion.div key="scope" initial={prefersReducedMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }}>
               <div className="mb-6">
                 <label className="text-xs font-medium text-content-secondary">Policy Name</label>
                 <input
                   type="text"
                   placeholder="e.g. require-tests"
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="mt-1.5 w-full h-9 px-3 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
+                  onChange={(e) => { setName(e.target.value); setNameError(''); }}
+                  onBlur={validateName}
+                  className={cn(
+                    'mt-1.5 w-full h-9 px-3 rounded-lg bg-surface-secondary border text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all',
+                    nameError ? 'border-danger/50' : 'border-edge',
+                  )}
                 />
+                {nameError && (
+                  <p className="text-2xs text-danger mt-1" role="alert">{nameError}</p>
+                )}
               </div>
               <ScopePicker repos={repos} onChange={setRepos} />
             </motion.div>
@@ -201,11 +306,27 @@ export default function NewPolicyPage() {
 
         {error && (
           <motion.div
-            initial={{ opacity: 0, y: -4 }}
+            ref={errorRef}
+            tabIndex={-1}
+            role="alert"
+            initial={prefersReducedMotion ? false : { opacity: 0, y: -4 }}
             animate={{ opacity: 1, y: 0 }}
-            className="mt-4 rounded-lg border border-danger/30 bg-danger/5 px-4 py-3"
+            className="mt-4 rounded-lg border border-danger/30 bg-danger/5 px-4 py-3 outline-none"
           >
-            <p className="text-xs text-danger">{error}</p>
+            {fieldErrors ? (
+              <>
+                <p className="text-xs font-medium text-danger mb-2">Could not create policy</p>
+                <ul className="space-y-1">
+                  {Object.entries(fieldErrors).map(([field, msg]) => (
+                    <li key={field} className="text-xs text-danger">
+                      <span className="font-medium">{humanizeFieldPath(field)}</span>: {msg}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="text-xs text-danger">{error}</p>
+            )}
           </motion.div>
         )}
 
@@ -221,18 +342,37 @@ export default function NewPolicyPage() {
           </Button>
 
           {step < 4 ? (
-            <Button
-              size="sm"
-              onClick={() => setStep(step + 1)}
-              disabled={
-                (step === 1 && !isTypeValid) ||
-                (step === 2 && !isConditionsValid) ||
-                (step === 3 && !isEnforcementValid)
-              }
-            >
-              Next
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Button>
+            <div className="relative">
+              <Button
+                size="sm"
+                onClick={() => {
+                  const hint = getStepHint();
+                  if (hint) {
+                    clearTimeout(hintTimeoutRef.current);
+                    setShowHint(hint);
+                    hintTimeoutRef.current = setTimeout(() => setShowHint(''), 5000);
+                    return;
+                  }
+                  setStep(step + 1);
+                }}
+                className={cn(getStepHint() && 'opacity-60')}
+                aria-disabled={!!getStepHint() || undefined}
+              >
+                Next
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Button>
+              <div aria-live="polite" className="absolute top-full mt-2 right-0 sm:right-auto">
+                {showHint && (
+                  <motion.p
+                    initial={prefersReducedMotion ? false : { opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    className="text-2xs text-warning max-w-[200px] sm:whitespace-nowrap sm:max-w-none"
+                  >
+                    {showHint}
+                  </motion.p>
+                )}
+              </div>
+            </div>
           ) : (
             <Button size="md" onClick={handleCreate} disabled={creating || !isCreateReady}>
               {creating ? 'Creating...' : 'Create Policy'}

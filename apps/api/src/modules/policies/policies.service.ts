@@ -1,27 +1,7 @@
 import { Injectable, ForbiddenException, NotFoundException, ConflictException } from '@nestjs/common';
 import { getDb, policies, policyEvaluations, organizations } from '@tinyops/db';
 import { eq, and, sql, desc } from 'drizzle-orm';
-import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
-
-interface CreatePolicyInput {
-  name: string;
-  description?: string;
-  type: string;
-  enforcementLevel?: string;
-  conditions: unknown;
-  repos?: string[];
-  message?: string;
-  templateId?: string;
-}
-
-interface UpdatePolicyInput {
-  name?: string;
-  description?: string;
-  enforcementLevel?: string;
-  conditions?: unknown;
-  repos?: string[];
-  message?: string;
-}
+import { PLAN_LIMITS, type PlanType, type CreatePolicyInput, type UpdatePolicyInput } from '@tinyops/shared';
 
 @Injectable()
 export class PoliciesService {
