@@ -40,8 +40,8 @@ import { ApprovalBanner } from '@/components/approvals/approval-banner';
 import { ApprovalModal } from '@/components/approvals/approval-modal';
 import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
-import { toast } from 'sonner';
 import { formatErrorForUser } from '@/lib/format-error';
+import { showErrorToast } from '@/lib/error-toast';
 import { parseYamlToState, buildYaml, validateYamlSchema } from '@/lib/rule-yaml';
 import type { RuleFormState } from '@/lib/rule-yaml';
 import type { RuleMode } from '@tinyops/shared';
@@ -321,7 +321,7 @@ export default function RuleDetailPage() {
       await apiClient.setRuleMode(ruleId, newMode);
     } catch (e) {
       setRule((prev) => prev ? { ...prev, mode: prevMode ?? 'live' } : prev);
-      toast.error(formatErrorForUser(e));
+      showErrorToast(e);
     }
   };
 
