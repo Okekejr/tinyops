@@ -17,23 +17,27 @@ import {
   Settings,
   CalendarClock,
   ChevronRight,
+  ChevronLeft,
   LogOut,
   Shield,
   History,
   ClipboardCheck,
+  Users,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useSession, signOut } from 'next-auth/react';
 import Image from 'next/image';
 import { StaleDot } from '@/components/ui/stale-dot';
 import { LogoMark } from '@/components/brand/logo';
+import { Tooltip } from '@/components/ui/tooltip';
+import { useSidebar } from '@/contexts/sidebar-context';
 
 interface NavItem {
   label: string;
   href: string;
   icon: typeof LayoutDashboard;
   exactMatch?: boolean;
-  suffix?: string;
+  shortcut?: string;
 }
 
 interface NavSection {
@@ -44,15 +48,15 @@ interface NavSection {
 const sections: NavSection[] = [
   {
     items: [
-      { label: 'Home', href: '/dashboard', icon: LayoutDashboard, exactMatch: true },
+      { label: 'Home', href: '/dashboard', icon: LayoutDashboard, exactMatch: true, shortcut: 'G H' },
     ],
   },
   {
     title: 'Protection',
     items: [
-      { label: 'PR Health', href: '/dashboard/pr-health', icon: ShieldCheck },
-      { label: 'Cost Guard', href: '/dashboard/cost-guard', icon: TrendingUp },
-      { label: 'Deploy Safety', href: '/dashboard/deploy-safety', icon: Rocket },
+      { label: 'PR Health', href: '/dashboard/pr-health', icon: ShieldCheck, shortcut: 'G P' },
+      { label: 'Cost Guard', href: '/dashboard/cost-guard', icon: TrendingUp, shortcut: 'G C' },
+      { label: 'Deploy Safety', href: '/dashboard/deploy-safety', icon: Rocket, shortcut: 'G D' },
     ],
   },
   {
@@ -64,11 +68,11 @@ const sections: NavSection[] = [
   {
     title: 'Tools',
     items: [
-      { label: 'All Rules', href: '/rules', icon: Zap },
+      { label: 'All Rules', href: '/rules', icon: Zap, shortcut: 'G R' },
       { label: 'Schedules', href: '/schedules', icon: CalendarClock },
       { label: 'Activity', href: '/logs', icon: ScrollText },
-      { label: 'Approvals', href: '/approvals', icon: ClipboardCheck },
-      { label: 'Audit Log', href: '/audit-log', icon: History },
+      { label: 'Approvals', href: '/approvals', icon: ClipboardCheck, shortcut: 'G A' },
+      { label: 'Audit Log', href: '/audit-log', icon: History, shortcut: 'G L' },
       { label: 'Analytics', href: '/dashboard/analytics', icon: BarChart3 },
     ],
   },
@@ -76,7 +80,8 @@ const sections: NavSection[] = [
     title: 'Settings',
     items: [
       { label: 'Integrations', href: '/integrations', icon: Plug },
-      { label: 'Settings', href: '/settings', icon: Settings },
+      { label: 'Team', href: '/settings?tab=team', icon: Users },
+      { label: 'Settings', href: '/settings', icon: Settings, shortcut: 'G S' },
     ],
   },
 ];
@@ -84,6 +89,7 @@ const sections: NavSection[] = [
 export function Sidebar() {
   const pathname = usePathname();
   const { data: session } = useSession();
+  const { collapsed, toggle, mobileOpen, setMobileOpen } = useSidebar();
   const userName = session?.user?.name ?? session?.user?.email?.split('@')[0] ?? 'User';
   const userInitial = userName.charAt(0).toUpperCase();
   const [pendingCount, setPendingCount] = useState(() => {
@@ -164,14 +170,28 @@ export function Sidebar() {
     return () => window.removeEventListener('org-profile-updated', handler);
   }, []);
 
+  const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   const isActive = (item: NavItem) => {
     if (item.exactMatch) return pathname === item.href;
+    if (item.href.includes('?')) {
+      const [path, qs] = item.href.split('?');
+      if (pathname !== path) return false;
+      const params = new URLSearchParams(qs);
+      for (const [key, value] of params) {
+        if (searchParams?.get(key) !== value) return false;
+      }
+      return true;
+    }
     return pathname === item.href || pathname.startsWith(item.href + '/');
   };
 
-  return (
-    <aside className="fixed inset-y-0 left-0 z-30 flex w-[240px] flex-col border-r border-edge bg-surface-primary">
-      <div className="flex h-14 items-center gap-2.5 px-5 border-b border-edge">
+  const handleNavClick = () => {
+    if (mobileOpen) setMobileOpen(false);
+  };
+
+  const sidebarContent = (
+    <>
+      <div className={cn('flex h-14 items-center gap-2.5 border-b border-edge', collapsed ? 'justify-center px-2' : 'px-5')}>
         {orgAvatarUrl && !avatarError ? (
           <Image
             src={orgAvatarUrl}
@@ -184,50 +204,72 @@ export function Sidebar() {
         ) : (
           <LogoMark size="sm" />
         )}
-        <span className="text-sm font-semibold tracking-tight truncate max-w-[120px]" title={orgName}>{orgName}</span>
-        <span className="ml-auto rounded-full bg-surface-tertiary px-1.5 py-0.5 text-2xs text-content-tertiary font-medium">
-          BETA
-        </span>
+        {!collapsed && (
+          <>
+            <span className="text-sm font-semibold tracking-tight truncate max-w-[120px]" title={orgName}>{orgName}</span>
+            <span className="ml-auto rounded-full bg-surface-tertiary px-1.5 py-0.5 text-2xs text-content-tertiary font-medium">
+              BETA
+            </span>
+          </>
+        )}
       </div>
 
-      <nav className="flex-1 px-3 py-2 overflow-y-auto">
+      <nav className="flex-1 px-2 py-2 overflow-y-auto">
         {sections.map((section, si) => (
           <div key={si}>
-            {section.title && (
-              <p className="text-2xs font-medium text-content-tertiary uppercase tracking-wider px-3 pt-5 pb-1.5">
-                {section.title}
-              </p>
+            {section.title && !collapsed && (
+              <div className="flex items-center gap-2 px-3 pt-5 pb-1.5">
+                <span className="text-[11px] font-medium text-content-tertiary uppercase tracking-wider">
+                  {section.title}
+                </span>
+                <div className="flex-1 h-px bg-edge/30" />
+              </div>
+            )}
+            {section.title && collapsed && (
+              <div className="mx-2 my-2 h-px bg-edge/30" />
             )}
             <div className="space-y-0.5">
               {section.items.map((item) => {
                 const active = isActive(item);
-                return (
+                const navLink = (
                   <Link
                     key={item.href}
                     href={item.href}
+                    onClick={handleNavClick}
                     className={cn(
-                      'group relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors duration-150',
+                      'group relative flex items-center rounded-lg text-sm transition-colors duration-150',
+                      collapsed ? 'justify-center px-2 py-2' : 'gap-3 px-3 py-2',
                       active
                         ? 'text-content-primary'
                         : 'text-content-tertiary hover:text-content-secondary hover:bg-surface-secondary',
                     )}
                   >
                     {active && (
-                      <motion.div
-                        layoutId="sidebar-active"
-                        className="absolute inset-0 rounded-lg bg-surface-secondary"
-                        transition={{ type: 'spring', bounce: 0.15, duration: 0.4 }}
-                      />
+                      <>
+                        <motion.div
+                          layoutId="sidebar-active"
+                          className="absolute inset-0 rounded-lg bg-surface-secondary"
+                          transition={{ type: 'spring', bounce: 0.15, duration: 0.4 }}
+                        />
+                        <motion.div
+                          layoutId="sidebar-accent"
+                          className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-accent"
+                          transition={{ type: 'spring', bounce: 0.15, duration: 0.4 }}
+                        />
+                      </>
                     )}
-                    <item.icon className={cn('relative z-10 h-4 w-4', active && 'text-accent')} />
-                    <span className="relative z-10">{item.label}</span>
-                    {item.label === 'Approvals' && pendingCount > 0 && (
+                    <item.icon className={cn('relative z-10 h-4 w-4 shrink-0', active && 'text-accent')} />
+                    {!collapsed && <span className="relative z-10">{item.label}</span>}
+                    {!collapsed && item.label === 'Approvals' && pendingCount > 0 && (
                       <span className="relative z-10 ml-auto h-4 min-w-[16px] rounded-full bg-warning text-2xs text-surface-primary flex items-center justify-center font-medium px-1">
                         {pendingCount}
                       </span>
                     )}
-                    {item.label === 'Approvals' && <StaleDot visible={approvalStale} />}
-                    {item.label === 'Policies' && attentionCount > 0 && (
+                    {!collapsed && item.label === 'Approvals' && <StaleDot visible={approvalStale} />}
+                    {collapsed && item.label === 'Approvals' && pendingCount > 0 && (
+                      <div className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-warning z-10" />
+                    )}
+                    {!collapsed && item.label === 'Policies' && attentionCount > 0 && (
                       <span
                         className="relative z-10 ml-auto h-4 min-w-[16px] rounded-full bg-warning text-2xs text-surface-primary flex items-center justify-center font-medium px-1"
                         aria-label={`${attentionCount} ${attentionCount === 1 ? 'policy needs' : 'policies need'} attention`}
@@ -235,36 +277,123 @@ export function Sidebar() {
                         {attentionCount > 9 ? '9+' : attentionCount}
                       </span>
                     )}
-                    {item.label === 'Policies' && <StaleDot visible={attentionStale} />}
-                    {active && item.label !== 'Audit Log' && (
+                    {!collapsed && item.label === 'Policies' && <StaleDot visible={attentionStale} />}
+                    {collapsed && item.label === 'Policies' && attentionCount > 0 && (
+                      <div className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-warning z-10" />
+                    )}
+                    {!collapsed && active && item.label !== 'Audit Log' && (
                       <ChevronRight className="relative z-10 ml-auto h-3.5 w-3.5 text-content-tertiary" />
+                    )}
+                    {!collapsed && !active && item.shortcut && item.label !== 'Approvals' && item.label !== 'Policies' && (
+                      <span className="relative z-10 ml-auto hidden lg:flex items-center gap-px">
+                        {item.shortcut.split(' ').map((key) => (
+                          <kbd
+                            key={key}
+                            className="inline-flex h-3.5 min-w-[14px] items-center justify-center rounded border border-edge/40 px-0.5 text-[9px] font-mono text-content-tertiary/50"
+                          >
+                            {key}
+                          </kbd>
+                        ))}
+                      </span>
                     )}
                   </Link>
                 );
+
+                if (collapsed) {
+                  return (
+                    <Tooltip key={item.href} content={item.label} side="right">
+                      {navLink}
+                    </Tooltip>
+                  );
+                }
+                return navLink;
               })}
             </div>
           </div>
         ))}
       </nav>
 
-      <div className="border-t border-edge px-3 py-3 space-y-1">
-        <div className="flex items-center gap-3 rounded-lg px-3 py-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-accent/20 text-accent text-xs font-semibold">
-            {userInitial}
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-xs font-medium text-content-primary truncate">{userName}</p>
-            <p className="text-2xs text-content-tertiary truncate">Free plan</p>
-          </div>
-        </div>
+      <div className="px-2 py-1">
         <button
-          onClick={() => signOut({ callbackUrl: '/' })}
-          className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-content-tertiary hover:text-danger hover:bg-danger/5 transition-colors"
+          onClick={toggle}
+          className="flex w-full items-center justify-center rounded-lg py-2 text-content-tertiary hover:text-content-secondary hover:bg-surface-secondary transition-colors"
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >
-          <LogOut className="h-3.5 w-3.5" />
-          Sign out
+          {collapsed ? (
+            <ChevronRight className="h-4 w-4" />
+          ) : (
+            <ChevronLeft className="h-4 w-4" />
+          )}
         </button>
       </div>
-    </aside>
+
+      <div className={cn('border-t border-edge px-2 py-3 space-y-1', collapsed && 'px-1')}>
+        <div className={cn('flex items-center rounded-lg', collapsed ? 'justify-center px-1 py-2' : 'gap-3 px-3 py-2')}>
+          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-accent/20 text-accent text-xs font-semibold shrink-0">
+            {userInitial}
+          </div>
+          {!collapsed && (
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-medium text-content-primary truncate">{userName}</p>
+              <Link
+                href="/settings?tab=billing"
+                className="text-2xs text-content-tertiary hover:text-content-secondary transition-colors truncate block"
+              >
+                Free plan
+              </Link>
+            </div>
+          )}
+        </div>
+        {collapsed ? (
+          <Tooltip content="Sign out" side="right">
+            <button
+              onClick={() => signOut({ callbackUrl: '/' })}
+              className="flex w-full items-center justify-center rounded-lg px-1 py-2 text-xs text-content-tertiary hover:text-danger hover:bg-danger/5 transition-colors"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
+        ) : (
+          <button
+            onClick={() => signOut({ callbackUrl: '/' })}
+            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-content-tertiary hover:text-danger hover:bg-danger/5 transition-colors"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Sign out
+          </button>
+        )}
+      </div>
+    </>
+  );
+
+  return (
+    <>
+      {/* Desktop sidebar */}
+      <aside
+        className={cn(
+          'fixed inset-y-0 left-0 z-30 flex-col border-r border-edge bg-surface-primary transition-[width] duration-200 ease-[var(--ease-in-out)] will-change-[width]',
+          'max-lg:hidden flex',
+          collapsed ? 'w-12' : 'w-[240px]',
+        )}
+      >
+        {sidebarContent}
+      </aside>
+
+      {/* Mobile overlay */}
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/50 lg:hidden"
+          onClick={() => setMobileOpen(false)}
+        />
+      )}
+      <aside
+        className={cn(
+          'fixed inset-y-0 left-0 z-50 flex w-[240px] flex-col border-r border-edge bg-surface-primary transition-transform duration-200 lg:hidden',
+          mobileOpen ? 'translate-x-0' : '-translate-x-full',
+        )}
+      >
+        {sidebarContent}
+      </aside>
+    </>
   );
 }

@@ -38,7 +38,7 @@ function ResetPasswordForm() {
     { label: 'Uppercase', met: /[A-Z]/.test(password) },
     { label: 'Special character', met: /[^A-Za-z0-9]/.test(password) },
   ];
-  const formValid = password.length >= PASSWORD_MIN_LENGTH;
+  const formValid = passwordChecks.every((c) => c.met);
 
   const handleResend = async (e: React.FormEvent) => {
     e.preventDefault();

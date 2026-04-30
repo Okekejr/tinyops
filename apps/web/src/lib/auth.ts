@@ -1,5 +1,5 @@
 import { AuthOptions } from 'next-auth';
-import { PASSWORD_MIN_LENGTH } from './auth-constants';
+import { PASSWORD_MIN_LENGTH, validatePassword } from './auth-constants';
 import CredentialsProvider from 'next-auth/providers/credentials';
 import GitHubProvider from 'next-auth/providers/github';
 import { compare, hash } from 'bcryptjs';
@@ -128,9 +128,8 @@ export const authOptions: AuthOptions = {
 
         if (credentials.action === 'signup') {
           if (existing) throw new Error('Email already registered');
-          if (credentials.password.length < PASSWORD_MIN_LENGTH) {
-            throw new Error('Password must be at least ' + PASSWORD_MIN_LENGTH + ' characters');
-          }
+          const pwCheck = validatePassword(credentials.password);
+          if (!pwCheck.valid) throw new Error(pwCheck.error!);
           const passwordHash = await hash(credentials.password, 12);
           const [user] = await db
             .insert(users)

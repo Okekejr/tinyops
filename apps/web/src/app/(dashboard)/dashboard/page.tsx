@@ -1,24 +1,30 @@
 'use client';
 
-import { useState, useCallback } from 'react';
-import Link from 'next/link';
-import { RefreshCw, BarChart3 } from 'lucide-react';
+import { useState, useEffect, useCallback } from 'react';
 import { apiClient } from '@/lib/api-client';
 import { formatErrorForUser } from '@/lib/format-error';
 import { FullPageError } from '@/components/ui/full-page-error';
-import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
-import { Button } from '@/components/ui/button';
+import { PageTransition } from '@/components/ui/motion';
 import { StaleDataBanner } from '@/components/ui/stale-indicator';
+import { DashboardGrid } from '@/components/dashboard/dashboard-grid';
 import { ProtectionScore } from '@/components/dashboard/protection-score';
 import { ProtectionZone } from '@/components/dashboard/protection-zone';
+import { QuickStatsPanel } from '@/components/dashboard/quick-stats-panel';
+import { AttentionBanner } from '@/components/dashboard/attention-banner';
+import { FirstScanState } from '@/components/dashboard/first-scan-state';
 import { RecentActivity } from '@/components/dashboard/recent-activity';
 import { TeamActivityFeed } from '@/components/dashboard/team-activity-feed';
+import { PendingActionsCard } from '@/components/dashboard/pending-actions-card';
+import { UsageBars } from '@/components/dashboard/usage-bars';
 import { usePermissions } from '@/hooks/use-permissions';
 import { usePoll } from '@/hooks/use-poll';
+import { useBillingStatus } from '@/contexts/billing-status-context';
 import { SuggestedProtections } from '@/components/dashboard/suggested-protections';
 import { EmptyDashboard } from '@/components/dashboard/empty-dashboard';
-import { cn } from '@/lib/utils';
-import type { PackCategory } from '@tinyops/shared';
+import { DashboardReveal } from '@/components/dashboard/dashboard-reveal';
+import { WelcomeBanner } from '@/components/dashboard/welcome-banner';
+import { QuickStartContext } from '@/components/dashboard/quick-start-context';
+import type { PackCategory, UsageSummary } from '@tinyops/shared';
 
 interface DashboardSummary {
   protectionScore: number;
@@ -46,11 +52,24 @@ export default function DashboardPage() {
     () => apiClient.getDashboardSummary() as Promise<DashboardSummary>,
     60_000,
   );
-  const [refreshing, setRefreshing] = useState(false);
+
+  const { billingStatus } = useBillingStatus();
+
+  const [ruleNames, setRuleNames] = useState<Map<string, string>>(new Map());
+  useEffect(() => {
+    apiClient.getRules().then((res) => {
+      setRuleNames(new Map(res.data.map((r) => [r.id, r.name])));
+    }).catch((e) => { console.error('Failed to load rule names:', e); });
+  }, []);
 
   const handleRefresh = useCallback(() => {
-    setRefreshing(true);
-    refresh().finally(() => setRefreshing(false));
+    refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    const handler = () => refresh();
+    window.addEventListener('dashboard-refresh', handler);
+    return () => window.removeEventListener('dashboard-refresh', handler);
   }, [refresh]);
 
   if (error && !data) {
@@ -69,80 +88,124 @@ export default function DashboardPage() {
 
   if (isEmpty) {
     return (
-      <PageTransition>
-        <EmptyDashboard />
-      </PageTransition>
+      <DashboardReveal>
+        <PageTransition>
+          <WelcomeBanner variant="empty" />
+          <EmptyDashboard />
+        </PageTransition>
+      </DashboardReveal>
     );
   }
 
+  const zones = data?.zones ?? [];
+  const isFirstScan =
+    (data?.activePacks ?? 0) > 0 && zones.every((z) => z.lastActivity === null);
+
+  const showUsageWarning = billingStatus?.usage && (
+    (billingStatus.usage.rules.limit > 0 &&
+      billingStatus.usage.rules.used / billingStatus.usage.rules.limit > 0.8) ||
+    (billingStatus.usage.executionsPerDay.limit > 0 &&
+      billingStatus.usage.executionsPerDay.used / billingStatus.usage.executionsPerDay.limit > 0.8) ||
+    (billingStatus.usage.integrations.limit > 0 &&
+      billingStatus.usage.integrations.used / billingStatus.usage.integrations.limit > 0.8)
+  );
+
   return (
-    <PageTransition>
-      <div className="flex items-center justify-between mb-8">
-        <div>
-          <h2 className="text-xl font-semibold text-content-primary tracking-tight">Dashboard</h2>
-          <p className="text-sm text-content-tertiary mt-1">Your protection status at a glance</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <Link href="/dashboard/analytics">
-            <Button variant="ghost" size="sm">
-              <BarChart3 className="h-3.5 w-3.5" />
-              Analytics
-            </Button>
-          </Link>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={handleRefresh}
-          >
-            <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
-            Refresh
-          </Button>
-        </div>
-      </div>
+    <DashboardReveal>
+      <PageTransition>
+        <WelcomeBanner variant="grid" />
 
-      <StaleDataBanner visible={isStale} onRetry={refresh} context="Dashboard metrics" lastSuccessAt={lastSuccessAt} />
+        <StaleDataBanner
+          visible={isStale}
+          onRetry={refresh}
+          context="Dashboard metrics"
+          lastSuccessAt={lastSuccessAt}
+        />
 
-      <ProtectionScore
-        score={data?.protectionScore ?? 0}
-        zones={data?.zones ?? []}
-        totalPacks={data?.totalPacks ?? 0}
-        activePacks={data?.activePacks ?? 0}
-        loading={loading}
-      />
+        <DashboardGrid>
+          <AttentionBanner zones={zones} />
+          <QuickStartContext activePacks={data?.activePacks ?? 0} />
 
-      <div className="mb-8">
-        <h3 className="text-sm font-medium text-content-primary mb-3">Protection Zones</h3>
-        <StaggerList className="grid grid-cols-1 gap-3">
-          {(data?.zones ?? []).map((zone) => (
-            <StaggerItem key={zone.packId}>
-              <ProtectionZone
-                packId={zone.packId}
-                label={zone.label}
-                activated={zone.activated}
-                ruleCount={zone.ruleCount}
-                healthStatus={zone.healthStatus}
-                lastActivity={zone.lastActivity}
-                recentEvent={zone.recentEvent}
-                loading={loading}
+          {/* Row 1: Score + Quick Stats */}
+          <div className="col-span-full xl:col-span-8">
+            <ProtectionScore
+              score={data?.protectionScore ?? 0}
+              zones={zones}
+              totalPacks={data?.totalPacks ?? 0}
+              activePacks={data?.activePacks ?? 0}
+              loading={loading}
+              lastSuccessAt={lastSuccessAt}
+            />
+          </div>
+          <div className="col-span-full md:col-span-4 xl:col-span-4">
+            <QuickStatsPanel
+              zones={zones}
+              activePacks={data?.activePacks ?? 0}
+              totalPacks={data?.totalPacks ?? 0}
+              loading={loading}
+            />
+          </div>
+
+          {/* Row 2: Protection Zones (or first-scan state) */}
+          {isFirstScan ? (
+            <div className="col-span-full">
+              <FirstScanState zones={zones} onRetry={handleRefresh} />
+            </div>
+          ) : (
+            zones.map((zone) => (
+              <div
+                key={zone.packId}
+                className="col-span-full md:col-span-4"
+              >
+                <ProtectionZone
+                  packId={zone.packId}
+                  label={zone.label}
+                  activated={zone.activated}
+                  ruleCount={zone.ruleCount}
+                  healthStatus={zone.healthStatus}
+                  lastActivity={zone.lastActivity}
+                  recentEvent={zone.recentEvent}
+                  loading={loading}
+                />
+              </div>
+            ))
+          )}
+
+          {/* Row 3: Activity + Pending Actions */}
+          <div className="col-span-full xl:col-span-8">
+            <TeamActivityFeed canManageMembers={canManageMembers} />
+          </div>
+          <div className="col-span-full md:col-span-4 xl:col-span-4">
+            <PendingActionsCard />
+          </div>
+
+          {/* Row 4: Recent Activity */}
+          <div className="col-span-full">
+            <RecentActivity ruleNames={ruleNames} />
+          </div>
+
+          {/* Row 5: Suggestions (conditional) */}
+          {data && data.suggestedPacks.length > 0 && (
+            <div className="col-span-full">
+              <SuggestedProtections suggestions={data.suggestedPacks} />
+            </div>
+          )}
+
+          {/* Row 6: Usage Warning (conditional) */}
+          {showUsageWarning && billingStatus?.usage && (
+            <div className="col-span-full">
+              <UsageBars
+                usage={{
+                  plan: billingStatus.usage.plan as UsageSummary['plan'],
+                  rules: billingStatus.usage.rules,
+                  executionsToday: billingStatus.usage.executionsPerDay,
+                  integrations: billingStatus.usage.integrations,
+                }}
               />
-            </StaggerItem>
-          ))}
-        </StaggerList>
-      </div>
-
-      <div className="mb-8">
-        <TeamActivityFeed canManageMembers={canManageMembers} />
-      </div>
-
-      <div className="mb-8">
-        <RecentActivity />
-      </div>
-
-      {data && data.suggestedPacks.length > 0 && (
-        <div className="mb-8">
-          <SuggestedProtections suggestions={data.suggestedPacks} />
-        </div>
-      )}
-    </PageTransition>
+            </div>
+          )}
+        </DashboardGrid>
+      </PageTransition>
+    </DashboardReveal>
   );
 }

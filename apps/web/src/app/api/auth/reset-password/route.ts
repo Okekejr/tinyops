@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { hash } from 'bcryptjs';
 import { getDb, users, passwordResetTokens } from '@tinyops/db';
 import { eq, and } from 'drizzle-orm';
-import { PASSWORD_MIN_LENGTH } from '@/lib/auth-constants';
+import { validatePassword } from '@/lib/auth-constants';
 
 export async function POST(request: NextRequest) {
   let token: string;
@@ -20,11 +20,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid token format' }, { status: 400 });
   }
 
-  if (!password || password.length < PASSWORD_MIN_LENGTH) {
-    return NextResponse.json(
-      { error: `Password must be at least ${PASSWORD_MIN_LENGTH} characters` },
-      { status: 400 }
-    );
+  const pwCheck = validatePassword(password);
+  if (!pwCheck.valid) {
+    return NextResponse.json({ error: pwCheck.error }, { status: 400 });
   }
 
   const db = getDb();

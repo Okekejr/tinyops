@@ -184,6 +184,8 @@ function OnboardingContent() {
 
   const handleSkipSetup = () => {
     clearOnboardingProgress();
+    sessionStorage.setItem('tinyops_just_onboarded', 'true');
+    sessionStorage.setItem('tinyops_onboarding_path', 'skip');
     router.push('/dashboard');
   };
 
@@ -251,7 +253,11 @@ function OnboardingContent() {
       {view === 'scan' && (
         <OnboardingScanFlow
           onBack={handleBack}
-          onComplete={() => router.push('/dashboard')}
+          onComplete={() => {
+            sessionStorage.setItem('tinyops_just_onboarded', 'true');
+            sessionStorage.setItem('tinyops_onboarding_path', 'scan');
+            router.push('/dashboard');
+          }}
           onStepChange={handleStepChange}
         />
       )}
@@ -259,7 +265,11 @@ function OnboardingContent() {
       {view === 'quick-start' && (
         <QuickStartFlow
           onBack={handleBack}
-          onComplete={() => router.push('/dashboard')}
+          onComplete={() => {
+            sessionStorage.setItem('tinyops_just_onboarded', 'true');
+            sessionStorage.setItem('tinyops_onboarding_path', 'quick-start');
+            router.push('/dashboard');
+          }}
           onStepChange={handleStepChange}
         />
       )}

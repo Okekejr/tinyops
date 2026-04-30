@@ -1,11 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { motion } from 'framer-motion';
 import { Check, AlertTriangle, AlertCircle, Minus, Settings, ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Tooltip } from '@/components/ui/tooltip';
+import { ContextualInfo } from '@/components/dashboard/contextual-tooltips';
 import { cn } from '@/lib/utils';
+import { formatRelativeTime } from '@/lib/format-relative-time';
 
 interface ProtectionZoneProps {
   packId: string;
@@ -18,11 +20,11 @@ interface ProtectionZoneProps {
   loading?: boolean;
 }
 
-const healthConfig: Record<string, { icon: typeof Check; color: string; bg: string; text: string }> = {
-  healthy: { icon: Check, color: 'text-success', bg: 'bg-success/10', text: 'Healthy' },
-  attention: { icon: AlertTriangle, color: 'text-warning', bg: 'bg-warning/10', text: 'Attention' },
-  critical: { icon: AlertCircle, color: 'text-danger', bg: 'bg-danger/10', text: 'Critical' },
-  inactive: { icon: Minus, color: 'text-content-tertiary', bg: 'bg-surface-tertiary', text: 'Inactive' },
+const healthConfig: Record<string, { icon: typeof Check; color: string; bg: string; text: string; border: string; glow: string }> = {
+  healthy: { icon: Check, color: 'text-success', bg: 'bg-success/10', text: 'Healthy', border: 'border-l-success', glow: 'hover:shadow-[var(--glow-healthy)]' },
+  attention: { icon: AlertTriangle, color: 'text-warning', bg: 'bg-warning/10', text: 'Attention', border: 'border-l-warning', glow: 'hover:shadow-[var(--glow-attention)]' },
+  critical: { icon: AlertCircle, color: 'text-danger', bg: 'bg-danger/10', text: 'Critical', border: 'border-l-danger', glow: 'hover:shadow-[var(--glow-critical)]' },
+  inactive: { icon: Minus, color: 'text-content-tertiary', bg: 'bg-surface-tertiary', text: 'Inactive', border: 'border-l-edge', glow: '' },
 };
 
 const packRoutes: Record<string, { dashboard: string; settings: string }> = {
@@ -31,14 +33,11 @@ const packRoutes: Record<string, { dashboard: string; settings: string }> = {
   'deploy-safety': { dashboard: '/dashboard/deploy-safety', settings: '/dashboard/deploy-safety/settings' },
 };
 
-function formatRelativeTime(isoString: string): string {
-  const diff = Date.now() - new Date(isoString).getTime();
-  const minutes = Math.floor(diff / 60000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.floor(hours / 24)}d ago`;
+const STALE_THRESHOLD = 72 * 60 * 60 * 1000;
+
+function isStaleActivity(lastActivity: string | null): boolean {
+  if (!lastActivity) return false;
+  return Date.now() - new Date(lastActivity).getTime() > STALE_THRESHOLD;
 }
 
 export function ProtectionZone({
@@ -66,6 +65,8 @@ export function ProtectionZone({
   const config = healthConfig[healthStatus] ?? healthConfig.inactive;
   const StatusIcon = config.icon;
   const routes = packRoutes[packId];
+  const stale = isStaleActivity(lastActivity);
+  const isAttention = healthStatus === 'attention' || healthStatus === 'critical';
 
   if (!activated) {
     return (
@@ -87,58 +88,84 @@ export function ProtectionZone({
   }
 
   return (
-    <div
-      className={cn(
-        'rounded-xl border bg-surface-secondary p-5 transition-colors',
-        healthStatus === 'healthy' && 'border-success/20',
-        healthStatus === 'attention' && 'border-warning/20',
-        healthStatus === 'critical' && 'border-danger/20',
-        healthStatus === 'inactive' && 'border-edge',
-      )}
+    <Link
+      href={routes?.dashboard ?? `/dashboard/${packId}`}
+      className="block"
+      {...(isAttention ? { 'data-zone-attention': '' } : {})}
     >
-      <div className="flex items-center justify-between mb-3">
-        <p className="text-sm font-medium text-content-primary">{label}</p>
-        <div className={cn('flex items-center gap-1.5 text-xs font-medium', config.color)}>
-          <div className={cn('flex h-5 w-5 items-center justify-center rounded-full', config.bg)}>
-            <StatusIcon className="h-3 w-3" />
+      <div
+        className={cn(
+          'rounded-xl border border-l-[3px] bg-surface-secondary p-5 transition-all',
+          config.border,
+          config.glow,
+          healthStatus === 'healthy' && 'border-success/20',
+          healthStatus === 'attention' && 'border-warning/20',
+          healthStatus === 'critical' && 'border-danger/20',
+        )}
+      >
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2">
+            <p className="text-sm font-medium text-content-primary">{label}</p>
+            {stale && (
+              <Tooltip
+                content="No activity in 3+ days — verify integration is connected"
+                side="top"
+              >
+                <Link
+                  href="/integrations"
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex"
+                >
+                  <div className="h-2 w-2 rounded-full bg-warning" />
+                </Link>
+              </Tooltip>
+            )}
           </div>
-          {config.text}
+          <div className={cn('flex items-center gap-1.5 text-xs font-medium', config.color)}>
+            <div className={cn('flex h-5 w-5 items-center justify-center rounded-full', config.bg)}>
+              <StatusIcon className="h-3 w-3" />
+            </div>
+            {config.text}
+            <span onClick={(e) => e.preventDefault()}>
+              <ContextualInfo
+                tooltipKey="zone_status"
+                content="Healthy = no failures in 24h. Attention = some failures. Critical = 10+ failures."
+              />
+            </span>
+          </div>
         </div>
-      </div>
 
-      <div className="flex items-center gap-3 text-xs text-content-tertiary mb-3">
-        <span>{ruleCount} {ruleCount === 1 ? 'rule' : 'rules'} active</span>
-        {lastActivity && (
-          <>
-            <span className="text-edge">&middot;</span>
-            <span>Last check: {formatRelativeTime(lastActivity)}</span>
-          </>
+        <div className="flex items-center gap-3 text-xs text-content-tertiary mb-3">
+          <span>{ruleCount} {ruleCount === 1 ? 'rule' : 'rules'} active</span>
+          {lastActivity && (
+            <>
+              <span className="text-edge">&middot;</span>
+              <span>Last check: {formatRelativeTime(lastActivity)}</span>
+            </>
+          )}
+        </div>
+
+        {recentEvent && (
+          <p className="text-xs text-content-secondary truncate">
+            Recent: {recentEvent}
+          </p>
         )}
-      </div>
 
-      {recentEvent && (
-        <p className="text-xs text-content-secondary mb-3 truncate">
-          Recent: {recentEvent}
-        </p>
-      )}
-
-      <div className="flex items-center gap-2">
         {routes && (
-          <>
-            <Link href={routes.dashboard}>
-              <Button size="sm" variant="ghost">
-                Manage
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Button>
-            </Link>
-            <Link href={routes.settings}>
-              <Button size="sm" variant="ghost">
-                <Settings className="h-3.5 w-3.5" />
-              </Button>
-            </Link>
-          </>
+          <div className="flex items-center gap-2 mt-3">
+            <span
+              onClick={(e) => e.stopPropagation()}
+              className="inline-flex"
+            >
+              <Link href={routes.settings}>
+                <Button size="sm" variant="ghost">
+                  <Settings className="h-3.5 w-3.5" />
+                </Button>
+              </Link>
+            </span>
+          </div>
         )}
       </div>
-    </div>
+    </Link>
   );
 }

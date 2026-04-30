@@ -400,7 +400,11 @@ export function QuickStartFlow({ onBack, onComplete, onStepChange }: QuickStartF
 
                 <div className="space-y-3 pt-4">
                   <MagneticButton className="w-full">
-                    <Button size="lg" className="w-full" onClick={() => router.push('/dashboard')}>
+                    <Button size="lg" className="w-full" onClick={() => {
+                      sessionStorage.setItem('tinyops_just_onboarded', 'true');
+                      sessionStorage.setItem('tinyops_onboarding_path', 'quick-start');
+                      router.push('/dashboard');
+                    }}>
                       Go to Dashboard
                       <ArrowRight className="h-4 w-4" />
                     </Button>
