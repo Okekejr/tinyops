@@ -30,6 +30,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PageTransition } from '@/components/ui/motion';
+import { LogoMark } from '@/components/brand/logo';
 import { MemberRow } from '@/components/team/member-row';
 import { InviteModal } from '@/components/team/invite-modal';
 import { apiClient } from '@/lib/api-client';
@@ -796,9 +797,7 @@ function OrganizationTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) =
             {displayAvatarUrl ? (
               <img src={displayAvatarUrl} alt="" className="h-7 w-7 rounded-lg object-cover border border-edge/50" />
             ) : (
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent">
-                <Zap className="h-3.5 w-3.5 text-surface-primary" />
-              </div>
+              <LogoMark size="sm" />
             )}
             <span className="text-sm font-semibold text-content-primary truncate max-w-[140px]">{name || 'Your Org'}</span>
           </div>

@@ -14,3 +14,4 @@ export { auditEvents } from './audit-events';
 export { approvals, approvalResponses } from './approvals';
 export { teamInvitations } from './team-invitations';
 export { failedAuditEvents } from './failed-audit-events';
+export { passwordResetTokens } from './password-reset-tokens';

@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { Zap, ArrowLeft, BookOpen, Code, Plug, Webhook } from 'lucide-react';
+import { ArrowLeft, BookOpen, Code, Plug, Webhook } from 'lucide-react';
 import { ScrollFadeIn, ScrollStaggerList, ScrollStaggerItem } from '@/components/motion/scroll-fade-in';
+import { Logo } from '@/components/brand/logo';
 
 const sections = [
   {
@@ -54,18 +55,17 @@ const sections = [
 export default function DocsPage() {
   return (
     <main className="min-h-screen bg-surface-primary">
-      <nav className="sticky top-0 z-50 glass border-b border-edge">
-        <div className="max-w-5xl mx-auto flex items-center h-14 px-6">
-          <Link href="/" className="flex items-center gap-2.5">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent">
-              <Zap className="h-3.5 w-3.5 text-surface-primary" />
-            </div>
-            <span className="text-sm font-semibold">TinyOps</span>
+      <nav className="fixed top-0 inset-x-0 z-50 pt-3 px-4 md:px-6">
+        <div className="max-w-4xl mx-auto flex items-center justify-between h-14 px-5 rounded-2xl border border-edge/20 bg-surface-primary/30 backdrop-blur-md">
+          <Link href="/"><Logo size="sm" /></Link>
+          <Link href="/" className="text-xs text-content-tertiary hover:text-content-secondary transition-colors flex items-center gap-1">
+            <ArrowLeft className="h-3 w-3" />
+            Home
           </Link>
         </div>
       </nav>
 
-      <div className="max-w-4xl mx-auto px-6 py-16">
+      <div className="max-w-4xl mx-auto px-6 pt-24 pb-16">
         <ScrollFadeIn>
           <Link href="/" className="inline-flex items-center gap-1.5 text-xs text-content-tertiary hover:text-content-secondary mb-8 transition-colors">
             <ArrowLeft className="h-3.5 w-3.5" />

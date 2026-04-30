@@ -1,4 +1,5 @@
 import { AuthOptions } from 'next-auth';
+import { PASSWORD_MIN_LENGTH } from './auth-constants';
 import CredentialsProvider from 'next-auth/providers/credentials';
 import GitHubProvider from 'next-auth/providers/github';
 import { compare, hash } from 'bcryptjs';
@@ -127,6 +128,9 @@ export const authOptions: AuthOptions = {
 
         if (credentials.action === 'signup') {
           if (existing) throw new Error('Email already registered');
+          if (credentials.password.length < PASSWORD_MIN_LENGTH) {
+            throw new Error('Password must be at least ' + PASSWORD_MIN_LENGTH + ' characters');
+          }
           const passwordHash = await hash(credentials.password, 12);
           const [user] = await db
             .insert(users)
@@ -140,6 +144,9 @@ export const authOptions: AuthOptions = {
           return { id: user.id, email: user.email, name: user.name, defaultOrgId: orgId, orgRole };
         }
 
+        if (existing && !existing.passwordHash && existing.githubId) {
+          throw new Error('github-only-account');
+        }
         if (!existing || !existing.passwordHash) return null;
         const valid = await compare(credentials.password, existing.passwordHash);
         if (!valid) return null;
