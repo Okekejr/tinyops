@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import { Check, AlertTriangle, AlertCircle, ChevronDown } from 'lucide-react';
+import { Check, AlertTriangle, AlertCircle, ChevronDown, Shield } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { apiClient } from '@/lib/api-client';
@@ -261,7 +261,7 @@ export function OrgScanReveal({ onComplete, onCancel }: OrgScanRevealProps) {
   if (error && (!scanProgress || scanProgress.scanned === 0)) {
     return (
       <div className="text-center py-12">
-        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-danger/10 mx-auto mb-4">
+        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-danger/10 border border-danger/20 mx-auto mb-4">
           <AlertCircle className="h-6 w-6 text-danger" />
         </div>
         <p className="text-sm text-danger mb-2">{error}</p>
@@ -277,7 +277,7 @@ export function OrgScanReveal({ onComplete, onCancel }: OrgScanRevealProps) {
   if (scanResult && scanResult.summary.totalRepos === 0) {
     return (
       <div className="text-center py-12">
-        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-warning/10 mx-auto mb-4">
+        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-warning/10 border border-warning/20 mx-auto mb-4">
           <AlertTriangle className="h-6 w-6 text-warning" />
         </div>
         <h3 className="text-lg font-semibold text-content-primary mb-1">No repositories found</h3>
@@ -294,12 +294,24 @@ export function OrgScanReveal({ onComplete, onCancel }: OrgScanRevealProps) {
 
   if (scanResult && zeroFindingsAck && scanResult.summary.totalRepos > 0) {
     return (
-      <div className="text-center py-12">
-        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-success/10 mx-auto mb-4">
-          <Check className="h-6 w-6 text-success" />
+      <div className="text-center py-12 relative">
+        <div
+          className="absolute top-0 left-1/2 -translate-x-1/2 w-[300px] h-[200px] pointer-events-none"
+          style={{ background: 'radial-gradient(ellipse at center, rgba(34,197,94,0.08) 0%, transparent 70%)' }}
+        />
+        {/* Concentric circles geometric illustration */}
+        <div className="relative w-24 h-24 mx-auto mb-4">
+          <div className="absolute inset-0 rounded-full border border-success/10" />
+          <div className="absolute inset-[15%] rounded-full border border-success/20" />
+          <div className="absolute inset-[30%] rounded-full border border-success/30 border-dashed" />
+          <div className="absolute inset-0 flex items-center justify-center">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-success/10 border border-success/20">
+              <Shield className="h-5 w-5 text-success" />
+            </div>
+          </div>
         </div>
-        <h3 className="text-lg font-semibold text-content-primary mb-1">All clear</h3>
-        <p className="text-sm text-content-tertiary max-w-sm mx-auto">
+        <h3 className="text-lg font-semibold text-content-primary mb-1 relative">All clear</h3>
+        <p className="text-sm text-content-tertiary max-w-sm mx-auto relative">
           No issues found across {scanResult.summary.reposScanned} repositories.
         </p>
       </div>
@@ -307,52 +319,61 @@ export function OrgScanReveal({ onComplete, onCancel }: OrgScanRevealProps) {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {!scanResult && (
-        <div className="space-y-6">
+        <div className="space-y-8">
+          {/* Constellation */}
           <div aria-hidden="true">
             {constellationNodes.length > 0 && (
               <RepoConstellation nodes={constellationNodes} />
             )}
           </div>
 
-          <div className="space-y-4">
-            <div className="text-sm font-medium text-content-primary">
+          {/* Progress section */}
+          <div className="space-y-5">
+            <h3 className="text-base font-semibold text-content-primary tracking-tight">
               {scanProgress
                 ? `Scanning ${scanProgress.scanned} of ${scanProgress.total} repositories...`
                 : 'Scanning your repositories...'}
-            </div>
+            </h3>
 
-            <div className="flex items-center gap-3 text-2xs text-content-tertiary" role="group" aria-label="Scan phases">
-              {PHASE_LABELS.map((p) => {
+            {/* Phase indicator as styled pills */}
+            <div className="flex items-center gap-2" role="group" aria-label="Scan phases">
+              {PHASE_LABELS.map((p, i) => {
                 const currentIdx = PHASE_ORDER.indexOf(phase);
                 const thisIdx = PHASE_ORDER.indexOf(p.key);
                 const isActive = p.key === phase;
                 const isPast = thisIdx < currentIdx || phase === 'complete' || phase === 'failed';
 
                 return (
-                  <span
-                    key={p.key}
-                    className={cn(
-                      'transition-colors duration-300',
-                      isActive && 'text-content-primary font-medium',
-                      isPast && !isActive && 'text-content-secondary',
+                  <div key={p.key} className="flex items-center gap-2">
+                    <span
+                      className={cn(
+                        'text-xs px-3 py-1.5 rounded-full border transition-all duration-300',
+                        isActive && 'bg-accent/10 border-accent/30 text-accent font-medium',
+                        isPast && !isActive && 'border-edge/50 text-content-secondary',
+                        !isActive && !isPast && 'border-edge/30 text-content-tertiary/40',
+                      )}
+                      aria-current={isActive ? 'step' : undefined}
+                    >
+                      {p.label}
+                    </span>
+                    {i < PHASE_LABELS.length - 1 && (
+                      <div className={cn('h-px w-4', isPast ? 'bg-accent/40' : 'bg-edge/20')} />
                     )}
-                    aria-current={isActive ? 'step' : undefined}
-                  >
-                    {p.label}
-                  </span>
+                  </div>
                 );
               })}
             </div>
 
-            <div className="h-1 rounded-full bg-surface-tertiary overflow-hidden" role="progressbar" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100} aria-label="Scan progress">
+            {/* Progress bar */}
+            <div className="h-2 rounded-full bg-edge/20 overflow-hidden" role="progressbar" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100} aria-label="Scan progress">
               <motion.div
-                className="h-full bg-accent rounded-full"
+                className="h-full bg-gradient-to-r from-accent to-accent-hover rounded-full"
                 animate={{
                   width: `${progress}%`,
                   opacity: !shouldReduceMotion && (phase === 'connecting' || phase === 'discovering' || phase === 'analyzing')
-                    ? [1, 0.5, 1]
+                    ? [1, 0.6, 1]
                     : 1,
                 }}
                 transition={{
@@ -361,26 +382,28 @@ export function OrgScanReveal({ onComplete, onCancel }: OrgScanRevealProps) {
                 }}
               />
             </div>
-            <p className="text-xs text-content-tertiary">
+
+            <p className="text-sm text-content-tertiary">
               {slow && progress < 90
                 ? (progress > 70
-                  ? 'Almost there — checking the last few repos...'
-                  : 'Scanning a larger account — this might take a moment...')
+                  ? 'Almost there. Checking the last few repos...'
+                  : 'Scanning a larger account. This might take a moment...')
                 : getScanMessage(phase, scanProgress)}
             </p>
             {scanProgress && remaining > 0 && progress < 80 && (
-              <p className="text-2xs text-content-tertiary">~{remaining}s remaining</p>
+              <p className="text-xs text-content-tertiary/50">~{remaining}s remaining</p>
             )}
 
             {stalled && !error && (
-              <div className="flex items-center gap-2 text-xs text-content-secondary mt-2" aria-live="polite">
-                <span>Taking longer than usual.</span>
+              <div className="flex items-center gap-3 rounded-xl border border-warning/20 px-4 py-3" aria-live="polite">
+                <AlertTriangle className="h-4 w-4 text-warning shrink-0" />
+                <span className="text-sm text-content-secondary flex-1">Taking longer than usual.</span>
                 <button
                   onClick={() => {
                     lastProgressChange.current = { scanned: lastProgressChange.current.scanned, at: Date.now() };
                     setStalled(false);
                   }}
-                  className="text-content-secondary hover:text-content-primary font-medium"
+                  className="text-xs text-content-secondary hover:text-content-primary font-medium"
                 >
                   Dismiss
                 </button>
@@ -392,7 +415,7 @@ export function OrgScanReveal({ onComplete, onCancel }: OrgScanRevealProps) {
                     setScanProgress(null);
                     runScan();
                   }}
-                  className="text-accent hover:text-accent-muted font-medium"
+                  className="text-xs text-accent hover:text-accent-muted font-medium"
                 >
                   Retry
                 </button>
@@ -400,32 +423,37 @@ export function OrgScanReveal({ onComplete, onCancel }: OrgScanRevealProps) {
             )}
 
             {error && scanProgress && scanProgress.scanned > 0 && (
-              <div className="rounded-lg border border-danger/20 bg-danger/5 px-4 py-3 text-xs text-danger mt-3" role="alert" aria-live="polite">
-                <AlertCircle className="h-3.5 w-3.5 inline mr-1.5" />
-                {error} ({scanProgress.scanned}/{scanProgress.total} repos scanned)
-                <div className="flex gap-2 mt-2">
-                  <button
-                    onClick={() => {
-                      setError(null);
-                      setStalled(false);
-                      scanStarted.current = false;
-                      runScan();
-                    }}
-                    className="text-accent hover:text-accent-muted font-medium"
-                  >
-                    Retry
-                  </button>
-                  <button onClick={onCancel} className="text-content-secondary hover:text-content-primary">
-                    {errorAction === 'reconnect' ? 'Reconnect GitHub' : 'Back to options'}
-                  </button>
+              <div className="rounded-xl border border-danger/20 px-4 py-3" role="alert" aria-live="polite">
+                <div className="flex items-start gap-3">
+                  <AlertCircle className="h-4 w-4 text-danger shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-sm text-danger">{error}</p>
+                    <p className="text-xs text-content-tertiary mt-1">{scanProgress.scanned}/{scanProgress.total} repos scanned</p>
+                    <div className="flex gap-3 mt-3">
+                      <button
+                        onClick={() => {
+                          setError(null);
+                          setStalled(false);
+                          scanStarted.current = false;
+                          runScan();
+                        }}
+                        className="text-xs text-accent hover:text-accent-muted font-medium"
+                      >
+                        Retry
+                      </button>
+                      <button onClick={onCancel} className="text-xs text-content-secondary hover:text-content-primary">
+                        {errorAction === 'reconnect' ? 'Reconnect GitHub' : 'Back to options'}
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
 
-            <p className="text-2xs text-content-tertiary mt-4">
-              We&apos;ll check branch protection rules, required reviews, CI status checks, and CODEOWNERS files — all read-only.
+            <p className="text-xs text-content-tertiary/50 pt-2">
+              Checking branch protection rules, required reviews, CI status checks, and CODEOWNERS files. All read-only.
             </p>
-            <div className="mt-4">
+            <div className="pt-2">
               <Button
                 variant="ghost"
                 size="sm"
@@ -439,87 +467,126 @@ export function OrgScanReveal({ onComplete, onCancel }: OrgScanRevealProps) {
       )}
 
       {scanResult && (
-        <>
+        <div className="space-y-6">
+          {/* Results constellation */}
           {constellationNodes.length > 0 && (
-            <RepoConstellation nodes={constellationNodes} />
+            <div aria-hidden="true">
+              <RepoConstellation nodes={constellationNodes} />
+            </div>
           )}
 
           {scanResult.partial && scanResult.partialReason && (
-            <div className="rounded-lg border border-warning/30 bg-warning/5 px-4 py-3 text-xs text-warning">
-              <AlertTriangle className="h-3.5 w-3.5 inline mr-1.5" />
-              Scan incomplete — {scanResult.partialReason}
+            <div className="rounded-xl border border-warning/20 px-4 py-3 text-sm text-warning flex items-center gap-3">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              Scan incomplete. {scanResult.partialReason}
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <div className="rounded-lg bg-surface-secondary/50 p-3 text-center">
-              <p className="text-lg font-semibold text-content-primary">{scanResult.summary.issuesFound}</p>
-              <p className="text-2xs text-content-tertiary">Issues</p>
-            </div>
-            <div className="rounded-lg bg-surface-secondary/50 p-3 text-center">
-              <p className="text-lg font-semibold text-content-primary">{scanResult.summary.unprotectedRepos}</p>
-              <p className="text-2xs text-content-tertiary">Unprotected</p>
-            </div>
-            <div className="rounded-lg bg-surface-secondary/50 p-3 text-center">
-              <p className="text-lg font-semibold text-content-primary">{scanResult.summary.reposScanned}</p>
-              <p className="text-2xs text-content-tertiary">Scanned</p>
-            </div>
+          {/* Stat cards */}
+          <div className="grid grid-cols-3 gap-3">
+            {[
+              { value: scanResult.summary.issuesFound, label: 'Issues', color: scanResult.summary.issuesFound > 0 ? 'text-danger' : 'text-content-primary' },
+              { value: scanResult.summary.unprotectedRepos, label: 'Unprotected', color: scanResult.summary.unprotectedRepos > 0 ? 'text-warning' : 'text-content-primary' },
+              { value: scanResult.summary.reposScanned, label: 'Scanned', color: 'text-accent' },
+            ].map(({ value, label, color }) => (
+              <div key={label} className="rounded-2xl border border-edge/30 p-5 text-center">
+                <p className={cn('text-3xl font-bold tabular-nums', color)}>{value}</p>
+                <p className="text-xs text-content-tertiary mt-1.5">{label}</p>
+              </div>
+            ))}
           </div>
-        </>
+
+          {/* Findings header */}
+          {visibleFindings.length > 0 && (
+            <p className="text-xs text-content-tertiary font-medium uppercase tracking-wider pt-2">
+              {visibleFindings.length} {visibleFindings.length === 1 ? 'finding' : 'findings'}
+            </p>
+          )}
+        </div>
       )}
 
-      <div aria-live="polite">
+      {/* Findings list */}
+      <div aria-live="polite" className="space-y-3">
       <AnimatePresence>
-        {visibleFindings.map((f) => (
-          <motion.button
-            key={f.id}
-            initial={shouldReduceMotion ? undefined : { opacity: 0, x: -8 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.3 }}
-            className={cn(
-              'flex items-start gap-3 py-2.5 rounded-lg bg-surface-secondary/50 w-full text-left',
-              f.severity === 'critical' && 'border-l-4 border-l-danger pl-4 pr-3',
-              f.severity === 'warning' && 'border-l-4 border-l-warning pl-4 pr-3',
-              f.severity === 'info' && 'border-l-4 border-l-success pl-4 pr-3',
-              !['critical', 'warning', 'info'].includes(f.severity) && 'px-3',
-            )}
-            onClick={() => setExpandedFinding(expandedFinding === f.id ? null : f.id)}
-            aria-expanded={expandedFinding === f.id}
-          >
-            <div className="shrink-0 mt-0.5">
-              {f.severity === 'critical' && <AlertCircle className="h-4 w-4 text-danger" />}
-              {f.severity === 'warning' && <AlertTriangle className="h-4 w-4 text-warning" />}
-              {f.severity === 'info' && <Check className="h-4 w-4 text-success" />}
-            </div>
-            <div className="flex-1 min-w-0">
-              <span className="text-sm text-content-primary block">{f.title}</span>
-              {expandedFinding === f.id && (
-                <motion.div
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: 'auto', opacity: 1 }}
-                  className="mt-1.5 space-y-1"
-                >
-                  <p className="text-xs text-content-tertiary">{f.detail}</p>
-                  {f.repoUrl && (
-                    <a
-                      href={f.repoUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-2xs text-accent hover:text-accent-muted"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      View on GitHub &rarr;
-                    </a>
-                  )}
-                </motion.div>
+        {visibleFindings.map((f, fi) => {
+          const severityStyles = {
+            critical: {
+              card: 'border-danger/30 hover:border-danger/50',
+              icon: 'bg-danger/10 border-danger/20',
+              badge: 'bg-danger/10 text-danger border-danger/20',
+            },
+            warning: {
+              card: 'border-warning/30 hover:border-warning/50',
+              icon: 'bg-warning/10 border-warning/20',
+              badge: 'bg-warning/10 text-warning border-warning/20',
+            },
+            info: {
+              card: 'border-success/30 hover:border-success/50',
+              icon: 'bg-success/10 border-success/20',
+              badge: 'bg-success/10 text-success border-success/20',
+            },
+          };
+          const s = severityStyles[f.severity as keyof typeof severityStyles] ?? {
+            card: 'border-edge/30 hover:border-edge',
+            icon: 'bg-surface-tertiary/50 border-edge/30',
+            badge: 'bg-surface-tertiary/50 text-content-tertiary border-edge/30',
+          };
+
+          return (
+            <motion.button
+              key={f.id}
+              initial={shouldReduceMotion ? undefined : { opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.3, delay: shouldReduceMotion ? 0 : fi * 0.06 }}
+              className={cn(
+                'flex items-start gap-4 rounded-2xl border p-5 w-full text-left transition-all',
+                s.card,
               )}
-            </div>
-            <ChevronDown className={`h-3.5 w-3.5 text-content-tertiary shrink-0 mt-0.5 transition-transform ${expandedFinding === f.id ? 'rotate-180' : ''}`} />
-          </motion.button>
-        ))}
+              onClick={() => setExpandedFinding(expandedFinding === f.id ? null : f.id)}
+              aria-expanded={expandedFinding === f.id}
+            >
+              <div className={cn('flex h-10 w-10 items-center justify-center rounded-xl border shrink-0', s.icon)}>
+                {f.severity === 'critical' && <AlertCircle className="h-5 w-5 text-danger" />}
+                {f.severity === 'warning' && <AlertTriangle className="h-5 w-5 text-warning" />}
+                {f.severity === 'info' && <Check className="h-5 w-5 text-success" />}
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="text-sm text-content-primary font-medium leading-snug">{f.title}</span>
+                </div>
+                <span className={cn('text-[10px] font-medium px-2 py-0.5 rounded-full border inline-block', s.badge)}>
+                  {f.severity === 'critical' ? 'Critical' : f.severity === 'warning' ? 'Warning' : 'OK'}
+                </span>
+                {expandedFinding === f.id && (
+                  <motion.div
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    className="mt-3 space-y-2"
+                  >
+                    <p className="text-sm text-content-tertiary leading-relaxed">{f.detail}</p>
+                    {f.repoUrl && (
+                      <a
+                        href={f.repoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-xs text-accent hover:text-accent-muted inline-block mt-1"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        View on GitHub &rarr;
+                      </a>
+                    )}
+                  </motion.div>
+                )}
+              </div>
+              <ChevronDown className={cn(
+                'h-4 w-4 text-content-tertiary shrink-0 mt-1 transition-transform',
+                expandedFinding === f.id && 'rotate-180',
+              )} />
+            </motion.button>
+          );
+        })}
       </AnimatePresence>
       </div>
     </div>
   );
 }
-

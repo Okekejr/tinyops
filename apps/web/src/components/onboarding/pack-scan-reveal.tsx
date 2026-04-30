@@ -181,7 +181,7 @@ export function PackScanReveal({ packId, config, onComplete }: PackScanRevealPro
   if (currentError) {
     return (
       <div className="text-center py-12">
-        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-danger/10 mx-auto mb-4">
+        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-danger/10 border border-danger/20 mx-auto mb-4">
           <AlertCircle className="h-6 w-6 text-danger" />
         </div>
         <p className="text-sm text-danger mb-2" role="alert">{currentError}</p>
@@ -211,11 +211,11 @@ export function PackScanReveal({ packId, config, onComplete }: PackScanRevealPro
           initial={shouldReduceMotion ? false : { scale: 0 }}
           animate={{ scale: 1 }}
           transition={{ type: 'spring', stiffness: 300, damping: 22 }}
-          className="flex h-14 w-14 items-center justify-center rounded-2xl bg-success/10 mx-auto mb-4"
+          className="flex h-14 w-14 items-center justify-center rounded-2xl bg-success/10 border border-success/20 mx-auto mb-4"
         >
           <ShieldCheck className="h-6 w-6 text-success" />
         </motion.div>
-        <h3 className="text-lg font-semibold text-content-primary mb-1">All clear</h3>
+        <h3 className="text-lg font-semibold text-content-primary mb-1 tracking-tight">All clear</h3>
         <p className="text-sm text-content-tertiary">{scanResult.summary}</p>
       </div>
     );
@@ -243,7 +243,7 @@ export function PackScanReveal({ packId, config, onComplete }: PackScanRevealPro
           )}
 
           <div
-            className="h-1 rounded-full bg-surface-tertiary overflow-hidden"
+            className="h-1.5 rounded-full bg-edge/20 overflow-hidden"
             role="progressbar"
             aria-valuenow={Math.round(Math.min(currentProgress, 90))}
             aria-valuemin={0}
@@ -251,7 +251,7 @@ export function PackScanReveal({ packId, config, onComplete }: PackScanRevealPro
             aria-valuetext={`${Math.round(Math.min(currentProgress, 90))}% — ${statusMessage}`}
           >
             <motion.div
-              className="h-full bg-accent rounded-full"
+              className="h-full bg-gradient-to-r from-accent to-accent-hover rounded-full"
               animate={{ width: `${Math.min(currentProgress, 90)}%` }}
               transition={{ duration: 0.5, ease: 'linear' }}
             />
@@ -303,20 +303,28 @@ export function PackScanReveal({ packId, config, onComplete }: PackScanRevealPro
         {visibleFindings.map((f, i) => (
           <motion.div
             key={`${f.type}-${i}`}
-            initial={shouldReduceMotion ? false : { opacity: 0, x: -8 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.3 }}
-            className="flex items-center gap-3 py-2 px-3 rounded-lg bg-surface-secondary/50"
+            initial={shouldReduceMotion ? false : { opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.3, delay: shouldReduceMotion ? 0 : i * 0.06 }}
+            className={`flex items-center gap-3 p-3 rounded-xl border transition-all ${
+              f.severity === 'ok'
+                ? 'border-success/20 bg-success/[0.03]'
+                : 'border-warning/20 bg-warning/[0.03]'
+            }`}
           >
-            {f.severity === 'ok' ? (
-              <Check className="h-4 w-4 text-success shrink-0" />
-            ) : (
-              <AlertTriangle className="h-4 w-4 text-warning shrink-0" />
-            )}
-            <div className="flex-1 min-w-0">
-              <span className="text-sm text-content-primary truncate block">{f.title}</span>
+            <div className={`flex h-7 w-7 items-center justify-center rounded-lg shrink-0 ${
+              f.severity === 'ok' ? 'bg-success/10' : 'bg-warning/10'
+            }`}>
+              {f.severity === 'ok' ? (
+                <Check className="h-3.5 w-3.5 text-success" />
+              ) : (
+                <AlertTriangle className="h-3.5 w-3.5 text-warning" />
+              )}
             </div>
-            <span className="text-xs text-content-tertiary shrink-0">{f.detail}</span>
+            <div className="flex-1 min-w-0">
+              <span className="text-sm font-medium text-content-primary truncate block">{f.title}</span>
+              <span className="text-xs text-content-tertiary">{f.detail}</span>
+            </div>
           </motion.div>
         ))}
       </AnimatePresence>

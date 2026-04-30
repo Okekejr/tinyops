@@ -19,17 +19,19 @@ import { cn } from '@/lib/utils';
 import { apiClient } from '@/lib/api-client';
 import { RepoPickerCombobox } from '@/components/rule-builder/repo-picker';
 import { PackScanReveal } from '@/components/onboarding/pack-scan-reveal';
-import { HealthScoreGauge } from '@/components/pr-health/health-score-gauge';
 import { PACK_REGISTRY } from '@tinyops/shared';
 import { useSession } from 'next-auth/react';
 import { saveOnboardingProgress, clearOnboardingProgress } from '@/lib/onboarding-persistence';
 import { ProgressSavedIndicator } from './progress-saved-indicator';
+import { PackPreviewMockup } from './pack-preview-mockups';
+import { MagneticButton } from '@/components/motion/magnetic-button';
+import { Eye, BarChart3, Settings } from 'lucide-react';
 
-const providerMeta: Record<string, { icon: typeof Github; label: string; tokenLabel: string; placeholder: string; helpUrl?: string }> = {
-  github: { icon: Github, label: 'GitHub', tokenLabel: 'Personal Access Token', placeholder: 'ghp_...', helpUrl: 'https://github.com/settings/tokens/new?scopes=repo&description=TinyOps' },
-  vercel: { icon: Triangle, label: 'Vercel', tokenLabel: 'API Token', placeholder: 'Your Vercel API token' },
-  supabase: { icon: Database, label: 'Supabase', tokenLabel: 'Service Role Key', placeholder: 'eyJhbGciOiJI...' },
-  slack: { icon: MessageSquare, label: 'Slack', tokenLabel: 'Bot Token', placeholder: 'xoxb-...' },
+const providerMeta: Record<string, { icon: typeof Github; label: string; tokenLabel: string; placeholder: string; helpUrl?: string; unlocks: string; brandBg: string }> = {
+  github: { icon: Github, label: 'GitHub', tokenLabel: 'Personal Access Token', placeholder: 'ghp_...', helpUrl: 'https://github.com/settings/tokens/new?scopes=repo&description=TinyOps', unlocks: 'Enables PR monitoring and branch protection checks', brandBg: 'bg-[#24292f]' },
+  vercel: { icon: Triangle, label: 'Vercel', tokenLabel: 'API Token', placeholder: 'Your Vercel API token', unlocks: 'Enables deployment tracking and cost alerts', brandBg: 'bg-black' },
+  supabase: { icon: Database, label: 'Supabase', tokenLabel: 'Service Role Key', placeholder: 'eyJhbGciOiJI...', unlocks: 'Enables database monitoring and auth tracking', brandBg: 'bg-[#3ECF8E]/20' },
+  slack: { icon: MessageSquare, label: 'Slack', tokenLabel: 'Bot Token', placeholder: 'xoxb-...', unlocks: 'Enables real-time notifications to your channels', brandBg: 'bg-[#4A154B]/20' },
 };
 
 interface PackOnboardingProps {
@@ -37,9 +39,10 @@ interface PackOnboardingProps {
   onBack: () => void;
   initialState?: Record<string, unknown>;
   isResuming?: boolean;
+  onStepChange?: (step: number, direction?: 'forward' | 'backward') => void;
 }
 
-export function PackOnboarding({ packId, onBack, initialState, isResuming: isResumingProp }: PackOnboardingProps) {
+export function PackOnboarding({ packId, onBack, initialState, isResuming: isResumingProp, onStepChange }: PackOnboardingProps) {
   const router = useRouter();
   const pack = PACK_REGISTRY[packId];
 
@@ -65,7 +68,7 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
     initialState && typeof initialState.channel === 'string' ? initialState.channel : '#alerts',
   );
 
-  const [scanComplete, setScanComplete] = useState(false);
+  const [, setScanComplete] = useState(false);
   const [activating, setActivating] = useState(false);
   const [wasRegressed, setWasRegressed] = useState(false);
   const [regressionProvider, setRegressionProvider] = useState('');
@@ -152,9 +155,14 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
       setConnectedProviders(connected);
       const allRequired = requiredProviders.every((p) => connected.has(p));
       if (allRequired) {
-        setStep((prev) => Math.max(prev, 2));
+        setStep((prev) => {
+          const next = Math.max(prev, 2);
+          if (next !== prev) onStepChange?.(next, 'forward');
+          return next;
+        });
       } else if (initialState && hydratedStep > 1) {
         setStep(1);
+        onStepChange?.(1, 'backward');
         setWasRegressed(true);
         const missing = requiredProviders.find((p) => !connected.has(p));
         setRegressionProvider(providerMeta[missing ?? '']?.label ?? missing ?? '');
@@ -171,7 +179,6 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
   }, [activating]);
 
   const allRequiredConnected = requiredProviders.every((p) => connectedProviders.has(p));
-  const uncheckedProviders = requiredProviders.filter((p) => !connectedProviders.has(p));
 
   const handleConnect = async () => {
     if (!currentProvider) return;
@@ -210,6 +217,7 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
 
   const handleStepForward = (next: number) => {
     setStep(next);
+    onStepChange?.(next, 'forward');
     if (next > highWaterStepRef.current) {
       highWaterStepRef.current = next;
       if (next < 4) saveProgress(next);
@@ -240,13 +248,22 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
   };
 
   const totalSteps = 4;
-  const progress = (step / totalSteps) * 100;
 
   if (checkingIntegrations) {
     return (
-      <div className="py-12 text-center">
+      <motion.div
+        className="py-12 text-center"
+        initial={{ opacity: 0, filter: 'blur(4px)' }}
+        animate={{ opacity: 1, filter: 'blur(0px)' }}
+        transition={{ duration: 0.3 }}
+      >
+        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent/10 mx-auto mb-3">
+          <motion.div animate={{ rotate: 360 }} transition={{ duration: 2, repeat: Infinity, ease: 'linear' }}>
+            <ShieldCheck className="h-5 w-5 text-accent" />
+          </motion.div>
+        </div>
         <p className="text-sm text-content-tertiary">Checking integrations...</p>
-      </div>
+      </motion.div>
     );
   }
 
@@ -255,40 +272,17 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
 
   return (
     <div className="space-y-0">
-      <div className="flex items-center gap-2 mb-1">
-        <motion.div
-          className="h-1 bg-accent origin-left rounded-full flex-1"
-          initial={{ width: isResuming ? '0%' : undefined }}
-          animate={{ width: `${progress}%` }}
-          transition={{
-            duration: isResuming ? 0.6 : 0.4,
-            ease: [0.25, 0.46, 0.45, 0.94],
-          }}
-        />
-        <ProgressSavedIndicator savedAt={lastSavedAt} />
-      </div>
-      <div className="mb-7" />
-
-      <div className="flex items-center justify-between mb-8">
+      <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-2.5">
           <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent">
             <ShieldCheck className="h-3.5 w-3.5 text-surface-primary" />
           </div>
           <span className="text-sm font-semibold">{pack?.name}</span>
         </div>
-        <span className="text-2xs text-content-tertiary">
-          Step {step} of {totalSteps}
-        </span>
+        <ProgressSavedIndicator savedAt={lastSavedAt} />
       </div>
 
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={step}
-          initial={{ opacity: 0, x: 20 }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: -20 }}
-          transition={{ duration: 0.25 }}
-        >
+      <div>
           {/* Step 1: Connect integrations */}
           {step === 1 && (
             <div className="space-y-6">
@@ -301,12 +295,24 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
                 </div>
               )}
               <div>
-                <h2 className="text-xl font-semibold text-content-primary mb-1">
+                <h2 className="text-xl font-semibold text-content-primary mb-1 tracking-tight">
                   Connect required services
                 </h2>
                 <p className="text-sm text-content-tertiary">
                   {pack?.name} needs these integrations to work.
                 </p>
+              </div>
+
+              {/* Mockup preview showing what gets unlocked */}
+              <div className="rounded-xl border border-edge/50 bg-surface-secondary/10 p-3">
+                <p className="text-2xs text-content-tertiary/60 mb-2 font-medium uppercase tracking-wider">Preview</p>
+                <PackPreviewMockup
+                  packId={packId}
+                  lit={allRequiredConnected}
+                  repoName={selectedRepo || 'your-org/repo'}
+                  threshold={threshold}
+                  channel={channel}
+                />
               </div>
 
               <div className="space-y-3">
@@ -322,18 +328,18 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
                           'flex items-center gap-4 rounded-xl border p-4 transition-all',
                           isConnected
                             ? 'border-success/20 bg-success/5'
-                            : 'border-edge',
+                            : 'border-edge hover:border-edge-secondary',
                         )}
                       >
-                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-surface-tertiary shrink-0">
-                          <Icon className="h-5 w-5 text-content-primary" />
+                        <div className={cn('flex h-10 w-10 items-center justify-center rounded-xl shrink-0', meta?.brandBg ?? 'bg-surface-tertiary')}>
+                          <Icon className="h-5 w-5 text-white" />
                         </div>
                         <div className="flex-1">
                           <p className="text-sm font-medium text-content-primary">
                             {meta?.label ?? provider}
                           </p>
                           <p className="text-xs text-content-tertiary">
-                            {isConnected ? 'Connected' : 'Not connected'}
+                            {isConnected ? 'Connected' : meta?.unlocks ?? 'Not connected'}
                           </p>
                         </div>
                         {isConnected ? (
@@ -357,9 +363,9 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
 
                       {currentProvider === provider && !isConnected && (
                         <motion.div
-                          initial={{ opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: 'auto' }}
-                          className="space-y-3 rounded-xl border border-edge p-4 bg-surface-secondary/30"
+                          initial={{ opacity: 0, height: 0, filter: 'blur(4px)' }}
+                          animate={{ opacity: 1, height: 'auto', filter: 'blur(0px)' }}
+                          className="space-y-3 rounded-xl border border-edge p-4 bg-surface-secondary/20"
                         >
                           <div className="space-y-1.5">
                             <label className="text-xs font-medium text-content-secondary">
@@ -410,7 +416,7 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
           {step === 2 && (
             <div className="space-y-6">
               <div>
-                <h2 className="text-xl font-semibold text-content-primary mb-1">
+                <h2 className="text-xl font-semibold text-content-primary mb-1 tracking-tight">
                   Configure {pack?.name}
                 </h2>
                 <p className="text-sm text-content-tertiary">
@@ -454,43 +460,113 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
                   />
                 </div>
               )}
+
+              {/* Live-updating mockup */}
+              <div className="rounded-xl border border-accent/20 bg-accent/[0.02] p-3 glow-accent">
+                <p className="text-2xs text-accent/60 mb-2 font-medium uppercase tracking-wider">Live preview</p>
+                <PackPreviewMockup
+                  packId={packId}
+                  lit={true}
+                  repoName={selectedRepo || 'your-org/repo'}
+                  threshold={threshold}
+                  channel={channel}
+                />
+              </div>
             </div>
           )}
 
           {/* Step 3: Scan */}
           {step === 3 && (
-            <div className="space-y-6">
-              <PackScanReveal
-                packId={packId}
-                config={{ repo: selectedRepo, threshold, channel }}
-                onComplete={() => {
-                  setScanComplete(true);
-                  handleStepForward(4);
-                }}
-              />
+            <div className="space-y-6 relative">
+              <div className="absolute inset-0 bg-cross-grid opacity-[0.02] pointer-events-none rounded-xl" />
+              <div className="relative">
+                <PackScanReveal
+                  packId={packId}
+                  config={{ repo: selectedRepo, threshold, channel }}
+                  onComplete={() => {
+                    setScanComplete(true);
+                    handleStepForward(4);
+                  }}
+                />
+              </div>
             </div>
           )}
 
           {/* Step 4: Activate */}
           {step === 4 && (
-            <div className="space-y-8 text-center py-4">
+            <div className="space-y-6 py-4 relative">
+              {/* Radial glow behind content */}
+              <div
+                className="absolute top-0 left-1/2 -translate-x-1/2 w-[400px] h-[200px] pointer-events-none"
+                style={{ background: 'radial-gradient(ellipse at center, rgba(var(--emerald-4), 0.06) 0%, transparent 70%)' }}
+              />
+
               <motion.div
-                initial={{ y: -8, opacity: 0 }}
-                animate={{ y: 0, opacity: 1 }}
+                initial={{ y: -8, opacity: 0, filter: 'blur(4px)' }}
+                animate={{ y: 0, opacity: 1, filter: 'blur(0px)' }}
                 transition={{ type: 'spring', bounce: 0.3 }}
+                className="relative"
               >
-                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-accent/10 mx-auto mb-4">
-                  <ShieldCheck className="h-7 w-7 text-accent" />
+                {/* Pack mockup instead of generic icon */}
+                <div className="rounded-xl border border-accent/20 bg-accent/[0.02] p-4 glow-accent mb-4">
+                  <PackPreviewMockup
+                    packId={packId}
+                    lit={true}
+                    repoName={selectedRepo || 'your-org/repo'}
+                    threshold={threshold}
+                    channel={channel}
+                  />
                 </div>
-                <h2 className="text-xl font-semibold text-content-primary mb-1">
+                <h2 className="text-xl font-semibold text-content-primary mb-1 text-center tracking-tight">
                   Ready to activate {pack?.name}
                 </h2>
-                <p className="text-sm text-content-tertiary">
+                <p className="text-sm text-content-tertiary text-center">
                   {pack?.liveRuleCount} {pack?.liveRuleCount === 1 ? 'rule' : 'rules'} will start protecting you immediately.
                 </p>
               </motion.div>
 
-              <div className="space-y-3">
+              {/* Stat cards */}
+              <motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.15 }}
+                className="grid grid-cols-3 gap-2"
+              >
+                <div className="rounded-xl border border-edge/30 p-4 text-center">
+                  <p className="text-lg font-semibold text-content-primary tabular-nums">{pack?.liveRuleCount}</p>
+                  <p className="text-2xs text-content-tertiary">Rules</p>
+                </div>
+                <div className="rounded-xl border border-edge/30 p-4 text-center">
+                  <p className="text-lg font-semibold text-content-primary truncate text-xs">{selectedRepo ? selectedRepo.split('/').pop() : '—'}</p>
+                  <p className="text-2xs text-content-tertiary">Repo</p>
+                </div>
+                <div className="rounded-xl border border-edge/30 p-4 text-center">
+                  <p className="text-lg font-semibold text-accent">Observing</p>
+                  <p className="text-2xs text-content-tertiary">Mode</p>
+                </div>
+              </motion.div>
+
+              {/* What happens next */}
+              <motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.25 }}
+                className="space-y-2"
+              >
+                <p className="text-2xs text-content-tertiary/60 font-medium uppercase tracking-wider">What happens next</p>
+                {[
+                  { icon: Eye, text: 'Every PR gets checked against your rules' },
+                  { icon: BarChart3, text: 'Results appear in your dashboard' },
+                  { icon: Settings, text: 'Switch to blocking when ready' },
+                ].map(({ icon: ItemIcon, text }) => (
+                  <div key={text} className="rounded-xl border border-edge/30 p-3 flex items-center gap-3">
+                    <ItemIcon className="h-4 w-4 text-accent shrink-0" />
+                    <p className="text-sm text-content-secondary">{text}</p>
+                  </div>
+                ))}
+              </motion.div>
+
+              <MagneticButton className="w-full">
                 <Button
                   size="lg"
                   className="w-full"
@@ -500,11 +576,10 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
                   {activating ? 'Activating...' : `Activate ${pack?.name}`}
                   <ArrowRight className="h-4 w-4" />
                 </Button>
-              </div>
+              </MagneticButton>
             </div>
           )}
-        </motion.div>
-      </AnimatePresence>
+      </div>
 
       {step < 3 && (
         <div className="flex items-center justify-between mt-8 pt-6">
@@ -513,7 +588,11 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
             size="sm"
             onClick={() => {
               if (step === 1) onBack();
-              else setStep(step - 1);
+              else {
+                const prev = step - 1;
+                setStep(prev);
+                onStepChange?.(prev, 'backward');
+              }
             }}
           >
             <ArrowLeft className="h-3.5 w-3.5" />

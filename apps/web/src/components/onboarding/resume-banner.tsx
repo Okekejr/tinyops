@@ -20,11 +20,11 @@ export function ResumeBanner({ progress, onResume, onStartFresh }: ResumeBannerP
 
   return (
     <motion.div
-      initial={shouldReduceMotion ? undefined : { opacity: 0, y: -8 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={shouldReduceMotion ? undefined : { opacity: 0 }}
-      transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.2 }}
-      className="rounded-xl border border-accent/20 bg-accent/[0.03] p-3 sm:p-4 mb-8"
+      initial={shouldReduceMotion ? undefined : { opacity: 0, y: -8, filter: 'blur(6px)' }}
+      animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+      exit={shouldReduceMotion ? undefined : { opacity: 0, filter: 'blur(4px)' }}
+      transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+      className="rounded-xl border border-accent/20 bg-accent/[0.03] glow-accent p-3 sm:p-4 mb-8"
       role="status"
     >
       <div className="flex items-start gap-3">
