@@ -44,8 +44,11 @@ describe('credential encryption', () => {
   it('fails on tampered ciphertext', () => {
     const encrypted = encrypt('secret');
     const parts = encrypted.split(':');
-    // Flip several characters to guarantee tampering
-    parts[2] = '00' + parts[2].slice(2);
+    // Invert every byte of the auth tag to guarantee tampering
+    parts[1] = parts[1].split('').map(c => {
+      const n = parseInt(c, 16);
+      return (n ^ 0xf).toString(16);
+    }).join('');
     expect(() => decrypt(parts.join(':'))).toThrow();
   });
 
