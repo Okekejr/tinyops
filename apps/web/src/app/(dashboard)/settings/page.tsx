@@ -22,6 +22,7 @@ import {
   Sparkles,
   Search,
   X,
+  Bell,
 } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 import { toast } from 'sonner';
@@ -44,12 +45,14 @@ import { GracePeriodCard } from '@/components/billing/grace-period-card';
 import { PaymentRecoveryForm } from '@/components/billing/payment-recovery-form';
 import { RecoveryConfirmation } from '@/components/billing/recovery-confirmation';
 import type { TeamMember } from '@tinyops/shared';
+import { NotificationsTab } from '@/components/settings/notifications-tab';
 
 const tabs = [
   { id: 'profile', label: 'Profile', icon: User },
   { id: 'organization', label: 'Organization', icon: Building2 },
   { id: 'team', label: 'Team', icon: Users },
   { id: 'billing', label: 'Billing', icon: CreditCard },
+  { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'api', label: 'API', icon: Key },
   { id: 'danger', label: 'Danger Zone', icon: AlertTriangle },
 ];
@@ -1468,6 +1471,7 @@ export default function SettingsPage() {
             {activeTab === 'organization' && <OrganizationTab onDirtyChange={setOrgDirty} />}
             {activeTab === 'team' && <TeamTab />}
             {activeTab === 'billing' && <BillingTab />}
+            {activeTab === 'notifications' && <NotificationsTab />}
             {activeTab === 'api' && <ApiTab />}
             {activeTab === 'danger' && <DangerTab />}
           </motion.div>

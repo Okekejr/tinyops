@@ -116,6 +116,9 @@ function createOrg(overrides: Record<string, unknown> = {}) {
   };
 }
 
+const mockNotificationsService = { notify: vi.fn().mockResolvedValue(undefined), getOrCreateUnsubscribeToken: vi.fn().mockResolvedValue('token') };
+const mockRecipientResolver = { resolve: vi.fn().mockResolvedValue([{ userId: 'owner-1', email: 'owner@test.com', role: 'owner' }]) };
+
 describe('BillingService', () => {
   let service: InstanceType<typeof import('./billing.service').BillingService>;
 
@@ -134,7 +137,7 @@ describe('BillingService', () => {
     mockRedisQuit.mockResolvedValue(undefined);
 
     const mod = await import('./billing.service');
-    service = new mod.BillingService();
+    service = new mod.BillingService(mockNotificationsService as never, mockRecipientResolver as never);
   });
 
   afterEach(() => {
@@ -450,10 +453,14 @@ describe('BillingService', () => {
 
       await service.handleSubscriptionDeleted({ customer: 'cus_existing' } as never);
 
-      expect(mockEmailExecuteAction).toHaveBeenCalledOnce();
-      const emailArgs = mockEmailExecuteAction.mock.calls[0];
-      const body = emailArgs[2]?.body as string;
-      expect(body).toContain('3 paused');
+      expect(mockNotificationsService.notify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          emailTemplateId: 'plan-change',
+          emailData: expect.objectContaining({
+            featuresChanged: expect.arrayContaining([expect.stringContaining('3 paused')]),
+          }),
+        }),
+      );
     });
 
     it('sends email with 0 paused when rules are within free limit', async () => {
@@ -466,10 +473,14 @@ describe('BillingService', () => {
 
       await service.handleSubscriptionDeleted({ customer: 'cus_existing' } as never);
 
-      expect(mockEmailExecuteAction).toHaveBeenCalledOnce();
-      const emailArgs = mockEmailExecuteAction.mock.calls[0];
-      const body = emailArgs[2]?.body as string;
-      expect(body).toContain('0 paused');
+      expect(mockNotificationsService.notify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          emailTemplateId: 'plan-change',
+          emailData: expect.objectContaining({
+            featuresChanged: expect.arrayContaining([expect.stringContaining('0 paused')]),
+          }),
+        }),
+      );
     });
 
     it('returns early when org not found', async () => {
@@ -510,7 +521,9 @@ describe('BillingService', () => {
         customer: 'cus_existing',
       } as never);
 
-      expect(mockEmailExecuteAction).toHaveBeenCalledOnce();
+      expect(mockNotificationsService.notify).toHaveBeenCalledWith(
+        expect.objectContaining({ emailTemplateId: 'payment-failed' }),
+      );
       expect(mockQueueAdd).toHaveBeenCalledTimes(3);
     });
 

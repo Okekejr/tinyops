@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { BullModule } from '@nestjs/bullmq';
 import { AuthModule } from './modules/auth/auth.module';
 import { RulesModule } from './modules/rules/rules.module';
 import { EngineModule } from './modules/engine/engine.module';
@@ -15,6 +16,8 @@ import { SchedulesModule } from './modules/schedules/schedules.module';
 import { PoliciesModule } from './modules/policies/policies.module';
 import { TeamModule } from './modules/team/team.module';
 import { ApprovalsModule } from './modules/approvals/approvals.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
+import { ResendWebhookModule } from './modules/resend-webhook/resend-webhook.module';
 import { RedisModule } from './redis.module';
 import { AuditModule } from './common/interceptors/audit.module';
 import { StorageModule } from './common/services/storage.module';
@@ -23,6 +26,20 @@ import { HealthController } from './health.controller';
 @Module({
   imports: [
     RedisModule,
+    BullModule.forRoot({
+      connection: {
+        host: process.env.REDIS_URL
+          ? new URL(process.env.REDIS_URL).hostname
+          : 'localhost',
+        port: process.env.REDIS_URL
+          ? parseInt(new URL(process.env.REDIS_URL).port || '6379', 10)
+          : 6379,
+        password: process.env.REDIS_URL
+          ? new URL(process.env.REDIS_URL).password || undefined
+          : undefined,
+        maxRetriesPerRequest: null,
+      },
+    }),
     AuditModule,
     StorageModule,
     AuthModule,
@@ -41,6 +58,8 @@ import { HealthController } from './health.controller';
     PoliciesModule,
     TeamModule,
     ApprovalsModule,
+    NotificationsModule,
+    ResendWebhookModule,
   ],
   controllers: [HealthController],
 })

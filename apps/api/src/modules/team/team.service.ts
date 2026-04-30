@@ -16,30 +16,18 @@ import { eq, and, desc, sql, gt } from 'drizzle-orm';
 import { randomBytes } from 'crypto';
 import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 const INVITATION_EXPIRY_DAYS = 7;
 const ALLOWED_INVITE_ROLES = ['member', 'admin'] as const;
 const FRONTEND_URL = process.env.FRONTEND_URL ?? 'http://localhost:3000';
 
-async function sendEmail(to: string, subject: string, body: string) {
-  const apiKey = process.env.EMAIL_API_KEY;
-  const from = process.env.EMAIL_FROM ?? 'noreply@tinyops.cc';
-  if (!apiKey) return;
-
-  try {
-    await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ from, to, subject, text: body }),
-    });
-  } catch {
-    // best-effort
-  }
-}
-
 @Injectable()
 export class TeamService {
-  constructor(private readonly auditWriter: AuditWriterService) {}
+  constructor(
+    private readonly auditWriter: AuditWriterService,
+    private readonly notificationsService: NotificationsService,
+  ) {}
 
   async listMembers(orgId: string) {
     const db = getDb();
@@ -162,12 +150,29 @@ export class TeamService {
       .where(eq(users.id, invitedBy))
       .limit(1);
 
-    const inviteLink = `${FRONTEND_URL}/invite/${token}`;
-    await sendEmail(
-      email,
-      `You've been invited to ${org?.name ?? 'a team'} on TinyOps`,
-      `${inviter?.name ?? 'A team member'} has invited you to join ${org?.name ?? 'their team'} on TinyOps as ${role === 'admin' ? 'an admin' : 'a member'}.\n\nClick here to accept: ${inviteLink}\n\nThis invitation expires in ${INVITATION_EXPIRY_DAYS} days.`,
-    );
+    const inviterName = inviter?.name ?? 'A team member';
+    const orgName = org?.name ?? 'a team';
+    await this.notificationsService.notify({
+      orgId,
+      category: 'team_updates',
+      title: `${inviterName} invited you to ${orgName}`,
+      body: `You've been invited as ${role}`,
+      actionUrl: `${FRONTEND_URL}/invite/${token}`,
+      resourceType: 'team',
+      resourceId: invitation.id,
+      severity: 'info',
+      recipients: [{ userId: null, email, role: 'invitee' }],
+      emailTemplateId: 'team-invitation',
+      emailSubject: `${inviterName} invited you to ${orgName} on TinyOps`,
+      emailData: {
+        inviterName,
+        orgName,
+        role,
+        token,
+        expiresAt: expiresAt.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
+        appUrl: FRONTEND_URL,
+      },
+    });
 
     return { status: 'invited', id: invitation.id, email, role, expiresAt };
   }
@@ -210,12 +215,28 @@ export class TeamService {
       .where(eq(organizations.id, orgId))
       .limit(1);
 
-    const inviteLink = `${FRONTEND_URL}/invite/${invitation.token}`;
-    await sendEmail(
-      invitation.email,
-      `Reminder: You've been invited to ${org?.name ?? 'a team'} on TinyOps`,
-      `You have a pending invitation to join ${org?.name ?? 'a team'} on TinyOps.\n\nClick here to accept: ${inviteLink}\n\nThis invitation expires on ${invitation.expiresAt.toLocaleDateString()}.`,
-    );
+    const orgName = org?.name ?? 'a team';
+    await this.notificationsService.notify({
+      orgId,
+      category: 'team_updates',
+      title: `Reminder: You've been invited to ${orgName}`,
+      body: 'You have a pending invitation',
+      actionUrl: `${FRONTEND_URL}/invite/${invitation.token}`,
+      resourceType: 'team',
+      resourceId: invitationId,
+      severity: 'info',
+      recipients: [{ userId: null, email: invitation.email, role: 'invitee' }],
+      emailTemplateId: 'team-invitation',
+      emailSubject: `Reminder: You've been invited to ${orgName} on TinyOps`,
+      emailData: {
+        inviterName: 'Your team',
+        orgName,
+        role: invitation.role,
+        token: invitation.token,
+        expiresAt: invitation.expiresAt.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
+        appUrl: FRONTEND_URL,
+      },
+    });
 
     return { success: true };
   }
@@ -279,6 +300,23 @@ export class TeamService {
       resourceId: null, resourceName: userEmail,
       metadata: { email: userEmail, role: invitation.role },
     });
+
+    const [org] = await db
+      .select({ name: organizations.name })
+      .from(organizations)
+      .where(eq(organizations.id, invitation.orgId))
+      .limit(1);
+    this.notificationsService.notify({
+      orgId: invitation.orgId,
+      category: 'team_updates',
+      title: `${userEmail.split('@')[0]} joined ${org?.name ?? 'the team'}`,
+      body: `Joined as ${invitation.role}`,
+      actionUrl: '/settings?tab=team',
+      resourceType: 'team',
+      resourceId: userId,
+      severity: 'info',
+      recipients: [],
+    }).catch(() => {});
 
     return { success: true, orgId: invitation.orgId, role: invitation.role };
   }

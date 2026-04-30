@@ -13,14 +13,19 @@ import {
 import { eq, and, desc, sql, lt } from 'drizzle-orm';
 import { RulesService } from '../rules/rules.service';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { RecipientResolver } from '../notifications/recipient-resolver';
 
 const APPROVAL_EXPIRY_HOURS = 72;
+const FRONTEND_URL = process.env.FRONTEND_URL ?? 'http://localhost:3000';
 
 @Injectable()
 export class ApprovalsService {
   constructor(
     private readonly rulesService: RulesService,
     private readonly auditWriter: AuditWriterService,
+    private readonly notificationsService: NotificationsService,
+    private readonly recipientResolver: RecipientResolver,
   ) {}
 
   async requestApproval(input: {
@@ -59,6 +64,31 @@ export class ApprovalsService {
       resourceId: approval.id, resourceName: rule.name,
       metadata: { actionType: input.actionType, ruleId: input.ruleId, ruleName: rule.name },
     });
+
+    this.notificationsService.notify({
+      orgId: input.orgId,
+      category: 'approvals',
+      title: `Approval requested: ${rule.name}`,
+      body: `Action: ${input.actionType}`,
+      actionUrl: `${FRONTEND_URL}/approvals/${approval.id}`,
+      resourceType: 'approval',
+      resourceId: approval.id,
+      severity: 'warning',
+      recipients: await this.recipientResolver.resolve(input.orgId, 'approvals'),
+      emailTemplateId: 'approval-request',
+      emailSubject: `Approval requested: ${rule.name}`,
+      emailData: {
+        requesterName: 'A team member',
+        ruleName: rule.name,
+        repoName: '',
+        triggerEvent: input.actionType,
+        requestedAt: new Date().toLocaleString('en-US'),
+        notes: input.notes,
+        expiryHours: APPROVAL_EXPIRY_HOURS,
+        approvalId: approval.id,
+        appUrl: FRONTEND_URL,
+      },
+    }).catch((e) => { /* notification best-effort */ });
 
     return approval;
   }
@@ -128,6 +158,31 @@ export class ApprovalsService {
       metadata: { actionType: existing.actionType, ruleId: existing.ruleId, executionStatus: finalStatus },
     });
 
+    const ruleName = (existing.ruleSnapshot as any)?.name ?? 'a rule';
+    this.notificationsService.notify({
+      orgId: existing.orgId,
+      category: 'approvals',
+      title: `Approved: ${ruleName}`,
+      body: `Your approval request was approved.`,
+      actionUrl: `${FRONTEND_URL}/approvals/${approvalId}`,
+      resourceType: 'approval',
+      resourceId: approvalId,
+      severity: 'success',
+      recipients: [{ userId: existing.requestedBy, email: '', role: 'requester' }],
+      emailTemplateId: 'approval-request',
+      emailSubject: `Approved: ${ruleName}`,
+      emailData: {
+        requesterName: 'Your team',
+        ruleName,
+        repoName: '',
+        triggerEvent: 'Approved',
+        requestedAt: new Date().toLocaleString('en-US'),
+        expiryHours: 0,
+        approvalId,
+        appUrl: FRONTEND_URL,
+      },
+    }).catch((e) => { /* notification best-effort */ });
+
     return updated;
   }
 
@@ -173,6 +228,32 @@ export class ApprovalsService {
       resourceId: approvalId, resourceName: null,
       metadata: { actionType: locked.actionType, ruleId: locked.ruleId, reason: comment },
     });
+
+    const deniedRuleName = (locked.ruleSnapshot as any)?.name ?? 'a rule';
+    this.notificationsService.notify({
+      orgId: locked.orgId,
+      category: 'approvals',
+      title: `Denied: ${deniedRuleName}`,
+      body: comment ? `Reason: ${comment}` : 'Your approval request was denied.',
+      actionUrl: `${FRONTEND_URL}/approvals/${approvalId}`,
+      resourceType: 'approval',
+      resourceId: approvalId,
+      severity: 'danger',
+      recipients: [{ userId: locked.requestedBy, email: '', role: 'requester' }],
+      emailTemplateId: 'approval-request',
+      emailSubject: `Denied: ${deniedRuleName}`,
+      emailData: {
+        requesterName: 'Your team',
+        ruleName: deniedRuleName,
+        repoName: '',
+        triggerEvent: 'Denied',
+        requestedAt: new Date().toLocaleString('en-US'),
+        notes: comment,
+        expiryHours: 0,
+        approvalId,
+        appUrl: FRONTEND_URL,
+      },
+    }).catch((e) => { /* notification best-effort */ });
 
     return updated;
   }

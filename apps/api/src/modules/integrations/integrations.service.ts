@@ -10,13 +10,14 @@ import { SupabaseProvider } from './providers/supabase.provider';
 import { SlackProvider } from './providers/slack.provider';
 import { EmailProvider } from './providers/email.provider';
 import { AppException } from '../../common/app-exception';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class IntegrationsService implements IntegrationBridge {
   private providers: Map<string, BaseProvider> = new Map();
   private healthCache: Map<string, { healthy: boolean; checkedAt: number }> = new Map();
 
-  constructor() {
+  constructor(private readonly notificationsService: NotificationsService) {
     const providerInstances: BaseProvider[] = [
       new GitHubProvider(),
       new VercelProvider(),
@@ -91,6 +92,19 @@ export class IntegrationsService implements IntegrationBridge {
         .set({ githubAvatarUrl: orgAvatarUrl })
         .where(eq(organizations.id, orgId));
     }
+
+    const displayName = providerName.charAt(0).toUpperCase() + providerName.slice(1);
+    this.notificationsService.notify({
+      orgId,
+      category: 'integration_issues',
+      title: `${displayName} connected`,
+      body: `Your ${displayName} integration is active. Rules depending on ${displayName} will now execute.`,
+      actionUrl: '/integrations',
+      resourceType: 'integration',
+      resourceId: created.id,
+      severity: 'success',
+      recipients: [],
+    }).catch((e) => { /* notification best-effort */ });
 
     return { ...created, _username: enriched._username };
   }

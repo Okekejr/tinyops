@@ -1,0 +1,260 @@
+'use client';
+
+import { useState, useEffect, useCallback } from 'react';
+import { useParams } from 'next/navigation';
+import { Check, Loader2, AlertTriangle, Lock, Mail } from 'lucide-react';
+import { Logo } from '@/components/brand/logo';
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+
+interface Preference {
+  category: string;
+  emailEnabled: boolean;
+  emailFrequency: string;
+  mandatory: boolean;
+}
+
+const CATEGORY_LABELS: Record<string, string> = {
+  security: 'Security alerts',
+  billing: 'Payment issues',
+  approvals: 'Approval requests',
+  pr_health: 'PR Health digest',
+  rule_alerts: 'Rule failure alerts',
+  cost_guard: 'Cost Guard alerts',
+  deploy_safety: 'Deploy Safety',
+  integration_issues: 'Integration issues',
+  policy_violations: 'Policy violations',
+  team_updates: 'Team updates',
+};
+
+export default function UnsubscribePage() {
+  const { token } = useParams<{ token: string }>();
+  const [preferences, setPreferences] = useState<Preference[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState<Record<string, 'saving' | 'saved' | 'error'>>({});
+
+  const fetchPreferences = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_URL}/api/unsubscribe/${token}`);
+      if (!res.ok) {
+        if (res.status === 404) {
+          setError('invalid');
+          return;
+        }
+        throw new Error('Failed to load preferences');
+      }
+      const data = await res.json();
+      setPreferences(data);
+    } catch {
+      setError('network');
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    fetchPreferences();
+  }, [fetchPreferences]);
+
+  const toggleCategory = async (category: string, currentEnabled: boolean) => {
+    setSaving((s) => ({ ...s, [category]: 'saving' }));
+    try {
+      const endpoint = currentEnabled
+        ? `${API_URL}/api/unsubscribe/${token}/category/${category}`
+        : `${API_URL}/api/unsubscribe/${token}/category/${category}/enable`;
+      const res = await fetch(endpoint, { method: 'POST' });
+      if (!res.ok) throw new Error();
+
+      setPreferences((prefs) =>
+        prefs.map((p) =>
+          p.category === category ? { ...p, emailEnabled: !currentEnabled } : p,
+        ),
+      );
+      setSaving((s) => ({ ...s, [category]: 'saved' }));
+      setTimeout(() => setSaving((s) => ({ ...s, [category]: undefined as any })), 1500);
+    } catch {
+      setSaving((s) => ({ ...s, [category]: 'error' }));
+    }
+  };
+
+  const unsubscribeAll = async () => {
+    setSaving((s) => ({ ...s, _all: 'saving' }));
+    try {
+      const res = await fetch(`${API_URL}/api/unsubscribe/${token}/all`, {
+        method: 'POST',
+      });
+      if (!res.ok) throw new Error();
+      setPreferences((prefs) =>
+        prefs.map((p) => (p.mandatory ? p : { ...p, emailEnabled: false })),
+      );
+      setSaving((s) => ({ ...s, _all: 'saved' }));
+      setTimeout(() => setSaving((s) => ({ ...s, _all: undefined as any })), 2000);
+    } catch {
+      setSaving((s) => ({ ...s, _all: 'error' }));
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-surface-primary flex items-center justify-center">
+        <div className="w-full max-w-md px-6">
+          <div className="flex justify-center mb-8">
+            <Logo size="lg" />
+          </div>
+          {[...Array(5)].map((_, i) => (
+            <div key={i} className="h-14 rounded-lg bg-surface-secondary animate-pulse mb-3" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (error === 'invalid') {
+    return (
+      <div className="min-h-screen bg-surface-primary flex items-center justify-center">
+        <div className="w-full max-w-md px-6 text-center">
+          <div className="flex justify-center mb-6">
+            <Logo size="lg" />
+          </div>
+          <div className="w-12 h-12 rounded-full bg-danger/10 flex items-center justify-center mx-auto mb-4">
+            <AlertTriangle className="w-6 h-6 text-danger" />
+          </div>
+          <h1 className="text-lg font-medium text-content-primary mb-2">
+            This link has expired or is invalid
+          </h1>
+          <p className="text-sm text-content-secondary mb-6">
+            Log in to manage your preferences in Settings, or contact{' '}
+            <a href="mailto:support@tinyops.cc" className="text-accent hover:underline">
+              support@tinyops.cc
+            </a>
+          </p>
+          <a
+            href="/"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-accent text-sm font-medium text-surface-primary hover:bg-accent/90 transition-colors"
+          >
+            Go to TinyOps
+          </a>
+        </div>
+      </div>
+    );
+  }
+
+  if (error === 'network') {
+    return (
+      <div className="min-h-screen bg-surface-primary flex items-center justify-center">
+        <div className="w-full max-w-md px-6 text-center">
+          <Logo size="lg" />
+          <p className="text-sm text-content-secondary mt-6 mb-4">
+            Couldn&apos;t load your preferences.
+          </p>
+          <button
+            onClick={() => { setError(null); setLoading(true); fetchPreferences(); }}
+            className="px-4 py-2 rounded-lg border border-edge text-sm text-content-primary hover:bg-surface-secondary transition-colors"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-surface-primary">
+      <div className="w-full max-w-md mx-auto px-6 py-12">
+        <div className="flex justify-center mb-8">
+          <Logo size="lg" />
+        </div>
+
+        <div className="flex items-center gap-2 mb-6">
+          <Mail className="w-4 h-4 text-content-tertiary" />
+          <h1 className="text-base font-medium text-content-primary">
+            Manage your email preferences
+          </h1>
+        </div>
+
+        <div className="space-y-3">
+          {preferences.map((pref) => (
+            <div
+              key={pref.category}
+              className="flex items-center justify-between p-4 rounded-lg border border-edge bg-surface-secondary"
+            >
+              <div className="flex-1 min-w-0">
+                <div className="text-sm font-medium text-content-primary">
+                  {CATEGORY_LABELS[pref.category] ?? pref.category}
+                </div>
+                {pref.mandatory && (
+                  <div className="flex items-center gap-1 mt-1">
+                    <Lock className="w-3 h-3 text-content-tertiary" />
+                    <span className="text-2xs text-content-tertiary">
+                      Always on — protects your account
+                    </span>
+                  </div>
+                )}
+                {saving[pref.category] === 'error' && (
+                  <span className="text-2xs text-danger mt-1 block">
+                    Couldn&apos;t update. Try again.
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 ml-4">
+                {saving[pref.category] === 'saving' && (
+                  <Loader2 className="w-3.5 h-3.5 text-content-tertiary animate-spin" />
+                )}
+                {saving[pref.category] === 'saved' && (
+                  <Check className="w-3.5 h-3.5 text-success" />
+                )}
+                <button
+                  disabled={pref.mandatory || saving[pref.category] === 'saving'}
+                  onClick={() => toggleCategory(pref.category, pref.emailEnabled)}
+                  className={`relative inline-flex h-6 w-10 shrink-0 rounded-full transition-colors duration-200 ${
+                    pref.mandatory
+                      ? 'bg-accent/30 cursor-not-allowed'
+                      : pref.emailEnabled
+                        ? 'bg-accent cursor-pointer'
+                        : 'bg-surface-tertiary cursor-pointer'
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow transform transition-transform duration-200 mt-0.5 ${
+                      pref.emailEnabled ? 'translate-x-[18px]' : 'translate-x-0.5'
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-6 pt-6 border-t border-edge">
+          <button
+            onClick={unsubscribeAll}
+            disabled={saving._all === 'saving'}
+            className="w-full py-2.5 rounded-lg border border-edge text-sm text-content-secondary hover:text-content-primary hover:bg-surface-secondary transition-colors disabled:opacity-50"
+          >
+            {saving._all === 'saving' ? (
+              <span className="flex items-center justify-center gap-2">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" /> Updating...
+              </span>
+            ) : saving._all === 'saved' ? (
+              <span className="flex items-center justify-center gap-2 text-success">
+                <Check className="w-3.5 h-3.5" /> Updated
+              </span>
+            ) : (
+              'Unsubscribe from all (except account security)'
+            )}
+          </button>
+        </div>
+
+        <p className="text-2xs text-content-tertiary text-center mt-8">
+          You can also manage these in{' '}
+          <a href="/settings?tab=notifications" className="text-accent hover:underline">
+            Settings
+          </a>{' '}
+          when logged in.
+        </p>
+      </div>
+    </div>
+  );
+}

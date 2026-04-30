@@ -75,6 +75,7 @@ vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.cc');
 vi.stubEnv('EMAIL_FROM', 'noreply@tinyops.cc');
 
 const mockAuditWriter = { write: vi.fn().mockResolvedValue(undefined) };
+const mockNotificationsService = { notify: vi.fn().mockResolvedValue(undefined) };
 
 describe('TeamService', () => {
   let service: InstanceType<typeof import('./team.service').TeamService>;
@@ -86,10 +87,11 @@ describe('TeamService', () => {
     queryIndex = 0;
 
     mockAuditWriter.write.mockResolvedValue(undefined);
+    mockNotificationsService.notify.mockResolvedValue(undefined);
     fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
 
     const mod = await import('./team.service');
-    service = new mod.TeamService(mockAuditWriter as never);
+    service = new mod.TeamService(mockAuditWriter as never, mockNotificationsService as never);
   });
 
   afterEach(() => {
@@ -155,7 +157,9 @@ describe('TeamService', () => {
 
       expect(result.status).toBe('invited');
       expect(result.email).toBe('new@test.com');
-      expect(fetchSpy).toHaveBeenCalledOnce();
+      expect(mockNotificationsService.notify).toHaveBeenCalledWith(
+        expect.objectContaining({ emailTemplateId: 'team-invitation' }),
+      );
     });
 
     it('auto-joins existing user who is not a member', async () => {
@@ -261,7 +265,7 @@ describe('TeamService', () => {
       expect(result.id).toBe('inv-old');
     });
 
-    it('sends email silently even when EMAIL_API_KEY is missing', async () => {
+    it('sends notification even when EMAIL_API_KEY is missing', async () => {
       vi.unstubAllEnvs();
       vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.cc');
 
@@ -276,12 +280,14 @@ describe('TeamService', () => {
       ];
 
       const mod = await import('./team.service');
-      const svc = new mod.TeamService(mockAuditWriter as never);
+      const svc = new mod.TeamService(mockAuditWriter as never, mockNotificationsService as never);
 
       const result = await svc.sendInvitation('org-1', 'new@test.com', 'member', 'user-1', 'pro');
 
       expect(result.status).toBe('invited');
-      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(mockNotificationsService.notify).toHaveBeenCalledWith(
+        expect.objectContaining({ emailTemplateId: 'team-invitation' }),
+      );
     });
   });
 
@@ -325,6 +331,7 @@ describe('TeamService', () => {
         [{ id: 'inv-1', orgId: 'org-1', email: 'user@test.com', role: 'member', status: 'pending', expiresAt: futureDate, token: 'abc' }],
         [], // tx: update invitation
         [], // tx: insert orgMember
+        [{ name: 'Test Org' }], // org name lookup for member-joined notification
       ];
 
       const result = await service.acceptInvitation('abc', 'user-1', 'user@test.com');
@@ -377,6 +384,7 @@ describe('TeamService', () => {
         [{ id: 'inv-1', orgId: 'org-1', email: 'user@test.com', role: 'admin', status: 'pending', expiresAt: futureDate, token: 'abc' }],
         [], // tx: update invitation status
         [], // tx: insert orgMember
+        [{ name: 'Test Org' }], // org name lookup for member-joined notification
       ];
 
       const result = await service.acceptInvitation('abc', 'user-1', 'user@test.com');
@@ -397,7 +405,9 @@ describe('TeamService', () => {
       const result = await service.resendInvitation('org-1', 'inv-1');
 
       expect(result.success).toBe(true);
-      expect(fetchSpy).toHaveBeenCalledOnce();
+      expect(mockNotificationsService.notify).toHaveBeenCalledWith(
+        expect.objectContaining({ emailTemplateId: 'team-invitation' }),
+      );
     });
 
     it('throws NOT_FOUND for missing invitation', async () => {
