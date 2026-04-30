@@ -383,19 +383,10 @@ const cleanupWorker = new Worker(
 const cleanupQueue = new Queue('cleanup', { connection });
 cleanupQueue.add('stale-check', {}, { repeat: { every: 5 * 60 * 1000 } }).catch(() => {});
 
-import { createPrHealthDigestWorker } from './workers/pr-health-digest.worker';
-import { createPaymentFailureEmailWorker } from './workers/payment-failure-email.worker';
 import { createAvatarCleanup } from './workers/avatar-cleanup.worker';
 
-let digestWorkerHandle: { worker: { close: () => Promise<void> } } | undefined;
-createPrHealthDigestWorker(connection)
-  .then((handle) => { digestWorkerHandle = handle; logger.info('PR Health digest worker started'); })
-  .catch((e) => logger.error({ error: String(e) }, 'Failed to start PR Health digest worker'));
-
-let paymentEmailWorkerHandle: { worker: { close: () => Promise<void> } } | undefined;
-createPaymentFailureEmailWorker(connection)
-  .then((handle) => { paymentEmailWorkerHandle = handle; logger.info('Payment failure email worker started'); })
-  .catch((e) => logger.error({ error: String(e) }, 'Failed to start payment failure email worker'));
+// PR Health digest and payment failure email workers migrated to NestJS processors
+// in apps/api/src/modules/notifications/ (digest.processor.ts, payment-failure.processor.ts)
 
 let avatarCleanupHandle: { worker: { close: () => Promise<void> } } | null | undefined;
 createAvatarCleanup(connection)
@@ -406,14 +397,12 @@ registerAllRulesFromDb()
   .then(() => logger.info('All rules registered — worker fully operational'))
   .catch((e) => logger.error({ error: String(e) }, 'Failed to register rules from DB'));
 
-logger.info('Workers started — listening for jobs on "rules", "cleanup", and "pr-health-digest" queues');
+logger.info('Workers started — listening for jobs on "rules" and "cleanup" queues');
 
 process.on('SIGTERM', async () => {
   logger.info('SIGTERM received, shutting down workers');
   await ruleWorker.close();
   await cleanupWorker.close();
-  await digestWorkerHandle?.worker.close();
-  await paymentEmailWorkerHandle?.worker.close();
   await avatarCleanupHandle?.worker.close();
   process.exit(0);
 });

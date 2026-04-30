@@ -511,4 +511,73 @@ export const apiClient = {
         message: string | null;
       } | null;
     }>(`/api/violations/${evaluationId}`),
+
+  // --- Notifications ---
+  getNotifications: (params?: {
+    unreadOnly?: boolean;
+    category?: string;
+    limit?: number;
+    offset?: number;
+  }) => {
+    const query = new URLSearchParams();
+    if (params?.unreadOnly) query.set('unreadOnly', 'true');
+    if (params?.category) query.set('category', params.category);
+    if (params?.limit) query.set('limit', String(params.limit));
+    if (params?.offset) query.set('offset', String(params.offset));
+    const qs = query.toString();
+    return request<{
+      items: Array<{
+        id: string;
+        category: string;
+        title: string;
+        body: string;
+        actionUrl: string | null;
+        resourceType: string | null;
+        severity: string;
+        readAt: string | null;
+        createdAt: string;
+      }>;
+      total: number;
+      limit: number;
+      offset: number;
+    }>(`/api/notifications${qs ? `?${qs}` : ''}`);
+  },
+
+  getUnreadNotificationCount: () =>
+    request<{ count: number }>('/api/notifications/unread-count'),
+
+  markNotificationsRead: (ids: string[]) =>
+    request<{ success: boolean }>('/api/notifications/mark-read', {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    }),
+
+  markAllNotificationsRead: () =>
+    request<{ success: boolean }>('/api/notifications/mark-all-read', {
+      method: 'POST',
+    }),
+
+  getNotificationPreferences: () =>
+    request<
+      Array<{
+        category: string;
+        emailEnabled: boolean;
+        emailFrequency: string;
+        mandatory: boolean;
+      }>
+    >('/api/notifications/preferences'),
+
+  updateNotificationPreference: (
+    category: string,
+    updates: { emailEnabled?: boolean; emailFrequency?: string },
+  ) =>
+    request<{ success: boolean }>(
+      `/api/notifications/preferences/${category}`,
+      { method: 'PATCH', body: JSON.stringify(updates) },
+    ),
+
+  sendTestNotification: () =>
+    request<{ success: boolean }>('/api/notifications/test', {
+      method: 'POST',
+    }),
 };

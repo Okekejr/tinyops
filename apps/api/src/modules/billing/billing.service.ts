@@ -3,10 +3,11 @@ import Stripe from 'stripe';
 import { getDb, organizations, rules, executions, integrations, users, orgMembers } from '@tinyops/db';
 import { eq, sql, and, desc, gte, isNull } from 'drizzle-orm';
 import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
-import { EmailProvider } from '../integrations/providers/email.provider';
 import { Queue } from 'bullmq';
 import { logger as rootLogger } from '../../common/logger';
 import { AppException } from '../../common/app-exception';
+import { NotificationsService } from '../notifications/notifications.service';
+import { RecipientResolver } from '../notifications/recipient-resolver';
 
 const log = rootLogger.child({ service: 'BillingService' });
 
@@ -34,7 +35,10 @@ const PRICE_MAP: Record<string, { plan: PlanType }> = {
 
 @Injectable()
 export class BillingService {
-  private emailProvider = new EmailProvider();
+  constructor(
+    private readonly notificationsService: NotificationsService,
+    private readonly recipientResolver: RecipientResolver,
+  ) {}
 
   async createCheckoutSession(orgId: string, priceId: string): Promise<{ url: string }> {
     const stripe = getStripe();
@@ -265,7 +269,7 @@ export class BillingService {
     }
 
     // org reflects pre-update plan name for the email (intentional)
-    await this.sendDowngradeEmail(org, disabledCount);
+    await this.sendDowngradeNotification(org, disabledCount);
   }
 
   async handlePaymentFailed(invoice: Stripe.Invoice) {
@@ -298,7 +302,7 @@ export class BillingService {
       })
       .where(eq(organizations.id, org.id));
 
-    await this.sendPaymentFailureEmail(org, attemptCount);
+    await this.sendPaymentFailureNotification(org, attemptCount);
 
     if (isFirstFailure) {
       let connection: import('ioredis').default | undefined;
@@ -378,14 +382,7 @@ export class BillingService {
 
   // ── Email helpers ───────────────────────────────────────────────────
 
-  private async sendEmail(to: string, subject: string, body: string) {
-    const result = await this.emailProvider.executeAction({}, 'send', { to, subject, body });
-    if (!result.success) {
-      log.warn({ error: result.error }, 'Billing email failed');
-    }
-  }
-
-  private async sendPaymentFailureEmail(
+  private async sendPaymentFailureNotification(
     org: { id: string; name: string; ownerId: string; plan: string },
     attemptCount: number,
   ) {
@@ -398,31 +395,33 @@ export class BillingService {
       .where(eq(users.id, org.ownerId));
     if (!owner?.email) return;
 
-    const settingsUrl = `${process.env.FRONTEND_URL ?? 'https://app.tinyops.cc'}/settings?tab=billing`;
+    const frontendUrl = process.env.FRONTEND_URL ?? 'https://tinyops.cc';
     const planName = org.plan.charAt(0).toUpperCase() + org.plan.slice(1);
 
-    await this.sendEmail(
-      owner.email,
-      `Payment failed for TinyOps ${planName}`,
-      [
-        `Hi ${owner.name ?? 'there'},`,
-        '',
-        `Your payment for TinyOps ${planName} failed on ${new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}.`,
-        '',
-        `We'll retry automatically in a few days. If you know your card details changed, you can update them here:`,
-        settingsUrl,
-        '',
-        `You'll need to sign in to update your payment details.`,
-        '',
-        '— TinyOps',
-        '',
-        '---',
-        `You're receiving this because you're the billing admin for ${org.name}.`,
-      ].join('\n'),
-    );
+    await this.notificationsService.notify({
+      orgId: org.id,
+      category: 'billing',
+      title: "Payment didn't go through",
+      body: `Your ${planName} payment couldn't be processed.`,
+      actionUrl: `${frontendUrl}/settings?tab=billing`,
+      resourceType: 'billing',
+      resourceId: org.id,
+      severity: 'warning',
+      recipients: await this.recipientResolver.resolve(org.id, 'billing'),
+      emailTemplateId: 'payment-failed',
+      emailSubject: "Payment issue — we'll retry automatically",
+      emailData: {
+        severity: 'first',
+        firstName: owner.name ?? 'there',
+        planName,
+        amount: '$19',
+        retryDate: new Date(Date.now() + 3 * 86400000).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
+        appUrl: frontendUrl,
+      },
+    });
   }
 
-  private async sendDowngradeEmail(
+  private async sendDowngradeNotification(
     org: { id: string; name: string; ownerId: string; plan: string },
     disabledRuleCount: number,
   ) {
@@ -433,27 +432,35 @@ export class BillingService {
       .where(eq(users.id, org.ownerId));
     if (!owner?.email) return;
 
-    const settingsUrl = `${process.env.FRONTEND_URL ?? 'https://app.tinyops.cc'}/settings?tab=billing`;
+    const frontendUrl = process.env.FRONTEND_URL ?? 'https://tinyops.cc';
     const planName = org.plan.charAt(0).toUpperCase() + org.plan.slice(1);
 
-    await this.sendEmail(
-      owner.email,
-      `Your TinyOps plan has been downgraded to Free`,
-      [
-        `Hi ${owner.name ?? 'there'},`,
-        '',
-        `Your TinyOps ${planName} plan has been downgraded to Free.`,
-        '',
-        `What changed:`,
-        `- Rules: ${PLAN_LIMITS.free.maxRules} active (${disabledRuleCount} paused)`,
-        `- Executions: ${PLAN_LIMITS.free.maxExecutionsPerDay}/day`,
-        `- Protected repos: ${PLAN_LIMITS.free.maxProtectedRepos}`,
-        '',
-        `Your data is preserved. Upgrade anytime to restore access:`,
-        settingsUrl,
-        '',
-        '— TinyOps',
-      ].join('\n'),
-    );
+    await this.notificationsService.notify({
+      orgId: org.id,
+      category: 'billing',
+      title: 'Plan downgraded to Free',
+      body: `Your ${planName} plan has been downgraded.`,
+      actionUrl: `${frontendUrl}/settings?tab=billing`,
+      resourceType: 'billing',
+      resourceId: org.id,
+      severity: 'danger',
+      recipients: await this.recipientResolver.resolve(org.id, 'billing'),
+      emailTemplateId: 'plan-change',
+      emailSubject: 'Your TinyOps plan has been changed to Free',
+      emailData: {
+        direction: 'downgrade',
+        firstName: owner.name ?? 'there',
+        oldPlan: planName,
+        newPlan: 'Free',
+        effectiveDate: new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
+        newAmount: '$0',
+        featuresChanged: [
+          `Rules limited to ${PLAN_LIMITS.free.maxRules} active (${disabledRuleCount} paused)`,
+          `Executions limited to ${PLAN_LIMITS.free.maxExecutionsPerDay}/day`,
+          `Protected repos limited to ${PLAN_LIMITS.free.maxProtectedRepos}`,
+        ],
+        appUrl: frontendUrl,
+      },
+    });
   }
 }

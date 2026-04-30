@@ -4,6 +4,7 @@ import { usePathname } from 'next/navigation';
 import { Menu, Search } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { TimeAwarenessIndicator } from '@/components/schedules/time-awareness-indicator';
+import { NotificationCenter } from '@/components/notifications/notification-center';
 import { useSidebar } from '@/contexts/sidebar-context';
 import { useCommandPalette } from '@/hooks/use-command-palette';
 
@@ -19,6 +20,7 @@ const titles: Record<string, string> = {
   '/logs': 'Execution Logs',
   '/integrations': 'Integrations',
   '/settings': 'Settings',
+  '/notifications': 'Notifications',
   '/schedules': 'Schedules',
   '/approvals': 'Approvals',
   '/audit-log': 'Audit Log',
@@ -75,6 +77,7 @@ export function Header() {
             <kbd className="inline-flex h-4 min-w-[16px] items-center justify-center rounded border border-edge bg-surface-tertiary px-1 text-2xs font-mono">K</kbd>
           </div>
         </button>
+        <NotificationCenter />
         <TimeAwarenessIndicator />
       </div>
     </header>

@@ -23,11 +23,11 @@ export class EmailProvider extends BaseProvider {
       return { success: false, error: `Unknown action: ${method}` };
     }
 
-    const apiKey = process.env.EMAIL_API_KEY;
-    const from = process.env.EMAIL_FROM ?? 'noreply@tinyops.cc';
+    const apiKey = process.env.RESEND_API_KEY ?? process.env.EMAIL_API_KEY;
+    const from = process.env.EMAIL_FROM ?? 'TinyOps <noreply@tinyops.cc>';
 
     if (!apiKey) {
-      return { success: false, error: 'Email service not configured (missing EMAIL_API_KEY)' };
+      return { success: false, error: 'Email service not configured (missing RESEND_API_KEY)' };
     }
 
     try {
@@ -49,7 +49,7 @@ export class EmailProvider extends BaseProvider {
 
   async validateCredentials(_creds: IntegrationCredentials): Promise<ValidateCredentialsResult> {
     // Built-in provider: validity depends on server-side EMAIL_API_KEY, not user credentials
-    const apiKey = process.env.EMAIL_API_KEY;
+    const apiKey = process.env.RESEND_API_KEY ?? process.env.EMAIL_API_KEY;
     return { valid: !!apiKey, enriched: _creds };
   }
 }

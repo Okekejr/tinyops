@@ -1,0 +1,17 @@
+export const MANDATORY_CATEGORIES = ['billing'];
+
+export const DEFAULT_PREFERENCES: Record<
+  string,
+  { emailEnabled: boolean; emailFrequency: string }
+> = {
+  security: { emailEnabled: true, emailFrequency: 'immediate' },
+  billing: { emailEnabled: true, emailFrequency: 'immediate' },
+  approvals: { emailEnabled: true, emailFrequency: 'immediate' },
+  pr_health: { emailEnabled: true, emailFrequency: 'daily_digest' },
+  rule_alerts: { emailEnabled: true, emailFrequency: 'daily_digest' },
+  cost_guard: { emailEnabled: true, emailFrequency: 'immediate' },
+  deploy_safety: { emailEnabled: true, emailFrequency: 'immediate' },
+  integration_issues: { emailEnabled: true, emailFrequency: 'daily_digest' },
+  policy_violations: { emailEnabled: true, emailFrequency: 'daily_digest' },
+  team_updates: { emailEnabled: true, emailFrequency: 'immediate' },
+};

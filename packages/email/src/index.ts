@@ -1,0 +1,81 @@
+export { sendEmail, sendTemplateEmail } from './client';
+export type { SendEmailOptions, SendTemplateEmailOptions } from './client';
+
+export { colors, fonts, text, spacing, hr } from './components/styles';
+
+export { Layout } from './components/layout';
+export { EmailLogo } from './components/logo';
+export { CtaButton } from './components/cta-button';
+export { DataCard } from './components/data-card';
+export { InfoRow } from './components/info-row';
+export { AlertBox } from './components/alert-box';
+export { StatusIndicator } from './components/status-indicator';
+export { MetricRow } from './components/metric-row';
+export { MetricDisplay } from './components/metric-display';
+export { CodeBlock } from './components/code-block';
+export { Divider } from './components/divider';
+
+import { Welcome } from './templates/welcome';
+import { TeamInvitation } from './templates/team-invitation';
+import { ApprovalRequest } from './templates/approval-request';
+import { PaymentFailed } from './templates/payment-failed';
+import { PlanChange } from './templates/plan-change';
+import { DailyDigest } from './templates/daily-digest';
+import { PrHealthDigest } from './templates/pr-health-digest';
+import { ApprovalResponse } from './templates/approval-response';
+import { UsageLimit } from './templates/usage-limit';
+import { RuleAlert } from './templates/rule-alert';
+import { IntegrationIssue } from './templates/integration-issue';
+import { CostGuardAlert } from './templates/cost-guard-alert';
+import { DeploySafetyAlert } from './templates/deploy-safety-alert';
+import { PolicyViolation } from './templates/policy-violation';
+import { InvitationReminder } from './templates/invitation-reminder';
+import { IntegrationRestored } from './templates/integration-restored';
+
+export {
+  Welcome, TeamInvitation, ApprovalRequest, PaymentFailed, PlanChange, DailyDigest,
+  PrHealthDigest, ApprovalResponse, UsageLimit, RuleAlert, IntegrationIssue,
+  CostGuardAlert, DeploySafetyAlert, PolicyViolation, InvitationReminder, IntegrationRestored,
+};
+export type { WelcomeProps } from './templates/welcome';
+export type { TeamInvitationProps } from './templates/team-invitation';
+export type { ApprovalRequestProps } from './templates/approval-request';
+export type { PaymentFailedProps } from './templates/payment-failed';
+export type { PlanChangeProps } from './templates/plan-change';
+export type { DailyDigestProps, DigestSection } from './templates/daily-digest';
+export type { PrHealthDigestProps } from './templates/pr-health-digest';
+export type { ApprovalResponseProps } from './templates/approval-response';
+export type { UsageLimitProps } from './templates/usage-limit';
+export type { RuleAlertProps } from './templates/rule-alert';
+export type { IntegrationIssueProps } from './templates/integration-issue';
+export type { CostGuardAlertProps } from './templates/cost-guard-alert';
+export type { DeploySafetyAlertProps } from './templates/deploy-safety-alert';
+export type { PolicyViolationProps } from './templates/policy-violation';
+export type { InvitationReminderProps } from './templates/invitation-reminder';
+export type { IntegrationRestoredProps } from './templates/integration-restored';
+
+export interface TemplateEntry {
+  component: React.ComponentType<any>;
+  from: 'transactional';
+}
+
+export const templates: Record<string, TemplateEntry> = {
+  welcome: { component: Welcome, from: 'transactional' },
+  'team-invitation': { component: TeamInvitation, from: 'transactional' },
+  'approval-request': { component: ApprovalRequest, from: 'transactional' },
+  'payment-failed': { component: PaymentFailed, from: 'transactional' },
+  'plan-change': { component: PlanChange, from: 'transactional' },
+  'daily-digest': { component: DailyDigest, from: 'transactional' },
+  'pr-health-digest': { component: PrHealthDigest, from: 'transactional' },
+  'approval-response': { component: ApprovalResponse, from: 'transactional' },
+  'usage-limit': { component: UsageLimit, from: 'transactional' },
+  'rule-alert': { component: RuleAlert, from: 'transactional' },
+  'integration-issue': { component: IntegrationIssue, from: 'transactional' },
+  'cost-guard-alert': { component: CostGuardAlert, from: 'transactional' },
+  'deploy-safety-alert': { component: DeploySafetyAlert, from: 'transactional' },
+  'policy-violation': { component: PolicyViolation, from: 'transactional' },
+  'invitation-reminder': { component: InvitationReminder, from: 'transactional' },
+  'integration-restored': { component: IntegrationRestored, from: 'transactional' },
+};
+
+export type TemplateId = keyof typeof templates;
