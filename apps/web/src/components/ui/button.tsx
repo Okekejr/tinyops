@@ -14,7 +14,7 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        primary: 'bg-accent text-bg-base hover:bg-accent-hover shadow-sm',
+        primary: 'bg-gradient-to-b from-accent-hover to-accent text-bg-base shadow-[inset_0_1px_0_0_rgba(255,255,255,0.15),0_1px_3px_0_rgba(0,0,0,0.3),0_0_0_1px_rgba(0,0,0,0.1)] hover:from-accent-hover hover:to-accent-hover hover:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.2),0_4px_12px_0_rgba(var(--emerald-3)/0.3),0_0_0_1px_rgba(0,0,0,0.1)] hover:-translate-y-[1px] transition-all',
         secondary: 'bg-bg-raised text-text-default border border-line-subtle hover:border-line-default hover:bg-bg-elevated',
         ghost: 'text-text-secondary hover:text-text-primary hover:bg-interactive-hover',
         danger: 'bg-status-danger-subtle text-status-danger border border-status-danger/20 hover:bg-status-danger-muted',

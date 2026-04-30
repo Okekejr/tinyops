@@ -4,8 +4,8 @@ import { useState, useEffect, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Zap } from 'lucide-react';
 import { useSession } from 'next-auth/react';
+import { LogoMark } from '@/components/brand/logo';
 import { PACK_REGISTRY } from '@tinyops/shared';
 import { ProblemPicker } from '@/components/onboarding/problem-picker';
 import { PackOnboarding } from '@/components/onboarding/pack-onboarding';
@@ -147,9 +147,7 @@ function OnboardingContent() {
             <div>
               <div className="flex items-center justify-between mb-8">
                 <div className="flex items-center gap-2.5">
-                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent">
-                    <Zap className="h-3.5 w-3.5 text-surface-primary" />
-                  </div>
+                  <LogoMark size="sm" />
                   <span className="text-sm font-semibold">TinyOps</span>
                 </div>
                 <button

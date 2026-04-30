@@ -26,6 +26,7 @@ import { motion } from 'framer-motion';
 import { useSession, signOut } from 'next-auth/react';
 import Image from 'next/image';
 import { StaleDot } from '@/components/ui/stale-dot';
+import { LogoMark } from '@/components/brand/logo';
 
 interface NavItem {
   label: string;
@@ -181,9 +182,7 @@ export function Sidebar() {
             onError={() => setAvatarError(true)}
           />
         ) : (
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent" aria-label="Organization profile unavailable">
-            <Zap className="h-3.5 w-3.5 text-surface-primary" />
-          </div>
+          <LogoMark size="sm" />
         )}
         <span className="text-sm font-semibold tracking-tight truncate max-w-[120px]" title={orgName}>{orgName}</span>
         <span className="ml-auto rounded-full bg-surface-tertiary px-1.5 py-0.5 text-2xs text-content-tertiary font-medium">

@@ -3,8 +3,9 @@
 import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { CheckCircle, AlertTriangle, Shield, Zap, ExternalLink, Lock, WifiOff, Loader2 } from 'lucide-react';
+import { CheckCircle, AlertTriangle, Shield, ExternalLink, Lock, WifiOff, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { LogoMark } from '@/components/brand/logo';
 import { apiClient, ApiError } from '@/lib/api-client';
 import { usePermissions } from '@/hooks/use-permissions';
 import { toast } from 'sonner';
@@ -160,9 +161,7 @@ function ViolationDetailContent() {
       <main className="min-h-screen bg-surface-primary flex items-center justify-center">
         <div className="text-center max-w-sm px-4">
           <div className="flex justify-center mb-6">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent">
-              <Zap className="h-4 w-4 text-surface-primary" />
-            </div>
+            <LogoMark size="md" />
           </div>
           <Lock className="h-10 w-10 text-content-tertiary mx-auto mb-3" />
           {policyName ? (
@@ -252,9 +251,7 @@ function ViolationDetailContent() {
     <main className="min-h-screen bg-surface-primary text-content-primary">
       <div className="max-w-[640px] mx-auto px-4 py-8 md:py-16">
         <header className="flex items-center gap-2.5 mb-8">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent">
-            <Zap className="h-3.5 w-3.5 text-surface-primary" />
-          </div>
+          <LogoMark size="sm" />
           <span className="text-sm font-semibold tracking-tight">TinyOps</span>
         </header>
 

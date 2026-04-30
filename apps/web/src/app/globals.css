@@ -2,6 +2,16 @@
 @tailwind components;
 @tailwind utilities;
 
+html {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
 @layer base {
   :root {
     /* ── Raw Palette (never reference directly in components) ── */
@@ -187,13 +197,95 @@
   .scrollbar-hide::-webkit-scrollbar {
     display: none;
   }
+
+  /* ── Glow Effects (inspired by Twingate's accent glow) ── */
+  .glow-accent {
+    box-shadow:
+      0 0 20px rgb(var(--emerald-3) / 0.15),
+      0 0 60px rgb(var(--emerald-3) / 0.1),
+      0 0 120px rgb(var(--emerald-3) / 0.05);
+  }
+  .glow-accent-intense {
+    box-shadow:
+      0 0 30px rgb(var(--emerald-3) / 0.25),
+      0 0 80px rgb(var(--emerald-3) / 0.15),
+      0 0 160px rgb(var(--emerald-3) / 0.08);
+    border-color: rgb(var(--emerald-3) / 0.4);
+  }
+  .glow-animated {
+    box-shadow:
+      0 0 calc(20px * var(--glow-opacity, 0)) rgb(var(--emerald-3) / calc(0.2 * var(--glow-opacity, 0))),
+      0 0 calc(60px * var(--glow-opacity, 0)) rgb(var(--emerald-3) / calc(0.12 * var(--glow-opacity, 0))),
+      0 0 calc(120px * var(--glow-opacity, 0)) rgb(var(--emerald-3) / calc(0.06 * var(--glow-opacity, 0)));
+    border-color: rgb(var(--emerald-3) / calc(0.4 * var(--glow-opacity, 0)));
+  }
+
+  /* ── Grid Patterns ── */
+  .bg-dot-grid {
+    background-image: radial-gradient(circle, rgb(var(--gray-6)) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+  .bg-cross-grid {
+    background-image:
+      linear-gradient(rgb(var(--gray-4) / 0.3) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(var(--gray-4) / 0.3) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+
+  /* ── Masks ── */
+  .mask-fade-y {
+    mask-image: linear-gradient(to bottom, transparent, black 10%, black 90%, transparent);
+  }
+
+  /* ── Section Number ── */
+  .section-number {
+    font-family: var(--font-geist-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.05em;
+    color: rgb(var(--emerald-3) / 0.5);
+  }
+
+  /* ── Perspective Grid (Blaze-style depth behind hero) ── */
+  .bg-perspective-grid {
+    background-image:
+      linear-gradient(to right, rgb(var(--emerald-3) / 0.08) 1px, transparent 1px),
+      linear-gradient(to bottom, rgb(var(--emerald-3) / 0.08) 1px, transparent 1px);
+    background-size: 64px 64px;
+    transform: perspective(100vh) rotateX(60deg) translateY(-100px) translateZ(-200px);
+    mask-image: radial-gradient(ellipse at center 40%, black 10%, transparent 60%);
+    -webkit-mask-image: radial-gradient(ellipse at center 40%, black 10%, transparent 60%);
+  }
+
+  /* ── Breathing Glow (pulsating radial accent glow) ── */
+  @keyframes breathe {
+    0% { transform: translateX(-50%) scale(1); opacity: 0.6; }
+    100% { transform: translateX(-50%) scale(1.05); opacity: 1; }
+  }
+  .glow-breathe {
+    animation: breathe 8s ease-in-out infinite alternate;
+  }
+
+  /* ── Float Animations ── */
+  @keyframes float-slow {
+    0%, 100% { transform: translateY(0px); }
+    50% { transform: translateY(-8px); }
+  }
+  @keyframes float-delayed {
+    0%, 100% { transform: translateY(0px); }
+    50% { transform: translateY(-6px); }
+  }
+  .animate-float-slow { animation: float-slow 4s ease-in-out infinite; }
+  .animate-float-delayed { animation: float-delayed 4s ease-in-out 1s infinite; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-spin,
   .animate-pulse,
   .animate-shimmer,
-  .animate-ping {
+  .animate-ping,
+  .animate-float-slow,
+  .animate-float-delayed,
+  .glow-breathe {
     animation: none;
   }
 }

@@ -23,6 +23,7 @@ import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { apiClient } from '@/lib/api-client';
 import { RepoPickerCombobox } from '@/components/rule-builder/repo-picker';
+import { LogoMark } from '@/components/brand/logo';
 import { saveOnboardingProgress, clearOnboardingProgress } from '@/lib/onboarding-persistence';
 import { ProgressSavedIndicator } from './progress-saved-indicator';
 
@@ -250,9 +251,7 @@ export function CustomRuleOnboarding({ onBack, initialState }: CustomRuleOnboard
 
       <div className="flex items-center justify-between mb-8">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent">
-            <Zap className="h-3.5 w-3.5 text-surface-primary" />
-          </div>
+          <LogoMark size="sm" />
           <span className="text-sm font-semibold">Custom Rule</span>
         </div>
         <div className="flex items-center gap-2">
