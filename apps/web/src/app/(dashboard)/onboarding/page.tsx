@@ -1,12 +1,12 @@
 'use client';
 
-import { useState, useEffect, Suspense } from 'react';
+import { useState, useEffect, useCallback, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useRouter } from 'next/navigation';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence } from 'framer-motion';
 import { useSession } from 'next-auth/react';
-import { LogoMark } from '@/components/brand/logo';
 import { PACK_REGISTRY } from '@tinyops/shared';
+import { OnboardingShell } from '@/components/onboarding/onboarding-shell';
 import { ProblemPicker } from '@/components/onboarding/problem-picker';
 import { PackOnboarding } from '@/components/onboarding/pack-onboarding';
 import { CustomRuleOnboarding } from '@/components/onboarding/custom-rule-onboarding';
@@ -19,8 +19,35 @@ import {
   type OnboardingProgress,
 } from '@/lib/onboarding-persistence';
 import { apiClient } from '@/lib/api-client';
+import type { StepConfig } from '@/components/onboarding/step-indicator';
 
 type View = 'picker' | 'pack' | 'custom' | 'scan' | 'quick-start';
+
+const PACK_STEPS: StepConfig[] = [
+  { label: 'Connect' },
+  { label: 'Configure' },
+  { label: 'Scan' },
+  { label: 'Activate' },
+];
+
+const CUSTOM_STEPS: StepConfig[] = [
+  { label: 'Integration' },
+  { label: 'Template' },
+  { label: 'Test' },
+];
+
+const SCAN_STEPS: StepConfig[] = [
+  { label: 'Connect' },
+  { label: 'Scan' },
+  { label: 'Review' },
+  { label: 'Done' },
+];
+
+const QUICK_START_STEPS: StepConfig[] = [
+  { label: 'Connect' },
+  { label: 'Confirm' },
+  { label: 'Done' },
+];
 
 export default function OnboardingPage() {
   return (
@@ -42,6 +69,8 @@ function OnboardingContent() {
   const [selectedPackId, setSelectedPackId] = useState<string | null>(preselectedPack);
   const [isResuming, setIsResuming] = useState(false);
   const [initialFlowState, setInitialFlowState] = useState<Record<string, unknown> | undefined>();
+  const [currentStep, setCurrentStep] = useState(1);
+  const [direction, setDirection] = useState<'forward' | 'backward'>('forward');
 
   const [rawSavedProgress] = useState<unknown>(() => {
     try {
@@ -96,36 +125,55 @@ function OnboardingContent() {
     return () => window.removeEventListener('storage', handler);
   }, []);
 
+  const handleStepChange = useCallback((step: number, dir?: 'forward' | 'backward') => {
+    setDirection(dir ?? (step > currentStep ? 'forward' : 'backward'));
+    setCurrentStep(step);
+  }, [currentStep]);
+
   const handleSelectPack = (packId: string) => {
     setSelectedPackId(packId);
+    setDirection('forward');
+    setCurrentStep(1);
     setView('pack');
   };
 
   const handleSelectCustom = () => {
+    setDirection('forward');
+    setCurrentStep(1);
     setView('custom');
   };
 
   const handleSelectScan = () => {
+    setDirection('forward');
+    setCurrentStep(1);
     setView('scan');
   };
 
   const handleSelectQuickStart = () => {
+    setDirection('forward');
+    setCurrentStep(1);
     setView('quick-start');
   };
 
   const handleBack = () => {
+    setDirection('backward');
     setView('picker');
     setSelectedPackId(null);
     setIsResuming(false);
     setInitialFlowState(undefined);
+    setCurrentStep(1);
   };
 
   const handleResume = () => {
     if (!savedProgress) return;
     setIsResuming(true);
     setInitialFlowState(savedProgress.flowState);
+    setDirection('forward');
     setView(savedProgress.view);
     setSelectedPackId(savedProgress.packId);
+    if (savedProgress.meta?.currentStep) {
+      setCurrentStep(savedProgress.meta.currentStep);
+    }
     setSavedProgress(null);
   };
 
@@ -139,107 +187,82 @@ function OnboardingContent() {
     router.push('/dashboard');
   };
 
+  const stepsForView = (): StepConfig[] | undefined => {
+    switch (view) {
+      case 'pack': return PACK_STEPS;
+      case 'custom': return CUSTOM_STEPS;
+      case 'scan': return SCAN_STEPS;
+      case 'quick-start': return QUICK_START_STEPS;
+      default: return undefined;
+    }
+  };
+
   return (
-    <div className="fixed inset-0 z-40 bg-surface-primary flex flex-col overflow-y-auto">
-      <div className="flex-1 flex flex-col items-center justify-center px-6 py-12">
-        <div className="w-full max-w-lg">
-          {view === 'picker' && (
-            <div>
-              <div className="flex items-center justify-between mb-8">
-                <div className="flex items-center gap-2.5">
-                  <LogoMark size="sm" />
-                  <span className="text-sm font-semibold">TinyOps</span>
-                </div>
-                <button
-                  onClick={handleSkipSetup}
-                  className="text-2xs text-accent hover:text-accent-muted transition-colors"
-                >
-                  Skip setup
-                </button>
-              </div>
-
-              <AnimatePresence>
-                {savedProgress && (
-                  <ResumeBanner
-                    key="resume"
-                    progress={savedProgress}
-                    onResume={handleResume}
-                    onStartFresh={handleStartFresh}
-                  />
-                )}
-              </AnimatePresence>
-
-              <ProblemPicker
-                onSelectPack={handleSelectPack}
-                onSelectCustom={handleSelectCustom}
-                onSelectScan={handleSelectScan}
-                onSelectQuickStart={handleSelectQuickStart}
+    <OnboardingShell
+      steps={stepsForView()}
+      currentStep={view !== 'picker' ? currentStep : undefined}
+      onSkip={handleSkipSetup}
+      showSkip={true}
+      direction={direction}
+      stepKey={view}
+      wide={view === 'scan'}
+      footer={undefined}
+    >
+      {view === 'picker' && (
+        <div>
+          <AnimatePresence>
+            {savedProgress && (
+              <ResumeBanner
+                key="resume"
+                progress={savedProgress}
+                onResume={handleResume}
+                onStartFresh={handleStartFresh}
               />
-            </div>
-          )}
-
-          <AnimatePresence mode="wait">
-            {view === 'pack' && selectedPackId && (
-              <motion.div
-                key="pack"
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -20 }}
-                transition={{ duration: 0.25 }}
-              >
-                <PackOnboarding
-                  packId={selectedPackId}
-                  onBack={handleBack}
-                  initialState={isResuming ? initialFlowState : undefined}
-                  isResuming={isResuming}
-                />
-              </motion.div>
-            )}
-
-            {view === 'custom' && (
-              <motion.div
-                key="custom"
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -20 }}
-                transition={{ duration: 0.25 }}
-              >
-                <CustomRuleOnboarding
-                  onBack={handleBack}
-                  initialState={isResuming ? initialFlowState : undefined}
-                />
-              </motion.div>
-            )}
-
-            {view === 'scan' && (
-              <motion.div
-                key="scan"
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -20 }}
-                transition={{ duration: 0.25 }}
-              >
-                <OnboardingScanFlow
-                  onBack={handleBack}
-                  onComplete={() => router.push('/dashboard')}
-                />
-              </motion.div>
-            )}
-
-            {view === 'quick-start' && (
-              <motion.div
-                key="quick-start"
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -20 }}
-                transition={{ duration: 0.25 }}
-              >
-                <QuickStartFlow onBack={handleBack} onComplete={() => router.push('/dashboard')} />
-              </motion.div>
             )}
           </AnimatePresence>
+
+          <ProblemPicker
+            onSelectPack={handleSelectPack}
+            onSelectCustom={handleSelectCustom}
+            onSelectScan={handleSelectScan}
+            onSelectQuickStart={handleSelectQuickStart}
+          />
         </div>
-      </div>
-    </div>
+      )}
+
+      {view === 'pack' && selectedPackId && (
+        <PackOnboarding
+          packId={selectedPackId}
+          onBack={handleBack}
+          initialState={isResuming ? initialFlowState : undefined}
+          isResuming={isResuming}
+          onStepChange={handleStepChange}
+        />
+      )}
+
+      {view === 'custom' && (
+        <CustomRuleOnboarding
+          onBack={handleBack}
+          initialState={isResuming ? initialFlowState : undefined}
+          onStepChange={handleStepChange}
+        />
+      )}
+
+      {view === 'scan' && (
+        <OnboardingScanFlow
+          onBack={handleBack}
+          onComplete={() => router.push('/dashboard')}
+          onStepChange={handleStepChange}
+        />
+      )}
+
+      {view === 'quick-start' && (
+        <QuickStartFlow
+          onBack={handleBack}
+          onComplete={() => router.push('/dashboard')}
+          onStepChange={handleStepChange}
+        />
+      )}
+    </OnboardingShell>
   );
 }

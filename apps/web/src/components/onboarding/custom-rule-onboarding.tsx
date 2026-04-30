@@ -12,7 +12,7 @@ import {
   ArrowRight,
   ArrowLeft,
   Play,
-  PartyPopper,
+  ShieldCheck,
   Zap,
   AlertCircle,
 } from 'lucide-react';
@@ -28,11 +28,11 @@ import { saveOnboardingProgress, clearOnboardingProgress } from '@/lib/onboardin
 import { ProgressSavedIndicator } from './progress-saved-indicator';
 
 const providers = [
-  { id: 'github', name: 'GitHub', icon: Github, desc: 'PRs, issues, and webhooks', fields: [{ name: 'token', label: 'Personal Access Token', placeholder: 'ghp_...', type: 'password' }] },
-  { id: 'vercel', name: 'Vercel', icon: Triangle, desc: 'Deployments and billing', fields: [{ name: 'token', label: 'API Token', placeholder: 'Your Vercel API token', type: 'password' }] },
-  { id: 'supabase', name: 'Supabase', icon: Database, desc: 'Tables and auth', fields: [{ name: 'projectUrl', label: 'Project URL', placeholder: 'https://xxx.supabase.co' }, { name: 'serviceRoleKey', label: 'Service Role Key', placeholder: 'eyJhbGciOiJI...', type: 'password' }] },
-  { id: 'slack', name: 'Slack', icon: MessageSquare, desc: 'Messages and alerts', fields: [{ name: 'botToken', label: 'Bot Token', placeholder: 'xoxb-...', type: 'password' }] },
-  { id: 'email', name: 'Email', icon: Mail, desc: 'Transactional emails (built-in)', fields: [] },
+  { id: 'github', name: 'GitHub', icon: Github, desc: 'PRs, issues, and webhooks', brandBg: 'bg-[#24292f]', fields: [{ name: 'token', label: 'Personal Access Token', placeholder: 'ghp_...', type: 'password' }] },
+  { id: 'vercel', name: 'Vercel', icon: Triangle, desc: 'Deployments and billing', brandBg: 'bg-black', fields: [{ name: 'token', label: 'API Token', placeholder: 'Your Vercel API token', type: 'password' }] },
+  { id: 'supabase', name: 'Supabase', icon: Database, desc: 'Tables and auth', brandBg: 'bg-[#3ECF8E]/20', fields: [{ name: 'projectUrl', label: 'Project URL', placeholder: 'https://xxx.supabase.co' }, { name: 'serviceRoleKey', label: 'Service Role Key', placeholder: 'eyJhbGciOiJI...', type: 'password' }] },
+  { id: 'slack', name: 'Slack', icon: MessageSquare, desc: 'Messages and alerts', brandBg: 'bg-[#4A154B]/20', fields: [{ name: 'botToken', label: 'Bot Token', placeholder: 'xoxb-...', type: 'password' }] },
+  { id: 'email', name: 'Email', icon: Mail, desc: 'Transactional emails (built-in)', brandBg: 'bg-accent/10', fields: [] },
 ];
 
 function TemplateCard({
@@ -88,9 +88,10 @@ function injectRepoIntoYaml(yaml: string, repo: string): string {
 interface CustomRuleOnboardingProps {
   onBack: () => void;
   initialState?: Record<string, unknown>;
+  onStepChange?: (step: number, direction?: 'forward' | 'backward') => void;
 }
 
-export function CustomRuleOnboarding({ onBack, initialState }: CustomRuleOnboardingProps) {
+export function CustomRuleOnboarding({ onBack, initialState, onStepChange }: CustomRuleOnboardingProps) {
   const hydratedStep = initialState && typeof initialState.step === 'number' && initialState.step > 1
     ? initialState.step : 1;
   const [step, setStep] = useState(hydratedStep);
@@ -164,6 +165,7 @@ export function CustomRuleOnboarding({ onBack, initialState }: CustomRuleOnboard
 
   const handleStepForward = (next: number) => {
     setStep(next);
+    onStepChange?.(next, 'forward');
     if (next > highWaterStepRef.current) {
       highWaterStepRef.current = next;
       if (next === 2) saveCustomProgress(next);
@@ -225,7 +227,6 @@ export function CustomRuleOnboarding({ onBack, initialState }: CustomRuleOnboard
     (connected || providers.find((p) => p.id === selectedProvider)?.fields.length === 0);
 
   const selectedProviderData = providers.find((p) => p.id === selectedProvider);
-  const progress = (step / 3) * 100;
 
   const relevant = ruleTemplates.filter(
     (t) => t.provider === selectedProvider || t.provider === 'email',
@@ -239,44 +240,19 @@ export function CustomRuleOnboarding({ onBack, initialState }: CustomRuleOnboard
 
   return (
     <div className="space-y-0">
-      <div className="flex items-center gap-2 mb-1">
-        <motion.div
-          className="h-1 bg-accent origin-left rounded-full flex-1"
-          animate={{ width: `${progress}%` }}
-          transition={{ duration: 0.4, ease: [0.25, 0.46, 0.45, 0.94] }}
-        />
-        <ProgressSavedIndicator savedAt={lastSavedAt} />
-      </div>
-      <div className="mb-7" />
-
-      <div className="flex items-center justify-between mb-8">
+      <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-2.5">
           <LogoMark size="sm" />
           <span className="text-sm font-semibold">Custom Rule</span>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="text-2xs text-content-tertiary">Step {step} of 3</span>
-          <button
-            onClick={() => { clearOnboardingProgress(); router.push('/dashboard'); }}
-            className="text-2xs text-accent hover:text-accent-muted transition-colors ml-3"
-          >
-            Skip setup
-          </button>
-        </div>
+        <ProgressSavedIndicator savedAt={lastSavedAt} />
       </div>
 
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={step}
-          initial={{ opacity: 0, x: 20 }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: -20 }}
-          transition={{ duration: 0.25 }}
-        >
+      <div>
           {step === 1 && (
             <div className="space-y-6">
               <div>
-                <h2 className="text-xl font-semibold text-content-primary mb-1">Connect your first integration</h2>
+                <h2 className="text-xl font-semibold text-content-primary mb-1 tracking-tight">Connect your first integration</h2>
                 <p className="text-sm text-content-tertiary">Pick the service you use most. You can add more later.</p>
               </div>
               <div className="grid grid-cols-1 gap-3">
@@ -287,12 +263,12 @@ export function CustomRuleOnboarding({ onBack, initialState }: CustomRuleOnboard
                     className={cn(
                       'relative flex items-center gap-4 rounded-xl border p-4 transition-all duration-200 text-left',
                       selectedProvider === p.id
-                        ? 'border-accent bg-accent/5 ring-1 ring-accent/20'
+                        ? 'border-accent bg-accent/5 glow-accent'
                         : 'border-edge hover:border-edge-secondary hover:bg-surface-secondary/50',
                     )}
                   >
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-surface-tertiary shrink-0">
-                      <p.icon className="h-5 w-5 text-content-primary" />
+                    <div className={cn('flex h-10 w-10 items-center justify-center rounded-xl shrink-0', p.brandBg)}>
+                      <p.icon className="h-5 w-5 text-white" />
                     </div>
                     <div className="flex-1">
                       <p className="text-sm font-medium text-content-primary">{p.name}</p>
@@ -319,7 +295,7 @@ export function CustomRuleOnboarding({ onBack, initialState }: CustomRuleOnboard
                 <motion.div
                   initial={{ opacity: 0, height: 0 }}
                   animate={{ opacity: 1, height: 'auto' }}
-                  className="space-y-4 rounded-xl border border-edge p-4 bg-surface-secondary/30"
+                  className="space-y-4 rounded-xl border border-edge p-4 bg-surface-secondary/20"
                 >
                   {selectedProviderData.fields.map((field) => (
                     <div key={field.name} className="space-y-1.5">
@@ -362,7 +338,7 @@ export function CustomRuleOnboarding({ onBack, initialState }: CustomRuleOnboard
           {step === 2 && (
             <div className="space-y-6">
               <div>
-                <h2 className="text-xl font-semibold text-content-primary mb-1">Create your first rule</h2>
+                <h2 className="text-xl font-semibold text-content-primary mb-1 tracking-tight">Create your first rule</h2>
                 <p className="text-sm text-content-tertiary">Pick a template to get started. You can customize it after.</p>
               </div>
               {relevant.length > 0 && (
@@ -388,11 +364,33 @@ export function CustomRuleOnboarding({ onBack, initialState }: CustomRuleOnboard
                 </motion.div>
               )}
               {selectedTemplate && (
-                <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} className="rounded-xl border border-edge overflow-hidden">
-                  <div className="px-4 py-2 border-b border-edge bg-surface-secondary/50">
+                <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} className="rounded-xl border border-accent/20 overflow-hidden glow-accent">
+                  <div className="flex items-center px-4 py-2 border-b border-edge bg-surface-primary/40">
+                    <div className="flex items-center gap-1.5 mr-3">
+                      <span className="h-2.5 w-2.5 rounded-full bg-[#ff5f57]" />
+                      <span className="h-2.5 w-2.5 rounded-full bg-[#febc2e]" />
+                      <span className="h-2.5 w-2.5 rounded-full bg-[#28c840]" />
+                    </div>
                     <span className="text-2xs text-content-tertiary font-mono">{selectedTemplate.id}.yaml</span>
                   </div>
-                  <pre className="p-4 text-xs font-mono text-content-secondary leading-relaxed overflow-x-auto">{selectedTemplate.yaml}</pre>
+                  <pre className="p-4 text-xs font-mono leading-relaxed overflow-x-auto">
+                    {selectedTemplate.yaml.split('\n').map((line, i) => {
+                      const isKey = /^\s*\w[\w-]*:/.test(line);
+                      const isComment = /^\s*#/.test(line);
+                      const isString = /:\s*['"]/.test(line) || /:\s*\S/.test(line);
+                      return (
+                        <div key={i} className="flex">
+                          <span className="w-5 text-content-tertiary/30 text-right mr-3 tabular-nums select-none">{i + 1}</span>
+                          <span className={cn(
+                            isComment ? 'text-content-tertiary/50' :
+                            isKey ? 'text-accent' :
+                            isString ? 'text-content-secondary' :
+                            'text-content-secondary'
+                          )}>{line || ' '}</span>
+                        </div>
+                      );
+                    })}
+                  </pre>
                 </motion.div>
               )}
             </div>
@@ -401,11 +399,11 @@ export function CustomRuleOnboarding({ onBack, initialState }: CustomRuleOnboard
           {step === 3 && (
             <div className="space-y-8 text-center py-8">
               {testStatus === 'idle' && (
-                <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
-                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-accent/10 mx-auto mb-6">
+                <motion.div initial={{ opacity: 0, y: 8, filter: 'blur(4px)' }} animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }} transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}>
+                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-accent/10 glow-accent mx-auto mb-6">
                     <Play className="h-7 w-7 text-accent" />
                   </div>
-                  <h2 className="text-xl font-semibold text-content-primary mb-2">Test your rule</h2>
+                  <h2 className="text-xl font-semibold text-content-primary mb-2 tracking-tight">Test your rule</h2>
                   <p className="text-sm text-content-tertiary mb-8 max-w-sm mx-auto">
                     Let&apos;s create &ldquo;{selectedTemplate?.name}&rdquo; and run it.
                   </p>
@@ -416,34 +414,59 @@ export function CustomRuleOnboarding({ onBack, initialState }: CustomRuleOnboard
                 </motion.div>
               )}
               {(testStatus === 'creating' || testStatus === 'testing') && (
-                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="py-8">
-                  <motion.div
-                    animate={{ rotate: 360 }}
-                    transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}
-                    className="flex h-12 w-12 items-center justify-center mx-auto mb-4"
-                  >
-                    <Zap className="h-6 w-6 text-accent" />
-                  </motion.div>
-                  <p className="text-sm text-content-secondary">
+                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="py-4">
+                  {/* Mini terminal mockup */}
+                  <div className="rounded-xl border border-edge overflow-hidden mb-4 text-left">
+                    <div className="flex items-center px-3 py-1.5 border-b border-edge bg-surface-primary/40">
+                      <div className="flex items-center gap-1.5 mr-3">
+                        <span className="h-2 w-2 rounded-full bg-[#ff5f57]" />
+                        <span className="h-2 w-2 rounded-full bg-[#febc2e]" />
+                        <span className="h-2 w-2 rounded-full bg-[#28c840]" />
+                      </div>
+                      <span className="text-[9px] text-content-tertiary font-mono">terminal</span>
+                    </div>
+                    <div className="p-3 font-mono text-2xs space-y-1">
+                      <p className="text-accent">$ tinyops rule create</p>
+                      <motion.p
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        transition={{ delay: 0.3 }}
+                        className="text-content-secondary"
+                      >
+                        Creating rule from template...
+                      </motion.p>
+                      {testStatus === 'testing' && (
+                        <motion.p
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          transition={{ delay: 0.2 }}
+                          className="text-content-secondary"
+                        >
+                          Running first execution... <span className="text-accent animate-pulse">●</span>
+                        </motion.p>
+                      )}
+                    </div>
+                  </div>
+                  <p className="text-sm text-content-secondary text-center">
                     {testStatus === 'creating' ? 'Creating your rule...' : 'Running test...'}
                   </p>
                 </motion.div>
               )}
               {testStatus === 'success' && (
-                <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', bounce: 0.3 }}>
-                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-success/10 mx-auto mb-6">
-                    <PartyPopper className="h-7 w-7 text-success" />
+                <motion.div initial={{ scale: 0.95, opacity: 0, filter: 'blur(4px)' }} animate={{ scale: 1, opacity: 1, filter: 'blur(0px)' }} transition={{ type: 'spring', bounce: 0.3 }}>
+                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-accent/10 glow-accent mx-auto mb-6">
+                    <ShieldCheck className="h-7 w-7 text-accent" />
                   </div>
-                  <h2 className="text-xl font-semibold text-content-primary mb-2">Rule created!</h2>
+                  <h2 className="text-xl font-semibold text-content-primary mb-2 tracking-tight">Rule created</h2>
                   <p className="text-sm text-content-tertiary">Your first rule is live. Redirecting to dashboard...</p>
                 </motion.div>
               )}
               {testStatus === 'error' && (
                 <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-danger/10 mx-auto mb-6">
+                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-danger/10 border border-danger/20 mx-auto mb-6">
                     <AlertCircle className="h-7 w-7 text-danger" />
                   </div>
-                  <h2 className="text-xl font-semibold text-content-primary mb-2">Something went wrong</h2>
+                  <h2 className="text-xl font-semibold text-content-primary mb-2 tracking-tight">Something went wrong</h2>
                   <p className="text-sm text-danger mb-6">{testError}</p>
                   <div className="flex items-center justify-center gap-3">
                     <Button size="sm" onClick={handleRunTest}>Try again</Button>
@@ -453,8 +476,7 @@ export function CustomRuleOnboarding({ onBack, initialState }: CustomRuleOnboard
               )}
             </div>
           )}
-        </motion.div>
-      </AnimatePresence>
+      </div>
 
       {step < 3 && (
         <div className="flex items-center justify-between mt-8 pt-6 border-t border-edge">
@@ -463,7 +485,11 @@ export function CustomRuleOnboarding({ onBack, initialState }: CustomRuleOnboard
             size="sm"
             onClick={() => {
               if (step === 1) onBack();
-              else setStep(step - 1);
+              else {
+                const prev = step - 1;
+                setStep(prev);
+                onStepChange?.(prev, 'backward');
+              }
             }}
           >
             <ArrowLeft className="h-3.5 w-3.5" />

@@ -20,6 +20,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { MagneticButton } from '@/components/motion/magnetic-button';
 import { cn } from '@/lib/utils';
 import { apiClient } from '@/lib/api-client';
 import { POLICY_TEMPLATES } from '@tinyops/shared';
@@ -57,6 +58,7 @@ const stepAnimations: Record<Step, { initial: Record<string, number>; exit: Reco
 interface OnboardingScanFlowProps {
   onBack: () => void;
   onComplete: () => void;
+  onStepChange?: (step: number, direction?: 'forward' | 'backward') => void;
 }
 
 const SCAN_STEP_LABELS: Partial<Record<Step, string>> = {
@@ -65,13 +67,18 @@ const SCAN_STEP_LABELS: Partial<Record<Step, string>> = {
   suggestions: 'Review suggestions',
 };
 
-export function OnboardingScanFlow({ onBack, onComplete }: OnboardingScanFlowProps) {
+export function OnboardingScanFlow({ onBack, onComplete, onStepChange }: OnboardingScanFlowProps) {
   const router = useRouter();
   const shouldReduceMotion = useReducedMotion();
   const { data: session } = useSession();
   const orgId = (session as { user?: { orgId?: string } })?.user?.orgId ?? '';
 
-  const [step, setStep] = useState<Step>('loading');
+  const [step, setStepRaw] = useState<Step>('loading');
+  const setStep = (s: Step) => {
+    setStepRaw(s);
+    const stepMap: Record<Step, number> = { loading: 1, connect: 1, scan: 2, 'all-clear': 3, suggestions: 3, applying: 4, success: 4 };
+    onStepChange?.(stepMap[s] ?? 1, 'forward');
+  };
   const [token, setToken] = useState('');
   const [connecting, setConnecting] = useState(false);
   const [connectError, setConnectError] = useState('');
@@ -264,35 +271,13 @@ export function OnboardingScanFlow({ onBack, onComplete }: OnboardingScanFlowPro
     }
   };
 
-  const stepIndex = { loading: 0, connect: 1, scan: 2, 'all-clear': 3, suggestions: 3, applying: 4, success: 4 };
-  const totalSteps = 4;
-  const progress = (stepIndex[step] / totalSteps) * 100;
-
   return (
     <div className="space-y-0">
-      <motion.div
-        className="h-1 bg-accent origin-left rounded-full mb-8"
-        animate={{ width: `${progress}%` }}
-        transition={{ duration: 0.4, ease: [0.25, 0.46, 0.45, 0.94] }}
-        role="progressbar"
-        aria-valuenow={Math.round(progress)}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-label="Onboarding progress"
-      />
-
-      <div className="flex items-center justify-between mb-8">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent">
-            <ShieldCheck className="h-3.5 w-3.5 text-surface-primary" />
-          </div>
-          <span className="text-sm font-semibold">GitHub Scan</span>
+      <div className="flex items-center gap-2.5 mb-6">
+        <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent">
+          <ShieldCheck className="h-3.5 w-3.5 text-surface-primary" />
         </div>
-        <div aria-live="polite" aria-atomic="true">
-          <span className="text-2xs text-content-tertiary">
-            Step {Math.min(stepIndex[step] + 1, totalSteps)} of {totalSteps}
-          </span>
-        </div>
+        <span className="text-sm font-semibold">GitHub Scan</span>
       </div>
 
       <AnimatePresence mode="wait">
@@ -313,7 +298,7 @@ export function OnboardingScanFlow({ onBack, onComplete }: OnboardingScanFlowPro
           {step === 'connect' && (
             <div className="space-y-6">
               <div>
-                <h2 className="text-xl font-semibold text-content-primary mb-1">
+                <h2 className="text-xl font-semibold text-content-primary mb-1 tracking-tight">
                   Connect GitHub
                 </h2>
                 <p className="text-sm text-content-tertiary">
@@ -344,8 +329,8 @@ export function OnboardingScanFlow({ onBack, onComplete }: OnboardingScanFlowPro
 
               <div className="space-y-3">
                 <div className="flex items-center gap-4 rounded-xl border border-edge p-4">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-surface-tertiary shrink-0">
-                    <Github className="h-5 w-5 text-content-primary" />
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#24292f] shrink-0">
+                    <Github className="h-5 w-5 text-white" />
                   </div>
                   <div className="flex-1">
                     <p className="text-sm font-medium text-content-primary">GitHub</p>
@@ -353,7 +338,7 @@ export function OnboardingScanFlow({ onBack, onComplete }: OnboardingScanFlowPro
                   </div>
                 </div>
 
-                <div className="space-y-3 rounded-xl border border-edge p-4 bg-surface-secondary/30">
+                <div className="space-y-3 rounded-xl border border-edge p-4 bg-surface-secondary/20">
                   <div className="space-y-1.5">
                     <label className="text-xs font-medium text-content-secondary">Personal Access Token</label>
                     <a
@@ -423,8 +408,8 @@ export function OnboardingScanFlow({ onBack, onComplete }: OnboardingScanFlowPro
           {step === 'scan' && (
             <div className="space-y-4">
               {permissionsWarning && (
-                <div className="rounded-lg border border-warning/30 bg-warning/5 px-4 py-3 text-xs text-warning">
-                  <AlertCircle className="h-3.5 w-3.5 inline mr-1.5" />
+                <div className="flex items-center gap-3 rounded-xl border border-warning/20 px-4 py-3 text-sm text-warning">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
                   {permissionsWarning}
                 </div>
               )}
@@ -515,7 +500,7 @@ export function OnboardingScanFlow({ onBack, onComplete }: OnboardingScanFlowPro
                 animate={{ scale: 1 }}
                 transition={shouldReduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 200, damping: 12, mass: 0.8 }}
               >
-                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-accent/10 mx-auto mb-4">
+                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-accent/10 glow-accent mx-auto mb-4">
                   <ShieldCheck className="h-7 w-7 text-accent" />
                 </div>
               </motion.div>
@@ -525,7 +510,7 @@ export function OnboardingScanFlow({ onBack, onComplete }: OnboardingScanFlowPro
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: shouldReduceMotion ? 0 : 0.1 }}
               >
-                <h2 className="text-xl font-semibold text-content-primary mb-1">You&apos;re protected</h2>
+                <h2 className="text-xl font-semibold text-content-primary mb-1 tracking-tight">You&apos;re protected</h2>
                 <p className="text-sm text-content-tertiary">
                   {appliedCount} {appliedCount === 1 ? 'policy' : 'policies'} now observing your repos.
                 </p>
@@ -537,17 +522,17 @@ export function OnboardingScanFlow({ onBack, onComplete }: OnboardingScanFlowPro
                 transition={{ delay: shouldReduceMotion ? 0 : 0.2 }}
                 className="grid grid-cols-1 sm:grid-cols-3 gap-2 max-w-sm mx-auto"
               >
-                <div className="rounded-lg bg-surface-secondary/50 p-3 text-center">
-                  <p className="text-lg font-semibold text-content-primary">{appliedCount}</p>
+                <div className="rounded-xl border border-edge/30 p-4 text-center">
+                  <p className="text-lg font-semibold text-content-primary tabular-nums">{appliedCount}</p>
                   <p className="text-2xs text-content-tertiary">Policies</p>
                 </div>
-                <div className="rounded-lg bg-surface-secondary/50 p-3 text-center">
-                  <p className="text-lg font-semibold text-content-primary">
+                <div className="rounded-xl border border-edge/30 p-4 text-center">
+                  <p className="text-lg font-semibold text-content-primary tabular-nums">
                     {scanResult ? new Set(scanResult.suggestions.filter((s) => appliedSuggestionIds.has(s.id)).flatMap((s) => s.repos)).size : 0}
                   </p>
                   <p className="text-2xs text-content-tertiary">Repos</p>
                 </div>
-                <div className="rounded-lg bg-surface-secondary/50 p-3 text-center">
+                <div className="rounded-xl border border-edge/30 p-4 text-center">
                   <p className="text-lg font-semibold text-accent">Observing</p>
                   <p className="text-2xs text-content-tertiary">Mode</p>
                 </div>
@@ -559,33 +544,30 @@ export function OnboardingScanFlow({ onBack, onComplete }: OnboardingScanFlowPro
                 transition={{ delay: shouldReduceMotion ? 0 : 0.3 }}
                 className="space-y-4"
               >
-                <p className="text-xs font-medium text-content-secondary mb-3">What happens next:</p>
-                <div className="space-y-3 text-left max-w-sm mx-auto">
-                  <div className="flex items-start gap-3">
-                    <Eye className="h-4 w-4 text-accent shrink-0 mt-0.5" />
-                    <p className="text-sm text-content-secondary">We&apos;ll check every PR against your policies</p>
-                  </div>
-                  <div className="flex items-start gap-3">
-                    <BarChart3 className="h-4 w-4 text-accent shrink-0 mt-0.5" />
-                    <p className="text-sm text-content-secondary">You&apos;ll see results in your dashboard</p>
-                  </div>
-                  <div className="flex items-start gap-3">
-                    <Settings className="h-4 w-4 text-accent shrink-0 mt-0.5" />
-                    <p className="text-sm text-content-secondary">Switch any policy to blocking when you&apos;re ready</p>
-                  </div>
-                  <div className="flex items-start gap-3 mt-2 pt-2 border-t border-edge/50">
-                    <ShieldCheck className="h-4 w-4 text-accent/60 shrink-0 mt-0.5" />
-                    <p className="text-xs text-content-tertiary">
-                      Why observe first? We want you to see how policies work before they block anything.
-                    </p>
-                  </div>
+                <p className="text-2xs text-content-tertiary/60 font-medium uppercase tracking-wider mb-3">What happens next</p>
+                <div className="space-y-2 text-left max-w-sm mx-auto">
+                  {[
+                    { icon: Eye, text: "Every PR gets checked against your policies" },
+                    { icon: BarChart3, text: "Results appear in your dashboard" },
+                    { icon: Settings, text: "Switch to blocking when ready" },
+                  ].map(({ icon: ItemIcon, text }) => (
+                    <div key={text} className="rounded-xl border border-edge/30 p-3 flex items-center gap-3">
+                      <ItemIcon className="h-4 w-4 text-accent shrink-0" />
+                      <p className="text-sm text-content-secondary">{text}</p>
+                    </div>
+                  ))}
+                  <p className="text-2xs text-content-tertiary/60 text-center pt-1">
+                    Why observe first? See how policies work before they block anything.
+                  </p>
                 </div>
 
                 <div className="space-y-3 pt-4">
-                  <Button size="lg" className="w-full" onClick={() => router.push('/dashboard')}>
-                    Go to Dashboard
-                    <ArrowRight className="h-4 w-4" />
-                  </Button>
+                  <MagneticButton className="w-full">
+                    <Button size="lg" className="w-full" onClick={() => router.push('/dashboard')}>
+                      Go to Dashboard
+                      <ArrowRight className="h-4 w-4" />
+                    </Button>
+                  </MagneticButton>
                   <Link
                     href="/policies"
                     className="text-xs text-accent hover:text-accent-muted transition-colors block text-center"

@@ -1,13 +1,11 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
 import {
   GitPullRequest,
   TrendingUp,
   Rocket,
   Check,
-  Loader2,
   Search,
   Zap,
 } from 'lucide-react';
@@ -15,8 +13,10 @@ import { cn } from '@/lib/utils';
 import { apiClient } from '@/lib/api-client';
 import { PACK_REGISTRY, CATEGORIES, type PackCategory } from '@tinyops/shared';
 import { Skeleton } from '@/components/ui/skeleton';
-import { StaggerList, StaggerItem } from '@/components/ui/motion';
 import { usePermissions } from '@/hooks/use-permissions';
+import { RevealHeading } from '@/components/motion/reveal-heading';
+import { GSAPStagger } from '@/components/motion/gsap-animations';
+import { PackPreviewMockup } from './pack-preview-mockups';
 
 const categoryIcons: Record<PackCategory, typeof GitPullRequest> = {
   'pr-quality': GitPullRequest,
@@ -76,124 +76,119 @@ export function ProblemPicker({ onSelectPack, onSelectCustom, onSelectScan, onSe
           <Skeleton className="h-7 w-64 mb-2" />
           <Skeleton className="h-4 w-80" />
         </div>
-        <div className="grid grid-cols-1 gap-3">
-          {[1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-[120px] rounded-xl" />
-          ))}
+        <div className="grid grid-cols-2 gap-3">
+          <Skeleton className="h-[100px] rounded-2xl" />
+          <Skeleton className="h-[100px] rounded-2xl" />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <Skeleton className="h-[200px] rounded-2xl row-span-2" />
+          <Skeleton className="h-[95px] rounded-2xl" />
+          <Skeleton className="h-[95px] rounded-2xl" />
         </div>
       </div>
     );
   }
 
+  const prHealth = packs.find(p => p.id === 'pr-health');
+  const costGuard = packs.find(p => p.id === 'cost-guard');
+  const deploySafety = packs.find(p => p.id === 'deploy-safety');
+
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-semibold text-content-primary mb-1">
-          What do you want to protect?
-        </h2>
+        <RevealHeading
+          text="Set up your first guardrail"
+          className="text-xl font-semibold text-content-primary mb-1 tracking-tight"
+        />
         <p className="text-sm text-content-tertiary">
-          Pick a category and we&apos;ll set up protection for you.
+          Choose how you want to get started.
         </p>
       </div>
 
-      <div className="space-y-2">
+      {/* Top row: Scan + Quick Start */}
+      <GSAPStagger className="grid grid-cols-2 gap-3" stagger={0.1}>
         <button
           onClick={canScan ? onSelectScan : undefined}
           disabled={!canScan}
           className={cn(
-            'w-full flex items-start gap-4 rounded-xl border-2 p-5 text-left transition-all',
+            'relative flex flex-col items-start rounded-2xl border-2 p-4 text-left transition-all',
             canScan
-              ? 'border-accent/30 bg-accent/5 hover:bg-accent/10 cursor-pointer'
+              ? 'border-accent/30 bg-accent/[0.03] hover:bg-accent/[0.06] glow-accent cursor-pointer'
               : 'border-edge bg-surface-secondary/30 opacity-60 cursor-not-allowed',
           )}
         >
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent/10 shrink-0">
-            <Search className="h-5 w-5 text-accent" />
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent/10 mb-3">
+            <Search className="h-4 w-4 text-accent" />
           </div>
-          <div>
-            <div className="flex items-center gap-2 mb-0.5">
-              <p className="text-sm font-medium text-content-primary">Scan my GitHub</p>
-              {canScan ? (
-                <span className="text-2xs font-medium text-accent bg-accent/10 px-2 py-0.5 rounded-full">Recommended</span>
-              ) : (
-                <span className="text-2xs font-medium text-content-tertiary bg-surface-tertiary px-2 py-0.5 rounded-full">Admin only</span>
-              )}
-            </div>
-            <p className="text-xs text-content-tertiary">
-              {canScan
-                ? "We'll check your repos and suggest what to protect"
-                : 'Requires admin access — ask your org owner to run this'}
-            </p>
-          </div>
+          <p className="text-sm font-medium text-content-primary mb-0.5">Scan my GitHub</p>
+          <p className="text-2xs text-content-tertiary leading-relaxed">
+            {canScan ? 'Analyze repos and suggest protections' : 'Requires admin access'}
+          </p>
+          {canScan ? (
+            <span className="absolute top-3 right-3 text-[9px] font-medium text-accent bg-accent/10 px-2 py-0.5 rounded-full">
+              Recommended
+            </span>
+          ) : (
+            <span className="absolute top-3 right-3 text-[9px] font-medium text-content-tertiary bg-surface-tertiary px-2 py-0.5 rounded-full">
+              Admin only
+            </span>
+          )}
         </button>
 
         <button
           onClick={onSelectQuickStart}
-          className="w-full flex items-start gap-4 rounded-xl border border-accent/20 bg-accent/[0.03] p-5 text-left transition-all hover:border-accent/30 hover:bg-accent/5"
+          className="flex flex-col items-start rounded-2xl border border-edge bg-surface-secondary/20 p-4 text-left transition-all hover:border-accent/20 hover:bg-surface-secondary/30"
         >
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent/10 shrink-0">
-            <Zap className="h-5 w-5 text-accent" />
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent/10 mb-3">
+            <Zap className="h-4 w-4 text-accent" />
           </div>
-          <div>
-            <div className="flex items-center gap-2 mb-0.5">
-              <p className="text-sm font-medium text-content-primary">Quick setup</p>
-              <span className="text-2xs font-medium text-content-tertiary bg-surface-tertiary px-2 py-0.5 rounded-full">~30 seconds</span>
-            </div>
-            <p className="text-xs text-content-tertiary">
-              3 smart checks for your pull requests — all in observe mode. Nothing is blocked.
-            </p>
-          </div>
+          <p className="text-sm font-medium text-content-primary mb-0.5">Quick setup</p>
+          <p className="text-2xs text-content-tertiary leading-relaxed">
+            3 smart checks in ~30 seconds
+          </p>
+          <span className="absolute top-3 right-3 text-[9px] font-medium text-content-tertiary bg-surface-tertiary px-2 py-0.5 rounded-full" style={{ position: 'relative', top: 'auto', right: 'auto', marginTop: '6px' }}>
+            ~30 seconds
+          </span>
         </button>
-      </div>
+      </GSAPStagger>
 
-      <p className="text-2xs text-content-tertiary mt-4 mb-2">Or choose a setup</p>
+      {/* Section label */}
+      <p className="section-number text-2xs uppercase tracking-wider text-content-tertiary/60">
+        Or pick a protection pack
+      </p>
 
-      <StaggerList className="grid grid-cols-1 gap-3">
-        {packs.map((pack) => {
-          const cat = CATEGORIES.find((c) => c.id === pack.category);
-          const Icon = categoryIcons[pack.category] ?? GitPullRequest;
-
-          return (
-            <StaggerItem key={pack.id}>
-              <motion.button
-                onClick={() => onSelectPack(pack.id)}
-                whileHover={{ scale: 1.01 }}
-                whileTap={{ scale: 0.99 }}
-                transition={{ type: 'spring', stiffness: 300, damping: 25 }}
-                className={cn(
-                  'w-full flex items-start gap-4 rounded-xl border p-5 text-left transition-colors duration-200',
-                  pack.activated
-                    ? 'border-success/30 bg-success/5'
-                    : 'border-edge hover:border-edge-secondary hover:bg-surface-secondary/50',
-                )}
-              >
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-surface-tertiary shrink-0 mt-0.5">
-                  <Icon className="h-5 w-5 text-content-primary" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-0.5">
-                    <p className="text-sm font-medium text-content-primary">
-                      {cat?.label ?? pack.name}
-                    </p>
-                    {pack.activated && (
-                      <span className="flex items-center gap-1 text-2xs text-success font-medium">
-                        <Check className="h-3 w-3" />
-                        Active
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-content-tertiary mb-2">
-                    {pack.description}
-                  </p>
-                  <span className="text-2xs text-content-tertiary font-medium">
-                    {pack.liveRuleCount} {pack.liveRuleCount === 1 ? 'rule' : 'rules'}
-                  </span>
-                </div>
-              </motion.button>
-            </StaggerItem>
-          );
-        })}
-      </StaggerList>
+      {/* Bento grid: 3 pack cards */}
+      <GSAPStagger className="grid grid-cols-1 md:grid-cols-2 gap-3" stagger={0.12}>
+        {/* PR Health - tall card */}
+        {prHealth && (
+          <PackCard
+            pack={prHealth}
+            icon={categoryIcons['pr-quality']}
+            dotColor="bg-accent"
+            onClick={() => onSelectPack(prHealth.id)}
+            className="md:row-span-2"
+            tall
+          />
+        )}
+        {/* Cost Guard */}
+        {costGuard && (
+          <PackCard
+            pack={costGuard}
+            icon={categoryIcons['cost']}
+            dotColor="bg-amber-400"
+            onClick={() => onSelectPack(costGuard.id)}
+          />
+        )}
+        {/* Deploy Safety */}
+        {deploySafety && (
+          <PackCard
+            pack={deploySafety}
+            icon={categoryIcons['deploy-safety']}
+            dotColor="bg-blue-400"
+            onClick={() => onSelectPack(deploySafety.id)}
+          />
+        )}
+      </GSAPStagger>
 
       <button
         onClick={onSelectCustom}
@@ -202,5 +197,59 @@ export function ProblemPicker({ onSelectPack, onSelectCustom, onSelectScan, onSe
         Or build a custom rule &rarr;
       </button>
     </div>
+  );
+}
+
+function PackCard({
+  pack,
+  icon: Icon,
+  dotColor,
+  onClick,
+  className,
+  tall,
+}: {
+  pack: PackWithStatus;
+  icon: typeof GitPullRequest;
+  dotColor: string;
+  onClick: () => void;
+  className?: string;
+  tall?: boolean;
+}) {
+  const cat = CATEGORIES.find((c) => c.id === pack.category);
+
+  return (
+    <button
+      onClick={onClick}
+      className={cn(
+        'relative flex flex-col items-start rounded-2xl border p-4 text-left transition-all',
+        pack.activated
+          ? 'border-success/30 bg-success/5'
+          : 'border-edge bg-surface-secondary/20 hover:border-accent/20 hover:bg-surface-secondary/30',
+        className,
+      )}
+    >
+      <div className="flex items-center gap-2 mb-1">
+        <div className={cn('h-1.5 w-1.5 rounded-full', dotColor)} />
+        <span className="text-xs font-medium text-content-primary">
+          {cat?.label ?? pack.name}
+        </span>
+        {pack.activated && (
+          <span className="flex items-center gap-1 text-[9px] text-success font-medium ml-auto">
+            <Check className="h-3 w-3" />
+            Active
+          </span>
+        )}
+      </div>
+      <p className="text-2xs text-content-tertiary mb-3 leading-relaxed">{pack.description}</p>
+
+      {/* Embedded mockup */}
+      <div className="w-full mt-auto">
+        <PackPreviewMockup packId={pack.id} />
+      </div>
+
+      <span className="text-[9px] text-content-tertiary/60 font-medium mt-2">
+        {pack.liveRuleCount} {pack.liveRuleCount === 1 ? 'rule' : 'rules'}
+      </span>
+    </button>
   );
 }
