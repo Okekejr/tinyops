@@ -25,9 +25,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         duration={3000}
         toastOptions={{
           style: {
-            background: 'rgb(24 24 27)',
-            border: '1px solid rgb(39 39 42)',
-            color: 'rgb(250 250 250)',
+            background: 'rgb(var(--bg-elevated))',
+            border: '1px solid rgb(var(--border-subtle))',
+            color: 'rgb(var(--text-primary))',
           },
         }}
       />

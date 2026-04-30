@@ -9,16 +9,53 @@ interface Tab {
   label: string;
 }
 
+type TabVariant = 'pills' | 'underline' | 'segment';
+
 interface TabsProps {
   tabs: Tab[];
   activeTab: string;
   onTabChange: (tabId: string) => void;
+  variant?: TabVariant;
+  size?: 'sm' | 'md';
   ariaLabel?: string;
   layoutId?: string;
   children: ReactNode;
 }
 
-export function Tabs({ tabs, activeTab, onTabChange, ariaLabel = 'Sections', layoutId = 'tab-indicator', children }: TabsProps) {
+const listStyles: Record<TabVariant, string> = {
+  pills: 'gap-1 rounded-lg bg-surface-secondary/50 border border-edge p-1 w-fit',
+  underline: 'gap-0 border-b border-edge',
+  segment: 'gap-0 rounded-lg bg-surface-secondary/50 border border-edge p-0.5 w-fit',
+};
+
+const tabBase: Record<TabVariant, string> = {
+  pills: 'rounded-md px-4 py-1.5',
+  underline: 'px-4 py-2 -mb-px border-b-2 border-transparent',
+  segment: 'rounded-md px-4 py-1.5',
+};
+
+const activeStyles: Record<TabVariant, string> = {
+  pills: 'text-content-primary',
+  underline: 'text-content-primary border-accent',
+  segment: 'text-content-primary',
+};
+
+const inactiveStyles: Record<TabVariant, string> = {
+  pills: 'text-content-tertiary hover:text-content-secondary',
+  underline: 'text-content-tertiary hover:text-content-secondary',
+  segment: 'text-content-tertiary hover:text-content-secondary',
+};
+
+export function Tabs({
+  tabs,
+  activeTab,
+  onTabChange,
+  variant = 'pills',
+  size = 'md',
+  ariaLabel = 'Sections',
+  layoutId = 'tab-indicator',
+  children,
+}: TabsProps) {
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const activeIndex = tabs.findIndex((t) => t.id === activeTab);
 
@@ -38,12 +75,14 @@ export function Tabs({ tabs, activeTab, onTabChange, ariaLabel = 'Sections', lay
     [activeIndex, tabs, onTabChange],
   );
 
+  const showIndicator = variant === 'pills' || variant === 'segment';
+
   return (
     <div>
       <div
         role="tablist"
         aria-label={ariaLabel}
-        className="flex items-center gap-1 rounded-lg bg-surface-secondary/50 border border-edge p-1 mb-6 w-fit"
+        className={cn('flex items-center mb-6', listStyles[variant])}
         onKeyDown={handleKeyDown}
       >
         {tabs.map((tab, i) => (
@@ -57,13 +96,13 @@ export function Tabs({ tabs, activeTab, onTabChange, ariaLabel = 'Sections', lay
             tabIndex={activeTab === tab.id ? 0 : -1}
             onClick={() => onTabChange(tab.id)}
             className={cn(
-              'relative rounded-md px-4 py-1.5 text-xs font-medium transition-colors duration-150',
-              activeTab === tab.id
-                ? 'text-content-primary'
-                : 'text-content-tertiary hover:text-content-secondary',
+              'relative font-medium transition-colors duration-150',
+              size === 'sm' ? 'text-2xs' : 'text-xs',
+              tabBase[variant],
+              activeTab === tab.id ? activeStyles[variant] : inactiveStyles[variant],
             )}
           >
-            {activeTab === tab.id && (
+            {showIndicator && activeTab === tab.id && (
               <motion.div
                 layoutId={layoutId}
                 className="absolute inset-0 rounded-md bg-surface-primary border border-edge shadow-sm"
