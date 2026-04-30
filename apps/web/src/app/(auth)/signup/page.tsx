@@ -38,7 +38,8 @@ function SignupForm() {
     { label: 'Uppercase', met: /[A-Z]/.test(password) },
     { label: 'Special character', met: /[^A-Za-z0-9]/.test(password) },
   ];
-  const formValid = emailValid && password.length >= PASSWORD_MIN_LENGTH;
+  const passwordValid = passwordChecks.every((c) => c.met);
+  const formValid = emailValid && passwordValid;
 
   const handleEmailSignup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -46,8 +47,8 @@ function SignupForm() {
       setError('Please enter a valid email address');
       return;
     }
-    if (password.length < PASSWORD_MIN_LENGTH) {
-      setError(`Password must be at least ${PASSWORD_MIN_LENGTH} characters`);
+    if (!passwordValid) {
+      setError('Password must meet all requirements');
       return;
     }
     setLoading(true);

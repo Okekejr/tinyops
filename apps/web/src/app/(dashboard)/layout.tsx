@@ -3,22 +3,33 @@ import { Header } from '@/components/dashboard/header';
 import { PaymentBannerSlot } from '@/components/billing/payment-banner-slot';
 import { DowngradeModal } from '@/components/billing/downgrade-modal';
 import { ConnectionBanner } from '@/components/dashboard/connection-banner';
+import { DashboardContent } from '@/components/dashboard/dashboard-content';
+import { LoadingBar } from '@/components/dashboard/loading-bar';
+import { SidebarProvider } from '@/contexts/sidebar-context';
+import { CommandPaletteProvider } from '@/hooks/use-command-palette';
+import { DashboardShortcuts } from '@/components/dashboard/dashboard-shortcuts';
 import { Providers } from './providers';
 import { Toaster } from 'sonner';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
     <Providers>
-      <div className="min-h-screen bg-surface-primary">
-        <Sidebar />
-        <div className="pl-[240px]">
-          <Header />
-          <ConnectionBanner />
-          <PaymentBannerSlot />
-          <DowngradeModal />
-          <main className="px-8 py-8">{children}</main>
+      <CommandPaletteProvider>
+      <SidebarProvider>
+        <div className="min-h-screen bg-surface-primary">
+          <Sidebar />
+          <DashboardContent>
+            <Header />
+            <LoadingBar />
+            <ConnectionBanner />
+            <PaymentBannerSlot />
+            <DowngradeModal />
+            <main className="px-8 py-8">{children}</main>
+          </DashboardContent>
         </div>
-      </div>
+        <DashboardShortcuts />
+      </SidebarProvider>
+      </CommandPaletteProvider>
       <Toaster
         theme="dark"
         position="bottom-right"

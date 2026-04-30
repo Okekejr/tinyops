@@ -238,6 +238,8 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
     }
 
     clearOnboardingProgress();
+    sessionStorage.setItem('tinyops_just_onboarded', 'true');
+    sessionStorage.setItem('tinyops_onboarding_path', 'pack');
 
     const packDashboardRoutes: Record<string, string> = {
       'pr-health': '/dashboard/pr-health',

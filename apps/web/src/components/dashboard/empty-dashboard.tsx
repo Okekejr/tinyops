@@ -2,9 +2,10 @@
 
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { ShieldCheck, GitPullRequest, TrendingUp, Rocket, ArrowRight } from 'lucide-react';
+import { GitPullRequest, TrendingUp, Rocket, ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StaggerList, StaggerItem } from '@/components/ui/motion';
+import { LogoMark } from '@/components/brand/logo';
 import { PACK_REGISTRY, type PackCategory } from '@tinyops/shared';
 
 const categoryIcons: Record<PackCategory, typeof GitPullRequest> = {
@@ -26,7 +27,7 @@ export function EmptyDashboard() {
         transition={{ type: 'spring', stiffness: 200, damping: 15 }}
         className="flex h-16 w-16 items-center justify-center rounded-2xl bg-accent/10 mb-6"
       >
-        <ShieldCheck className="h-8 w-8 text-accent" />
+        <LogoMark size="lg" />
       </motion.div>
 
       <motion.h2

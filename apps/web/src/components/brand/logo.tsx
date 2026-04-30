@@ -76,7 +76,7 @@ export function LogoMark({ size = 'sm', className }: { size?: 'xs' | 'sm' | 'md'
   const s = sizes[size];
   const half = s / 2;
   const r = half * 0.85;
-  const stroke = s * 0.08;
+  const stroke = s * 0.09;
   const points = Array.from({ length: 6 }, (_, i) => {
     const angle = (Math.PI / 3) * i - Math.PI / 2;
     return `${half + r * Math.cos(angle)},${half + r * Math.sin(angle)}`;
@@ -84,10 +84,16 @@ export function LogoMark({ size = 'sm', className }: { size?: 'xs' | 'sm' | 'md'
 
   return (
     <svg viewBox={`0 0 ${s} ${s}`} width={s} height={s} className={cn('inline-block', className)} aria-hidden="true">
-      <polygon points={points} fill="rgb(var(--emerald-4))" strokeLinejoin="round" />
+      <polygon
+        points={points}
+        fill="none"
+        stroke="rgb(var(--emerald-4))"
+        strokeWidth={stroke}
+        strokeLinejoin="round"
+      />
       <path
         d={`M${half + 1} ${half * 0.38}L${half - 1.5} ${half + 0.5}H${half + 0.5}L${half - 1} ${half * 1.62}L${half + 1.5} ${half - 0.5}H${half - 0.5}Z`}
-        fill="rgb(var(--gray-1))"
+        fill="rgb(var(--emerald-4))"
       />
     </svg>
   );

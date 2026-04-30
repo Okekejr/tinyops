@@ -118,6 +118,16 @@ html {
     --space-inline: 8px;
     --space-stack: 4px;
 
+    /* ── Dashboard ── */
+    --space-dashboard-gap: 16px;
+    --space-dashboard-section: 24px;
+    --glow-healthy: 0 0 20px rgb(var(--emerald-3) / 0.1);
+    --glow-attention: 0 0 20px rgb(var(--amber-3) / 0.1);
+    --glow-critical: 0 0 20px rgb(var(--red-3) / 0.15);
+    --duration-page: 250ms;
+    --duration-card: 200ms;
+    --duration-micro: 150ms;
+
     --z-sticky: 10;
     --z-dropdown: 50;
     --z-dialog-backdrop: 100;
