@@ -106,7 +106,7 @@ function createPoliciesService() {
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 
-vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.dev');
+vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.cc');
 
 function createPolicy(overrides: Record<string, unknown> = {}) {
   return {
@@ -177,7 +177,7 @@ describe('EnforcementService', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
-    vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.dev');
+    vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.cc');
   });
 
   // ─── evaluatePoliciesForPR: basic flow ─────────────────────────────────────

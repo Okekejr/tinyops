@@ -11,7 +11,7 @@ const sections = [
     icon: BookOpen,
     title: 'Getting Started',
     content: [
-      { heading: 'Sign up', text: 'Create a free account at tinyops.dev. No credit card required.' },
+      { heading: 'Sign up', text: 'Create a free account at tinyops.cc. No credit card required.' },
       { heading: 'Connect an integration', text: 'Go to Integrations and connect GitHub, Vercel, Supabase, Slack, or use the built-in email provider.' },
       { heading: 'Create a rule', text: 'Use the visual builder or write YAML directly. Each rule follows the trigger → condition → action pattern.' },
       { heading: 'Test and enable', text: 'Use the "Test Run" button to verify your rule works, then enable it.' },
@@ -44,7 +44,7 @@ const sections = [
     icon: Webhook,
     title: 'Webhook API',
     content: [
-      { heading: 'Webhook URL format', text: 'POST https://api.tinyops.dev/api/webhooks/:ruleId/:secret — each webhook rule gets a unique URL with a secret token.' },
+      { heading: 'Webhook URL format', text: 'POST https://api.tinyops.cc/api/webhooks/:ruleId/:secret — each webhook rule gets a unique URL with a secret token.' },
       { heading: 'Payload', text: 'The JSON body of the webhook request becomes the trigger data. Condition checks evaluate against this payload.' },
       { heading: 'Idempotency', text: 'Include X-Delivery-Id header to prevent duplicate processing. TinyOps deduplicates by ruleId + deliveryId.' },
       { heading: 'Security', text: 'Keep your webhook secret private. Rotate it from the rule detail page if compromised.' },

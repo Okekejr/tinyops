@@ -103,7 +103,7 @@ Test all 10 public methods and 3 private helpers of `BillingService`. Focus area
 - `vi.mock('ioredis')` — mock IORedis constructor with `quit` method
 - `vi.mock('../integrations/providers/email.provider')` — mock `executeAction` method
 - `vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_xxx')` — required for `getStripe()`
-- `vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.dev')`
+- `vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.cc')`
 - **Stripe singleton reset**: `getStripe()` caches a module-level `stripeInstance` (`billing.service.ts:13`). Use `vi.resetModules()` in `beforeEach` or re-import the module per test suite to prevent cached instances from leaking between tests.
 - **Cleanup**: `afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); })`
 
@@ -196,7 +196,7 @@ Test the `evaluatePoliciesForPR` method and all private helpers. Focus areas: ci
 - ConditionService: real instance (lightweight, no external deps) OR mock if needed
 - IntegrationsService: `vi.fn()` mock with `fetchData`, `executeAction`
 - PoliciesService: `vi.fn()` mock with `findByOrgAndRepo`, `updateStats`, `incrementErrorCount`, `tripCircuitBreaker`, `clearCircuitBreaker`
-- `vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.dev')`
+- `vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.cc')`
 - **Timeout testing technique**: Use `vi.spyOn(Date, 'now')` to return controlled values. First call returns `T`, second call (at deadline check, line 85) returns `T + 6000` (exceeding the 5s timeout). This is targeted and doesn't affect timers or other Date usage.
 - **Cleanup**: `afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); })`
 
@@ -289,7 +289,7 @@ Test all 16 public methods of `TeamService`. Focus areas: invitation lifecycle, 
 - AuditWriterService: `vi.fn()` mock with `write` method
 - `vi.spyOn(globalThis, 'fetch')` — mock email sending via Resend API
 - `vi.stubEnv('EMAIL_API_KEY', 'test-key')`
-- `vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.dev')`
+- `vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.cc')`
 - **Cleanup**: `afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); })`
 
 #### Test Suites:

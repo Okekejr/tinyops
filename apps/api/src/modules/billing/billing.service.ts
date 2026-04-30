@@ -398,7 +398,7 @@ export class BillingService {
       .where(eq(users.id, org.ownerId));
     if (!owner?.email) return;
 
-    const settingsUrl = `${process.env.FRONTEND_URL ?? 'https://app.tinyops.dev'}/settings?tab=billing`;
+    const settingsUrl = `${process.env.FRONTEND_URL ?? 'https://app.tinyops.cc'}/settings?tab=billing`;
     const planName = org.plan.charAt(0).toUpperCase() + org.plan.slice(1);
 
     await this.sendEmail(
@@ -433,7 +433,7 @@ export class BillingService {
       .where(eq(users.id, org.ownerId));
     if (!owner?.email) return;
 
-    const settingsUrl = `${process.env.FRONTEND_URL ?? 'https://app.tinyops.dev'}/settings?tab=billing`;
+    const settingsUrl = `${process.env.FRONTEND_URL ?? 'https://app.tinyops.cc'}/settings?tab=billing`;
     const planName = org.plan.charAt(0).toUpperCase() + org.plan.slice(1);
 
     await this.sendEmail(

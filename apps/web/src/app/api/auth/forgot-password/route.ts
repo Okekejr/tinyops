@@ -72,7 +72,7 @@ export async function POST(request: NextRequest) {
         await sendEmail(
           email,
           'Sign in to TinyOps',
-          `Your TinyOps account uses GitHub to sign in.\n\nVisit ${process.env.NEXTAUTH_URL || 'https://tinyops.dev'}/login and click "Continue with GitHub."\n\nIf you didn't request this, you can ignore this email.`
+          `Your TinyOps account uses GitHub to sign in.\n\nVisit ${process.env.NEXTAUTH_URL || 'https://tinyops.cc'}/login and click "Continue with GitHub."\n\nIf you didn't request this, you can ignore this email.`
         );
         return;
       }
@@ -100,7 +100,7 @@ export async function POST(request: NextRequest) {
         expiresAt,
       });
 
-      const resetUrl = `${process.env.NEXTAUTH_URL || 'https://tinyops.dev'}/reset-password?token=${token}`;
+      const resetUrl = `${process.env.NEXTAUTH_URL || 'https://tinyops.cc'}/reset-password?token=${token}`;
       await sendEmail(
         email,
         'Reset your TinyOps password',
@@ -118,7 +118,7 @@ export async function POST(request: NextRequest) {
 
 async function sendEmail(to: string, subject: string, body: string) {
   const apiKey = process.env.EMAIL_API_KEY;
-  const from = process.env.EMAIL_FROM || 'noreply@tinyops.dev';
+  const from = process.env.EMAIL_FROM || 'noreply@tinyops.cc';
 
   if (!apiKey) {
     console.error('EMAIL_API_KEY not configured for web app');

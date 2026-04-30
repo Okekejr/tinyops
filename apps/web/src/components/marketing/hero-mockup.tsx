@@ -13,7 +13,7 @@ export function HeroMockup({ className }: { className?: string }) {
           <div className="h-2.5 w-2.5 rounded-full bg-[#febc2e]" />
           <div className="h-2.5 w-2.5 rounded-full bg-[#28c840]" />
           <div className="ml-3 flex-1 h-6 rounded-md bg-surface-secondary/60 max-w-xs flex items-center px-2.5">
-            <span className="text-[10px] text-content-tertiary font-mono">app.tinyops.dev/dashboard</span>
+            <span className="text-[10px] text-content-tertiary font-mono">app.tinyops.cc/dashboard</span>
           </div>
         </div>
 

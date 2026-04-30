@@ -23,7 +23,7 @@ const FRONTEND_URL = process.env.FRONTEND_URL ?? 'http://localhost:3000';
 
 async function sendEmail(to: string, subject: string, body: string) {
   const apiKey = process.env.EMAIL_API_KEY;
-  const from = process.env.EMAIL_FROM ?? 'noreply@tinyops.dev';
+  const from = process.env.EMAIL_FROM ?? 'noreply@tinyops.cc';
   if (!apiKey) return;
 
   try {

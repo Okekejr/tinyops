@@ -261,7 +261,7 @@ function Pricing() {
                 ))}
               </ul>
               {plan.name === 'Business' ? (
-                <a href="mailto:hello@tinyops.dev?subject=TinyOps%20Business%20Plan">
+                <a href="mailto:hello@tinyops.cc?subject=TinyOps%20Business%20Plan">
                   <Button variant="secondary" size="md" className="w-full">{plan.cta}</Button>
                 </a>
               ) : (

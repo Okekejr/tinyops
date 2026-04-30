@@ -817,7 +817,7 @@ private async sendPaymentFailureEmail(
     .where(eq(users.id, org.ownerId));
   if (!owner?.email) return;
 
-  const settingsUrl = `${process.env.FRONTEND_URL ?? 'https://app.tinyops.dev'}/settings?tab=billing`;
+  const settingsUrl = `${process.env.FRONTEND_URL ?? 'https://app.tinyops.cc'}/settings?tab=billing`;
   const planName = org.plan.charAt(0).toUpperCase() + org.plan.slice(1);
 
   await this.sendEmail(
@@ -857,7 +857,7 @@ private async sendDowngradeEmail(
     .where(eq(users.id, org.ownerId));
   if (!owner?.email) return;
 
-  const settingsUrl = `${process.env.FRONTEND_URL ?? 'https://app.tinyops.dev'}/settings?tab=billing`;
+  const settingsUrl = `${process.env.FRONTEND_URL ?? 'https://app.tinyops.cc'}/settings?tab=billing`;
   const planName = org.plan.charAt(0).toUpperCase() + org.plan.slice(1);
 
   await this.sendEmail(
@@ -918,7 +918,7 @@ export async function createPaymentFailureEmailWorker(connection: ConnectionOpti
         .where(eq(users.id, org.ownerId));
       if (!owner?.email) return;
 
-      const settingsUrl = `${process.env.FRONTEND_URL ?? 'https://app.tinyops.dev'}/settings?tab=billing`;
+      const settingsUrl = `${process.env.FRONTEND_URL ?? 'https://app.tinyops.cc'}/settings?tab=billing`;
       const planName = (org.plan ?? 'free').charAt(0).toUpperCase() + (org.plan ?? 'free').slice(1);
       const name = owner.name ?? 'there';
 
@@ -1697,7 +1697,7 @@ const percentage = limit <= 0 ? 0 : Math.min(100, (used / limit) * 100);
 **File**: `apps/web/src/lib/constants.ts` (new or add to existing)
 
 ```typescript
-export const SUPPORT_EMAIL = 'support@tinyops.dev';
+export const SUPPORT_EMAIL = 'support@tinyops.cc';
 ```
 
 ### Tests

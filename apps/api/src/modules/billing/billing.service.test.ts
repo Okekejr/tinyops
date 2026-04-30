@@ -103,7 +103,7 @@ vi.mock('ioredis', () => ({
 }));
 
 vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_xxx');
-vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.dev');
+vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.cc');
 vi.stubEnv('STRIPE_PRO_MONTHLY_PRICE_ID', 'price_pro_monthly');
 vi.stubEnv('STRIPE_TEAM_MONTHLY_PRICE_ID', 'price_team_monthly');
 
@@ -141,7 +141,7 @@ describe('BillingService', () => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
     vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_xxx');
-    vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.dev');
+    vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.cc');
     vi.stubEnv('STRIPE_PRO_MONTHLY_PRICE_ID', 'price_pro_monthly');
     vi.stubEnv('STRIPE_TEAM_MONTHLY_PRICE_ID', 'price_team_monthly');
   });
