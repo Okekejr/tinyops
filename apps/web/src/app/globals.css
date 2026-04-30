@@ -4,20 +4,127 @@
 
 @layer base {
   :root {
-    --bg-primary: 9 9 11;
-    --bg-secondary: 24 24 27;
-    --bg-tertiary: 39 39 42;
-    --bg-elevated: 30 30 34;
-    --border-primary: 39 39 42;
-    --border-secondary: 63 63 70;
-    --text-primary: 250 250 250;
-    --text-secondary: 161 161 170;
-    --text-tertiary: 113 113 122;
-    --accent: 52 211 153;
-    --accent-muted: 16 185 129;
-    --danger: 239 68 68;
-    --warning: 234 179 8;
-    --success: 34 197 94;
+    /* ── Raw Palette (never reference directly in components) ── */
+    --gray-1: 8 8 12;
+    --gray-2: 17 17 21;
+    --gray-3: 26 26 31;
+    --gray-4: 35 35 40;
+    --gray-5: 45 45 51;
+    --gray-6: 58 58 65;
+    --gray-7: 78 78 87;
+    --gray-8: 113 113 122;
+    --gray-9: 161 161 170;
+    --gray-10: 212 212 216;
+    --gray-11: 240 240 243;
+    --gray-12: 250 250 252;
+
+    --emerald-1: 16 69 52;
+    --emerald-2: 20 83 63;
+    --emerald-3: 5 150 105;
+    --emerald-4: 16 185 129;
+    --emerald-5: 52 211 153;
+    --emerald-6: 110 231 183;
+    --emerald-7: 167 243 208;
+
+    --red-1: 69 26 26;
+    --red-2: 127 29 29;
+    --red-3: 185 28 28;
+    --red-4: 239 68 68;
+
+    --amber-1: 69 38 14;
+    --amber-2: 120 53 15;
+    --amber-3: 180 83 9;
+    --amber-4: 245 158 11;
+
+    --blue-1: 23 37 84;
+    --blue-2: 30 64 175;
+    --blue-3: 37 99 235;
+    --blue-4: 96 165 250;
+
+    /* ── Semantic Tokens ── */
+    --bg-base: var(--gray-1);
+    --bg-surface: var(--gray-2);
+    --bg-raised: var(--gray-3);
+    --bg-elevated: var(--gray-4);
+    --bg-overlay: 0 0 0;
+    --bg-inset: 4 4 7;
+
+    --border-subtle: var(--gray-5);
+    --border-default: var(--gray-6);
+    --border-strong: var(--gray-7);
+    --border-accent: var(--emerald-4);
+
+    --text-primary: var(--gray-12);
+    --text-default: var(--gray-10);
+    --text-secondary: var(--gray-9);
+    --text-tertiary: var(--gray-8);
+    --text-placeholder: var(--gray-7);
+    --text-disabled: var(--gray-6);
+
+    --accent-base: var(--emerald-4);
+    --accent-hover: var(--emerald-5);
+    --accent-muted: var(--emerald-4);
+    --accent-subtle: var(--emerald-1);
+    --accent-text: var(--emerald-6);
+
+    --status-danger: var(--red-4);
+    --status-danger-muted: var(--red-2);
+    --status-danger-subtle: var(--red-1);
+    --status-danger-hover: 248 113 113;
+    --status-warning: var(--amber-4);
+    --status-warning-muted: var(--amber-2);
+    --status-warning-subtle: var(--amber-1);
+    --status-success: var(--emerald-6);
+    --status-success-muted: var(--emerald-2);
+    --status-success-subtle: var(--emerald-1);
+    --status-info: var(--blue-4);
+    --status-info-muted: var(--blue-2);
+    --status-info-subtle: var(--blue-1);
+
+    --interactive-hover: var(--gray-3);
+    --interactive-active: var(--gray-4);
+    --interactive-selected: var(--emerald-1);
+
+    --focus-ring: var(--emerald-4);
+    --focus-ring-offset: var(--gray-1);
+
+    --ease-out: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+    --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+    --ease-enter: cubic-bezier(0, 0, 0.2, 1);
+    --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+    --ease-overshoot: cubic-bezier(0.22, 1.2, 0.36, 1);
+
+    --space-page-x: clamp(16px, 4vw, 32px);
+    --space-page-y: 32px;
+    --space-section: 48px;
+    --space-hero: 80px;
+    --space-card-padding: 24px;
+    --space-card-padding-lg: 32px;
+    --space-card-gap: 16px;
+    --space-input-gap: 12px;
+    --space-label-gap: 6px;
+    --space-field-gap: 20px;
+    --space-dialog-padding: 32px;
+    --space-inline: 8px;
+    --space-stack: 4px;
+
+    --z-sticky: 10;
+    --z-dropdown: 50;
+    --z-dialog-backdrop: 100;
+    --z-dialog: 110;
+    --z-toast: 200;
+    --z-tooltip: 300;
+
+    /* ── Legacy Aliases (remove after full migration) ── */
+    --bg-primary: var(--bg-base);
+    --bg-secondary: var(--bg-surface);
+    --bg-tertiary: var(--bg-raised);
+    --border-primary: var(--border-subtle);
+    --border-secondary: var(--border-default);
+    --accent: var(--accent-base);
+    --danger: var(--status-danger);
+    --warning: var(--status-warning);
+    --success: var(--status-success);
   }
 
   * {
@@ -57,6 +164,14 @@
   @keyframes shimmer {
     0% { background-position: 200% 0; }
     100% { background-position: -200% 0; }
+  }
+
+  .bg-glow-hero {
+    background: radial-gradient(ellipse at 50% 0%, rgb(var(--emerald-1) / 0.15) 0%, transparent 60%);
+  }
+
+  .bg-gradient-surface {
+    background: linear-gradient(180deg, rgb(var(--bg-surface)) 0%, rgb(var(--bg-base)) 100%);
   }
 
   .glass {

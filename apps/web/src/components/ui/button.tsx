@@ -1,45 +1,60 @@
 'use client';
 
-import { cn } from '@/lib/utils';
+import { cn, cva, type VariantProps } from '@/lib/utils';
 import { forwardRef, type ButtonHTMLAttributes } from 'react';
+import { Loader2 } from 'lucide-react';
 
-type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
-type ButtonSize = 'sm' | 'md' | 'lg';
+const buttonVariants = cva(
+  [
+    'inline-flex items-center justify-center gap-2 font-medium transition-all duration-150 rounded-md',
+    'focus-visible:outline-none focus-visible:shadow-ring-offset',
+    'disabled:opacity-40 disabled:pointer-events-none',
+    'active:scale-[0.97] active:transition-none',
+  ].join(' '),
+  {
+    variants: {
+      variant: {
+        primary: 'bg-accent text-bg-base hover:bg-accent-hover shadow-sm',
+        secondary: 'bg-bg-raised text-text-default border border-line-subtle hover:border-line-default hover:bg-bg-elevated',
+        ghost: 'text-text-secondary hover:text-text-primary hover:bg-interactive-hover',
+        danger: 'bg-status-danger-subtle text-status-danger border border-status-danger/20 hover:bg-status-danger-muted',
+        'danger-solid': 'bg-status-danger text-white hover:bg-status-danger-hover',
+        inverse: 'bg-white text-bg-base hover:bg-gray-200 shadow-sm font-semibold',
+        link: 'text-accent-text hover:text-accent-hover underline-offset-4 hover:underline p-0 h-auto',
+      },
+      size: {
+        xs: 'h-7 px-2 text-caption gap-1',
+        sm: 'h-8 px-3 text-body-sm gap-1.5',
+        md: 'h-9 px-4 text-body gap-2',
+        lg: 'h-11 px-5 text-body gap-2.5',
+        icon: 'h-9 w-9',
+        'icon-sm': 'h-7 w-7',
+      },
+    },
+    defaultVariants: { variant: 'primary', size: 'md' },
+  }
+);
 
-const variantStyles: Record<ButtonVariant, string> = {
-  primary: 'bg-accent text-surface-primary hover:bg-accent-muted font-medium',
-  secondary: 'bg-surface-tertiary text-content-primary hover:bg-edge-secondary border border-edge',
-  ghost: 'text-content-secondary hover:text-content-primary hover:bg-surface-tertiary',
-  danger: 'bg-danger/10 text-danger hover:bg-danger/20 border border-danger/20',
-};
-
-const sizeStyles: Record<ButtonSize, string> = {
-  sm: 'h-7 px-2.5 text-xs gap-1.5',
-  md: 'h-9 px-4 text-sm gap-2',
-  lg: 'h-11 px-6 text-sm gap-2.5',
-};
-
-interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: ButtonVariant;
-  size?: ButtonSize;
+interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {
+  loading?: boolean;
+  leftIcon?: React.ReactNode;
+  rightIcon?: React.ReactNode;
 }
 
-export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant = 'primary', size = 'md', disabled, ...props }, ref) => (
+const Button = forwardRef<HTMLButtonElement, ButtonProps>(
+  ({ className, variant, size, loading, leftIcon, rightIcon, disabled, children, ...props }, ref) => (
     <button
       ref={ref}
-      disabled={disabled}
-      className={cn(
-        'inline-flex items-center justify-center rounded-md transition-all duration-150',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:ring-offset-2 focus-visible:ring-offset-surface-primary',
-        'disabled:opacity-40 disabled:pointer-events-none',
-        'active:scale-[0.97]',
-        variantStyles[variant],
-        sizeStyles[size],
-        className,
-      )}
+      disabled={disabled || loading}
+      className={cn(buttonVariants({ variant, size }), className)}
       {...props}
-    />
+    >
+      {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : leftIcon}
+      {children}
+      {!loading && rightIcon}
+    </button>
   ),
 );
 Button.displayName = 'Button';
+
+export { Button, buttonVariants };
