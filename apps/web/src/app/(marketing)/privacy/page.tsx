@@ -58,7 +58,7 @@ export default function PrivacyPage() {
             <h2 className="text-base font-semibold text-content-primary mb-3">Data Deletion</h2>
             <p>
               You can request deletion of your account and all associated data by emailing{' '}
-              <a href="mailto:hello@tinyops.dev" className="text-accent hover:underline">hello@tinyops.dev</a>.
+              <a href="mailto:hello@tinyops.cc" className="text-accent hover:underline">hello@tinyops.cc</a>.
               Upon request, we will delete your account, organization data, rule configurations,
               execution logs, and integration credentials within 30 days. Backups may retain data for
               up to 90 days after deletion.
@@ -79,7 +79,7 @@ export default function PrivacyPage() {
             <h2 className="text-base font-semibold text-content-primary mb-3">Contact</h2>
             <p>
               Privacy questions? Email us at{' '}
-              <a href="mailto:hello@tinyops.dev" className="text-accent hover:underline">hello@tinyops.dev</a>.
+              <a href="mailto:hello@tinyops.cc" className="text-accent hover:underline">hello@tinyops.cc</a>.
             </p>
           </section>
         </div>

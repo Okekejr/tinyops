@@ -314,11 +314,11 @@ Import this in: `auth.ts` (signup validation), `reset-password/route.ts` (reset 
 
 #### 1.3 Wire Pricing CTAs
 **File**: `apps/web/src/app/(marketing)/page.tsx` (Pricing function, line 371)
-**Changes**: Wrap each pricing CTA in a Link. Free/Pro/Team → `/signup?plan={name}`. Business → `mailto:hello@tinyops.dev?subject=TinyOps Business Plan`.
+**Changes**: Wrap each pricing CTA in a Link. Free/Pro/Team → `/signup?plan={name}`. Business → `mailto:hello@tinyops.cc?subject=TinyOps Business Plan`.
 
 ```tsx
 {plan.name === 'Business' ? (
-  <a href="mailto:hello@tinyops.dev?subject=TinyOps%20Business%20Plan">
+  <a href="mailto:hello@tinyops.cc?subject=TinyOps%20Business%20Plan">
     <Button variant="secondary" size="md" className="w-full">{plan.cta}</Button>
   </a>
 ) : (
@@ -338,7 +338,7 @@ Import this in: `auth.ts` (signup validation), `reset-password/route.ts` (reset 
 export const metadata: Metadata = {
   title: 'TinyOps — Automated guardrails for your dev stack',
   description: 'Define trigger → condition → action rules across your dev stack. Monitor costs, enforce standards, and automate notifications — all in YAML.',
-  metadataBase: new URL('https://tinyops.dev'),
+  metadataBase: new URL('https://tinyops.cc'),
   openGraph: {
     title: 'TinyOps — Automated guardrails for your dev stack',
     description: 'Define trigger → condition → action rules across your dev stack. Monitor costs, enforce standards, and automate notifications.',

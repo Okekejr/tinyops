@@ -632,7 +632,7 @@ Add new component inline or extract to `components/rules/webhook-url-display.tsx
 +----------------------------------------------------------+
 | Webhook URL                                               |
 |                                                           |
-| [https://api.tinyops.dev/api/webhooks/rules/uuid ] [Copy]|
+| [https://api.tinyops.cc/api/webhooks/rules/uuid ] [Copy]|
 |                                                           |
 | Secret: [•••••••••••••••••••] [Reveal] [Copy]             |
 |                                                           |

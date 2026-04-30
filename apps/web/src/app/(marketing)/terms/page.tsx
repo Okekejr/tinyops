@@ -85,7 +85,7 @@ export default function TermsPage() {
             <h2 className="text-base font-semibold text-content-primary mb-3">8. Contact</h2>
             <p>
               Questions about these terms? Email us at{' '}
-              <a href="mailto:hello@tinyops.dev" className="text-accent hover:underline">hello@tinyops.dev</a>.
+              <a href="mailto:hello@tinyops.cc" className="text-accent hover:underline">hello@tinyops.cc</a>.
             </p>
           </section>
         </div>

@@ -55,14 +55,14 @@ Set as `NEXTAUTH_SECRET` on **both** the API and Web apps.
 
 - [ ] Copy the 6 Price IDs → set as env vars (see section 4)
 - [ ] Go to Developers → Webhooks → Add endpoint:
-  - URL: `https://your-api-domain.railway.app/api/billing/webhooks/stripe`
+  - URL: `https://api.tinyops.cc/api/billing/webhooks/stripe`
   - Events: `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.payment_failed`
 - [ ] Copy the Webhook Signing Secret → set as `STRIPE_WEBHOOK_SECRET`
 
 ### GitHub OAuth (Login)
 - [ ] Go to GitHub → Settings → Developer Settings → OAuth Apps → New
-- [ ] Homepage URL: `https://your-frontend-domain.vercel.app`
-- [ ] Callback URL: `https://your-frontend-domain.vercel.app/api/auth/callback/github`
+- [ ] Homepage URL: `https://tinyops.cc`
+- [ ] Callback URL: `https://tinyops.cc/api/auth/callback/github`
 - [ ] Copy Client ID → `GITHUB_CLIENT_ID`
 - [ ] Copy Client Secret → `GITHUB_CLIENT_SECRET`
 
@@ -70,7 +70,7 @@ Set as `NEXTAUTH_SECRET` on **both** the API and Web apps.
 - [ ] Create account at resend.com
 - [ ] Generate API key → set as `EMAIL_API_KEY`
 - [ ] Verify your sending domain (or use Resend's sandbox for testing)
-- [ ] Optionally set `EMAIL_FROM` (defaults to `noreply@tinyops.dev`)
+- [ ] Optionally set `EMAIL_FROM` (defaults to `noreply@tinyops.cc`)
 
 ### Slack OAuth (for user integrations — optional for launch)
 - [ ] Create Slack App at api.slack.com
@@ -93,7 +93,7 @@ Set as `NEXTAUTH_SECRET` on **both** the API and Web apps.
 | `STRIPE_SECRET_KEY` | `sk_live_...` | From Stripe Dashboard |
 | `STRIPE_WEBHOOK_SECRET` | `whsec_...` | From Stripe webhook endpoint |
 | `EMAIL_API_KEY` | `re_...` | From Resend |
-| `FRONTEND_URL` | `https://tinyops.dev` | For CORS and Stripe redirect URLs |
+| `FRONTEND_URL` | `https://tinyops.cc` | For CORS and Stripe redirect URLs |
 
 **Stripe Price IDs:**
 | Variable | Notes |
@@ -110,7 +110,7 @@ Set as `NEXTAUTH_SECRET` on **both** the API and Web apps.
 |----------|---------|-------|
 | `PORT` | `3001` | Railway sets this automatically |
 | `LOG_LEVEL` | `info` | Options: debug, info, warn, error |
-| `EMAIL_FROM` | `noreply@tinyops.dev` | Sender address for emails |
+| `EMAIL_FROM` | `noreply@tinyops.cc` | Sender address for emails |
 | `NODE_ENV` | — | Set to `production` on Railway |
 
 ### Web Frontend (Vercel — `apps/web`)
@@ -118,7 +118,7 @@ Set as `NEXTAUTH_SECRET` on **both** the API and Web apps.
 | Variable | Example | Notes |
 |----------|---------|-------|
 | `NEXTAUTH_SECRET` | Same as API | Must match API secret |
-| `NEXT_PUBLIC_API_URL` | `https://your-api.railway.app` | Public — visible in browser |
+| `NEXT_PUBLIC_API_URL` | `https://api.tinyops.cc` | Public — visible in browser |
 | `GITHUB_CLIENT_ID` | `Iv1.abc123...` | From GitHub OAuth App |
 | `GITHUB_CLIENT_SECRET` | `ghp_...` | From GitHub OAuth App |
 
@@ -154,20 +154,20 @@ Set as `NEXTAUTH_SECRET` on **both** the API and Web apps.
 
 ## 7. Domain Setup
 
-- [ ] Register domain (tinyops.dev or tinyops.app)
+- [ ] Register domain (tinyops.cc) ✅
 - [ ] Point domain to Vercel (frontend)
-- [ ] Set up API subdomain (e.g., `api.tinyops.dev`) pointing to Railway
+- [ ] Set up API subdomain (e.g., `api.tinyops.cc`) pointing to Railway
 - [ ] Update `FRONTEND_URL` on Railway to use the real domain
-- [ ] Update `NEXT_PUBLIC_API_URL` on Vercel to use `api.tinyops.dev`
+- [ ] Update `NEXT_PUBLIC_API_URL` on Vercel to use `api.tinyops.cc`
 - [ ] Update GitHub OAuth callback URL to use real domain
-- [ ] Update Stripe webhook URL to use `api.tinyops.dev`
+- [ ] Update Stripe webhook URL to use `api.tinyops.cc`
 
 ---
 
 ## 8. Post-Deploy Verification
 
-- [ ] `GET https://api.tinyops.dev/health` returns `{"status":"ok"}`
-- [ ] Landing page loads at `https://tinyops.dev`
+- [ ] `GET https://api.tinyops.cc/health` returns `{"status":"ok"}`
+- [ ] Landing page loads at `https://tinyops.cc`
 - [ ] Sign up with email/password works
 - [ ] Sign up with GitHub OAuth works
 - [ ] After signup, user has a default org and sees onboarding
@@ -189,7 +189,7 @@ Set as `NEXTAUTH_SECRET` on **both** the API and Web apps.
   - Configure source maps for better stack traces
 - [ ] Monitor Railway logs for API errors
 - [ ] Set up uptime monitoring (e.g., Betterstack, UptimeRobot)
-  - Monitor `https://api.tinyops.dev/health`
+  - Monitor `https://api.tinyops.cc/health`
   - Alert if response time > 5s or status != 200
 
 ---

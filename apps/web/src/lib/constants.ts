@@ -1,1 +1,1 @@
-export const SUPPORT_EMAIL = 'support@tinyops.dev';
+export const SUPPORT_EMAIL = 'support@tinyops.cc';

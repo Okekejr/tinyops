@@ -71,8 +71,8 @@ vi.mock('crypto', () => ({
 }));
 
 vi.stubEnv('EMAIL_API_KEY', 'test-key');
-vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.dev');
-vi.stubEnv('EMAIL_FROM', 'noreply@tinyops.dev');
+vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.cc');
+vi.stubEnv('EMAIL_FROM', 'noreply@tinyops.cc');
 
 const mockAuditWriter = { write: vi.fn().mockResolvedValue(undefined) };
 
@@ -96,8 +96,8 @@ describe('TeamService', () => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
     vi.stubEnv('EMAIL_API_KEY', 'test-key');
-    vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.dev');
-    vi.stubEnv('EMAIL_FROM', 'noreply@tinyops.dev');
+    vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.cc');
+    vi.stubEnv('EMAIL_FROM', 'noreply@tinyops.cc');
   });
 
   describe('listMembers', () => {
@@ -263,7 +263,7 @@ describe('TeamService', () => {
 
     it('sends email silently even when EMAIL_API_KEY is missing', async () => {
       vi.unstubAllEnvs();
-      vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.dev');
+      vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.cc');
 
       queryResults = [
         [{ count: 1 }],    // getMemberAndInviteCount - memberCount

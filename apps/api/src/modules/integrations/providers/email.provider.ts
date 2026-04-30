@@ -24,7 +24,7 @@ export class EmailProvider extends BaseProvider {
     }
 
     const apiKey = process.env.EMAIL_API_KEY;
-    const from = process.env.EMAIL_FROM ?? 'noreply@tinyops.dev';
+    const from = process.env.EMAIL_FROM ?? 'noreply@tinyops.cc';
 
     if (!apiKey) {
       return { success: false, error: 'Email service not configured (missing EMAIL_API_KEY)' };

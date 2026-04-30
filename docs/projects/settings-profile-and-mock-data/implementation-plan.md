@@ -973,7 +973,7 @@ function DangerTab() {
           variant="danger"
           size="sm"
           onClick={() => {
-            window.open('mailto:support@tinyops.dev?subject=Account%20Deletion%20Request', '_blank');
+            window.open('mailto:support@tinyops.cc?subject=Account%20Deletion%20Request', '_blank');
             toast('Account deletion request', {
               description: 'Send the email to complete your deletion request. We will process it within 30 days.',
             });

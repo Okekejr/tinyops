@@ -820,7 +820,7 @@ function OrganizationTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) =
           <label htmlFor="org-slug" className="text-xs font-medium text-content-secondary">URL Slug</label>
           <div className="flex items-center">
             <span className="h-9 flex items-center px-3 rounded-l-lg bg-surface-tertiary/50 border border-r-0 border-edge text-xs text-content-tertiary whitespace-nowrap">
-              tinyops.dev/org/
+              tinyops.cc/org/
             </span>
             <div className="relative flex-1">
               <input
@@ -1361,7 +1361,7 @@ function BillingTab() {
 
 function ApiTab() {
   const [copied, setCopied] = useState(false);
-  const webhookUrl = 'https://api.tinyops.dev/api/webhooks';
+  const webhookUrl = 'https://api.tinyops.cc/api/webhooks';
 
   const handleCopy = () => {
     navigator.clipboard.writeText(webhookUrl);
@@ -1401,7 +1401,7 @@ function DangerTab() {
           variant="danger"
           size="sm"
           onClick={() => {
-            window.open('mailto:support@tinyops.dev?subject=Account%20Deletion%20Request', '_blank');
+            window.open('mailto:support@tinyops.cc?subject=Account%20Deletion%20Request', '_blank');
             toast('Account deletion request', {
               description: 'Send the email to complete your deletion request. We will process it within 30 days.',
             });

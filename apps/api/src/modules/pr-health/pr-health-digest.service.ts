@@ -79,7 +79,7 @@ export class PrHealthDigestService {
       .where(eq(users.id, org.ownerId));
     if (!owner?.email) return;
 
-    const dashboardUrl = `${process.env.FRONTEND_URL ?? 'https://app.tinyops.dev'}/dashboard/pr-health`;
+    const dashboardUrl = `${process.env.FRONTEND_URL ?? 'https://app.tinyops.cc'}/dashboard/pr-health`;
 
     const issuesList = activeFindings
       .slice(0, 10)

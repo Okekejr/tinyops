@@ -221,7 +221,7 @@ The client-side XMLHttpRequest upload to presigned URLs requires CORS. Add to th
 {
   "CORSRules": [
     {
-      "AllowedOrigins": ["https://app.tinyops.dev", "http://localhost:3000"],
+      "AllowedOrigins": ["https://app.tinyops.cc", "http://localhost:3000"],
       "AllowedMethods": ["PUT"],
       "AllowedHeaders": ["Content-Type"],
       "MaxAgeSeconds": 3600
@@ -905,7 +905,7 @@ When org name matches auto-generated pattern (`/^.+@workspace-/` or `/'s workspa
 
 **Section D — General (separator above, `h3`)**
 - Section header: "General" + "Organization identity and references"
-- **URL Slug field**: prefix label (`tinyops.dev/org/`) in a `bg-surface-tertiary/50 border` span, input with slug, availability indicator:
+- **URL Slug field**: prefix label (`tinyops.cc/org/`) in a `bg-surface-tertiary/50 border` span, input with slug, availability indicator:
   - Checking: small spinner
   - Available: `<Check className="h-3.5 w-3.5 text-success" />`
   - Taken: `<X className="h-3.5 w-3.5 text-danger" />` + "Already in use"
@@ -1182,7 +1182,7 @@ STORAGE_ENDPOINT=https://xxx.r2.cloudflarestorage.com
 STORAGE_BUCKET=tinyops-avatars
 STORAGE_ACCESS_KEY=xxx
 STORAGE_SECRET_KEY=xxx
-STORAGE_PUBLIC_URL=https://avatars.tinyops.dev
+STORAGE_PUBLIC_URL=https://avatars.tinyops.cc
 
 # The storage bucket MUST have:
 # 1. CORS configured to allow PUT from app origins (see Phase 1, Section 4)

@@ -1715,7 +1715,7 @@ Minimal docs page (part of Next.js app):
 - [ ] Production database migrated
 - [ ] Stripe products/prices created in live mode
 - [ ] All environment variables set on Vercel and Railway
-- [ ] Custom domain configured (tinyops.dev or tinyops.app)
+- [ ] Custom domain configured (tinyops.cc or tinyops.app)
 - [ ] Error monitoring active (Sentry or similar)
 - [ ] Prepare Show HN post
 - [ ] Prepare Product Hunt launch

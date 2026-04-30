@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   },
   title: 'TinyOps — Automated guardrails for your dev stack',
   description: 'Define trigger → condition → action rules across your dev stack. Monitor costs, enforce standards, and automate notifications — all in YAML.',
-  metadataBase: new URL('https://tinyops.dev'),
+  metadataBase: new URL('https://tinyops.cc'),
   openGraph: {
     title: 'TinyOps — Automated guardrails for your dev stack',
     description: 'Define trigger → condition → action rules across your dev stack. Monitor costs, enforce standards, and automate notifications.',

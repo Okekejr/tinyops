@@ -34,7 +34,7 @@ export async function createPaymentFailureEmailWorker(connection: ConnectionOpti
         .where(eq(users.id, org.ownerId));
       if (!owner?.email) return;
 
-      const settingsUrl = `${process.env.FRONTEND_URL ?? 'https://app.tinyops.dev'}/settings?tab=billing`;
+      const settingsUrl = `${process.env.FRONTEND_URL ?? 'https://app.tinyops.cc'}/settings?tab=billing`;
       const planName = (org.plan ?? 'free').charAt(0).toUpperCase() + (org.plan ?? 'free').slice(1);
       const name = owner.name ?? 'there';
 
