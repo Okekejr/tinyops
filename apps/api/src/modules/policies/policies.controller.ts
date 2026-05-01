@@ -18,13 +18,18 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { Audit } from '../../common/interceptors/audit.interceptor';
 import { validate } from '../../common/validate';
+import { AppException } from '../../common/app-exception';
 import { PoliciesService } from './policies.service';
+import { EnforcementService } from './enforcement.service';
 import { POLICY_TEMPLATES, createPolicySchema, updatePolicySchema } from '@tinyops/shared';
 
 @Controller('api/policies')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
 export class PoliciesController {
-  constructor(private readonly policiesService: PoliciesService) {}
+  constructor(
+    private readonly policiesService: PoliciesService,
+    private readonly enforcementService: EnforcementService,
+  ) {}
 
   @Get('templates')
   getTemplates() {
@@ -107,6 +112,7 @@ export class PoliciesController {
   }
 
   @Post(':id/promote')
+  @Roles('owner', 'admin')
   async promote(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     await this.policiesService.findById(id, req.user.orgId);
     return this.policiesService.promote(id);
@@ -137,13 +143,60 @@ export class PoliciesController {
     );
   }
 
+  @Post(':id/test-evaluate')
+  async testEvaluate(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: { limit?: number },
+  ) {
+    await this.policiesService.findById(id, req.user.orgId);
+    return this.enforcementService.dryRunPolicy(req.user.orgId, id, body.limit ?? 5);
+  }
+
+  @Post(':id/duplicate')
+  @Audit({ action: 'policy.duplicated', resourceType: 'policy' })
+  async duplicate(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: { name?: string },
+  ) {
+    return this.policiesService.duplicate(id, req.user.orgId, body.name);
+  }
+
+  @Post('bulk-action')
+  async bulkAction(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { policyIds: string[]; action: 'activate' | 'deactivate' | 'delete' },
+  ) {
+    if (!body.policyIds?.length || body.policyIds.length > 50) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'Provide between 1 and 50 policy IDs',
+        status: 400,
+      });
+    }
+    if (body.action === 'delete') {
+      const role = (req.user as unknown as Record<string, unknown>).role as string;
+      if (!['owner', 'admin'].includes(role)) {
+        throw new AppException({
+          code: 'FORBIDDEN',
+          message: 'Only owners and admins can bulk delete policies',
+          status: 403,
+        });
+      }
+    }
+    return this.policiesService.bulkAction(req.user.orgId, body.policyIds, body.action);
+  }
+
   @Post('pause-all')
+  @Roles('owner', 'admin')
   async pauseAll(@Req() req: AuthenticatedRequest) {
     await this.policiesService.pauseAll(req.user.orgId);
     return { paused: true };
   }
 
   @Post('resume-all')
+  @Roles('owner', 'admin')
   async resumeAll(@Req() req: AuthenticatedRequest) {
     await this.policiesService.resumeAll(req.user.orgId);
     return { resumed: true };

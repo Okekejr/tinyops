@@ -1,6 +1,6 @@
 import type { Policy } from '@tinyops/shared';
 
-export type HealthLevel = 'healthy' | 'awaiting' | 'erroring' | 'circuit-breaker' | 'paused';
+export type HealthLevel = 'healthy' | 'awaiting' | 'erroring' | 'auto-paused' | 'paused';
 
 export interface HealthState {
   level: HealthLevel;
@@ -35,14 +35,14 @@ export function computeHealth(policy: Policy): HealthState {
       const tripCount = policy.circuitBreakerTripCount ?? 0;
       const isEscalated = tripCount >= 3;
       return {
-        level: 'circuit-breaker',
+        level: 'auto-paused',
         dotClass: isEscalated ? 'bg-danger' : 'bg-warning',
         textClass: isEscalated ? 'text-danger' : 'text-warning',
         borderClass: isEscalated ? 'border-l-danger' : 'border-l-warning',
-        label: isEscalated ? `Paused (${tripCount}x)` : 'Paused (auto-retry)',
+        label: 'Auto-paused',
         tooltip: isEscalated
-          ? `Circuit breaker tripped ${tripCount} times. This policy likely needs manual intervention. Will retry in ~${remainingMin} min.`
-          : `Temporarily paused after repeated failures. Will retry in ~${remainingMin} min.`,
+          ? `Automatically paused ${tripCount} times after repeated errors. Check your integration connection. Will retry in ~${remainingMin} min.`
+          : `Automatically paused after repeated errors. Check your integration connection. Will retry in ~${remainingMin} min.`,
       };
     }
   }
@@ -126,5 +126,5 @@ export function computeHealth(policy: Policy): HealthState {
 }
 
 export function needsAttention(health: HealthState): boolean {
-  return health.level === 'erroring' || health.level === 'circuit-breaker';
+  return health.level === 'erroring' || health.level === 'auto-paused';
 }

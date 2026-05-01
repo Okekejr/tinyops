@@ -222,6 +222,108 @@ export class EnforcementService {
     return results;
   }
 
+  async dryRunPolicy(
+    orgId: string,
+    policyId: string,
+    limit = 5,
+  ): Promise<{
+    results: Array<{
+      repo: string;
+      prNumber: number;
+      prTitle: string;
+      sha: string;
+      passed: boolean;
+      conditionResults: ConditionEvalResult[];
+      wouldHaveBlocked: boolean;
+    }>;
+    summary: { total: number; passed: number; failed: number; wouldHaveBlocked: number };
+    timeout?: boolean;
+  }> {
+    const policy = await this.policiesService.findById(policyId, orgId);
+    const conditions = policy.conditions as unknown as PolicyConditionGroup;
+    const repos = (policy.repos as string[]).length > 0
+      ? (policy.repos as string[])
+      : await this.getOrgRepos(orgId);
+
+    const deadline = Date.now() + 10_000;
+    const clampedLimit = Math.min(Math.max(limit, 1), 10);
+    const allPrs: Array<{ repo: string; number: number; title: string; sha: string }> = [];
+
+    for (const repo of repos) {
+      if (allPrs.length >= clampedLimit) break;
+      if (Date.now() > deadline) break;
+      try {
+        const prs = await this.integrationsService.fetchData(orgId, 'github', 'repo.pull_requests', { repo }) as
+          Array<{ number: number; title: string; head: { sha: string } }>;
+        for (const pr of prs) {
+          if (allPrs.length >= clampedLimit) break;
+          allPrs.push({ repo, number: pr.number, title: pr.title ?? `#${pr.number}`, sha: pr.head?.sha ?? '' });
+        }
+      } catch (err) {
+        log.warn({ repo, err }, 'Dry-run: failed to fetch PRs for repo');
+      }
+    }
+
+    const results: Array<{
+      repo: string; prNumber: number; prTitle: string; sha: string;
+      passed: boolean; conditionResults: ConditionEvalResult[]; wouldHaveBlocked: boolean;
+    }> = [];
+    let timedOut = false;
+
+    for (const pr of allPrs) {
+      if (Date.now() > deadline) { timedOut = true; break; }
+
+      try {
+        const uniqueChecks = new Set<string>();
+        for (const c of conditions.conditions) {
+          uniqueChecks.add(`${c.provider}:${c.check}`);
+        }
+
+        const dataMap = new Map<string, unknown>();
+        await Promise.allSettled([...uniqueChecks].map(async (key) => {
+          const [provider, check] = key.split(':');
+          try {
+            const data = await this.integrationsService.fetchData(orgId, provider, check, { repo: pr.repo, prNumber: pr.number });
+            dataMap.set(key, data);
+          } catch {
+            dataMap.set(key, null);
+          }
+        }));
+
+        const { passed, results: conditionResults } = this.conditionService.evaluateGroup(conditions, dataMap);
+        results.push({
+          repo: pr.repo,
+          prNumber: pr.number,
+          prTitle: pr.title,
+          sha: pr.sha,
+          passed,
+          conditionResults,
+          wouldHaveBlocked: !passed && policy.enforcementLevel === 'block',
+        });
+      } catch (err) {
+        log.warn({ repo: pr.repo, pr: pr.number, err }, 'Dry-run: evaluation failed for PR');
+      }
+    }
+
+    const summary = {
+      total: results.length,
+      passed: results.filter((r) => r.passed).length,
+      failed: results.filter((r) => !r.passed).length,
+      wouldHaveBlocked: results.filter((r) => r.wouldHaveBlocked).length,
+    };
+
+    return { results, summary, ...(timedOut ? { timeout: true } : {}) };
+  }
+
+  private async getOrgRepos(orgId: string): Promise<string[]> {
+    try {
+      const result = await this.integrationsService.listRepos(orgId, 'github', { perPage: 30 }) as unknown as { repos: Array<{ fullName: string }> };
+      return result.repos.map((r) => r.fullName);
+    } catch {
+      return [];
+    }
+  }
+
   private determineStatusState(level: EnforcementLevel, passed: boolean): string {
     if (passed) return 'success';
     switch (level) {

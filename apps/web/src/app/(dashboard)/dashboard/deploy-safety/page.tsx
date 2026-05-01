@@ -233,7 +233,7 @@ export default function DeploySafetyPage() {
     const roadmapRules = Object.values(DEPLOY_SAFETY_RULES).filter((r) => r.status === 'coming_soon');
 
     return (
-      <PageTransition className="flex flex-col items-center justify-center min-h-[60vh] px-6">
+      <PageTransition className="flex flex-col items-center justify-center min-h-[60vh]">
         <div className="w-full max-w-lg text-center space-y-8">
           <motion.div
             animate={{ rotate: [0, -5, 5, 0] }}

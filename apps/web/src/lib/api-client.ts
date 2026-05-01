@@ -1,5 +1,5 @@
 import { getSession } from 'next-auth/react';
-import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, DashboardSummary, PackAnalytics, HeartbeatResponse, AnalyticsPeriod, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate, AuditEvent, TeamMember, OrgScanResult, ScanStatusResponse, SwitchStatusResponse, PrScanStatusResponse, ErrorCode } from '@tinyops/shared';
+import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, DashboardSummary, PackAnalytics, HeartbeatResponse, AnalyticsPeriod, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate, DryRunResult, BulkAction, BulkActionResult, AuditEvent, TeamMember, OrgScanResult, ScanStatusResponse, SwitchStatusResponse, PrScanStatusResponse, ErrorCode } from '@tinyops/shared';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -351,6 +351,21 @@ export const apiClient = {
   getPolicyEvaluations: (id: string, page = 1, pageSize = 20) =>
     request<PolicyEvaluation[]>(`/api/policies/${id}/evaluations?page=${page}&pageSize=${pageSize}`),
   getPolicyTemplates: () => request<PolicyTemplate[]>('/api/policies/templates'),
+  testEvaluatePolicy: (id: string, limit = 5) =>
+    request<DryRunResult>(`/api/policies/${id}/test-evaluate`, {
+      method: 'POST',
+      body: JSON.stringify({ limit }),
+    }),
+  duplicatePolicy: (id: string, name?: string) =>
+    request<Policy>(`/api/policies/${id}/duplicate`, {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    }),
+  bulkPolicyAction: (policyIds: string[], action: BulkAction) =>
+    request<BulkActionResult>('/api/policies/bulk-action', {
+      method: 'POST',
+      body: JSON.stringify({ policyIds, action }),
+    }),
   pauseAllPolicies: () => request<{ paused: boolean }>('/api/policies/pause-all', { method: 'POST' }),
   resumeAllPolicies: () => request<{ resumed: boolean }>('/api/policies/resume-all', { method: 'POST' }),
 

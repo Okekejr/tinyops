@@ -110,7 +110,7 @@ export default function PrHealthSettingsPage() {
 
   if (loading) {
     return (
-      <PageTransition className="space-y-6 p-6">
+      <PageTransition className="space-y-6">
         <Skeleton className="h-8 w-48" />
         <div className="space-y-3">
           <Skeleton className="h-20" />
@@ -122,7 +122,7 @@ export default function PrHealthSettingsPage() {
   }
 
   return (
-    <PageTransition className="space-y-6 p-6 pb-24">
+    <PageTransition className="space-y-6 pb-24">
       {/* Header */}
       <div className="flex items-center gap-3">
         <button

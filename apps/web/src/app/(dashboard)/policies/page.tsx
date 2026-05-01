@@ -1,87 +1,145 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import Link from 'next/link';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Shield, Plus, MoreHorizontal, Trash2, Eye, Pause, Play, AlertTriangle, RefreshCw } from 'lucide-react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { Plus, AlertTriangle, RefreshCw, Search, X, CheckSquare, Shield } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { EnforcementBadge } from '@/components/ui/enforcement-badge';
 import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import { PageTransition } from '@/components/ui/motion';
 import { Skeleton } from '@/components/ui/skeleton';
+import { MiniSparkline } from '@/components/ui/mini-sparkline';
+import { StatusPulse } from '@/components/ui/status-pulse';
+import { Tooltip } from '@/components/ui/tooltip';
+import { PolicyCard } from '@/components/policies/policy-card';
+import { CoverageBar } from '@/components/policies/coverage-bar';
+import { ConnectionBanner } from '@/components/policies/connection-banner';
+import { GSAPReveal, GSAPStagger } from '@/components/motion/gsap-animations';
+import { KeyboardHelp } from '@/components/policies/keyboard-help';
+import { PolicyConstellation } from '@/components/policies/policy-constellation';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
-import { formatErrorForUser } from '@/lib/format-error';
 import { showErrorToast } from '@/lib/error-toast';
 import { cn } from '@/lib/utils';
-import { computeHealth, needsAttention, type HealthState } from '@/lib/policy-health';
-import { Tooltip } from '@/components/ui/tooltip';
+import { computeHealth, needsAttention } from '@/lib/policy-health';
 import type { Policy } from '@tinyops/shared';
 
-type FilterType = 'all' | 'attention' | 'pr' | 'active' | 'advisory';
+type FilterType = 'all' | 'attention' | 'active';
 
-function ComplianceBar({ pass, total }: { pass: number; total: number }) {
-  if (total === 0) return <span className="text-2xs text-content-tertiary">Awaiting</span>;
-  const pct = Math.round((pass / total) * 100);
-  return (
-    <div className="flex items-center gap-2">
-      <div className="h-1 w-16 rounded-full bg-surface-tertiary overflow-hidden">
-        <div
-          className="h-full rounded-full bg-accent transition-all duration-500"
-          style={{ width: `${pct}%` }}
-        />
-      </div>
-      <span className="text-2xs text-content-secondary">{pct}%</span>
-    </div>
-  );
-}
+const PAGE_SIZE = 20;
 
-function HealthIndicator({ health }: { health: HealthState }) {
-  const isCircuitBreaker = health.level === 'circuit-breaker';
-  return (
-    <Tooltip content={health.tooltip}>
-      <div className="flex items-center gap-1.5">
-        <div className="relative">
-          <div
-            className={cn('h-2.5 w-2.5 rounded-full shrink-0', health.dotClass)}
-            aria-label={health.label}
-          />
-          {isCircuitBreaker && (
-            <motion.div
-              className="absolute -inset-0.5 rounded-full border border-warning/40"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.3 }}
-            />
-          )}
-        </div>
-        {health.level !== 'healthy' && (
-          <span className={cn('text-2xs font-medium whitespace-nowrap', health.textClass)}>
-            {health.label}
-          </span>
-        )}
-      </div>
-    </Tooltip>
-  );
+function getRelativeTime(date: string): string {
+  const ms = Date.now() - new Date(date).getTime();
+  const min = Math.floor(ms / 60_000);
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min}m ago`;
+  const hrs = Math.floor(min / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  return `${Math.floor(hrs / 24)}d ago`;
 }
 
 export default function PoliciesPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const reducedMotion = useReducedMotion();
+
   const [policies, setPolicies] = useState<Policy[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [filter, setFilter] = useState<FilterType>('all');
+  const [githubConnected, setGithubConnected] = useState<boolean | null>(null);
+  const [totalRepoCount, setTotalRepoCount] = useState(0);
+
+  const [filter, setFilter] = useState<FilterType>(
+    (searchParams.get('filter') as FilterType) ?? 'all',
+  );
+  const [query, setQuery] = useState(searchParams.get('q') ?? '');
+  const [debouncedQuery, setDebouncedQuery] = useState(query);
+  const [page, setPage] = useState(1);
+
   const [deleteTarget, setDeleteTarget] = useState<Policy | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState(false);
+  const [showKeyboardHelp, setShowKeyboardHelp] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const deletedPolicyCacheRef = useRef<Policy | null>(null);
+
+  // Keyboard shortcuts (Phase 7.2)
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable) return;
+
+      if (e.key === 'n' && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        router.push('/policies/new');
+      }
+      if (e.key === '/' && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+      if (e.key === 'Escape') {
+        if (selectedIds.size > 0) { setSelectedIds(new Set()); return; }
+        if (query) { setQuery(''); return; }
+      }
+      if (e.key === '?' && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        setShowKeyboardHelp((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [router, selectedIds, query]);
+
+  // URL state sync
+  useEffect(() => {
+    const params = new URLSearchParams();
+    if (filter !== 'all') params.set('filter', filter);
+    if (debouncedQuery) params.set('q', debouncedQuery);
+    const qs = params.toString();
+    const newUrl = qs ? `/policies?${qs}` : '/policies';
+    window.history.replaceState(null, '', newUrl);
+  }, [filter, debouncedQuery]);
+
+  // Debounce search
+  useEffect(() => {
+    const isMobile = window.matchMedia('(pointer: coarse)').matches;
+    const delay = isMobile ? 300 : 200;
+    const timer = setTimeout(() => {
+      setDebouncedQuery(query);
+      setPage(1);
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  // Fetch policies
   useEffect(() => {
     apiClient.getPolicies().then((data) => {
       setPolicies(data);
       setLoading(false);
     }).catch((e) => {
-      setError(formatErrorForUser(e));
+      setError(e instanceof Error ? e.message : String(e));
       setLoading(false);
     });
+  }, []);
+
+  // Check GitHub connection and repo count
+  useEffect(() => {
+    apiClient.getIntegrations().then((integrations) => {
+      const github = (integrations as Array<Record<string, unknown>>).find(
+        (i) => i.provider === 'github',
+      );
+      setGithubConnected(!!github && github.status === 'active');
+    }).catch(() => setGithubConnected(false));
+
+    apiClient.getGitHubRepos({ perPage: 100 })
+      .then((res) => {
+        setTotalRepoCount(res.repos?.length ?? 0);
+      })
+      .catch(() => {});
   }, []);
 
   const healthMap = useMemo(
@@ -89,35 +147,103 @@ export default function PoliciesPage() {
     [policies],
   );
 
-  const attentionCount = policies.filter((p) => needsAttention(healthMap.get(p.id)!)).length;
+  const attentionCount = policies.filter(
+    (p) => needsAttention(healthMap.get(p.id)!),
+  ).length;
 
-  const filtered = policies.filter((p) => {
-    if (filter === 'attention') return needsAttention(healthMap.get(p.id)!);
-    if (filter === 'pr') return p.type === 'pr';
-    if (filter === 'active') return p.isActive;
-    if (filter === 'advisory') return p.enforcementLevel === 'advisory';
-    return true;
-  });
+  // Compliance rate
+  const totalEvals = policies.reduce((s, p) => s + p.evaluationCount, 0);
+  const totalPass = policies.reduce((s, p) => s + p.passCount, 0);
+  const complianceRate = totalEvals > 0 ? Math.round((totalPass / totalEvals) * 100) : null;
 
-  const stats = {
-    total: policies.length,
-    active: policies.filter((p) => p.isActive).length,
-    attention: attentionCount,
-    repos: new Set(policies.flatMap((p) => p.repos.length > 0 ? p.repos : ['all'])).size,
-  };
+  // Compliance sparkline data (simple: per-policy pass rates)
+  const sparklineData = useMemo(() => {
+    const rates = policies
+      .filter((p) => p.evaluationCount > 0)
+      .slice(0, 10)
+      .map((p) => Math.round((p.passCount / p.evaluationCount) * 100));
+    return rates.length >= 2 ? rates : [];
+  }, [policies]);
 
+  // Coverage
+  const coveredRepos = new Set(
+    policies.filter((p) => p.isActive).flatMap((p) => p.repos),
+  );
+  const coveredCount = coveredRepos.size > 0 ? coveredRepos.size : 0;
+  const allReposPolicies = policies.filter((p) => p.isActive && p.repos.length === 0);
+  const effectiveCovered = allReposPolicies.length > 0 ? totalRepoCount : coveredCount;
+
+  // Last check
+  const lastEvaluatedAt = useMemo(() => {
+    const dates = policies
+      .map((p) => p.lastEvaluatedAt)
+      .filter(Boolean) as string[];
+    if (dates.length === 0) return null;
+    return dates.sort().reverse()[0];
+  }, [policies]);
+
+  // Filter + Search
+  const filtered = useMemo(() => {
+    let result = policies;
+    if (filter === 'attention') result = result.filter((p) => needsAttention(healthMap.get(p.id)!));
+    if (filter === 'active') result = result.filter((p) => p.isActive);
+    if (debouncedQuery) {
+      const q = debouncedQuery.toLowerCase();
+      result = result.filter((p) =>
+        p.name.toLowerCase().includes(q) ||
+        (p.description ?? '').toLowerCase().includes(q) ||
+        p.repos.some((r) => r.toLowerCase().includes(q)),
+      );
+    }
+    return result;
+  }, [policies, filter, debouncedQuery, healthMap]);
+
+  // Pagination
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
+  // Handlers
   const handleDelete = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
+    deletedPolicyCacheRef.current = { ...deleteTarget };
     try {
       await apiClient.deletePolicy(deleteTarget.id);
       setPolicies((prev) => prev.filter((p) => p.id !== deleteTarget.id));
       setDeleteTarget(null);
-      toast.success('Policy deleted');
+      toast('Policy deleted', {
+        action: {
+          label: 'Restore copy',
+          onClick: () => handleRestore(),
+        },
+        duration: 8000,
+      });
     } catch (e) {
       showErrorToast(e);
+      deletedPolicyCacheRef.current = null;
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const handleRestore = async () => {
+    const cached = deletedPolicyCacheRef.current;
+    if (!cached) return;
+    try {
+      const restored = await apiClient.createPolicy({
+        name: `Restored: ${cached.name}`.slice(0, 64),
+        type: cached.type,
+        enforcementLevel: cached.enforcementLevel,
+        conditions: cached.conditions,
+        repos: cached.repos,
+        message: cached.message,
+      });
+      setPolicies((prev) => [restored, ...prev]);
+      toast.success('Copy restored in paused state. Previous check history was not restored.');
+    } catch {
+      toast.error('Could not restore. Policy limit may have been reached.');
+    } finally {
+      deletedPolicyCacheRef.current = null;
     }
   };
 
@@ -138,78 +264,148 @@ export default function PoliciesPage() {
     }
   };
 
+  const handleDuplicate = async (policy: Policy) => {
+    try {
+      const copy = await apiClient.duplicatePolicy(policy.id);
+      setPolicies((prev) => [copy, ...prev]);
+      toast.success('Policy duplicated. The copy starts inactive in observe mode. Activate it when ready.');
+    } catch (e: unknown) {
+      const err = e as { status?: number; details?: { resource?: string } };
+      if (err.status === 403) {
+        toast.error("You've reached your plan's policy limit. Upgrade or delete existing policies to make room.");
+      } else {
+        showErrorToast(e);
+      }
+    }
+  };
+
+  const handleBulkAction = useCallback(async (action: 'activate' | 'deactivate') => {
+    const ids = [...selectedIds];
+    const originalStates = new Map(
+      policies.filter((p) => ids.includes(p.id)).map((p) => [p.id, p.isActive]),
+    );
+
+    // Optimistic update
+    setPolicies((prev) =>
+      prev.map((p) =>
+        ids.includes(p.id) ? { ...p, isActive: action === 'activate' } : p,
+      ),
+    );
+    setSelectedIds(new Set());
+
+    try {
+      const result = await apiClient.bulkPolicyAction(ids, action);
+      if (result.failed > 0) {
+        toast.error(`${result.succeeded} policies ${action}d. ${result.failed} failed.`, { duration: 8000 });
+      } else {
+        toast(`${result.succeeded} policies ${action}d`, {
+          action: {
+            label: 'Undo (5s)',
+            onClick: async () => {
+              const inverseAction = action === 'activate' ? 'deactivate' : 'activate';
+              const changedIds = ids.filter((id) => originalStates.get(id) !== (action === 'activate'));
+              if (changedIds.length > 0) {
+                await apiClient.bulkPolicyAction(changedIds, inverseAction);
+                const refreshed = await apiClient.getPolicies();
+                setPolicies(refreshed);
+              }
+            },
+          },
+          duration: 5000,
+        });
+      }
+    } catch (e) {
+      setPolicies((prev) =>
+        prev.map((p) => {
+          const orig = originalStates.get(p.id);
+          return orig !== undefined ? { ...p, isActive: orig } : p;
+        }),
+      );
+      showErrorToast(e);
+    }
+  }, [selectedIds, policies]);
+
+  const handleBulkDelete = async () => {
+    setBulkDeleting(true);
+    try {
+      const result = await apiClient.bulkPolicyAction([...selectedIds], 'delete');
+      setPolicies((prev) => prev.filter((p) => !selectedIds.has(p.id) || result.errors?.some((e) => e.policyId === p.id)));
+      setSelectedIds(new Set());
+      setBulkDeleteConfirm(false);
+      if (result.failed > 0) {
+        toast.error(`${result.succeeded} deleted. ${result.failed} failed.`, { duration: 8000 });
+      } else {
+        toast.success(`${result.succeeded} policies deleted`);
+      }
+    } catch (e) {
+      showErrorToast(e);
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedIds.size === filtered.length) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(filtered.map((p) => p.id)));
+    }
+  };
+
+  const hasSelection = selectedIds.size > 0;
+
   return (
     <PageTransition>
-      <div className="max-w-5xl mx-auto">
+      <div className="w-full">
+
+        {/* Connection Banner */}
+        <ConnectionBanner className="mb-4" />
+
+        {/* Header */}
         <div className="flex items-center justify-between mb-6">
           <div>
             <h1 className="text-lg font-semibold text-content-primary tracking-tight">Policies</h1>
             <p className="text-xs text-content-tertiary mt-0.5">Protect your repos with merge requirements</p>
           </div>
-          <Link href="/policies/new">
-            <Button size="sm">
-              <Plus className="h-3.5 w-3.5" />
-              Create Policy
-            </Button>
-          </Link>
+          <div className="flex items-center gap-2">
+            <Link href="/policies/templates">
+              <Button variant="secondary" size="sm">Browse templates</Button>
+            </Link>
+            <Link href="/policies/new">
+              <Button size="sm">
+                <Plus className="h-3.5 w-3.5" />
+                Create Policy
+              </Button>
+            </Link>
+          </div>
         </div>
 
-        {!loading && policies.length > 0 && (
-          <div className="grid grid-cols-4 gap-3 mb-6">
-            {[
-              { label: 'Total', value: stats.total, highlight: false },
-              { label: 'Active', value: stats.active, highlight: false },
-              { label: 'Attention', value: stats.attention, highlight: stats.attention > 0 },
-              { label: 'Repos', value: stats.repos, highlight: false },
-            ].map((s) => (
-              <div key={s.label} className="rounded-xl border border-edge bg-surface-secondary/30 p-4">
-                <p className="text-2xs text-content-tertiary uppercase tracking-wide">{s.label}</p>
-                <p className={cn(
-                  'text-xl font-semibold mt-1',
-                  s.highlight ? 'text-warning' : 'text-content-primary',
-                )}>
-                  {s.value}
-                </p>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {!loading && policies.length > 0 && (
-          <div className="flex gap-1.5 mb-4" role="radiogroup" aria-label="Filter policies">
-            {([
-              { key: 'all' as FilterType, label: 'All' },
-              { key: 'attention' as FilterType, label: `Needs attention${attentionCount > 0 ? ` (${attentionCount})` : ''}` },
-              { key: 'pr' as FilterType, label: 'PR Policies' },
-              { key: 'active' as FilterType, label: 'Active' },
-              { key: 'advisory' as FilterType, label: 'Observing' },
-            ]).map((f) => (
-              <button
-                key={f.key}
-                role="radio"
-                aria-checked={filter === f.key}
-                onClick={() => setFilter(f.key)}
-                className={cn(
-                  'rounded-lg px-3 py-1.5 text-xs transition-colors',
-                  filter === f.key
-                    ? 'bg-accent/10 text-accent font-medium'
-                    : 'text-content-tertiary hover:text-content-secondary hover:bg-surface-secondary',
-                )}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-        )}
-
+        {/* Loading Skeleton */}
         {loading && (
-          <div className="space-y-2">
-            {[0, 1, 2].map((i) => (
-              <Skeleton key={i} className="h-16 rounded-xl" />
-            ))}
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {[0, 1, 2].map((i) => (
+                <Skeleton key={i} className="h-[72px] rounded-xl" />
+              ))}
+            </div>
+            <Skeleton className="h-3 rounded-full w-full" />
+            <div className="space-y-3">
+              {[0, 1, 2, 3].map((i) => (
+                <Skeleton key={i} className="h-[120px] rounded-xl" />
+              ))}
+            </div>
           </div>
         )}
 
+        {/* Error State */}
         {error && policies.length === 0 && (
           <div className="flex flex-col items-center justify-center min-h-[400px] gap-4">
             <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-danger/10">
@@ -217,176 +413,414 @@ export default function PoliciesPage() {
             </div>
             <p className="text-sm text-content-secondary">{error}</p>
             <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>
-              <RefreshCw className="h-3.5 w-3.5" />
-              Retry
+              <RefreshCw className="h-3.5 w-3.5" /> Retry
             </Button>
           </div>
         )}
 
+        {/* Empty State */}
         {!loading && !error && policies.length === 0 && (
           <motion.div
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             className="flex flex-col items-center justify-center py-20 text-center"
           >
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-accent/10 mb-4">
-              <Shield className="h-7 w-7 text-accent" />
-            </div>
-            <h2 className="text-base font-semibold text-content-primary mb-1">No policies yet</h2>
-            <p className="text-sm text-content-tertiary mb-6 max-w-md">
-              Policies protect your repos by requiring conditions to pass before PRs can merge.
-              Start with a template or create a custom policy.
-            </p>
-            <div className="flex gap-3">
-              <Link href="/policies/new">
-                <Button size="md">Create your first policy</Button>
-              </Link>
-              <Link href="/policies/new?tab=templates">
-                <Button variant="secondary" size="md">Browse templates</Button>
-              </Link>
-            </div>
+            {githubConnected === false ? (
+              <>
+                <ConnectionBanner className="mb-6 max-w-md" />
+                <h2 className="text-base font-semibold text-content-primary mb-1">Connect GitHub to get started</h2>
+                <p className="text-sm text-content-tertiary mb-6 max-w-md">
+                  Policies check your pull requests against your team&apos;s rules. Connect your GitHub account to start creating policies.
+                </p>
+                <Link href="/integrations">
+                  <Button size="md">Connect GitHub</Button>
+                </Link>
+              </>
+            ) : (
+              <>
+                {/* Policy mockup card */}
+                <motion.div
+                  initial={reducedMotion ? undefined : { opacity: 0, scale: 0.96 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: 0.4, delay: 0.1 }}
+                  className="rounded-xl border border-edge bg-surface-secondary/30 p-4 mb-6 w-full max-w-md text-left pointer-events-none"
+                >
+                  <div className="flex items-center gap-2 mb-1">
+                    <div className="h-2.5 w-2.5 rounded-full bg-success" />
+                    <span className="text-sm font-medium text-content-primary flex-1">Require reviews for large PRs</span>
+                    <span className="text-2xs font-medium uppercase tracking-wide bg-accent/10 text-accent rounded-full px-2 py-0.5">Require</span>
+                  </div>
+                  <p className="text-2xs text-content-tertiary mb-2">PR · 4 repos · 12d ago</p>
+                  <div className="flex items-center gap-2">
+                    <div className="h-1.5 w-16 rounded-full bg-surface-secondary overflow-hidden">
+                      <div className="h-full rounded-full bg-accent" style={{ width: '94%' }} />
+                    </div>
+                    <span className="text-2xs font-mono text-content-secondary">94%</span>
+                    <span className="text-2xs text-content-tertiary ml-auto">142 checks</span>
+                  </div>
+                </motion.div>
+
+                <h2 className="text-base font-semibold text-content-primary mb-1">Enforce standards across your repos</h2>
+                <p className="text-sm text-content-tertiary mb-6 max-w-md">
+                  Policies automatically check PRs against your team&apos;s rules. Block risky merges, require reviews, cap costs.
+                </p>
+                <div className="flex gap-3 mb-6">
+                  <Link href="/policies/new">
+                    <Button size="md">Create your first policy</Button>
+                  </Link>
+                </div>
+                <p className="text-2xs text-content-tertiary mb-2">Or start from a template:</p>
+                <div className="grid grid-cols-2 gap-2 max-w-md">
+                  {['require-pr-reviews', 'cap-pr-size', 'enforce-labels', 'limit-spend'].map((tid) => (
+                    <Link
+                      key={tid}
+                      href={`/policies/new?template=${tid}`}
+                      className="rounded-lg border border-edge px-3 py-2 text-2xs text-content-secondary hover:bg-surface-secondary/50 hover:border-edge-secondary transition-colors text-left"
+                    >
+                      {tid.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}
+                    </Link>
+                  ))}
+                </div>
+              </>
+            )}
           </motion.div>
         )}
 
-        {!loading && filtered.length === 0 && filter === 'attention' && (
+        {/* Posture Header */}
+        {!loading && policies.length > 0 && (
+          <GSAPReveal from={{ opacity: 0, y: 24 }} to={{ opacity: 1, y: 0 }} delay={0}>
+            <div className="mb-6 space-y-4">
+              {/* Hero Metrics */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {/* Compliance Rate (Hero) */}
+                <div className="rounded-xl border border-edge bg-surface-secondary/30 p-4">
+                  <Tooltip content="Compliance rate shows what percentage of checked PRs passed all conditions.">
+                    <div>
+                      <p className="text-2xs text-content-tertiary uppercase tracking-wide mb-1">Compliance</p>
+                      <div className="flex items-center gap-3">
+                        <span className="text-3xl font-bold text-content-primary">
+                          {complianceRate !== null ? `${complianceRate}%` : '—'}
+                        </span>
+                        {sparklineData.length >= 2 && (
+                          <MiniSparkline data={sparklineData} width={64} height={20} />
+                        )}
+                      </div>
+                    </div>
+                  </Tooltip>
+                </div>
+
+                {/* Active Policies */}
+                <div className="rounded-xl border border-edge bg-surface-secondary/30 p-4">
+                  <p className="text-2xs text-content-tertiary uppercase tracking-wide mb-1">Active</p>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xl font-semibold text-content-primary">
+                      {policies.filter((p) => p.isActive).length}
+                    </span>
+                    <StatusPulse status="active" size="sm" />
+                  </div>
+                </div>
+
+                {/* Need Action */}
+                <motion.button
+                  onClick={() => setFilter('attention')}
+                  className={cn(
+                    'rounded-xl border border-edge bg-surface-secondary/30 p-4 text-left transition-colors hover:bg-interactive-hover',
+                    attentionCount > 0 && 'border-warning/30',
+                  )}
+                  animate={
+                    attentionCount > 0 && !reducedMotion
+                      ? {
+                          boxShadow: [
+                            '0 0 0 0 rgba(16,185,129,0)',
+                            '0 0 12px 4px rgba(16,185,129,0.15)',
+                            '0 0 0 0 rgba(16,185,129,0)',
+                          ],
+                        }
+                      : undefined
+                  }
+                  transition={
+                    attentionCount > 0 ? { duration: 3, repeat: Infinity, ease: 'easeInOut' } : undefined
+                  }
+                  style={
+                    attentionCount > 0 && reducedMotion
+                      ? { boxShadow: '0 0 8px 2px rgba(16,185,129,0.1)' }
+                      : undefined
+                  }
+                >
+                  <p className="text-2xs text-content-tertiary uppercase tracking-wide mb-1">Need Action</p>
+                  <span className={cn(
+                    'text-xl font-semibold',
+                    attentionCount > 0 ? 'text-warning' : 'text-content-primary',
+                  )}>
+                    {attentionCount}
+                  </span>
+                </motion.button>
+              </div>
+
+              {/* Coverage Bar */}
+              {totalRepoCount > 0 && (
+                <CoverageBar covered={effectiveCovered} total={totalRepoCount} />
+              )}
+
+              {/* Activity + Filter Tabs */}
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="flex items-center gap-3 text-2xs text-content-tertiary">
+                  {lastEvaluatedAt && (
+                    <span>Last check: {getRelativeTime(lastEvaluatedAt)}</span>
+                  )}
+                  <PolicyConstellation policies={policies} healthMap={healthMap} />
+                </div>
+                <div className="flex items-center gap-1.5" role="radiogroup" aria-label="Filter policies">
+                  {([
+                    { key: 'all' as FilterType, label: 'All' },
+                    { key: 'attention' as FilterType, label: `Needs attention${attentionCount > 0 ? ` (${attentionCount})` : ''}` },
+                    { key: 'active' as FilterType, label: 'Active' },
+                  ] as const).map((f) => (
+                    <button
+                      key={f.key}
+                      role="radio"
+                      aria-checked={filter === f.key}
+                      onClick={() => { setFilter(f.key); setPage(1); }}
+                      className={cn(
+                        'rounded-lg px-3 py-1.5 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface-primary outline-none',
+                        filter === f.key
+                          ? 'bg-accent/10 text-accent font-medium'
+                          : 'text-content-tertiary hover:text-content-secondary hover:bg-surface-secondary',
+                      )}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                  {/* Bulk select toggle */}
+                  <button
+                    onClick={() => { setSelectedIds(new Set()); }}
+                    className={cn(
+                      'rounded-lg px-3 py-1.5 text-xs transition-colors ml-2',
+                      hasSelection
+                        ? 'bg-accent/10 text-accent font-medium'
+                        : 'text-content-tertiary hover:text-content-secondary hover:bg-surface-secondary',
+                    )}
+                    aria-label="Toggle bulk selection"
+                  >
+                    <CheckSquare className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </GSAPReveal>
+        )}
+
+        {/* Search */}
+        {!loading && policies.length > 0 && (
+          <div className="relative mb-4">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-content-tertiary" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              ref={searchInputRef}
+              placeholder="Search policies by name or repo..."
+              className="w-full h-9 pl-9 pr-8 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
+            />
+            {query && (
+              <button
+                onClick={() => { setQuery(''); setPage(1); }}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-content-tertiary hover:text-content-secondary"
+                aria-label="Clear search"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Bulk Action Bar */}
+        {hasSelection && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="flex items-center gap-3 rounded-xl border border-accent/20 bg-accent/[0.03] px-4 py-2.5 mb-4"
+          >
+            <label className="flex items-center gap-2 text-xs text-content-secondary cursor-pointer">
+              <input
+                type="checkbox"
+                checked={selectedIds.size === filtered.length}
+                ref={(el) => { if (el) el.indeterminate = selectedIds.size > 0 && selectedIds.size < filtered.length; }}
+                onChange={toggleSelectAll}
+                className="rounded"
+                aria-label={`Select all, ${selectedIds.size} of ${filtered.length} selected`}
+              />
+              {selectedIds.size} selected
+            </label>
+            <div className="flex-1" />
+            <Button size="xs" variant="secondary" onClick={() => handleBulkAction('activate')}>Activate</Button>
+            <Button size="xs" variant="secondary" onClick={() => handleBulkAction('deactivate')}>Pause</Button>
+            <Button size="xs" variant="danger" onClick={() => setBulkDeleteConfirm(true)}>Delete</Button>
+            <Button size="xs" variant="ghost" onClick={() => setSelectedIds(new Set())}>Cancel</Button>
+          </motion.div>
+        )}
+
+        {/* Search No-Results State */}
+        {!loading && filtered.length === 0 && policies.length > 0 && (debouncedQuery || filter !== 'all') && (
+          <div className="flex flex-col items-center justify-center py-16 text-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-surface-secondary mb-4">
+              <Search className="h-5 w-5 text-content-tertiary" />
+            </div>
+            <p className="text-sm text-content-secondary mb-1">
+              {debouncedQuery ? `No policies match "${debouncedQuery}"` : 'No policies match this filter'}
+            </p>
+            <p className="text-xs text-content-tertiary mb-4">Try a different search term or clear filters</p>
+            <Button variant="secondary" size="sm" onClick={() => { setQuery(''); setFilter('all'); setPage(1); }}>
+              Clear search
+            </Button>
+          </div>
+        )}
+
+        {/* Attention filter all-clear */}
+        {!loading && filtered.length === 0 && filter === 'attention' && !debouncedQuery && policies.length > 0 && (
           <div className="text-center py-12">
             <p className="text-sm text-content-secondary">All clear</p>
             <p className="text-xs text-content-tertiary mt-1">No policies need attention right now.</p>
           </div>
         )}
 
-        {!loading && filtered.length > 0 && (
-          <div role="list" className="space-y-1">
-            <AnimatePresence mode="popLayout">
-              {filtered.map((policy, index) => {
-                const health = healthMap.get(policy.id)!;
-                return (
-                <motion.div
-                  key={policy.id}
-                  role="listitem"
-                  layout
-                  initial={{ opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0, transition: { delay: index * 0.03, duration: 0.2 } }}
-                  exit={{ opacity: 0, scale: 0.98 }}
-                  className={cn(
-                    'group grid grid-cols-[1fr_80px_80px_100px_40px] items-center gap-3 rounded-xl border border-edge px-4 py-3 hover:bg-surface-secondary/50 transition-colors',
-                    health.level === 'paused' && 'opacity-60',
-                    health.level === 'circuit-breaker' && 'bg-warning/[0.02]',
-                  )}
-                >
-                  <Link href={`/policies/${policy.id}`} className="flex items-center gap-3 min-w-0">
-                    <HealthIndicator health={health} />
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-content-primary truncate">{policy.name}</p>
-                      {policy.description && (
-                        <p className="text-2xs text-content-tertiary truncate">{policy.description}</p>
-                      )}
-                      <div className="flex items-center gap-2 mt-0.5 md:hidden">
-                        <Badge variant="default">{policy.type}</Badge>
-                        <EnforcementBadge level={policy.enforcementLevel} />
+        {/* Policy Card Grid */}
+        {!loading && paginated.length > 0 && (
+          <GSAPStagger
+            stagger={0.06}
+            from={{ opacity: 0, y: 16 }}
+            to={{ opacity: 1, y: 0 }}
+          >
+            <div role="list" aria-label="Policies" className="grid grid-cols-1 gap-3">
+              <AnimatePresence mode="popLayout">
+                {paginated.map((policy) => {
+                  const health = healthMap.get(policy.id)!;
+                  return (
+                    <motion.div
+                      key={policy.id}
+                      layout
+                      initial={{ opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0, transition: { duration: 0.2 } }}
+                      exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.15, ease: 'easeIn' } }}
+                      transition={{ layout: { duration: 0.2, ease: 'easeInOut' } }}
+                    >
+                      <div className="flex items-start gap-2">
+                        {hasSelection && (
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.has(policy.id)}
+                            onChange={() => toggleSelect(policy.id)}
+                            className="mt-5 rounded"
+                            aria-label={`Select ${policy.name}`}
+                          />
+                        )}
+                        <div className="flex-1 group">
+                          <PolicyCard
+                            policy={policy}
+                            health={health}
+                            selected={selectedIds.has(policy.id)}
+                            onClick={() => router.push(`/policies/${policy.id}`)}
+                            onToggle={() => handleToggle(policy)}
+                            onDelete={() => setDeleteTarget(policy)}
+                            onDuplicate={() => handleDuplicate(policy)}
+                          />
+                        </div>
                       </div>
-                    </div>
-                  </Link>
-                  <div className="hidden md:block">
-                    <Badge variant="default">{policy.type}</Badge>
-                  </div>
-                  <div className="hidden md:block">
-                    <EnforcementBadge level={policy.enforcementLevel} />
-                  </div>
-                  <div className="hidden md:block">
-                    <ComplianceBar pass={policy.passCount} total={policy.evaluationCount} />
-                  </div>
-                  <div className="relative">
-                    <PolicyActions
-                      policy={policy}
-                      onDelete={() => setDeleteTarget(policy)}
-                      onToggle={() => handleToggle(policy)}
-                    />
-                  </div>
-                </motion.div>
-                );
-              })}
-            </AnimatePresence>
+                    </motion.div>
+                  );
+                })}
+              </AnimatePresence>
+            </div>
+          </GSAPStagger>
+        )}
+
+        {/* Pagination */}
+        {totalPages > 1 && (
+          <div className={cn(
+            'flex items-center justify-center gap-4 mt-6',
+            hasSelection && 'pb-16',
+          )}>
+            <Button
+              variant="ghost"
+              size="xs"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => p - 1)}
+            >
+              Previous
+            </Button>
+            <span className="text-xs text-content-tertiary">
+              Page {page} of {totalPages}
+            </span>
+            <Button
+              variant="ghost"
+              size="xs"
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              Next
+            </Button>
           </div>
         )}
+
+        {/* aria-live region for filter/search announcements */}
+        <div className="sr-only" aria-live="polite">
+          {!loading && `Showing ${filtered.length} policies`}
+        </div>
       </div>
 
+      {/* Single Delete Confirmation */}
       <ConfirmationModal
         open={!!deleteTarget}
         onConfirm={handleDelete}
         onCancel={() => setDeleteTarget(null)}
         title={`Delete "${deleteTarget?.name}"?`}
-        description={
-          <>
-            This will permanently delete this policy
-            {deleteTarget?.evaluationCount
-              ? ` and its history of ${deleteTarget.evaluationCount} pull request ${deleteTarget.evaluationCount !== 1 ? 'checks' : 'check'}`
-              : ''}
-            .
-          </>
-        }
-        warning={
-          deleteTarget?.isActive && deleteTarget?.enforcementLevel === 'block' ? (
-            <p className="text-xs text-warning mb-1 flex items-center gap-1.5">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-              This policy is actively blocking PRs. Deleting it will immediately allow those PRs to proceed.
-            </p>
-          ) : undefined
-        }
+        description="This removes the policy and all its check history. Active policies will stop evaluating immediately."
         confirming={deleting}
-        icon={<Trash2 className="h-5 w-5 text-danger" />}
+        icon={<Shield className="h-5 w-5 text-danger" />}
+      />
+
+      {/* Bulk Delete Confirmation */}
+      <ConfirmationModal
+        open={bulkDeleteConfirm}
+        onConfirm={handleBulkDelete}
+        onCancel={() => setBulkDeleteConfirm(false)}
+        title={`Delete ${selectedIds.size} policies?`}
+        description={`This cannot be undone. ${selectedIds.size} policies and their check history will be permanently removed.`}
+        confirming={bulkDeleting}
+        icon={<Shield className="h-5 w-5 text-danger" />}
+      />
+
+      {/* Keyboard Help */}
+      <KeyboardHelp
+        open={showKeyboardHelp}
+        onClose={() => setShowKeyboardHelp(false)}
+        groups={[
+          {
+            title: 'Policies list',
+            shortcuts: [
+              { keys: 'n', label: 'Create new policy' },
+              { keys: '/', label: 'Focus search' },
+              { keys: 'Esc', label: 'Clear selection or search' },
+              { keys: '?', label: 'Toggle keyboard help' },
+            ],
+          },
+          {
+            title: 'Policy detail',
+            shortcuts: [
+              { keys: 'Shift + E', label: 'Edit policy' },
+              { keys: 'Shift + D', label: 'Toggle active/paused' },
+              { keys: 't', label: 'Test against recent PRs' },
+              { keys: '1 - 4', label: 'Switch tabs' },
+            ],
+          },
+          {
+            title: 'Global',
+            shortcuts: [
+              { keys: '⌘ + K', label: 'Open command palette' },
+            ],
+          },
+        ]}
       />
     </PageTransition>
-  );
-}
-
-function PolicyActions({
-  policy,
-  onDelete,
-  onToggle,
-}: {
-  policy: Policy;
-  onDelete: () => void;
-  onToggle: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <div className="relative">
-      <button
-        onClick={() => setOpen(!open)}
-        className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-surface-tertiary transition-colors"
-        aria-label="Policy actions"
-      >
-        <MoreHorizontal className="h-4 w-4 text-content-tertiary" />
-      </button>
-      {open && (
-        <>
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 top-full z-50 mt-1 w-40 rounded-lg border border-edge bg-surface-primary py-1 shadow-lg">
-            <Link
-              href={`/policies/${policy.id}`}
-              className="flex items-center gap-2 px-3 py-2 text-xs text-content-secondary hover:bg-surface-secondary"
-              onClick={() => setOpen(false)}
-            >
-              <Eye className="h-3.5 w-3.5" /> View details
-            </Link>
-            <button
-              onClick={() => { onToggle(); setOpen(false); }}
-              className="flex w-full items-center gap-2 px-3 py-2 text-xs text-content-secondary hover:bg-surface-secondary"
-            >
-              {policy.isActive ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-              {policy.isActive ? 'Pause' : 'Activate'}
-            </button>
-            <button
-              onClick={() => { onDelete(); setOpen(false); }}
-              className="flex w-full items-center gap-2 px-3 py-2 text-xs text-danger hover:bg-danger/5"
-            >
-              <Trash2 className="h-3.5 w-3.5" /> Delete
-            </button>
-          </div>
-        </>
-      )}
-    </div>
   );
 }

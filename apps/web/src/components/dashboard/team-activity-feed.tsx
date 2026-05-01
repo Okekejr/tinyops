@@ -91,7 +91,8 @@ export function TeamActivityFeed({ canManageMembers, onInviteClick }: Props) {
     return () => observer.disconnect();
   }, [hasMore, loadingMore, loadMore, allEvents.length]);
 
-  const timeGroups = groupEventsByTime(events);
+  const limitedEvents = events.slice(0, 5);
+  const timeGroups = groupEventsByTime(limitedEvents);
 
   const animDuration = prefersReducedMotion ? 0 : 0.3;
   const staggerDelay = prefersReducedMotion ? 0 : 0.03;
@@ -131,7 +132,7 @@ export function TeamActivityFeed({ canManageMembers, onInviteClick }: Props) {
   }
 
   return (
-    <div className="rounded-xl border border-edge bg-surface-secondary p-5 min-h-[320px]">
+    <div className="rounded-xl border border-edge bg-surface-secondary p-5 h-[420px] flex flex-col">
       <div className="sr-only" aria-live="polite" role="status">
         {newEventCount > 0 && `${newEventCount} new ${newEventCount === 1 ? 'event' : 'events'} available`}
         {loadingMore && 'Loading more events'}
@@ -168,7 +169,7 @@ export function TeamActivityFeed({ canManageMembers, onInviteClick }: Props) {
         )}
       </AnimatePresence>
 
-      {events.length === 0 ? (
+      {limitedEvents.length === 0 ? (
         <div className="flex flex-col items-center gap-3 py-6 text-center">
           <Users className="h-6 w-6 text-content-tertiary" />
           <p className="text-xs text-content-tertiary">
@@ -189,7 +190,7 @@ export function TeamActivityFeed({ canManageMembers, onInviteClick }: Props) {
           ) : null}
         </div>
       ) : (
-        <div role="feed" aria-busy={loadingMore} className="space-y-4">
+        <div role="feed" aria-busy={loadingMore} className="space-y-4 flex-1 overflow-y-auto min-h-0">
           {timeGroups.map((group) => (
             <div key={group.label}>
               <div className="flex items-center gap-2 mb-2">

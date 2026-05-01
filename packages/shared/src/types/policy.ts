@@ -60,6 +60,28 @@ export interface ConditionEvalResult {
   message: string;
 }
 
+export interface DryRunResult {
+  results: Array<{
+    repo: string;
+    prNumber: number;
+    prTitle: string;
+    sha: string;
+    passed: boolean;
+    conditionResults: ConditionEvalResult[];
+    wouldHaveBlocked: boolean;
+  }>;
+  summary: { total: number; passed: number; failed: number; wouldHaveBlocked: number };
+  timeout?: boolean;
+}
+
+export type BulkAction = 'activate' | 'deactivate' | 'delete';
+
+export interface BulkActionResult {
+  succeeded: number;
+  failed: number;
+  errors?: Array<{ policyId: string; error: string }>;
+}
+
 export interface PolicyTemplate {
   id: string;
   name: string;

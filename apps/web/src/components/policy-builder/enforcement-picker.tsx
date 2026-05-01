@@ -1,14 +1,13 @@
 'use client';
 
-import { Eye, MessageSquare, Shield } from 'lucide-react';
+import { Eye, MessageSquare, Shield, ArrowRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { TransitionHint } from '@/components/ui/transition-hint';
 
 const LEVELS = [
   {
     value: 'advisory',
     label: 'Observe',
-    description: 'Watch only. See what would be flagged without affecting merges.',
+    description: 'Watch only. See what would be flagged without affecting merges. The policy IS active, it just watches instead of blocking.',
     icon: Eye,
     recommended: true,
   },
@@ -36,11 +35,31 @@ interface EnforcementPickerProps {
 export function EnforcementPicker({ value, onChange }: EnforcementPickerProps) {
   return (
     <div>
-      <div className="flex items-center gap-2 mb-3">
-        <p className="text-xs font-medium text-content-secondary">When a PR fails</p>
-        <TransitionHint storageKey="tinyops_term_enforcement_seen" previousTerm="Enforcement Level" />
+      <p className="text-xs font-medium text-content-secondary mb-3">When a PR fails</p>
+
+      {/* Progression Flow */}
+      <div className="flex items-center justify-center gap-1 mb-4">
+        {LEVELS.map((level, i) => {
+          const isActive = value === level.value;
+          return (
+            <div key={level.value} className="flex items-center gap-1">
+              <div className={cn(
+                'flex items-center gap-1.5 rounded-full px-2.5 py-1 text-2xs font-medium transition-colors',
+                isActive ? 'bg-accent/10 text-accent' : 'text-content-tertiary',
+              )}>
+                <level.icon className="h-3 w-3" />
+                {level.label}
+              </div>
+              {i < LEVELS.length - 1 && (
+                <ArrowRight className="h-3 w-3 text-content-tertiary/50" />
+              )}
+            </div>
+          );
+        })}
       </div>
-      <div className="grid grid-cols-3 gap-3" role="radiogroup" aria-label="PR failure response">
+
+      {/* Level Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3" role="radiogroup" aria-label="PR failure response">
         {LEVELS.map((level) => {
           const active = value === level.value;
           return (
@@ -70,6 +89,10 @@ export function EnforcementPicker({ value, onChange }: EnforcementPickerProps) {
           );
         })}
       </div>
+
+      <p className="text-2xs text-content-tertiary mt-3 text-center">
+        You can change the enforcement level anytime after creation.
+      </p>
     </div>
   );
 }
