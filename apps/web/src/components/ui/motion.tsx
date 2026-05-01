@@ -1,7 +1,7 @@
 'use client';
 
 import { motion, AnimatePresence, useReducedMotion, type HTMLMotionProps } from 'framer-motion';
-import { forwardRef, type ReactNode } from 'react';
+import { forwardRef, type ReactNode, type CSSProperties } from 'react';
 
 export const timing = {
   micro: { duration: 0.15, ease: [0.25, 0.46, 0.45, 0.94] },
@@ -52,7 +52,28 @@ export const presets = {
     exit: { opacity: 0, y: 4 },
     transition: { duration: 0.25, ease: [0.25, 0.46, 0.45, 0.94] },
   },
+  dashboardBlur: {
+    initial: { opacity: 0, y: 8, filter: 'blur(8px)' },
+    animate: { opacity: 1, y: 0, filter: 'blur(0px)' },
+    exit: { opacity: 0, y: -4 },
+    transition: { duration: 0.6, ease: [0.25, 0.46, 0.45, 0.94] },
+  },
 } as const;
+
+export const cardStagger = {
+  variants: {
+    initial: {},
+    animate: { transition: { staggerChildren: 0.05 } },
+  },
+  initial: 'initial',
+  animate: 'animate',
+};
+export const cardStaggerItem = {
+  variants: {
+    initial: { opacity: 0, y: 12 },
+    animate: { opacity: 1, y: 0, transition: timing.standard },
+  },
+};
 
 export const fadeIn = presets.fadeIn;
 export const staggerContainer = {
@@ -83,8 +104,8 @@ export const StaggerList = ({ children, className }: { children: ReactNode; clas
   </motion.div>
 );
 
-export const StaggerItem = ({ children, className }: { children: ReactNode; className?: string }) => (
-  <motion.div variants={staggerItem.variants} className={className}>{children}</motion.div>
+export const StaggerItem = ({ children, className, style }: { children: ReactNode; className?: string; style?: CSSProperties }) => (
+  <motion.div variants={staggerItem.variants} className={className} style={style}>{children}</motion.div>
 );
 
 export { motion, AnimatePresence, useReducedMotion };

@@ -83,7 +83,7 @@ const sections: NavSection[] = [
     title: 'Settings',
     items: [
       { label: 'Integrations', href: '/integrations', icon: Plug },
-      { label: 'Team', href: '/settings?tab=team', icon: Users },
+      { label: 'Team', href: '/team', icon: Users },
       { label: 'Settings', href: '/settings', icon: Settings, shortcut: 'G S' },
     ],
   },

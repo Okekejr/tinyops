@@ -23,6 +23,13 @@ import {
   Snowflake,
   Activity,
   ScrollText,
+  User,
+  Building2,
+  CreditCard,
+  Bell,
+  Key,
+  Users,
+  AlertTriangle,
 } from 'lucide-react';
 import { useCommandPalette } from '@/hooks/use-command-palette';
 import { useSidebar } from '@/contexts/sidebar-context';
@@ -34,7 +41,7 @@ interface Command {
   id: string;
   label: string;
   icon: typeof LayoutDashboard;
-  group: 'Navigation' | 'Actions' | 'Quick Access';
+  group: 'Navigation' | 'Actions' | 'Quick Access' | 'Settings';
   action: () => void;
 }
 
@@ -174,6 +181,16 @@ export function CommandPalette() {
     { id: 'quick-cost-status', label: 'Cost Guard status', icon: TrendingUp, group: 'Quick Access', action: () => router.push('/dashboard/cost-guard') },
     { id: 'quick-pr-score', label: 'PR health score', icon: ShieldCheck, group: 'Quick Access', action: () => router.push('/dashboard/pr-health') },
     { id: 'quick-export-report', label: 'Export protection report', icon: BarChart3, group: 'Quick Access', action: () => window.open('/dashboard/report', '_blank') },
+    { id: 'settings-profile', label: 'Settings: Profile', icon: User, group: 'Settings', action: () => router.push('/settings') },
+    { id: 'settings-organization', label: 'Settings: Organization', icon: Building2, group: 'Settings', action: () => router.push('/settings?tab=organization') },
+    { id: 'settings-billing', label: 'Settings: Billing & Plans', icon: CreditCard, group: 'Settings', action: () => router.push('/settings?tab=billing') },
+    { id: 'settings-notifications', label: 'Settings: Notifications', icon: Bell, group: 'Settings', action: () => router.push('/settings?tab=notifications') },
+    { id: 'settings-api', label: 'Settings: API Keys & Webhooks', icon: Key, group: 'Settings', action: () => router.push('/settings?tab=api') },
+    { id: 'settings-danger', label: 'Settings: Danger Zone', icon: AlertTriangle, group: 'Settings', action: () => router.push('/settings?tab=danger') },
+    { id: 'settings-team', label: 'Manage Team', icon: Users, group: 'Settings', action: () => router.push('/team') },
+    { id: 'settings-integrations', label: 'Manage Integrations', icon: Plug, group: 'Settings', action: () => router.push('/integrations') },
+    { id: 'settings-invite', label: 'Invite Team Member', icon: Plus, group: 'Settings', action: () => router.push('/team') },
+    { id: 'settings-generate-key', label: 'Generate API Key', icon: Key, group: 'Settings', action: () => router.push('/settings?tab=api') },
   ];
 
   const filtered = query
@@ -182,7 +199,7 @@ export function CommandPalette() {
       )
     : commands;
 
-  const groups = ['Navigation', 'Actions', 'Quick Access'] as const;
+  const groups = ['Navigation', 'Actions', 'Quick Access', 'Settings'] as const;
   const groupedResults = groups
     .map((group) => ({
       group,
