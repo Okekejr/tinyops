@@ -18,6 +18,9 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { Audit } from '../../common/interceptors/audit.interceptor';
 import { OrganizationsService } from './organizations.service';
 import { StorageService } from '../../common/services/storage.service';
+import { logger } from '../../common/logger';
+
+const log = logger.child({ service: 'OrganizationsController' });
 import { updateOrgSchema } from './dto/update-org.dto';
 import { SlugCheckThrottleGuard } from '../../common/guards/simple-throttle.guard';
 import { AppException } from '../../common/app-exception';
@@ -142,7 +145,8 @@ export class OrganizationsController {
     if (org?.avatarUrl) {
       const oldKey = this.storage.extractKeyFromUrl(org.avatarUrl);
       if (oldKey && oldKey !== key) {
-        await this.storage.deleteObject(oldKey).catch(() => {});
+        await this.storage.deleteObject(oldKey)
+          .catch((error) => log.warn({ error: String(error), key: oldKey }, 'Failed to delete old avatar'));
       }
     }
 
@@ -164,7 +168,8 @@ export class OrganizationsController {
     if (org?.avatarUrl) {
       const key = this.storage.extractKeyFromUrl(org.avatarUrl);
       if (key) {
-        await this.storage.deleteObject(key).catch(() => {});
+        await this.storage.deleteObject(key)
+          .catch((error) => log.warn({ error: String(error), key }, 'Failed to delete avatar from storage'));
       }
     }
 

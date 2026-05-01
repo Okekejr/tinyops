@@ -57,6 +57,8 @@ export class NotificationsService {
     } = params;
 
     if (suppressionKey) {
+      // Only notifications with explicit suppression keys are subject to dedup.
+      // Notifications without a key always fire regardless of Redis availability.
       const suppressed = await this.suppression.isSuppressed(
         orgId,
         category,

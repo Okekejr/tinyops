@@ -316,11 +316,11 @@ export class BillingService {
         await queue.add('day3', { orgId: org.id, emailType: 'day3' }, { delay: 3 * 86400000 });
         await queue.add('day7', { orgId: org.id, emailType: 'day7' }, { delay: 7 * 86400000 });
         await queue.add('day12', { orgId: org.id, emailType: 'day12' }, { delay: 12 * 86400000 });
-      } catch {
-        // Email scheduling failure should not block webhook processing
+      } catch (error) {
+        log.warn({ error: String(error) }, 'Failed to schedule billing reminder emails');
       } finally {
-        await queue?.close().catch(() => {});
-        await connection?.quit().catch(() => {});
+        await queue?.close().catch((error) => log.warn({ error: String(error) }, 'Failed to close billing email queue'));
+        await connection?.quit().catch((error) => log.warn({ error: String(error) }, 'Failed to close billing Redis connection'));
       }
     }
   }

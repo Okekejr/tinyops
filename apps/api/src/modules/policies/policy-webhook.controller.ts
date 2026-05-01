@@ -96,7 +96,8 @@ export class PolicyWebhookController {
     log.info({ repo, prNumber, action, sha: sha.slice(0, 7) }, 'Policy evaluation triggered');
 
     if (action === 'synchronize') {
-      this.postPendingStatuses(orgId, repo, sha).catch(() => {});
+      this.postPendingStatuses(orgId, repo, sha)
+        .catch((error) => log.warn({ error: String(error), orgId, repo, sha }, 'Failed to post pending statuses'));
     }
 
     this.enforcementService

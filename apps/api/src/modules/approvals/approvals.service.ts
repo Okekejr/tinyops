@@ -3,6 +3,9 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { AppException } from '../../common/app-exception';
+import { logger } from '../../common/logger';
+
+const log = logger.child({ service: 'ApprovalsService' });
 import {
   getDb,
   approvals,
@@ -88,7 +91,7 @@ export class ApprovalsService {
         approvalId: approval.id,
         appUrl: FRONTEND_URL,
       },
-    }).catch((e) => { /* notification best-effort */ });
+    }).catch((error) => log.warn({ error: String(error) }, 'Failed to send approval notification'));
 
     return approval;
   }
@@ -181,7 +184,7 @@ export class ApprovalsService {
         approvalId,
         appUrl: FRONTEND_URL,
       },
-    }).catch((e) => { /* notification best-effort */ });
+    }).catch((error) => log.warn({ error: String(error) }, 'Failed to send approval notification'));
 
     return updated;
   }
@@ -253,7 +256,7 @@ export class ApprovalsService {
         approvalId,
         appUrl: FRONTEND_URL,
       },
-    }).catch((e) => { /* notification best-effort */ });
+    }).catch((error) => log.warn({ error: String(error) }, 'Failed to send approval notification'));
 
     return updated;
   }

@@ -3,6 +3,9 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { AppException } from '../../common/app-exception';
+import { logger } from '../../common/logger';
+
+const log = logger.child({ service: 'TeamService' });
 import {
   getDb,
   orgMembers,
@@ -316,7 +319,7 @@ export class TeamService {
       resourceId: userId,
       severity: 'info',
       recipients: [],
-    }).catch(() => {});
+    }).catch((error) => log.warn({ error: String(error), orgId: invitation.orgId }, 'Failed to send team join notification'));
 
     return { success: true, orgId: invitation.orgId, role: invitation.role };
   }

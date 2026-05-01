@@ -9,6 +9,7 @@ import {
   Query,
   UseGuards,
   Req,
+  HttpStatus,
 } from '@nestjs/common';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
@@ -20,8 +21,15 @@ import { OrganizationsService } from '../organizations/organizations.service';
 import { getDb, users } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
 import type { PlanType } from '@tinyops/shared';
-import { sendInvitationSchema, changeMemberRoleSchema } from '@tinyops/shared';
+import {
+  sendInvitationSchema,
+  changeMemberRoleSchema,
+  acceptInvitationSchema,
+  transferOwnershipSchema,
+  updateApprovalSettingsSchema,
+} from '@tinyops/shared';
 import { validate } from '../../common/validate';
+import { AppException } from '../../common/app-exception';
 
 @Controller('api/team')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
@@ -83,8 +91,19 @@ export class TeamController {
   @Post('invitations/accept')
   async acceptInvitation(
     @Req() req: AuthenticatedRequest,
-    @Body() body: { token: string },
+    @Body() body: Record<string, unknown>,
   ) {
+    const parsed = acceptInvitationSchema.safeParse(body);
+    if (!parsed.success) {
+      const fieldError = parsed.error.issues[0]?.message ?? 'Invalid invitation link';
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: fieldError,
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+    const { token } = parsed.data;
+
     const db = getDb();
     const [user] = await db
       .select({ email: users.email })
@@ -92,10 +111,28 @@ export class TeamController {
       .where(eq(users.id, req.user.userId))
       .limit(1);
 
+    if (!user) {
+      throw new AppException({
+        code: 'NOT_FOUND',
+        message: 'Unable to verify your account. Please sign out and sign in again, then retry.',
+        status: HttpStatus.NOT_FOUND,
+        recoverable: false,
+      });
+    }
+
+    if (!user.email) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'Your account does not have an email address. Please add one in Settings before accepting invitations.',
+        status: HttpStatus.BAD_REQUEST,
+        recoverable: true,
+      });
+    }
+
     return this.teamService.acceptInvitation(
-      body.token,
+      token,
       req.user.userId,
-      user?.email ?? '',
+      user.email,
     );
   }
 
@@ -133,11 +170,12 @@ export class TeamController {
   @Roles('owner')
   async transferOwnership(
     @Req() req: AuthenticatedRequest,
-    @Body() body: { newOwnerId: string },
+    @Body() body: Record<string, unknown>,
   ) {
+    const { newOwnerId } = validate(transferOwnershipSchema, body);
     return this.teamService.transferOwnership(
       req.user.orgId,
-      body.newOwnerId,
+      newOwnerId,
       req.user.userId,
     );
   }
@@ -154,7 +192,8 @@ export class TeamController {
     @Req() req: AuthenticatedRequest,
     @Body() body: Record<string, unknown>,
   ) {
-    return this.teamService.updateApprovalSettings(req.user.orgId, body);
+    const settings = validate(updateApprovalSettingsSchema, body);
+    return this.teamService.updateApprovalSettings(req.user.orgId, settings);
   }
 
   @Get('activity')

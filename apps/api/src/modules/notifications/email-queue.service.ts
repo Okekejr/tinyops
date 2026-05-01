@@ -18,7 +18,7 @@ export class EmailQueueService {
     @InjectQueue('email-delivery') private readonly emailQueue: Queue,
   ) {}
 
-  async queueEmail(params: EmailJobData): Promise<void> {
+  async queueEmail(params: EmailJobData): Promise<boolean> {
     try {
       await this.emailQueue.add('send', params, {
         attempts: 3,
@@ -26,11 +26,13 @@ export class EmailQueueService {
         removeOnComplete: { count: 500 },
         removeOnFail: { count: 1000 },
       });
+      return true;
     } catch (error) {
       logger.warn(
-        { error: String(error), templateId: params.templateId, to: params.to },
+        { error: String(error), templateId: params.templateId, notificationId: params.notificationId },
         'Failed to queue email — in-app notification still delivered',
       );
+      return false;
     }
   }
 }
