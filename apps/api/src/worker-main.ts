@@ -381,7 +381,8 @@ const cleanupWorker = new Worker(
 );
 
 const cleanupQueue = new Queue('cleanup', { connection });
-cleanupQueue.add('stale-check', {}, { repeat: { every: 5 * 60 * 1000 } }).catch(() => {});
+cleanupQueue.add('stale-check', {}, { repeat: { every: 5 * 60 * 1000 } })
+  .catch((error) => logger.error({ error: String(error) }, 'Failed to register stale-check cleanup job'));
 
 import { createAvatarCleanup } from './workers/avatar-cleanup.worker';
 

@@ -1,4 +1,7 @@
 import { Injectable, HttpStatus } from '@nestjs/common';
+import { logger } from '../../common/logger';
+
+const log = logger.child({ service: 'IntegrationsService' });
 import { getDb, integrations, rules, organizations } from '@tinyops/db';
 import { eq, and, or, sql, inArray } from 'drizzle-orm';
 import { PLAN_LIMITS, type Provider, type PlanType, type IntegrationBridge } from '@tinyops/shared';
@@ -104,7 +107,7 @@ export class IntegrationsService implements IntegrationBridge {
       resourceId: created.id,
       severity: 'success',
       recipients: [],
-    }).catch((e) => { /* notification best-effort */ });
+    }).catch((error) => log.warn({ error: String(error) }, 'Failed to send integration notification'));
 
     return { ...created, _username: enriched._username };
   }
