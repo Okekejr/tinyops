@@ -17,6 +17,7 @@ Before auditing, research how the best products handle this type of screen:
 - [ ] Color is functional (not decorative) — semantic meanings are consistent
 - [ ] Icons are consistent in style, weight, and meaning (one icon set)
 - [ ] Borders and shadows are subtle and consistent
+- [ ] No left-border accents (`border-l-2`/`border-l-4` with status colors) — use dots, badges, or background tints
 - [ ] It looks premium — not like a default template or generic Bootstrap
 
 ## 2. Interaction Design

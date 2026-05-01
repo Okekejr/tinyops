@@ -32,7 +32,7 @@ export function Tooltip({ content, children, side = 'bottom', className }: Toolt
         className={cn(
           'pointer-events-none absolute rounded-lg bg-surface-elevated border border-edge px-2.5 py-1.5 text-2xs text-content-secondary',
           'opacity-0 group-hover/tooltip:opacity-100 group-focus-within/tooltip:opacity-100 transition-opacity duration-150',
-          'max-w-[220px] whitespace-normal shadow-lg',
+          'max-w-[320px] whitespace-normal shadow-lg break-words',
           `z-[var(--z-tooltip)]`,
           sideStyles[side],
         )}

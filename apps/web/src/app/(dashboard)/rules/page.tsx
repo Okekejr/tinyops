@@ -22,15 +22,25 @@ import {
   FolderGit2,
   X,
   AlertTriangle,
+  ChevronUp,
+  ChevronDown,
+  Square,
+  CheckSquare,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Avatar } from '@/components/ui/avatar';
+import { StatBar } from '@/components/ui/stat-bar';
+import { PageHeader } from '@/components/ui/page-header';
+import { InfoTooltip } from '@/components/ui/info-tooltip';
+import { Tooltip } from '@/components/ui/tooltip';
 import { PageTransition } from '@/components/ui/motion';
 import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
 import { formatErrorForUser } from '@/lib/format-error';
 import { showErrorToast } from '@/lib/error-toast';
+import type { TeamMember } from '@tinyops/shared';
 
 import { describeScheduleGuard, getScheduleLabel } from '@/lib/schedule-utils';
 
@@ -226,6 +236,17 @@ function RulesPageContent() {
   const [error, setError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<RuleRow | null>(null);
   const [repoFilter, setRepoFilter] = useState<string | null>(searchParams.get('repo'));
+
+  const [sortKey, setSortKey] = useState<'name' | 'lastRunAt' | 'lastStatus' | 'runCount'>(
+    (searchParams.get('sort') as 'name' | 'lastRunAt' | 'lastStatus' | 'runCount') ?? 'name',
+  );
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>(
+    (searchParams.get('dir') as 'asc' | 'desc') ?? 'asc',
+  );
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkDeleteTarget, setBulkDeleteTarget] = useState<RuleRow[] | null>(null);
+  const [members, setMembers] = useState<Map<string, TeamMember>>(new Map());
+  const [showIntro, setShowIntro] = useState(false);
   const chipBarRef = useRef<HTMLDivElement>(null);
   const [showRightFade, setShowRightFade] = useState(false);
   const [showLeftFade, setShowLeftFade] = useState(false);
@@ -271,7 +292,7 @@ function RulesPageContent() {
     }
   }, []);
 
-  const fetchRules = () => {
+  const fetchRules = useCallback(() => {
     apiClient.getRules()
       .then((res) => {
         const mapped = (res.data ?? []).map((r) => ({
@@ -311,9 +332,94 @@ function RulesPageContent() {
       })
       .catch((e) => { setRules([]); setError(formatErrorForUser(e)); })
       .finally(() => setLoading(false));
-  };
+  }, []);
 
-  useEffect(() => { fetchRules(); }, []);
+  useEffect(() => { fetchRules(); }, [fetchRules]);
+
+  useEffect(() => {
+    apiClient.getTeamMembers()
+      .then((m: TeamMember[]) => {
+        const map = new Map<string, TeamMember>();
+        m.forEach((member) => map.set(member.userId, member));
+        setMembers(map);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (loading || rules.length === 0) return;
+    const seen = localStorage.getItem('tinyops:tools-intro-seen');
+    if (seen) return;
+    setShowIntro(true);
+  }, [loading, rules.length]);
+
+  const repoCount = useMemo(() => {
+    const repos = new Set<string>();
+    rules.forEach((r) => { const repo = getRuleRepo(r); if (repo) repos.add(repo); });
+    return repos.size;
+  }, [rules]);
+
+  const updateSort = useCallback((key: typeof sortKey) => {
+    const newDir = sortKey === key && sortDir === 'asc' ? 'desc' : 'asc';
+    setSortKey(key);
+    setSortDir(newDir);
+    const params = new URLSearchParams(window.location.search);
+    params.set('sort', key);
+    params.set('dir', newDir);
+    window.history.replaceState({}, '', `?${params}`);
+  }, [sortKey, sortDir]);
+
+  const toggleSelection = useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const handleBulkSetMode = useCallback(async (newMode: 'live' | 'shadow' | 'disabled') => {
+    const ids = Array.from(selectedIds);
+    const results = await Promise.allSettled(
+      ids.map((id) => apiClient.setRuleMode(id, newMode)),
+    );
+    const succeeded = results.filter((r) => r.status === 'fulfilled').length;
+    const failed = results.filter((r) => r.status === 'rejected').length;
+    if (failed === 0) {
+      const label = newMode === 'disabled' ? 'disabled' : newMode === 'shadow' ? 'enabled in shadow mode' : 'enabled';
+      toast.success(`${succeeded} rule${succeeded !== 1 ? 's' : ''} ${label}`, {
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            Promise.allSettled(ids.map((id) => apiClient.setRuleMode(id, newMode === 'disabled' ? 'live' : 'disabled')))
+              .then(() => fetchRules());
+          },
+        },
+        duration: 5000,
+      });
+    } else {
+      toast.error(`${succeeded} succeeded, ${failed} failed. Check permissions.`);
+    }
+    setSelectedIds(new Set());
+    fetchRules();
+  }, [selectedIds, fetchRules]);
+
+  const handleBulkDelete = useCallback(async () => {
+    if (!bulkDeleteTarget) return;
+    const results = await Promise.allSettled(
+      bulkDeleteTarget.map((r) => apiClient.deleteRule(r.id)),
+    );
+    const succeeded = results.filter((r) => r.status === 'fulfilled').length;
+    const failed = results.filter((r) => r.status === 'rejected').length;
+    if (failed === 0) {
+      toast.success(`${succeeded} rule${succeeded !== 1 ? 's' : ''} deleted`);
+    } else {
+      toast.error(`${succeeded} deleted, ${failed} failed.`);
+    }
+    setSelectedIds(new Set());
+    setBulkDeleteTarget(null);
+    fetchRules();
+  }, [bulkDeleteTarget, fetchRules]);
 
   const handleToggle = async (ruleId: string) => {
     const current = rules.find((r) => r.id === ruleId);
@@ -377,6 +483,49 @@ function RulesPageContent() {
     return matchesSearch && matchesRepo;
   });
 
+  const sorted = useMemo(() => {
+    return [...filtered].sort((a, b) => {
+      const dir = sortDir === 'asc' ? 1 : -1;
+      switch (sortKey) {
+        case 'name':
+          return dir * a.name.localeCompare(b.name);
+        case 'lastRunAt': {
+          const aTime = a.lastRunAt ? new Date(a.lastRunAt).getTime() : 0;
+          const bTime = b.lastRunAt ? new Date(b.lastRunAt).getTime() : 0;
+          return dir * (aTime - bTime);
+        }
+        case 'lastStatus': {
+          const order = { failure: 0, timeout: 1, running: 2, success: 3, skipped: 4 };
+          const aOrder = a.lastStatus ? (order[a.lastStatus as keyof typeof order] ?? 5) : 6;
+          const bOrder = b.lastStatus ? (order[b.lastStatus as keyof typeof order] ?? 5) : 6;
+          return dir * (aOrder - bOrder);
+        }
+        case 'runCount':
+          return dir * (a.runCount - b.runCount);
+        default:
+          return 0;
+      }
+    });
+  }, [filtered, sortKey, sortDir]);
+
+  const stats = useMemo(() => {
+    if (rules.length === 0) return [];
+    const failing = rules.filter((r) => r.lastStatus === 'failure' && r.mode !== 'disabled').length;
+    const disabled = rules.filter((r) => r.mode === 'disabled').length;
+    const latest = rules.reduce((acc: string | null, r) => {
+      if (!r.lastRunAt) return acc;
+      return !acc || new Date(r.lastRunAt) > new Date(acc) ? r.lastRunAt : acc;
+    }, null);
+    return [
+      { label: 'Total', value: rules.length },
+      ...(failing > 0 ? [{ label: 'Failing', value: failing, variant: 'danger' as const }] : []),
+      ...(disabled > 0 ? [{ label: 'Disabled', value: disabled }] : []),
+      { label: 'Last run', value: latest ? formatTimeAgo(latest) : 'Never' },
+    ];
+  }, [rules]);
+
+  const isSelecting = selectedIds.size > 0;
+
   if (error && rules.length === 0) {
     return (
       <PageTransition>
@@ -398,25 +547,43 @@ function RulesPageContent() {
 
   return (
     <PageTransition>
-      <div className="flex items-center justify-between mb-8">
-        <div>
-          <h2 className="text-xl font-semibold text-content-primary tracking-tight">Your rules</h2>
-          <p className="text-sm text-content-tertiary mt-1 min-h-[20px]">
-            {repoFilter
-              ? `${filtered.length} rule${filtered.length !== 1 ? 's' : ''} in ${getChipLabel(repoFilter)}`
-              : `${rules.length} rule${rules.length !== 1 ? 's' : ''} configured`}
-            {rules.some((r) => r.packId) && (
-              <span className="text-content-tertiary"> · {rules.filter((r) => r.packId).length} from PR Health</span>
-            )}
-          </p>
+      <PageHeader
+        title="Your rules"
+        subtitle={
+          repoFilter
+            ? `${filtered.length} rule${filtered.length !== 1 ? 's' : ''} in ${getChipLabel(repoFilter)}`
+            : `${rules.length} rule${rules.length !== 1 ? 's' : ''} configured${rules.some((r) => r.packId) ? ` · ${rules.filter((r) => r.packId).length} from PR Health` : ''}`
+        }
+        actions={
+          <Link href="/rules/new">
+            <Button>
+              <Plus className="h-3.5 w-3.5" />
+              New Rule
+            </Button>
+          </Link>
+        }
+      />
+
+      {showIntro && (
+        <div className="rounded-xl border border-edge bg-surface-secondary/30 px-5 py-4 mb-6 flex items-start justify-between">
+          <div>
+            <p className="text-sm font-medium text-content-primary">Welcome to your team&apos;s rules</p>
+            <p className="text-xs text-content-tertiary mt-1">
+              Your team has {rules.length} active rule{rules.length !== 1 ? 's' : ''} protecting {repoCount} repo{repoCount !== 1 ? 's' : ''}.
+              Browse them to understand your automation setup, or create your first rule.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => { localStorage.setItem('tinyops:tools-intro-seen', '1'); setShowIntro(false); }}
+            className="text-content-tertiary hover:text-content-secondary shrink-0 ml-4"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
-        <Link href="/rules/new">
-          <Button>
-            <Plus className="h-3.5 w-3.5" />
-            New Rule
-          </Button>
-        </Link>
-      </div>
+      )}
+
+      {stats.length > 0 && !loading && <StatBar stats={stats} className="mb-6" />}
 
       <div className="relative mb-6">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-content-tertiary" />
@@ -492,75 +659,107 @@ function RulesPageContent() {
         </div>
       )}
 
-      <div className="rounded-xl border border-edge">
-        <div className="grid grid-cols-[1fr_100px_80px_80px_50px_40px] gap-x-4 px-5 py-3 text-2xs font-medium uppercase tracking-wider text-content-tertiary border-b border-edge bg-surface-secondary/50 rounded-t-xl">
-          <span>Name</span>
-          <span className="text-center">Trigger</span>
-          <span className="text-center">Status</span>
-          <span className="text-center">Last run</span>
-          <span className="text-center">Runs</span>
-          <span />
+      <div className={cn('rounded-xl border border-edge', isSelecting && 'pb-20')} role="table" aria-label="Rules list">
+        <div className="grid grid-cols-[minmax(200px,1fr)_100px_80px_44px] md:grid-cols-[minmax(200px,1fr)_100px_80px_100px_60px_44px] gap-x-4 px-5 py-3 text-2xs font-medium uppercase tracking-wider text-content-tertiary border-b border-edge bg-surface-secondary/50 rounded-t-xl" role="row">
+          <button type="button" onClick={() => updateSort('name')} className="flex items-center gap-1 hover:text-content-secondary transition-colors text-left" role="columnheader" aria-sort={sortKey === 'name' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+            Name
+            {sortKey === 'name' && (sortDir === 'asc' ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />)}
+          </button>
+          <span className="text-center" role="columnheader">Trigger</span>
+          <button type="button" onClick={() => updateSort('lastStatus')} className="flex items-center justify-center gap-1 hover:text-content-secondary transition-colors" role="columnheader" aria-sort={sortKey === 'lastStatus' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+            Status
+            {sortKey === 'lastStatus' && (sortDir === 'asc' ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />)}
+          </button>
+          <button type="button" onClick={() => updateSort('lastRunAt')} className="hidden md:flex items-center justify-center gap-1 hover:text-content-secondary transition-colors" role="columnheader" aria-sort={sortKey === 'lastRunAt' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+            Last run
+            {sortKey === 'lastRunAt' && (sortDir === 'asc' ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />)}
+          </button>
+          <button type="button" onClick={() => updateSort('runCount')} className="hidden md:flex items-center justify-center gap-1 hover:text-content-secondary transition-colors" role="columnheader" aria-sort={sortKey === 'runCount' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+            Runs
+            {sortKey === 'runCount' && (sortDir === 'asc' ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />)}
+          </button>
+          <span role="columnheader" />
         </div>
 
         {loading && (
-          <div className="space-y-1">
+          <div className="space-y-1" role="rowgroup">
             {Array.from({ length: 3 }).map((_, i) => (
-              <div key={i} className="grid grid-cols-[1fr_100px_80px_80px_50px_40px] gap-x-4 items-center px-5 py-3.5 border-b border-edge">
-                <div className="h-4 w-48 bg-surface-tertiary rounded animate-pulse" />
-                <div className="h-4 w-16 bg-surface-tertiary rounded animate-pulse mx-auto" />
-                <div className="h-4 w-12 bg-surface-tertiary rounded animate-pulse mx-auto" />
-                <div className="h-4 w-14 bg-surface-tertiary rounded animate-pulse mx-auto" />
-                <div className="h-4 w-8 bg-surface-tertiary rounded animate-pulse mx-auto" />
-                <div className="h-4 w-6 bg-surface-tertiary rounded animate-pulse mx-auto" />
+              <div key={i} className="grid grid-cols-[minmax(200px,1fr)_100px_80px_44px] md:grid-cols-[minmax(200px,1fr)_100px_80px_100px_60px_44px] gap-x-4 items-center px-5 py-3.5 border-b border-edge" role="row">
+                <div className="h-4 w-48 bg-surface-tertiary rounded animate-pulse" role="cell" />
+                <div className="h-4 w-16 bg-surface-tertiary rounded animate-pulse mx-auto" role="cell" />
+                <div className="h-4 w-12 bg-surface-tertiary rounded animate-pulse mx-auto" role="cell" />
+                <div className="h-4 w-14 bg-surface-tertiary rounded animate-pulse mx-auto hidden md:block" role="cell" />
+                <div className="h-4 w-8 bg-surface-tertiary rounded animate-pulse mx-auto hidden md:block" role="cell" />
+                <div className="h-4 w-6 bg-surface-tertiary rounded animate-pulse mx-auto" role="cell" />
               </div>
             ))}
           </div>
         )}
 
-        <div role="list" aria-label={`Rules list, ${filtered.length} rules`}>
+        <div role="rowgroup" aria-label={`Rules list, ${sorted.length} rules`}>
           <AnimatePresence mode="popLayout">
-            {filtered.map((rule, index) => {
+            {sorted.map((rule, index) => {
               const TriggerIcon = triggerIcons[rule.triggerType as keyof typeof triggerIcons];
+              const isSelected = selectedIds.has(rule.id);
+              const member = rule.createdBy ? members.get(rule.createdBy) : undefined;
               return (
                 <motion.div
                   key={rule.id}
-                  role="listitem"
+                  role="row"
                   layout
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
                   transition={{ delay: index * 0.03, duration: 0.2, ease: [0.25, 0.46, 0.45, 0.94] }}
                 >
-                  <Link
-                    href={`/rules/${rule.id}`}
+                  <div
                     className={cn(
-                      'grid grid-cols-[1fr_100px_80px_80px_50px_40px] gap-x-4 items-center px-5 py-3.5 border-b border-edge last:border-0',
+                      'grid grid-cols-[minmax(200px,1fr)_100px_80px_44px] md:grid-cols-[minmax(200px,1fr)_100px_80px_100px_60px_44px] gap-x-4 items-center px-5 py-3.5 border-b border-edge last:border-0',
                       'hover:bg-surface-secondary/50 transition-colors duration-150 group',
                       rule.mode === 'disabled' && 'opacity-50',
+                      isSelected && 'bg-accent/[0.03]',
                     )}
                   >
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-center gap-3 min-w-0" role="cell">
+                      <button
+                        type="button"
+                        onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleSelection(rule.id); }}
+                        className="shrink-0 text-content-tertiary hover:text-content-secondary transition-colors"
+                        aria-label={isSelected ? `Deselect ${rule.name}` : `Select ${rule.name}`}
+                      >
+                        {isSelected
+                          ? <CheckSquare className="h-4 w-4 text-accent" />
+                          : <Square className="h-4 w-4 opacity-0 group-hover:opacity-100 transition-opacity" />
+                        }
+                      </button>
                       <div className={cn(
                         'h-2 w-2 rounded-full shrink-0',
                         rule.mode === 'live' ? 'bg-accent' : rule.mode === 'shadow' ? 'bg-purple-400' : 'bg-content-tertiary',
                       )} />
-                      <span className="text-sm font-medium text-content-primary group-hover:text-accent transition-colors truncate">
+                      <Link
+                        href={`/rules/${rule.id}`}
+                        className="text-sm font-medium text-content-primary group-hover:text-accent transition-colors truncate"
+                      >
                         {rule.name}
-                      </span>
-                      {rule.createdBy && (
-                        <Avatar size="xs" name="?" className="opacity-40" />
+                      </Link>
+                      {member && (
+                        <Avatar size="xs" name={member.name} email={member.email} avatarUrl={member.avatarUrl} />
                       )}
                       <RepoBadge rule={rule} onFilter={updateRepoFilter} getLabel={getChipLabel} />
                       {rule.mode === 'shadow' && (
-                        <Badge variant="shadow">Watch</Badge>
+                        <Tooltip content="Runs the rule without executing actions. Used for safe testing before going live.">
+                          <span><Badge variant="shadow">Watch</Badge></span>
+                        </Tooltip>
                       )}
                       {!!rule.scheduleGuard && (
-                        <span title={describeScheduleGuard(rule.scheduleGuard as Record<string, unknown>)}>
-                          <Badge variant="accent" className="gap-1">
-                            <Clock className="h-3 w-3" />
-                            {getScheduleLabel(rule.scheduleGuard as Record<string, unknown>)}
-                          </Badge>
-                        </span>
+                        <Tooltip content={`Time constraint: ${describeScheduleGuard(rule.scheduleGuard as Record<string, unknown>)}. Configured in Schedules.`}>
+                          <span>
+                            <Badge variant="accent" className="gap-1">
+                              <Clock className="h-3 w-3" />
+                              {getScheduleLabel(rule.scheduleGuard as Record<string, unknown>)}
+                            </Badge>
+                          </span>
+                        </Tooltip>
                       )}
                       {rule.packId && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-accent/10 px-2 py-0.5 text-2xs text-accent font-medium shrink-0">
@@ -570,7 +769,7 @@ function RulesPageContent() {
                       )}
                     </div>
 
-                    <div className="flex justify-center items-center gap-1.5">
+                    <div className="flex justify-center items-center gap-1.5" role="cell">
                       <Badge variant={triggerColors[rule.triggerType as keyof typeof triggerColors]}>
                         <TriggerIcon className="h-3 w-3 mr-1" />
                         {rule.triggerType}
@@ -584,34 +783,42 @@ function RulesPageContent() {
                       })()}
                     </div>
 
-                    <div className="flex justify-center">
+                    <div className="flex justify-center" role="cell">
                       {rule.lastStatus ? (
-                        <Badge variant={statusColors[rule.lastStatus as keyof typeof statusColors]}>
-                          {rule.lastStatus}
-                        </Badge>
+                        <Link
+                          href={`/logs?ruleId=${rule.id}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="flex justify-center"
+                        >
+                          <Badge variant={statusColors[rule.lastStatus as keyof typeof statusColors]}>
+                            {rule.lastStatus}
+                          </Badge>
+                        </Link>
                       ) : (
                         <span className="text-2xs text-content-tertiary">—</span>
                       )}
                     </div>
 
-                    <span className="text-xs text-content-tertiary whitespace-nowrap text-center">{formatTimeAgo(rule.lastRunAt)}</span>
-                    <span className="text-xs text-content-tertiary font-mono text-center">{rule.runCount}</span>
+                    <span className="text-xs text-content-tertiary whitespace-nowrap text-center hidden md:block" role="cell">{formatTimeAgo(rule.lastRunAt)}</span>
+                    <span className="text-xs text-content-tertiary font-mono text-center hidden md:block" role="cell">{rule.runCount}</span>
 
-                    <RuleDropdown
-                      rule={rule}
-                      onToggle={() => handleToggle(rule.id)}
-                      onDelete={() => setDeleteTarget(rule)}
-                      canToggle={canToggleRules}
-                      canDelete={canDeleteRules}
-                    />
-                  </Link>
+                    <div role="cell">
+                      <RuleDropdown
+                        rule={rule}
+                        onToggle={() => handleToggle(rule.id)}
+                        onDelete={() => setDeleteTarget(rule)}
+                        canToggle={canToggleRules}
+                        canDelete={canDeleteRules}
+                      />
+                    </div>
+                  </div>
                 </motion.div>
               );
             })}
           </AnimatePresence>
         </div>
 
-        {filtered.length === 0 && !loading && rules.length > 0 && (
+        {sorted.length === 0 && !loading && rules.length > 0 && (
           <div className="flex flex-col items-center py-12 text-content-tertiary">
             <p className="text-sm">
               {repoFilter
@@ -632,6 +839,74 @@ function RulesPageContent() {
           </div>
         )}
       </div>
+
+      <AnimatePresence>
+        {isSelecting && (
+          <motion.div
+            initial={{ y: 20, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 20, opacity: 0 }}
+            transition={{ type: 'spring', damping: 25, stiffness: 400 }}
+            aria-live="assertive"
+            className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 rounded-xl border border-edge bg-surface-secondary px-5 py-3 shadow-lg"
+          >
+            <span className="text-sm text-content-secondary">{selectedIds.size} selected</span>
+            <Button size="sm" onClick={() => handleBulkSetMode('live')}>Enable</Button>
+            <Button variant="secondary" size="sm" onClick={() => handleBulkSetMode('shadow')}>Shadow</Button>
+            <Button variant="secondary" size="sm" onClick={() => handleBulkSetMode('disabled')}>Disable</Button>
+            {canDeleteRules && (
+              <Button variant="danger" size="sm" onClick={() => {
+                const targets = rules.filter((r) => selectedIds.has(r.id));
+                setBulkDeleteTarget(targets);
+              }}>
+                Delete
+              </Button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSelectedIds(new Set())}
+              className="ml-1 text-content-tertiary hover:text-content-secondary transition-colors"
+              aria-label="Clear selection"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {bulkDeleteTarget && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+          onClick={() => setBulkDeleteTarget(null)}
+        >
+          <motion.div
+            initial={{ scale: 0.95, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={{ type: 'spring', bounce: 0.15, duration: 0.3 }}
+            className="w-full max-w-md rounded-xl border border-edge bg-surface-secondary p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-sm font-semibold text-content-primary mb-2">Delete {bulkDeleteTarget.length} rule{bulkDeleteTarget.length !== 1 ? 's' : ''}?</h3>
+            <p className="text-xs text-content-tertiary mb-3">This will permanently delete these rules and all their execution history:</p>
+            <ul className="text-xs text-content-secondary space-y-1 mb-6 max-h-40 overflow-y-auto">
+              {bulkDeleteTarget.map((r) => (
+                <li key={r.id} className="flex items-center gap-2">
+                  <span className="h-1 w-1 rounded-full bg-danger shrink-0" />
+                  {r.name}
+                </li>
+              ))}
+            </ul>
+            <div className="flex items-center justify-end gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setBulkDeleteTarget(null)}>Cancel</Button>
+              <Button variant="danger" size="sm" onClick={handleBulkDelete}>
+                <Trash2 className="h-3.5 w-3.5" /> Delete all
+              </Button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
 
       {deleteTarget && (
         <motion.div

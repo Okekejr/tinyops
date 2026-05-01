@@ -1,12 +1,21 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
+import { toast } from 'sonner';
 import { apiClient } from '@/lib/api-client';
 import { formatErrorForUser } from '@/lib/format-error';
 import { sanitizeExecutionError } from '@/lib/sanitize-execution-error';
 import { usePoll } from '@/hooks/use-poll';
+import { useRulesData } from '@/hooks/use-rules-data';
 import { StaleDataBanner } from '@/components/ui/stale-indicator';
+import { StatBar } from '@/components/ui/stat-bar';
+import { PageHeader } from '@/components/ui/page-header';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Tooltip } from '@/components/ui/tooltip';
+import { InfoTooltip } from '@/components/ui/info-tooltip';
 import {
   CheckCircle2,
   XCircle,
@@ -20,6 +29,7 @@ import {
   Eye,
   Clock,
   FlaskConical,
+  Search,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -36,6 +46,7 @@ const statusMeta = {
 
 interface LogEntry {
   id: string;
+  ruleId: string;
   ruleName: string;
   status: string;
   mode: string;
@@ -141,9 +152,25 @@ function ExpandedDetail({ log }: { log: LogEntry }) {
 }
 
 export default function LogsPage() {
+  return (
+    <Suspense fallback={null}>
+      <LogsPageContent />
+    </Suspense>
+  );
+}
+
+function LogsPageContent() {
+  const searchParams = useSearchParams();
+  const initialStatus = searchParams.get('status') ?? 'all';
+  const initialRuleId = searchParams.get('ruleId') ?? '';
+
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<string>(initialStatus);
+  const [ruleIdFilter, setRuleIdFilter] = useState(initialRuleId);
   const [showShadow, setShowShadow] = useState(false);
+  const [search, setSearch] = useState('');
+  const { getName, loading: namesLoading } = useRulesData();
+  const isInitialMount = useRef(true);
 
   const fetchExecutions = useCallback(
     () => apiClient.getExecutions({
@@ -155,15 +182,17 @@ export default function LogsPage() {
 
   const { data: rawData, loading, error, refresh, isStale, lastSuccessAt } = usePoll(fetchExecutions, 30_000);
 
-  // Immediate re-fetch when filter changes (usePoll doesn't restart on fn change).
-  // `refresh` is a stable useCallback([], []) reference, so this only fires on statusFilter change.
-  useEffect(() => { refresh(); }, [statusFilter, refresh]);
+  useEffect(() => {
+    if (isInitialMount.current) { isInitialMount.current = false; return; }
+    refresh();
+  }, [statusFilter, refresh]);
 
   const logs: LogEntry[] = useMemo(() => {
     if (!rawData?.data) return [];
     return rawData.data.map((e) => ({
       id: e.id,
-      ruleName: e.ruleId ?? 'Unknown',
+      ruleId: e.ruleId ?? '',
+      ruleName: getName(e.ruleId ?? ''),
       status: e.status,
       mode: (e as unknown as { mode: string }).mode ?? 'live',
       durationMs: e.durationMs ?? 0,
@@ -174,7 +203,7 @@ export default function LogsPage() {
       actionResult: e.actionResult,
       error: e.error ?? null,
     }));
-  }, [rawData]);
+  }, [rawData, getName]);
 
   const refreshing = loading && !rawData;
 
@@ -182,11 +211,26 @@ export default function LogsPage() {
 
   const filtered = logs
     .filter((l) => showShadow || l.mode !== 'shadow')
-    .filter((l) => statusFilter === 'all' || l.status === statusFilter);
+    .filter((l) => statusFilter === 'all' || l.status === statusFilter)
+    .filter((l) => !ruleIdFilter || l.ruleId === ruleIdFilter)
+    .filter((l) => !search || l.ruleName.toLowerCase().includes(search.toLowerCase()));
+
+  const logStats = useMemo(() => {
+    if (logs.length === 0) return [];
+    const successCount = logs.filter((l) => l.status === 'success').length;
+    return [
+      { label: 'Total', value: logs.length },
+      { label: 'Passed', value: successCount, variant: 'success' as const },
+      { label: 'Failed', value: logs.filter((l) => l.status === 'failure').length, variant: 'danger' as const },
+      { label: 'Skipped', value: logs.filter((l) => l.status === 'skipped').length },
+      { label: 'Timeout', value: logs.filter((l) => l.status === 'timeout').length, variant: 'warning' as const },
+      { label: 'Success rate', value: `${Math.round((successCount / logs.length) * 100)}%` },
+    ];
+  }, [logs]);
 
   const exportCsv = () => {
     const headers = 'Rule,Status,Simulated,Duration,Time,Error\n';
-    const rows = logs.map((l) =>
+    const rows = filtered.map((l) =>
       `"${l.ruleName}","${l.status}","${isMockExecution(l) ? 'Yes' : 'No'}","${formatDuration(l.durationMs)}","${l.startedAt}","${l.error ?? ''}"`,
     ).join('\n');
     const blob = new Blob([headers + rows], { type: 'text/csv' });
@@ -196,6 +240,7 @@ export default function LogsPage() {
     a.download = 'tinyops-executions.csv';
     a.click();
     URL.revokeObjectURL(url);
+    toast.success(`Exported ${filtered.length} entries to CSV`);
   };
 
   if (error && logs.length === 0) {
@@ -217,30 +262,49 @@ export default function LogsPage() {
 
   return (
     <PageTransition>
-      <div className="flex items-center justify-between mb-8">
-        <div>
-          <h2 className="text-xl font-semibold text-content-primary tracking-tight">Execution Logs</h2>
-          <p className="text-sm text-content-tertiary mt-1">{logs.length} executions</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button variant="ghost" size="sm" onClick={() => refresh()}>
-            <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
-            Refresh
-          </Button>
-          <Button variant="secondary" size="sm" onClick={exportCsv}>
-            <Download className="h-3.5 w-3.5" />
-            Export CSV
-          </Button>
-        </div>
+      <PageHeader
+        title="Activity"
+        subtitle={
+          filtered.length === logs.length
+            ? `${logs.length} executions`
+            : `${filtered.length} of ${logs.length} executions`
+        }
+        actions={
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="sm" onClick={() => refresh()}>
+              <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
+              Refresh
+            </Button>
+            <Button variant="secondary" size="sm" onClick={exportCsv} disabled={namesLoading}>
+              <Download className="h-3.5 w-3.5" />
+              Export CSV
+            </Button>
+          </div>
+        }
+      />
+
+      {logStats.length > 0 && !loading && <StatBar stats={logStats} className="mb-6" />}
+
+      <StaleDataBanner visible={isStale} onRetry={refresh} context="Activity" lastSuccessAt={lastSuccessAt} />
+
+      <div className="relative mb-4">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-content-tertiary" />
+        <input
+          type="text"
+          placeholder="Search by rule name..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="w-full h-9 pl-10 pr-4 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
+        />
       </div>
 
-      <StaleDataBanner visible={isStale} onRetry={refresh} context="Execution logs" lastSuccessAt={lastSuccessAt} />
-
-      <div className="flex items-center gap-2 mb-6">
+      <div role="radiogroup" aria-label="Filter by status" className="flex items-center gap-2 mb-6">
         <Filter className="h-3.5 w-3.5 text-content-tertiary" />
         {statuses.map((s) => (
           <button
             key={s}
+            role="radio"
+            aria-checked={statusFilter === s}
             onClick={() => setStatusFilter(s)}
             className={cn(
               'rounded-lg px-3 py-1.5 text-xs capitalize transition-colors',
@@ -264,6 +328,7 @@ export default function LogsPage() {
           >
             <Eye className="h-3 w-3" />
             Shadow runs
+            <InfoTooltip text="Shadow runs are test executions that don't trigger real actions." side="bottom" />
           </button>
         </div>
       </div>
@@ -290,30 +355,48 @@ export default function LogsPage() {
                 <div className={cn(
                   'border-b border-edge last:border-0 transition-colors',
                   isExpanded && meta.bg,
-                  isShadow && 'border-l-2 border-l-purple-500/30',
+                  isShadow && 'bg-purple-500/[0.03]',
                 )}>
                   <button
+                    aria-expanded={isExpanded}
+                    aria-label={`${isExpanded ? 'Collapse' : 'Expand'} details for ${log.ruleName}`}
                     onClick={() => setExpandedId(isExpanded ? null : log.id)}
                     className="w-full grid grid-cols-[1fr_auto_auto_auto_32px] gap-4 items-center px-5 py-3.5 hover:bg-surface-secondary/30 transition-colors text-left"
                   >
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
                       <Icon className={cn('h-4 w-4 shrink-0', isShadow ? 'text-purple-300' : meta.color, log.status === 'running' && 'animate-spin')} />
-                      <span className="text-sm text-content-primary truncate">{log.ruleName}</span>
+                      {namesLoading ? (
+                        <Skeleton className="h-4 w-24 min-w-[120px]" />
+                      ) : (
+                        <Link
+                          href={`/rules/${log.ruleId}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="text-sm text-content-primary truncate hover:text-accent transition-colors min-w-[120px]"
+                        >
+                          {log.ruleName}
+                        </Link>
+                      )}
                     </div>
                     {isMock ? (
-                      <span title="This action was simulated — no external system was contacted">
-                        <Badge variant="warning" className="gap-1 cursor-help">
-                          <FlaskConical className="h-3 w-3" />
-                          simulated
-                        </Badge>
-                      </span>
+                      <Tooltip content="This action was simulated. No external system was contacted.">
+                        <span>
+                          <Badge variant="warning" className="gap-1 cursor-help">
+                            <FlaskConical className="h-3 w-3" />
+                            simulated
+                          </Badge>
+                        </span>
+                      </Tooltip>
                     ) : isShadow ? (
                       <Badge variant="shadow">shadow</Badge>
                     ) : log.status === 'skipped' && (log.conditionData as Record<string, unknown>)?.timeSkipReason ? (
-                      <Badge variant="warning" className="gap-1">
-                        <Clock className="h-3 w-3" />
-                        schedule
-                      </Badge>
+                      <Tooltip content="Rule was skipped because a schedule constraint prevented execution.">
+                        <span>
+                          <Badge variant="warning" className="gap-1">
+                            <Clock className="h-3 w-3" />
+                            schedule
+                          </Badge>
+                        </span>
+                      </Tooltip>
                     ) : (
                       <Badge variant={meta.badge}>{log.status}</Badge>
                     )}

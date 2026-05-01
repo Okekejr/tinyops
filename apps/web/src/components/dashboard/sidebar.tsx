@@ -29,8 +29,10 @@ import { motion } from 'framer-motion';
 import { useSession, signOut } from 'next-auth/react';
 import Image from 'next/image';
 import { StaleDot } from '@/components/ui/stale-dot';
+import { Badge } from '@/components/ui/badge';
 import { LogoMark } from '@/components/brand/logo';
 import { Tooltip } from '@/components/ui/tooltip';
+import { OpsPulse } from '@/components/dashboard/ops-pulse';
 import { useSidebar } from '@/contexts/sidebar-context';
 
 interface NavItem {
@@ -105,43 +107,50 @@ export function Sidebar() {
   });
   const [approvalStale, setApprovalStale] = useState(false);
   const [attentionStale, setAttentionStale] = useState(false);
+  const [failingRulesCount, setFailingRulesCount] = useState(0);
+  const [failingAcked, setFailingAcked] = useState(() => {
+    if (typeof window === 'undefined') return 0;
+    return Number(localStorage.getItem('tinyops:rules-badge-ack') ?? '0');
+  });
   const lastApprovalCount = useRef(pendingCount);
   const lastAttentionCount = useRef(attentionCount);
 
   useEffect(() => {
-    const fetchCount = () => {
+    const poll = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+
       apiClient.getPendingApprovalCount().then((r) => {
         setPendingCount(r.count);
         lastApprovalCount.current = r.count;
         sessionStorage.setItem('tinyops_approvalCount', String(r.count));
         setApprovalStale(false);
-      }).catch((e) => {
-        console.error(e);
+      }).catch(() => {
         setPendingCount(lastApprovalCount.current);
         setApprovalStale(true);
       });
-    };
-    fetchCount();
-    const interval = setInterval(fetchCount, 60_000);
-    return () => clearInterval(interval);
-  }, []);
 
-  useEffect(() => {
-    const fetchAttention = () => {
       apiClient.getPolicyAttentionCount().then((r) => {
         setAttentionCount(r.count);
         lastAttentionCount.current = r.count;
         sessionStorage.setItem('tinyops_attentionCount', String(r.count));
         setAttentionStale(false);
-      }).catch((e) => {
-        console.error(e);
+      }).catch(() => {
         setAttentionCount(lastAttentionCount.current);
         setAttentionStale(true);
       });
+
+      apiClient.getRuleHealthCounts().then((counts) => {
+        setFailingRulesCount(counts.failing);
+      }).catch(() => {
+        // endpoint may not exist yet on first deploy; keep last known value
+      });
     };
-    fetchAttention();
-    const interval = setInterval(fetchAttention, 60_000);
-    return () => clearInterval(interval);
+
+    poll();
+    const interval = setInterval(poll, 60_000);
+    const handleVisibility = () => { if (!document.hidden) poll(); };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => { clearInterval(interval); document.removeEventListener('visibilitychange', handleVisibility); };
   }, []);
 
   const [orgAvatarUrl, setOrgAvatarUrl] = useState<string | null>(null);
@@ -186,8 +195,12 @@ export function Sidebar() {
     return pathname === item.href || pathname.startsWith(item.href + '/');
   };
 
-  const handleNavClick = () => {
+  const handleNavClick = (item: NavItem) => {
     if (mobileOpen) setMobileOpen(false);
+    if (item.label === 'All Rules' && failingRulesCount > 0) {
+      setFailingAcked(failingRulesCount);
+      localStorage.setItem('tinyops:rules-badge-ack', String(failingRulesCount));
+    }
   };
 
   const sidebarContent = (
@@ -236,7 +249,7 @@ export function Sidebar() {
                   <Link
                     key={item.href}
                     href={item.href}
-                    onClick={handleNavClick}
+                    onClick={() => handleNavClick(item)}
                     className={cn(
                       'group relative flex items-center rounded-lg text-sm transition-colors duration-150',
                       collapsed ? 'justify-center px-2 py-2' : 'gap-3 px-3 py-2',
@@ -281,6 +294,20 @@ export function Sidebar() {
                     {!collapsed && item.label === 'Policies' && <StaleDot visible={attentionStale} />}
                     {collapsed && item.label === 'Policies' && attentionCount > 0 && (
                       <div className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-warning z-10" />
+                    )}
+                    {!collapsed && item.label === 'All Rules' && failingRulesCount > 0 && failingRulesCount !== failingAcked && (
+                      <span className="relative z-10 ml-auto h-4 min-w-[16px] rounded-full bg-danger text-2xs text-white flex items-center justify-center font-medium px-1">
+                        {failingRulesCount > 9 ? '9+' : failingRulesCount}
+                      </span>
+                    )}
+                    {collapsed && item.label === 'All Rules' && failingRulesCount > 0 && failingRulesCount !== failingAcked && (
+                      <div className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-danger z-10" />
+                    )}
+                    {!collapsed && item.label === 'Activity' && failingRulesCount > 0 && (
+                      <StaleDot visible />
+                    )}
+                    {collapsed && item.label === 'Activity' && failingRulesCount > 0 && (
+                      <div className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-warning z-10" />
                     )}
                     {!collapsed && active && item.label !== 'Audit Log' && (
                       <ChevronRight className="relative z-10 ml-auto h-3.5 w-3.5 text-content-tertiary" />
@@ -347,6 +374,7 @@ export function Sidebar() {
         </div>
         {collapsed ? (
           <>
+            <OpsPulse collapsed />
             <Tooltip content="Docs" side="right">
               <a
                 href="https://docs.tinyops.cc"
@@ -368,6 +396,7 @@ export function Sidebar() {
           </>
         ) : (
           <>
+            <OpsPulse collapsed={false} />
             <a
               href="https://docs.tinyops.cc"
               target="_blank"

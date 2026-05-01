@@ -57,6 +57,11 @@ export class RulesController {
     return this.rulesService.create(req.user.orgId, body.yaml, (org?.plan ?? 'free') as PlanType, req.user.userId);
   }
 
+  @Get('health-counts')
+  async getHealthCounts(@Req() req: AuthenticatedRequest) {
+    return this.rulesService.getHealthCounts(req.user.orgId);
+  }
+
   @Get()
   async list(
     @Req() req: AuthenticatedRequest,

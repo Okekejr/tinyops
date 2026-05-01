@@ -7,6 +7,7 @@ import { DashboardContent } from '@/components/dashboard/dashboard-content';
 import { LoadingBar } from '@/components/dashboard/loading-bar';
 import { SidebarProvider } from '@/contexts/sidebar-context';
 import { CommandPaletteProvider } from '@/hooks/use-command-palette';
+import { RulesDataProvider } from '@/hooks/use-rules-data';
 import { DashboardShortcuts } from '@/components/dashboard/dashboard-shortcuts';
 import { Providers } from './providers';
 import { Toaster } from 'sonner';
@@ -15,6 +16,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   return (
     <Providers>
       <CommandPaletteProvider>
+      <RulesDataProvider>
       <SidebarProvider>
         <div className="min-h-screen bg-surface-primary">
           <Sidebar />
@@ -29,6 +31,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </div>
         <DashboardShortcuts />
       </SidebarProvider>
+      </RulesDataProvider>
       </CommandPaletteProvider>
       <Toaster
         theme="dark"

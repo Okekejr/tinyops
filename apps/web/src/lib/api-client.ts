@@ -124,6 +124,7 @@ export const apiClient = {
     }),
 
   getRules: () => request<{ data: Rule[]; total: number }>('/api/rules'),
+  getRuleHealthCounts: () => request<{ failing: number; disabled: number; total: number }>('/api/rules/health-counts'),
   getRule: (id: string) => request<Rule>(`/api/rules/${id}`),
   createRule: (yaml: string) =>
     request<Rule>('/api/rules', { method: 'POST', body: JSON.stringify({ yaml }) }),
@@ -482,9 +483,11 @@ export const apiClient = {
   },
 
   // Approvals
-  getApprovals: (status?: string) => {
+  getApprovals: (status?: string, opts?: { page?: number; pageSize?: number }) => {
     const qs = new URLSearchParams();
     if (status) qs.set('status', status);
+    if (opts?.page) qs.set('page', String(opts.page));
+    if (opts?.pageSize) qs.set('pageSize', String(opts.pageSize));
     return request<{ data: import('@tinyops/shared').ApprovalSummary[]; page: number; pageSize: number }>(`/api/approvals?${qs}`);
   },
   getApproval: (id: string) => request<unknown>(`/api/approvals/${id}`),

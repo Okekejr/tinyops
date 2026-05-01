@@ -10,6 +10,7 @@ interface UseApprovalShortcutsOptions {
   onPrevious?: () => void;
   onHelp?: () => void;
   onEscape?: () => void;
+  onContext?: () => void;
 }
 
 export function useApprovalShortcuts({
@@ -20,6 +21,7 @@ export function useApprovalShortcuts({
   onPrevious,
   onHelp,
   onEscape,
+  onContext,
 }: UseApprovalShortcutsOptions) {
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
@@ -50,6 +52,9 @@ export function useApprovalShortcuts({
       } else if (key === 'p' && onPrevious) {
         e.preventDefault();
         onPrevious();
+      } else if (key === 'c' && onContext) {
+        e.preventDefault();
+        onContext();
       } else if (key === '?' && onHelp) {
         e.preventDefault();
         onHelp();
@@ -58,7 +63,7 @@ export function useApprovalShortcuts({
         onEscape();
       }
     },
-    [enabled, onApprove, onDeny, onNext, onPrevious, onHelp, onEscape],
+    [enabled, onApprove, onDeny, onNext, onPrevious, onHelp, onEscape, onContext],
   );
 
   useEffect(() => {

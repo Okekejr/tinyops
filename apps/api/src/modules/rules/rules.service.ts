@@ -270,6 +270,31 @@ export class RulesService {
     return updated;
   }
 
+  async getHealthCounts(orgId: string): Promise<{ failing: number; disabled: number; total: number }> {
+    const db = getDb();
+    const rows = await db
+      .select({
+        mode: rules.mode,
+        lastStatus: rules.lastStatus,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(rules)
+      .where(eq(rules.orgId, orgId))
+      .groupBy(rules.mode, rules.lastStatus);
+
+    let failing = 0;
+    let disabled = 0;
+    let total = 0;
+
+    for (const row of rows) {
+      total += row.count;
+      if (row.mode === 'disabled') disabled += row.count;
+      if (row.lastStatus === 'failure' && row.mode !== 'disabled') failing += row.count;
+    }
+
+    return { failing, disabled, total };
+  }
+
   async countByOrg(orgId: string): Promise<number> {
     const db = getDb();
     const [{ count }] = await db

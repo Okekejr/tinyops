@@ -167,6 +167,7 @@ For every page that fetches data, check all five states:
 - Are form inputs styled consistently? (Same height, border, focus state)
 - Are dropdown menus positioned and animated the same way?
 - Are loading states consistent? (Same skeleton style or spinner)
+- Do any cards use `border-l-2`/`border-l-4` with status colors? This is a banned pattern — flag as INCONSISTENCY. Use status dots, badges, or background tints instead
 
 **Verification method:** Read the className strings on comparable elements across multiple pages. Look for divergence. If page A's card uses `rounded-xl border border-edge p-6` and page B's card uses `rounded-lg border border-zinc-700 p-4`, that's an inconsistency.
 

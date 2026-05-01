@@ -461,7 +461,8 @@ When the user asks "what color should I use for X?" or "what font size for Y?":
 
 ## False Positive Prevention Rules
 
-1. **Never flag colors inside SVG icons imported from a library** — icon libraries have their own color system
+1. **Always flag left-border accent cards** — `border-l-2`/`border-l-4` with status colors is a banned pattern. Use status dots, badges, or background tints instead. This is NOT a false positive.
+2. **Never flag colors inside SVG icons imported from a library** — icon libraries have their own color system
 2. **Never flag third-party widget styling** — Stripe checkout, GitHub OAuth buttons have their own brands
 3. **Never flag developer-facing strings** — console logs, error codes, and debug output aren't brand copy
 4. **Never flag raw data values** — a number "42" in a stat card isn't a typography violation
