@@ -8,7 +8,15 @@ interface StatusIndicatorProps {
   label: string;
 }
 
-const dotColors: Record<Status, string> = {
+const statusIcons: Record<Status, string> = {
+  success: '✓',
+  warning: '⚠',
+  danger: '✕',
+  info: 'ℹ',
+  neutral: '●',
+};
+
+const iconColors: Record<Status, string> = {
   success: colors.success,
   warning: colors.warning,
   danger: colors.danger,
@@ -27,8 +35,8 @@ const labelColors: Record<Status, string> = {
 export function StatusIndicator({ status, label }: StatusIndicatorProps) {
   return (
     <Text style={{ margin: '0 0 20px 0' }}>
-      <span style={{ color: dotColors[status], fontSize: '8px' }}>
-        &#9679;
+      <span style={{ color: iconColors[status], fontSize: '10px' }}>
+        {statusIcons[status]}
       </span>
       {'  '}
       <span

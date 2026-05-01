@@ -2,12 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { getDb, rules, findings, organizations, users, orgMembers } from '@tinyops/db';
 import { eq, and, gt } from 'drizzle-orm';
 import { PR_HEALTH_PACK_ID, SCORE_WEIGHTS } from '@tinyops/shared';
-import { EmailProvider } from '../integrations/providers/email.provider';
+import { sendTemplateEmail } from '@tinyops/email';
 import type { Finding } from '@tinyops/shared';
 
 @Injectable()
 export class PrHealthDigestService {
-  private emailProvider = new EmailProvider();
 
   async sendDigestsForAllOrgs() {
     const db = getDb();
@@ -79,39 +78,29 @@ export class PrHealthDigestService {
       .where(eq(users.id, org.ownerId));
     if (!owner?.email) return;
 
-    const dashboardUrl = `${process.env.FRONTEND_URL ?? 'https://app.tinyops.cc'}/dashboard/pr-health`;
-
-    const issuesList = activeFindings
-      .slice(0, 10)
-      .map((f) => `• PR #${f.prNumber} "${f.prTitle}" — ${f.detail}`)
-      .join('\n');
-
     const resolvedCount = resolvedRecently.length;
     const subject = activeFindings.length > 0
       ? `PR Health Report — ${activeFindings.length} issue${activeFindings.length !== 1 ? 's' : ''} in ${repo}`
       : `PR Health Report — ${repo} is healthy`;
 
-    const body = [
-      `Your Daily PR Health Report`,
-      `Repository: ${repo}`,
-      `Health Score: ${score}/100`,
-      '',
-      activeFindings.length > 0 ? `${activeFindings.length} issues need attention:` : 'No issues — your repo is healthy!',
-      issuesList,
-      '',
-      resolvedCount > 0 ? `${resolvedCount} issues resolved since TinyOps flagged them.` : '',
-      '',
-      `View Dashboard: ${dashboardUrl}`,
-      '',
-      '---',
-      'Manage notification preferences: ' + dashboardUrl + '/settings',
-      'Sent by TinyOps PR Health',
-    ].filter(Boolean).join('\n');
-
-    await this.emailProvider.executeAction(
-      {},
-      'send',
-      { to: owner.email, subject, body },
-    );
+    await sendTemplateEmail({
+      to: owner.email,
+      subject,
+      templateId: 'pr-health-digest',
+      data: {
+        firstName: owner.name?.split(' ')[0] || 'there',
+        date: new Date().toLocaleDateString('en-US', { dateStyle: 'long' }),
+        healthScore: score,
+        mergedCount: resolvedCount,
+        issueCount: activeFindings.length,
+        issues: activeFindings.slice(0, 5).map((f) => ({
+          title: `PR #${f.prNumber} ${f.prTitle}`,
+          detail: f.detail,
+          url: undefined,
+        })),
+        repos: [{ name: repo, healthPercent: score, prCount: allPrNumbers.size }],
+        appUrl: process.env.FRONTEND_URL ?? 'https://tinyops.cc',
+      },
+    });
   }
 }

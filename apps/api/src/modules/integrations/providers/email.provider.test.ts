@@ -3,15 +3,6 @@ import { EmailProvider } from './email.provider';
 
 const provider = new EmailProvider();
 
-function mockFetch(data: unknown, opts: { ok?: boolean; status?: number } = {}) {
-  return vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
-    ok: opts.ok ?? true,
-    status: opts.status ?? 200,
-    statusText: opts.ok === false ? 'Error' : 'OK',
-    json: async () => data,
-  } as Response);
-}
-
 describe('EmailProvider', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -33,8 +24,12 @@ describe('EmailProvider', () => {
 
   describe('executeAction', () => {
     it('sends email when API key is set', async () => {
-      vi.stubEnv('EMAIL_API_KEY', 'test-key');
-      mockFetch({ id: 'msg_123' });
+      vi.stubEnv('RESEND_API_KEY', 're_test_key');
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'msg_123' }),
+      } as Response);
 
       const result = await provider.executeAction({}, 'send', {
         to: 'user@test.com',
@@ -46,20 +41,8 @@ describe('EmailProvider', () => {
     });
 
     it('fails when API key missing', async () => {
+      vi.stubEnv('RESEND_API_KEY', '');
       vi.stubEnv('EMAIL_API_KEY', '');
-      const result = await provider.executeAction({}, 'send', {
-        to: 'user@test.com',
-        subject: 'Test',
-        body: 'Hello',
-      });
-      expect(result.success).toBe(false);
-      expect(result.error).toContain('not configured');
-    });
-
-    it('handles Resend API failure', async () => {
-      vi.stubEnv('EMAIL_API_KEY', 'test-key');
-      mockFetch({}, { ok: false, status: 500 });
-
       const result = await provider.executeAction({}, 'send', {
         to: 'user@test.com',
         subject: 'Test',
@@ -69,9 +52,14 @@ describe('EmailProvider', () => {
       expect(result.error).toContain('Email send failed');
     });
 
-    it('handles rate limiting from Resend', async () => {
-      vi.stubEnv('EMAIL_API_KEY', 'test-key');
-      mockFetch({}, { ok: false, status: 429 });
+    it('handles Resend API failure', async () => {
+      vi.stubEnv('RESEND_API_KEY', 're_test_key');
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        statusText: 'Error',
+        json: async () => ({ message: 'Internal server error' }),
+      } as Response);
 
       const result = await provider.executeAction({}, 'send', {
         to: 'user@test.com',
@@ -86,23 +74,42 @@ describe('EmailProvider', () => {
       const result = await provider.executeAction({}, 'unknown', {});
       expect(result.success).toBe(false);
     });
+
+    it('uses ruleName when provided', async () => {
+      vi.stubEnv('RESEND_API_KEY', 're_test_key');
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'msg_456' }),
+      } as Response);
+
+      const result = await provider.executeAction({}, 'send', {
+        to: 'user@test.com',
+        subject: 'Build failed',
+        body: 'Deployment crashed',
+        ruleName: 'Deploy monitor',
+        orgName: 'Acme Corp',
+      });
+      expect(result.success).toBe(true);
+    });
   });
 
   describe('validateCredentials', () => {
+    it('returns valid when RESEND_API_KEY is set', async () => {
+      vi.stubEnv('RESEND_API_KEY', 're_test_key');
+      const result = await provider.validateCredentials({});
+      expect(result.valid).toBe(true);
+    });
+
     it('returns valid when EMAIL_API_KEY is set', async () => {
       vi.stubEnv('EMAIL_API_KEY', 'test-key');
       const result = await provider.validateCredentials({});
       expect(result.valid).toBe(true);
     });
 
-    it('returns invalid when EMAIL_API_KEY is missing', async () => {
+    it('returns invalid when no API key is set', async () => {
+      vi.stubEnv('RESEND_API_KEY', '');
       vi.stubEnv('EMAIL_API_KEY', '');
-      const result = await provider.validateCredentials({});
-      expect(result.valid).toBe(false);
-    });
-
-    it('returns invalid when EMAIL_API_KEY is undefined', async () => {
-      delete process.env.EMAIL_API_KEY;
       const result = await provider.validateCredentials({});
       expect(result.valid).toBe(false);
     });

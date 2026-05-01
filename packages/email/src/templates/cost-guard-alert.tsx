@@ -5,7 +5,7 @@ import { MetricRow } from '../components/metric-row';
 import { DataCard } from '../components/data-card';
 import { InfoRow } from '../components/info-row';
 import { CtaButton } from '../components/cta-button';
-import { Divider } from '../components/divider';
+import { ProgressBar } from '../components/progress-bar';
 import { text, colors } from '../components/styles';
 
 export interface CostGuardAlertProps {
@@ -49,15 +49,17 @@ export function CostGuardAlert({
         ]}
       />
 
+      <ProgressBar
+        percentage={percentage}
+        label="Budget consumption"
+        detail={`${currentSpend} of ${budgetLimit}`}
+      />
+
       <DataCard>
         <InfoRow label="Budget" value={budgetName} />
-        <Divider />
-        <InfoRow label="Period" value="Month to date" />
+        <InfoRow label="Period" value="Month to date" last={topServices.length === 0} />
         {topServices.length > 0 && (
-          <>
-            <Divider />
-            <InfoRow label="Top services" value={topServices.join(', ')} />
-          </>
+          <InfoRow label="Top services" value={topServices.join(', ')} last />
         )}
       </DataCard>
 

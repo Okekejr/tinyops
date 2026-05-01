@@ -3,7 +3,6 @@ import { Layout } from '../components/layout';
 import { DataCard } from '../components/data-card';
 import { InfoRow } from '../components/info-row';
 import { CtaButton } from '../components/cta-button';
-import { Divider } from '../components/divider';
 import { text } from '../components/styles';
 
 export interface TeamInvitationProps {
@@ -38,10 +37,8 @@ export function TeamInvitation({
 
       <DataCard>
         <InfoRow label="Organization" value={orgName} />
-        <Divider />
         <InfoRow label="Your role" value={role.charAt(0).toUpperCase() + role.slice(1)} />
-        <Divider />
-        <InfoRow label="Expires" value={expiresAt} />
+        <InfoRow label="Expires" value={expiresAt} last />
       </DataCard>
 
       <CtaButton href={`${appUrl}/invite/${token}`}>
