@@ -4,7 +4,6 @@ import { StatusIndicator } from '../components/status-indicator';
 import { DataCard } from '../components/data-card';
 import { InfoRow } from '../components/info-row';
 import { CtaButton } from '../components/cta-button';
-import { Divider } from '../components/divider';
 import { text } from '../components/styles';
 
 export interface IntegrationIssueProps {
@@ -34,10 +33,8 @@ export function IntegrationIssue({
 
       <DataCard>
         <InfoRow label="Integration" value={providerName} />
-        <Divider />
         <InfoRow label="Status" value="Disconnected" />
-        <Divider />
-        <InfoRow label="Affected rules" value={`${affectedRuleCount} rule${affectedRuleCount !== 1 ? 's' : ''}`} />
+        <InfoRow label="Affected rules" value={`${affectedRuleCount} rule${affectedRuleCount !== 1 ? 's' : ''}`} last />
       </DataCard>
 
       <CtaButton href={`${appUrl}/integrations`}>

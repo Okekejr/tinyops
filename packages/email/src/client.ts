@@ -44,6 +44,7 @@ export async function sendEmail({
   const resend = getResend();
   const from = process.env.EMAIL_FROM ?? 'TinyOps <noreply@tinyops.cc>';
   const html = await render(react);
+  const plainText = await render(react, { plainText: true });
 
   const headers: Record<string, string> = {};
   if (unsubscribeUrl) {
@@ -59,6 +60,7 @@ export async function sendEmail({
     to,
     subject,
     html,
+    text: plainText,
     headers: Object.keys(headers).length > 0 ? headers : undefined,
   });
 

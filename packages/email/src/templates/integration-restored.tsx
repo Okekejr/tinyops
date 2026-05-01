@@ -4,7 +4,6 @@ import { StatusIndicator } from '../components/status-indicator';
 import { DataCard } from '../components/data-card';
 import { InfoRow } from '../components/info-row';
 import { CtaButton } from '../components/cta-button';
-import { Divider } from '../components/divider';
 import { text } from '../components/styles';
 
 export interface IntegrationRestoredProps {
@@ -35,10 +34,8 @@ export function IntegrationRestored({
 
       <DataCard>
         <InfoRow label="Integration" value={providerName} />
-        <Divider />
         <InfoRow label="Status" value="Connected" />
-        <Divider />
-        <InfoRow label="Restored at" value={restoredAt} />
+        <InfoRow label="Restored at" value={restoredAt} last />
       </DataCard>
 
       <CtaButton href={`${appUrl}/integrations`}>

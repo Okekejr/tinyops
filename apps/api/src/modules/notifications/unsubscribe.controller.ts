@@ -3,14 +3,16 @@ import {
   Get,
   Post,
   Param,
+  Res,
   HttpStatus,
   HttpCode,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { getDb, unsubscribeTokens, notificationPreferences } from '@tinyops/db';
 import { eq, and } from 'drizzle-orm';
 import { AppException } from '../../common/app-exception';
 import { NotificationsService } from './notifications.service';
-import { MANDATORY_CATEGORIES } from './constants';
+import { MANDATORY_CATEGORIES, DEFAULT_PREFERENCES } from './constants';
 
 @Controller('api/unsubscribe')
 export class UnsubscribeController {
@@ -84,6 +86,39 @@ export class UnsubscribeController {
       { emailEnabled: true },
     );
     return { success: true };
+  }
+
+  @Get(':token/category/:category/frequency/:frequency')
+  async changeFrequency(
+    @Param('token') token: string,
+    @Param('category') category: string,
+    @Param('frequency') frequency: string,
+    @Res() res: Response,
+  ) {
+    const frontendUrl = process.env.FRONTEND_URL || 'https://tinyops.cc';
+
+    if (!['immediate', 'daily_digest'].includes(frequency)) {
+      return res.redirect(`${frontendUrl}/unsubscribe/${token}?error=invalid_frequency`);
+    }
+
+    if (!(category in DEFAULT_PREFERENCES)) {
+      return res.redirect(`${frontendUrl}/unsubscribe/${token}?error=unknown_category`);
+    }
+
+    const resolved = await this.resolveToken(token);
+
+    if (MANDATORY_CATEGORIES.includes(category)) {
+      return res.redirect(`${frontendUrl}/unsubscribe/${token}?error=mandatory`);
+    }
+
+    await this.notificationsService.updatePreference(
+      resolved.userId,
+      resolved.orgId,
+      category,
+      { emailFrequency: frequency },
+    );
+
+    return res.redirect(`${frontendUrl}/unsubscribe/${token}?updated=${category}`);
   }
 
   private async resolveToken(

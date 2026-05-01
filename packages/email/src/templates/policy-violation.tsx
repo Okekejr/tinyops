@@ -5,7 +5,6 @@ import { DataCard } from '../components/data-card';
 import { InfoRow } from '../components/info-row';
 import { CodeBlock } from '../components/code-block';
 import { CtaButton } from '../components/cta-button';
-import { Divider } from '../components/divider';
 import { text } from '../components/styles';
 
 export interface PolicyViolationProps {
@@ -40,12 +39,9 @@ export function PolicyViolation({
 
       <DataCard>
         <InfoRow label="Policy" value={policyName} />
-        <Divider />
         <InfoRow label="Repository" value={repoName} />
-        <Divider />
         <InfoRow label="PR" value={`#${prNumber}`} />
-        <Divider />
-        <InfoRow label="Enforcement" value={enforcementLevel} />
+        <InfoRow label="Enforcement" value={enforcementLevel} last />
       </DataCard>
 
       <CodeBlock>{violationMessage.slice(0, 500)}</CodeBlock>

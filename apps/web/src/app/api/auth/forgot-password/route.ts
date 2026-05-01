@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
+import { createElement } from 'react';
 import { getDb, users, passwordResetTokens } from '@tinyops/db';
+import { sendEmail, PasswordReset, OauthLoginHelp } from '@tinyops/email';
 import { eq, and, gte } from 'drizzle-orm';
 
 const ipRequestMap = new Map<string, { count: number; resetAt: number }>();
@@ -69,11 +71,16 @@ export async function POST(request: NextRequest) {
 
       // GitHub-only account: send a different email
       if (!user.passwordHash && user.githubId) {
-        await sendEmail(
-          email,
-          'Sign in to TinyOps',
-          `Your TinyOps account uses GitHub to sign in.\n\nVisit ${process.env.NEXTAUTH_URL || 'https://tinyops.cc'}/login and click "Continue with GitHub."\n\nIf you didn't request this, you can ignore this email.`
-        );
+        const loginUrl = `${process.env.NEXTAUTH_URL || 'https://tinyops.cc'}/login`;
+        await sendEmail({
+          to: email,
+          subject: 'Sign in to TinyOps',
+          react: createElement(OauthLoginHelp, {
+            provider: 'GitHub',
+            loginUrl,
+            appUrl: process.env.NEXTAUTH_URL || 'https://tinyops.cc',
+          }),
+        });
         return;
       }
 
@@ -101,11 +108,14 @@ export async function POST(request: NextRequest) {
       });
 
       const resetUrl = `${process.env.NEXTAUTH_URL || 'https://tinyops.cc'}/reset-password?token=${token}`;
-      await sendEmail(
-        email,
-        'Reset your TinyOps password',
-        `You requested a password reset for your TinyOps account.\n\nClick this link to set a new password:\n${resetUrl}\n\nThis link expires in 1 hour.\n\nIf you didn't request this, you can ignore this email.`
-      );
+      await sendEmail({
+        to: email,
+        subject: 'Reset your TinyOps password',
+        react: createElement(PasswordReset, {
+          resetUrl,
+          expiresIn: '1 hour',
+        }),
+      });
     } catch (err) {
       console.error('Password reset error:', err);
     }
@@ -116,26 +126,3 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({ success: true });
 }
 
-async function sendEmail(to: string, subject: string, body: string) {
-  const apiKey = process.env.EMAIL_API_KEY;
-  const from = process.env.EMAIL_FROM || 'noreply@tinyops.cc';
-
-  if (!apiKey) {
-    console.error('EMAIL_API_KEY not configured for web app');
-    return;
-  }
-
-  await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      from,
-      to,
-      subject,
-      text: body,
-    }),
-  });
-}

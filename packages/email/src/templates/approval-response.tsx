@@ -5,7 +5,6 @@ import { DataCard } from '../components/data-card';
 import { InfoRow } from '../components/info-row';
 import { AlertBox } from '../components/alert-box';
 import { CtaButton } from '../components/cta-button';
-import { Divider } from '../components/divider';
 import { text } from '../components/styles';
 
 export interface ApprovalResponseProps {
@@ -49,15 +48,10 @@ export function ApprovalResponse({
 
       <DataCard>
         <InfoRow label="Rule" value={ruleName} />
-        <Divider />
         <InfoRow label="Responded by" value={responderName} />
-        <Divider />
-        <InfoRow label="Response time" value={respondedAt} />
+        <InfoRow label="Response time" value={respondedAt} last={!comment} />
         {comment && (
-          <>
-            <Divider />
-            <InfoRow label="Comment" value={comment} />
-          </>
+          <InfoRow label="Comment" value={comment} last />
         )}
       </DataCard>
 

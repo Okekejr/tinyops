@@ -130,7 +130,7 @@ export const spacing = {
 };
 
 export const hr = {
-  borderTop: `1px solid ${colors.rule}`,
+  borderTop: `1px solid ${colors.borderSubtle}`,
   borderBottom: 'none',
   borderLeft: 'none',
   borderRight: 'none',

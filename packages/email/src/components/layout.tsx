@@ -13,6 +13,13 @@ import type { ReactNode } from 'react';
 import { colors, fonts, hr as hrStyle, text as textStyles } from './styles';
 import { EmailLogo } from './logo';
 
+interface FrequencyOptions {
+  current: 'immediate' | 'daily_digest';
+  immediateUrl: string;
+  digestUrl: string;
+  disableUrl: string;
+}
+
 interface LayoutProps {
   preview: string;
   children: ReactNode;
@@ -20,6 +27,7 @@ interface LayoutProps {
   category?: string;
   orgName?: string;
   roleName?: string;
+  frequencyOptions?: FrequencyOptions | null;
 }
 
 export function Layout({
@@ -29,6 +37,7 @@ export function Layout({
   category,
   orgName,
   roleName,
+  frequencyOptions,
 }: LayoutProps) {
   return (
     <Html lang="en" dir="ltr">
@@ -76,11 +85,11 @@ export function Layout({
                   {' · '}
                 </>
               )}
-              <Link href="https://tinyops.cc" style={footerLink}>
+              <Link href="mailto:support@tinyops.cc?subject=TinyOps%20Support%20Request&body=Hi%20TinyOps%20team%2C%0A%0AI%20need%20help%20with%3A%0A%0A" style={footerLink}>
                 Support
               </Link>
               {' · '}
-              <Link href="https://tinyops.cc" style={footerLink}>
+              <Link href="https://docs.tinyops.cc" style={footerLink}>
                 Docs
               </Link>
             </Text>
@@ -94,6 +103,26 @@ export function Layout({
                 <Link href={unsubscribeUrl} style={footerLink}>
                   Unsubscribe from {category}
                 </Link>
+              </Text>
+            )}
+            {frequencyOptions && category && (
+              <Text style={{ ...footerExplanation, margin: '8px 0 0 0' }}>
+                {'Receive '}
+                {category}
+                {': '}
+                {frequencyOptions.current === 'immediate' ? (
+                  <span style={{ color: colors.textPrimary, fontWeight: 500 }}>Immediate</span>
+                ) : (
+                  <Link href={frequencyOptions.immediateUrl} style={footerLink}>Immediate</Link>
+                )}
+                {' · '}
+                {frequencyOptions.current === 'daily_digest' ? (
+                  <span style={{ color: colors.textPrimary, fontWeight: 500 }}>Daily</span>
+                ) : (
+                  <Link href={frequencyOptions.digestUrl} style={footerLink}>Daily</Link>
+                )}
+                {' · '}
+                <Link href={frequencyOptions.disableUrl} style={footerLink}>Never</Link>
               </Text>
             )}
             {!unsubscribeUrl && (

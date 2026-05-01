@@ -6,7 +6,6 @@ import { InfoRow } from '../components/info-row';
 import { AlertBox } from '../components/alert-box';
 import { CodeBlock } from '../components/code-block';
 import { CtaButton } from '../components/cta-button';
-import { Divider } from '../components/divider';
 import { text } from '../components/styles';
 
 export interface RuleAlertProps {
@@ -41,10 +40,8 @@ export function RuleAlert({
 
       <DataCard>
         <InfoRow label="Rule" value={ruleName} />
-        <Divider />
         <InfoRow label="Failed at" value={failedAt} />
-        <Divider />
-        <InfoRow label="Failure count" value={String(failureCount)} />
+        <InfoRow label="Failure count" value={String(failureCount)} last />
       </DataCard>
 
       <CodeBlock>{errorMessage.slice(0, 500)}</CodeBlock>

@@ -57,7 +57,7 @@ export function EmailLogo({ size = 'md' }: EmailLogoProps) {
         src={hexBoltDataUri}
         width={boltSize}
         height={boltSize}
-        alt=""
+        alt="TinyOps"
         style={{
           display: 'inline-block',
           verticalAlign: 'middle',

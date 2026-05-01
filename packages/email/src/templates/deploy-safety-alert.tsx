@@ -6,7 +6,6 @@ import { InfoRow } from '../components/info-row';
 import { AlertBox } from '../components/alert-box';
 import { CodeBlock } from '../components/code-block';
 import { CtaButton } from '../components/cta-button';
-import { Divider } from '../components/divider';
 import { text } from '../components/styles';
 
 export interface DeploySafetyAlertProps {
@@ -43,12 +42,9 @@ export function DeploySafetyAlert({
 
       <DataCard>
         <InfoRow label="Deployed by" value={deployerName} />
-        <Divider />
         <InfoRow label="Service" value={serviceName} />
-        <Divider />
         <InfoRow label="Environment" value={environment} />
-        <Divider />
-        <InfoRow label="Deployed at" value={deployedAt} />
+        <InfoRow label="Deployed at" value={deployedAt} last />
       </DataCard>
 
       <CodeBlock>{commitSha}</CodeBlock>

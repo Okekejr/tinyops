@@ -4,7 +4,6 @@ import { DataCard } from '../components/data-card';
 import { InfoRow } from '../components/info-row';
 import { AlertBox } from '../components/alert-box';
 import { CtaButton } from '../components/cta-button';
-import { Divider } from '../components/divider';
 import { text } from '../components/styles';
 
 export interface InvitationReminderProps {
@@ -43,10 +42,8 @@ export function InvitationReminder({
 
       <DataCard>
         <InfoRow label="Organization" value={orgName} />
-        <Divider />
         <InfoRow label="Your role" value={role.charAt(0).toUpperCase() + role.slice(1)} />
-        <Divider />
-        <InfoRow label="Expires" value={expiresAt} />
+        <InfoRow label="Expires" value={expiresAt} last />
       </DataCard>
 
       <CtaButton href={`${appUrl}/invite/${token}`}>

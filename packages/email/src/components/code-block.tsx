@@ -24,12 +24,10 @@ export function CodeBlock({ children }: CodeBlockProps) {
           fontFamily: fonts.familyMono,
           color: colors.accentText,
           margin: '0',
-          whiteSpace: 'pre-wrap' as const,
-          wordBreak: 'break-all' as const,
+          wordWrap: 'break-word' as const,
+          overflowWrap: 'break-word' as const,
         }}
-      >
-        {children}
-      </Text>
+      >{children}</Text>
     </Section>
   );
 }

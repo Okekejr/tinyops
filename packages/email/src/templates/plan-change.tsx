@@ -3,9 +3,7 @@ import { Layout } from '../components/layout';
 import { StatusIndicator } from '../components/status-indicator';
 import { DataCard } from '../components/data-card';
 import { InfoRow } from '../components/info-row';
-import { AlertBox } from '../components/alert-box';
 import { CtaButton } from '../components/cta-button';
-import { Divider } from '../components/divider';
 import { text, colors } from '../components/styles';
 
 export interface PlanChangeProps {
@@ -54,34 +52,35 @@ export function PlanChange({
 
       <DataCard>
         <InfoRow label="Previous plan" value={oldPlan} />
-        <Divider />
         <InfoRow label="New plan" value={newPlan} />
-        <Divider />
         <InfoRow label="Effective date" value={effectiveDate} />
-        <Divider />
-        <InfoRow label="New billing" value={`${newAmount}/mo`} />
+        <InfoRow label="New billing" value={`${newAmount}/mo`} last />
       </DataCard>
 
       {!isUpgrade && featuresChanged.length > 0 && (
-        <AlertBox severity="warning" title="What changed">
-          {featuresChanged.join('. ') + '.'}
-        </AlertBox>
+        <DataCard>
+          <Text style={{ ...text.h3, margin: '0 0 12px 0' }}>What changed</Text>
+          {featuresChanged.map((feature, i) => (
+            <Text key={i} style={{ ...text.bodySmall, margin: '0 0 6px 0' }}>
+              <span style={{ color: colors.danger, fontSize: '10px' }}>✕</span>
+              {'  '}
+              {feature}
+            </Text>
+          ))}
+        </DataCard>
       )}
 
       {isUpgrade && featuresChanged.length > 0 && (
-        <>
-          <Text style={{ ...text.bodySmall, margin: '0 0 8px 0' }}>
-            What you gained:
-          </Text>
+        <DataCard>
+          <Text style={{ ...text.h3, margin: '0 0 12px 0' }}>What you gained</Text>
           {featuresChanged.map((feature, i) => (
-            <Text
-              key={i}
-              style={{ ...text.body, margin: '0 0 4px 0' }}
-            >
-              <span style={{ color: colors.success }}>+</span> {feature}
+            <Text key={i} style={{ ...text.bodySmall, margin: '0 0 6px 0' }}>
+              <span style={{ color: colors.success, fontSize: '10px' }}>✓</span>
+              {'  '}
+              {feature}
             </Text>
           ))}
-        </>
+        </DataCard>
       )}
 
       <CtaButton href={`${appUrl}/settings?tab=billing`}>
