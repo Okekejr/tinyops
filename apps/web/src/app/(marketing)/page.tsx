@@ -99,10 +99,10 @@ function Hero() {
                 </Link>
               </MagneticButton>
               <MagneticButton strength={0.2}>
-                <Link href="/docs" className="text-sm text-content-secondary hover:text-content-primary transition-colors flex items-center gap-1.5">
+                <a href="https://docs.tinyops.cc" target="_blank" rel="noopener noreferrer" className="text-sm text-content-secondary hover:text-content-primary transition-colors flex items-center gap-1.5">
                   Read the docs
                   <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
+                </a>
               </MagneticButton>
             </motion.div>
           </div>
@@ -348,7 +348,7 @@ const footerLinks = {
     { label: 'Features', href: '#features' },
     { label: 'Pricing', href: '#pricing' },
     { label: 'How It Works', href: '#how-it-works' },
-    { label: 'Documentation', href: '/docs' },
+    { label: 'Documentation', href: 'https://docs.tinyops.cc' },
   ],
   Company: [
     { label: 'Terms', href: '/terms' },
@@ -404,7 +404,7 @@ const navLinks = [
   { href: '#features', label: 'Features' },
   { href: '#how-it-works', label: 'How It Works' },
   { href: '#pricing', label: 'Pricing' },
-  { href: '/docs', label: 'Docs' },
+  { href: 'https://docs.tinyops.cc', label: 'Docs' },
 ];
 
 export default function HomePage() {

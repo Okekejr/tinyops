@@ -1,0 +1,64 @@
+---
+title: Connect an Integration
+description: Link your GitHub, Vercel, Supabase, or Slack accounts to TinyOps
+---
+
+import { Steps, Callout, Cards, Tabs } from 'nextra/components'
+
+# Connect an Integration
+
+TinyOps connects to your dev tools to monitor conditions and take actions. You need at least one integration to create rules.
+
+## Supported providers
+
+<Cards num={3}>
+  <Cards.Card title="GitHub" href="/integrations/github" arrow />
+  <Cards.Card title="Vercel" href="/integrations/vercel" arrow />
+  <Cards.Card title="Supabase" href="/integrations/supabase" arrow />
+  <Cards.Card title="Slack" href="/integrations/slack" arrow />
+  <Cards.Card title="Email" href="/integrations/email" arrow />
+</Cards>
+
+## How to connect
+
+<Steps>
+
+### Navigate to Integrations
+
+Go to **Settings → Integrations** in your dashboard. You'll see cards for each supported provider.
+
+### Authenticate
+
+Each provider has a different auth flow:
+
+<Tabs items={['GitHub', 'Vercel', 'Supabase', 'Slack', 'Email']}>
+  <Tabs.Tab>
+    Click **Connect** to start the OAuth flow. You'll be redirected to GitHub to authorize TinyOps. Grant access to the repositories you want to monitor.
+  </Tabs.Tab>
+  <Tabs.Tab>
+    Enter your Vercel API token. Find it in **Vercel → Account Settings → Tokens**. Create a token with read access to projects and billing.
+  </Tabs.Tab>
+  <Tabs.Tab>
+    Enter your Supabase **project URL** and **service role key**. Find these in **Supabase → Project Settings → API**.
+  </Tabs.Tab>
+  <Tabs.Tab>
+    Click **Connect** to start the OAuth flow. You'll be redirected to Slack to authorize the TinyOps bot in your workspace.
+  </Tabs.Tab>
+  <Tabs.Tab>
+    Email is built-in and always available. No setup required. Powered by Resend.
+  </Tabs.Tab>
+</Tabs>
+
+### Verify the connection
+
+After connecting, the integration card shows a green status indicator. Click into it to see available checks and actions.
+
+</Steps>
+
+<Callout type="warning">
+  Keep your API tokens secure. TinyOps encrypts all credentials at rest. You can disconnect an integration at any time from the settings page.
+</Callout>
+
+## What's next
+
+Once you have an integration connected, [create your first rule](/getting-started/create-first-rule).

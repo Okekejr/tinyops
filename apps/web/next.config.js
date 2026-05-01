@@ -19,6 +19,20 @@ const nextConfig = {
       'framer-motion',
     ],
   },
+  async redirects() {
+    return [
+      {
+        source: '/docs',
+        destination: 'https://docs.tinyops.cc',
+        permanent: true,
+      },
+      {
+        source: '/docs/:path*',
+        destination: 'https://docs.tinyops.cc/:path*',
+        permanent: true,
+      },
+    ];
+  },
 };
 
 module.exports = withBundleAnalyzer(nextConfig);

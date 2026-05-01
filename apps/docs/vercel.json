@@ -1,0 +1,5 @@
+{
+  "buildCommand": "cd ../.. && pnpm turbo build --filter=@tinyops/docs && cd apps/docs && pnpm exec pagefind --site .next/server/app --output-path public/_pagefind",
+  "installCommand": "cd ../.. && pnpm install",
+  "framework": "nextjs"
+}

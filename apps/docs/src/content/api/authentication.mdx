@@ -1,0 +1,26 @@
+---
+title: Authentication
+description: Authenticate with the TinyOps API
+---
+
+# Authentication
+
+TinyOps uses session-based authentication via NextAuth. All API endpoints require an active session.
+
+## Endpoints
+
+<ApiEndpoint method="POST" path="/api/auth/signin" description="Sign in with email or GitHub OAuth." auth={false} />
+
+<ApiEndpoint method="GET" path="/api/auth/session" description="Get the current session details." />
+
+<ApiEndpoint method="POST" path="/api/auth/signout" description="Sign out and invalidate the session." />
+
+## Required headers
+
+All authenticated requests must include the session cookie. The cookie is set automatically when you sign in through the dashboard.
+
+import { Callout } from 'nextra/components'
+
+<Callout type="info">
+  API tokens for programmatic access are on the roadmap. For now, all API access requires a browser session.
+</Callout>

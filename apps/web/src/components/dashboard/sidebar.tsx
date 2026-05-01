@@ -23,6 +23,7 @@ import {
   History,
   ClipboardCheck,
   Users,
+  BookOpen,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useSession, signOut } from 'next-auth/react';
@@ -345,22 +346,45 @@ export function Sidebar() {
           )}
         </div>
         {collapsed ? (
-          <Tooltip content="Sign out" side="right">
+          <>
+            <Tooltip content="Docs" side="right">
+              <a
+                href="https://docs.tinyops.cc"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex w-full items-center justify-center rounded-lg px-1 py-2 text-xs text-content-tertiary hover:text-content-secondary transition-colors"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+              </a>
+            </Tooltip>
+            <Tooltip content="Sign out" side="right">
+              <button
+                onClick={() => signOut({ callbackUrl: '/' })}
+                className="flex w-full items-center justify-center rounded-lg px-1 py-2 text-xs text-content-tertiary hover:text-danger hover:bg-danger/5 transition-colors"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
+          </>
+        ) : (
+          <>
+            <a
+              href="https://docs.tinyops.cc"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-content-tertiary hover:text-content-secondary transition-colors"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              Docs
+            </a>
             <button
               onClick={() => signOut({ callbackUrl: '/' })}
-              className="flex w-full items-center justify-center rounded-lg px-1 py-2 text-xs text-content-tertiary hover:text-danger hover:bg-danger/5 transition-colors"
+              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-content-tertiary hover:text-danger hover:bg-danger/5 transition-colors"
             >
               <LogOut className="h-3.5 w-3.5" />
+              Sign out
             </button>
-          </Tooltip>
-        ) : (
-          <button
-            onClick={() => signOut({ callbackUrl: '/' })}
-            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-content-tertiary hover:text-danger hover:bg-danger/5 transition-colors"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            Sign out
-          </button>
+          </>
         )}
       </div>
     </>

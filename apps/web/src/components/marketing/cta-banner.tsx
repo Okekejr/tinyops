@@ -25,12 +25,14 @@ export function CTABanner() {
               <ArrowRight className="h-4 w-4" />
             </Button>
           </Link>
-          <Link
-            href="/docs"
+          <a
+            href="https://docs.tinyops.cc"
+            target="_blank"
+            rel="noopener noreferrer"
             className="text-sm text-content-secondary hover:text-content-primary transition-colors"
           >
             View Documentation
-          </Link>
+          </a>
         </div>
       </GSAPReveal>
     </section>
