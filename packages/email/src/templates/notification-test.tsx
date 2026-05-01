@@ -20,7 +20,7 @@ export function NotificationTest({
       unsubscribeUrl={unsubscribeUrl}
       category="test"
     >
-      <Text style={text.heading}>Test notification</Text>
+      <Text style={text.h1}>Test notification</Text>
       <Text style={text.body}>
         Hi {firstName}, this is a test notification from TinyOps. If you
         received this, your email notifications are working correctly.

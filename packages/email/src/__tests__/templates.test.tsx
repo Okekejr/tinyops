@@ -1,9 +1,9 @@
 import { createElement } from 'react';
 import { render } from '@react-email/render';
 import { describe, it, expect } from 'vitest';
-import { templates } from '../index';
+import { templates, type TemplateEntry } from '../index';
 
-describe.each(Object.entries(templates))('Template: %s', (name, entry) => {
+describe.each(Object.entries(templates))('Template: %s', (name: string, entry: TemplateEntry) => {
   const component = entry.component;
   const props = (component as any).PreviewProps;
 
