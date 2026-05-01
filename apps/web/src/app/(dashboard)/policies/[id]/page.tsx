@@ -1,20 +1,31 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { ArrowLeft, ArrowUpRight, Trash2, Check, X, Clock, AlertCircle, AlertTriangle, PauseCircle, RefreshCw } from 'lucide-react';
+import {
+  ArrowLeft, ArrowUpRight, Trash2, Check, X, Clock, AlertCircle,
+  AlertTriangle, PauseCircle, RefreshCw, ShieldOff, Play,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { showErrorToast } from '@/lib/error-toast';
 import { Tooltip } from '@/components/ui/tooltip';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { EnforcementBadge } from '@/components/ui/enforcement-badge';
+import { StatCard } from '@/components/dashboard/stat-card';
 import { Tabs } from '@/components/ui/tabs';
 import { PageTransition } from '@/components/ui/motion';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ConnectionBanner } from '@/components/policies/connection-banner';
+import { ConditionSyntax } from '@/components/policies/condition-syntax';
+import { PolicyDiff } from '@/components/policies/policy-diff';
+import { ClauseBuilder } from '@/components/policy-builder/clause-builder';
+import { EnforcementPicker } from '@/components/policy-builder/enforcement-picker';
+import { ScopePicker } from '@/components/policy-builder/scope-picker';
 import { apiClient } from '@/lib/api-client';
+import { ENFORCEMENT_LABELS } from '@/lib/policy-labels';
 import { usePermissions } from '@/hooks/use-permissions';
 import { useSession } from 'next-auth/react';
 import { OverrideList } from '@/components/policies/override-list';
@@ -22,35 +33,25 @@ import { cn } from '@/lib/utils';
 import { formatErrorForUser } from '@/lib/format-error';
 import { computeHealth, needsAttention } from '@/lib/policy-health';
 import type { Policy, PolicyEvaluation, PolicyConditionGroup } from '@tinyops/shared';
-import { TransitionHint } from '@/components/ui/transition-hint';
 
 type PolicyDetail = Policy & { readyToPromote: boolean };
 
-function ConditionDisplay({ conditions }: { conditions: PolicyConditionGroup }) {
-  return (
-    <div className="space-y-2">
-      {conditions.conditions.map((c, i) => (
-        <div key={i}>
-          {i > 0 && (
-            <span className="text-2xs font-medium text-accent uppercase mx-2">{conditions.logic}</span>
-          )}
-          <div className="rounded-lg bg-surface-secondary/50 border border-edge px-3 py-2 text-xs text-content-secondary">
-            <span className="text-content-tertiary">{c.provider}</span>
-            <span className="mx-1.5 text-content-primary font-medium">{c.check}</span>
-            <span className="text-accent">{c.operator}</span>
-            {c.value !== undefined && <span className="ml-1.5 text-content-primary">{String(c.value)}</span>}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
+function getRelativeTime(dateStr: string): string {
+  const diff = Date.now() - new Date(dateStr).getTime();
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
 }
 
-function EvaluationRow({ evaluation }: { evaluation: PolicyEvaluation }) {
+function EvaluationRow({ evaluation, isObserveMode }: { evaluation: PolicyEvaluation; isObserveMode: boolean }) {
   const router = useRouter();
   const isError = evaluation.status === 'error' || evaluation.status === 'timeout';
   const isSkipped = evaluation.status === 'circuit_breaker_skip';
   const isNormal = evaluation.status === 'evaluated';
+  const wouldBlock = isObserveMode && !evaluation.passed && isNormal;
 
   const statusIcon = (() => {
     if (isError) return <AlertCircle className="h-3.5 w-3.5 text-warning" />;
@@ -65,8 +66,6 @@ function EvaluationRow({ evaluation }: { evaluation: PolicyEvaluation }) {
     if (!evaluation.passed) return 'border-danger/30';
     return 'border-edge';
   })();
-
-  const relativeTime = getRelativeTime(evaluation.evaluatedAt);
 
   return (
     <div
@@ -86,6 +85,11 @@ function EvaluationRow({ evaluation }: { evaluation: PolicyEvaluation }) {
           <span className="text-2xs text-content-tertiary">#{evaluation.prNumber}</span>
           {isError && <Badge variant="warning">error</Badge>}
           {isSkipped && <Badge variant="default">skipped</Badge>}
+          {wouldBlock && (
+            <span className="text-2xs font-medium text-warning bg-warning/10 rounded-full px-1.5 py-0.5">
+              would block
+            </span>
+          )}
         </div>
         {evaluation.errorMessage && (
           <p className="text-2xs text-warning/80 font-mono truncate mt-0.5">
@@ -96,31 +100,22 @@ function EvaluationRow({ evaluation }: { evaluation: PolicyEvaluation }) {
           <p className="text-2xs text-content-tertiary truncate mt-0.5">{evaluation.violationMessage}</p>
         )}
       </div>
-      <code className="text-2xs text-content-tertiary font-mono">{evaluation.sha.slice(0, 7)}</code>
+      <code className="text-2xs text-content-tertiary font-mono hidden sm:block">{evaluation.sha.slice(0, 7)}</code>
       {isNormal && (
         <Badge variant={evaluation.statusPosted === 'failure' ? 'danger' : 'success'}>
           {evaluation.statusPosted}
         </Badge>
       )}
       {isError && <Badge variant="warning">auto-passed</Badge>}
-      <span className="text-2xs text-content-tertiary whitespace-nowrap">{relativeTime}</span>
+      <span className="text-2xs text-content-tertiary whitespace-nowrap">{getRelativeTime(evaluation.evaluatedAt)}</span>
     </div>
   );
-}
-
-function getRelativeTime(dateStr: string): string {
-  const diff = Date.now() - new Date(dateStr).getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.floor(hours / 24)}d ago`;
 }
 
 export default function PolicyDetailPage() {
   const params = useParams();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const id = params.id as string;
 
   const { canApprove } = usePermissions();
@@ -131,11 +126,51 @@ export default function PolicyDetailPage() {
   const [evaluations, setEvaluations] = useState<PolicyEvaluation[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState('overview');
+  const [activeTab, setActiveTab] = useState(searchParams.get('tab') ?? 'overview');
   const [deleting, setDeleting] = useState(false);
   const [promoting, setPromoting] = useState(false);
+  const [lastModified, setLastModified] = useState<string | null>(null);
+  const [dryRunning, setDryRunning] = useState(false);
+  const [dryRunResults, setDryRunResults] = useState<Awaited<ReturnType<typeof apiClient.testEvaluatePolicy>> | null>(null);
+  const [knownRepos, setKnownRepos] = useState<string[]>([]);
+
+  // Edit mode state (6.2b)
+  const [editing, setEditing] = useState(false);
+  const [editLogic, setEditLogic] = useState<'and' | 'or'>('and');
+  const [editConditions, setEditConditions] = useState<Array<{ provider: string; check: string; operator: string; value: string }>>([]);
+  const [editEnforcement, setEditEnforcement] = useState('advisory');
+  const [editMessage, setEditMessage] = useState('');
+  const [editRepos, setEditRepos] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [showDiff, setShowDiff] = useState(false);
+
+  // Promotion preview state (6.4)
+  const [showPromotionPreview, setShowPromotionPreview] = useState(false);
+  const [promotionDismissed, setPromotionDismissed] = useState(false);
+
+  // Keyboard shortcuts (Phase 7.3)
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable) return;
+
+      if (e.key === 'E' && e.shiftKey) { e.preventDefault(); startEditing(); }
+      if (e.key === 'D' && e.shiftKey) { e.preventDefault(); handleToggle(); }
+      if (e.key === 't' && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); handleDryRun(); }
+      if (e.key >= '1' && e.key <= '4' && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        const tabs = ['overview', 'evaluations', 'overrides', 'settings'];
+        setActiveTab(tabs[parseInt(e.key) - 1]);
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [policy]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [recentFailures, setRecentFailures] = useState<PolicyEvaluation[]>([]);
 
   const health = useMemo(() => policy ? computeHealth(policy) : null, [policy]);
+
+  const isObserveMode = policy?.enforcementLevel === 'advisory';
 
   const summary = useMemo(() => {
     const counts = { passed: 0, failed: 0, errors: 0, skipped: 0 };
@@ -147,6 +182,10 @@ export default function PolicyDetailPage() {
     return counts;
   }, [evaluations]);
 
+  const wouldHaveBlockedCount = isObserveMode
+    ? evaluations.filter((e) => e.status === 'evaluated' && !e.passed).length
+    : 0;
+
   useEffect(() => {
     Promise.all([
       apiClient.getPolicy(id),
@@ -154,24 +193,57 @@ export default function PolicyDetailPage() {
     ]).then(([p, e]) => {
       setPolicy(p);
       setEvaluations(e);
+      setLastModified(p.updatedAt);
       setLoading(false);
     }).catch((e) => {
       setLoadError(formatErrorForUser(e));
       setLoading(false);
     });
+
+    apiClient.getGitHubRepos({ perPage: 100 })
+      .then((res) => setKnownRepos(res.repos.map((r) => r.fullName)))
+      .catch(() => {});
   }, [id]);
+
+  const checkStaleness = async (): Promise<boolean> => {
+    try {
+      const fresh = await apiClient.getPolicy(id);
+      if (lastModified && fresh.updatedAt !== lastModified) {
+        const proceed = window.confirm(
+          'This policy was modified by another user since you opened it. Do you want to overwrite their changes?',
+        );
+        if (!proceed) {
+          setPolicy(fresh as PolicyDetail);
+          setLastModified(fresh.updatedAt);
+          return false;
+        }
+      }
+      return true;
+    } catch {
+      return true;
+    }
+  };
 
   const handleDelete = async () => {
     setDeleting(true);
-    await apiClient.deletePolicy(id);
-    router.push('/policies');
+    try {
+      await apiClient.deletePolicy(id);
+      router.push('/policies');
+    } catch (e) {
+      showErrorToast(e);
+      setDeleting(false);
+    }
   };
 
   const handlePromote = async () => {
+    if (!await checkStaleness()) return;
     setPromoting(true);
     try {
       const updated = await apiClient.promotePolicy(id);
       setPolicy({ ...updated, readyToPromote: false } as PolicyDetail);
+      setLastModified(updated.updatedAt);
+    } catch (e) {
+      showErrorToast(e);
     } finally {
       setPromoting(false);
     }
@@ -179,6 +251,7 @@ export default function PolicyDetailPage() {
 
   const handleToggle = async () => {
     if (!policy) return;
+    if (!await checkStaleness()) return;
     const wasActive = policy.isActive;
     setPolicy((prev) => prev ? { ...prev, isActive: !prev.isActive } as PolicyDetail : prev);
     try {
@@ -186,6 +259,7 @@ export default function PolicyDetailPage() {
         ? await apiClient.deactivatePolicy(id)
         : await apiClient.activatePolicy(id);
       setPolicy({ ...updated, readyToPromote: policy.readyToPromote } as PolicyDetail);
+      setLastModified(updated.updatedAt);
     } catch (e) {
       setPolicy((prev) => prev ? { ...prev, isActive: wasActive } as PolicyDetail : prev);
       showErrorToast(e);
@@ -197,19 +271,93 @@ export default function PolicyDetailPage() {
       await apiClient.resetCircuitBreaker(id);
       const updated = await apiClient.getPolicy(id);
       setPolicy(updated as PolicyDetail);
-      toast.success('Circuit breaker reset — policy is active again. If errors continue, check your integration settings.');
+      setLastModified(updated.updatedAt);
+      toast.success('Policy resumed. If errors continue, check your integration connection.');
     } catch (e) {
       showErrorToast(e);
     }
   };
 
+  const startEditing = () => {
+    if (!policy) return;
+    const conditions = policy.conditions as unknown as PolicyConditionGroup;
+    setEditLogic(conditions.logic);
+    setEditConditions(conditions.conditions.map((c) => ({
+      provider: c.provider, check: c.check, operator: c.operator, value: String(c.value ?? ''),
+    })));
+    setEditEnforcement(policy.enforcementLevel);
+    setEditMessage(policy.message ?? '');
+    setEditRepos([...(policy.repos as string[])]);
+    setEditing(true);
+    setShowDiff(false);
+  };
+
+  const cancelEditing = () => {
+    setEditing(false);
+    setShowDiff(false);
+  };
+
+  const handleSaveEdit = async () => {
+    if (!policy) return;
+    if (!await checkStaleness()) return;
+    setSaving(true);
+    try {
+      const updated = await apiClient.updatePolicy(policy.id, {
+        enforcementLevel: editEnforcement,
+        conditions: {
+          logic: editLogic,
+          conditions: editConditions
+            .filter((c) => c.provider && c.check && c.operator)
+            .map((c) => ({
+              provider: c.provider, check: c.check, operator: c.operator,
+              ...(c.value ? { value: isNaN(Number(c.value)) ? c.value : Number(c.value) } : {}),
+            })),
+        },
+        repos: editRepos,
+        message: editMessage || undefined,
+      });
+      setPolicy({ ...updated, readyToPromote: policy.readyToPromote } as PolicyDetail);
+      setLastModified(updated.updatedAt);
+      setEditing(false);
+      setShowDiff(false);
+      toast.success('Policy updated');
+    } catch (e) {
+      showErrorToast(e);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handlePromoteClick = () => {
+    const failures = evaluations.filter((e) => e.status === 'evaluated' && !e.passed);
+    setRecentFailures(failures.slice(0, 5));
+    setShowPromotionPreview(true);
+  };
+
+  const handleDryRun = async () => {
+    setDryRunning(true);
+    try {
+      const result = await apiClient.testEvaluatePolicy(id);
+      setDryRunResults(result);
+    } catch (e) {
+      toast.error('Could not test this policy. Check your GitHub connection.');
+    } finally {
+      setDryRunning(false);
+    }
+  };
+
+  // Loading skeleton
   if (loading) {
     return (
       <PageTransition>
-        <div className="max-w-4xl mx-auto space-y-4">
-          <Skeleton className="h-10 w-64" />
-          <Skeleton className="h-24 rounded-xl" />
-          <Skeleton className="h-64 rounded-xl" />
+        <div className="w-full space-y-4">
+          <Skeleton className="h-10 w-1/2 rounded-lg" />
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} className="h-[64px] rounded-xl" />
+            ))}
+          </div>
+          <Skeleton className="h-[200px] rounded-xl" />
         </div>
       </PageTransition>
     );
@@ -224,8 +372,7 @@ export default function PolicyDetailPage() {
           </div>
           <p className="text-sm text-content-secondary">{loadError}</p>
           <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>
-            <RefreshCw className="h-3.5 w-3.5" />
-            Retry
+            <RefreshCw className="h-3.5 w-3.5" /> Retry
           </Button>
         </div>
       </PageTransition>
@@ -235,7 +382,7 @@ export default function PolicyDetailPage() {
   if (!policy) {
     return (
       <PageTransition>
-        <div className="max-w-4xl mx-auto text-center py-20">
+        <div className="w-full text-center py-20">
           <p className="text-sm text-content-tertiary">Policy not found</p>
         </div>
       </PageTransition>
@@ -245,96 +392,90 @@ export default function PolicyDetailPage() {
   const complianceRate = policy.evaluationCount > 0
     ? Math.round((policy.passCount / policy.evaluationCount) * 100)
     : null;
-
+  const errorRate = (policy.evaluationCount + (policy.errorCount ?? 0)) > 0
+    ? ((policy.errorCount ?? 0) / (policy.evaluationCount + (policy.errorCount ?? 0)) * 100).toFixed(1)
+    : '0';
   const conditions = policy.conditions as unknown as PolicyConditionGroup;
+  const repos = policy.repos as string[];
+  const repoSummary = repos.length === 0 ? 'All repos' : `${repos.length} repo${repos.length === 1 ? '' : 's'}`;
 
   return (
     <PageTransition>
-      <div className="max-w-4xl mx-auto">
-        <div className="flex items-center gap-3 mb-6">
-          <Link href="/policies">
-            <button className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-surface-tertiary transition-colors">
-              <ArrowLeft className="h-4 w-4 text-content-tertiary" />
-            </button>
-          </Link>
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2">
-              <h1 className="text-lg font-semibold text-content-primary tracking-tight truncate">{policy.name}</h1>
-              <Badge variant="default">{policy.type}</Badge>
-              <EnforcementBadge level={policy.enforcementLevel} />
+      <div className="w-full">
+        <ConnectionBanner className="mb-4" />
+
+        {/* Sticky Identity Header */}
+        <div className="sticky top-14 z-10 bg-surface-primary/80 backdrop-blur-md border-b border-edge pb-4 mb-6 -mx-8 px-8 pt-2 md:mx-0 md:px-0 md:rounded-none">
+          <div className="flex items-center gap-3">
+            <Link href="/policies">
+              <button className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-surface-tertiary transition-colors">
+                <ArrowLeft className="h-4 w-4 text-content-tertiary" />
+              </button>
+            </Link>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2">
+                <h1 className="text-lg font-semibold text-content-primary tracking-tight truncate">{policy.name}</h1>
+                <EnforcementBadge level={policy.enforcementLevel} />
+              </div>
+              <p className="text-2xs text-content-tertiary mt-0.5">
+                {policy.type === 'pr' ? 'PR' : policy.type} policy · {repoSummary} · Created {getRelativeTime(policy.createdAt)}
+              </p>
             </div>
-            {policy.description && (
-              <p className="text-xs text-content-tertiary mt-0.5">{policy.description}</p>
-            )}
+            <button
+              onClick={handleToggle}
+              className={cn(
+                'rounded-full px-3 py-1 text-xs font-medium transition-colors shrink-0',
+                policy.isActive
+                  ? 'bg-success/10 text-success hover:bg-success/20'
+                  : 'bg-surface-tertiary text-content-tertiary hover:bg-surface-secondary',
+              )}
+            >
+              {policy.isActive ? 'Active' : 'Paused'}
+            </button>
           </div>
-          <button
-            onClick={handleToggle}
-            className={cn(
-              'rounded-full px-3 py-1 text-xs font-medium transition-colors',
-              policy.isActive
-                ? 'bg-success/10 text-success hover:bg-success/20'
-                : 'bg-surface-tertiary text-content-tertiary hover:bg-surface-secondary',
-            )}
-          >
-            {policy.isActive ? 'Active' : 'Paused'}
-          </button>
         </div>
 
-        <div className="grid grid-cols-4 gap-3 mb-6">
-          <div className="rounded-xl border border-edge bg-surface-secondary/30 p-4">
-            <p className="text-2xs text-content-tertiary uppercase tracking-wide">Compliance</p>
-            <p className="text-xl font-semibold text-content-primary mt-1">
-              {complianceRate !== null ? `${complianceRate}%` : '—'}
-            </p>
-            {(policy.errorCount ?? 0) > 0 && complianceRate !== null && (
-              <p className="text-2xs text-content-tertiary mt-0.5">
-                of {policy.evaluationCount} evaluated
-              </p>
-            )}
-          </div>
-          <div className="rounded-xl border border-edge bg-surface-secondary/30 p-4">
-            <p className="text-2xs text-content-tertiary uppercase tracking-wide">Checks run</p>
-            <p className="text-xl font-semibold text-content-primary mt-1">{policy.evaluationCount}</p>
-          </div>
-          <div className="rounded-xl border border-edge bg-surface-secondary/30 p-4">
-            <p className="text-2xs text-content-tertiary uppercase tracking-wide">Repos</p>
-            <p className="text-xl font-semibold text-content-primary mt-1">
-              {(policy.repos as string[]).length || 'All'}
-            </p>
-          </div>
+        {/* Always-Visible Stats */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+          <StatCard
+            label="Compliance"
+            value={complianceRate !== null ? `${complianceRate}%` : '—'}
+            suffix="pass rate"
+          />
+          <StatCard
+            label="Checks"
+            value={String(policy.evaluationCount)}
+            suffix="last 7d"
+          />
+          <StatCard
+            label="Repos"
+            value={repos.length > 0 ? String(repos.length) : 'All'}
+            suffix="covered"
+          />
           {(policy.errorCount ?? 0) > 0 ? (
             <button
               onClick={() => setActiveTab('evaluations')}
               className="rounded-xl border border-warning/20 bg-warning/[0.03] p-4 text-left group cursor-pointer hover:bg-warning/[0.06] transition-colors"
             >
               <div className="flex items-center justify-between">
-                <p className="text-2xs text-warning uppercase tracking-wide">Check errors</p>
+                <p className="text-2xs text-warning uppercase tracking-wide font-medium">Error rate</p>
                 <ArrowUpRight className="h-3 w-3 text-warning/50 group-hover:text-warning transition-colors" />
               </div>
-              <p className="text-xl font-semibold text-warning mt-1">{policy.errorCount}</p>
-              {(policy.evaluationCount + (policy.errorCount ?? 0)) > 0 && (
-                <p className="text-2xs text-content-tertiary mt-0.5">
-                  {((policy.errorCount! / (policy.evaluationCount + policy.errorCount!)) * 100).toFixed(1)}% error rate
-                </p>
-              )}
+              <p className="text-xl font-semibold text-warning mt-1">{errorRate}%</p>
             </button>
           ) : (
-            <div className="rounded-xl border border-edge bg-surface-secondary/30 p-4">
-              <p className="text-2xs text-content-tertiary uppercase tracking-wide">Check errors</p>
-              <p className="text-xl font-semibold text-content-tertiary mt-1">0</p>
-            </div>
+            <StatCard label="Error rate" value="0%" suffix="errors" />
           )}
         </div>
 
+        {/* Health Banners */}
         {health && (() => {
           if (health.level === 'healthy' || health.level === 'paused') return null;
 
-          if (health.level === 'circuit-breaker' && policy.circuitBreakerTrippedAt) {
+          if (health.level === 'auto-paused' && policy.circuitBreakerTrippedAt) {
             const elapsed = Date.now() - new Date(policy.circuitBreakerTrippedAt).getTime();
             const cooldownMs = 30 * 60 * 1000;
-            const remaining = Math.max(0, cooldownMs - elapsed);
-            const remainingMin = Math.ceil(remaining / 60_000);
-            const progress = Math.min(100, (elapsed / cooldownMs) * 100);
+            const remainingMin = Math.ceil(Math.max(0, cooldownMs - elapsed) / 60_000);
             const tripCount = policy.circuitBreakerTripCount ?? 0;
 
             return (
@@ -356,43 +497,27 @@ export default function PolicyDetailPage() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
                       <p className="text-sm font-medium text-content-primary">Checks temporarily paused</p>
-                      <Badge variant="warning">circuit breaker</Badge>
+                      <Badge variant="warning">auto-paused</Badge>
                     </div>
                     <p className="text-xs text-content-tertiary mt-1">
-                      Auto-paused after {policy.errorCount ?? 0} errors to avoid blocking PRs.
+                      Automatically paused after {policy.errorCount ?? 0} errors to protect your PRs. This usually means your GitHub connection needs attention.
                       {tripCount > 1 && (
                         <span className="text-warning">
-                          {' '}Tripped {tripCount} times.{' '}
-                          <Link href="/integrations" className="underline hover:text-warning/80">
-                            Check integration settings
-                          </Link>
+                          {' '}Paused {tripCount} times.{' '}
+                          <Link href="/integrations" className="underline hover:text-warning/80">Check integration settings</Link>
                         </span>
                       )}
                     </p>
-                    <Tooltip content={`Resets at ${new Date(new Date(policy.circuitBreakerTrippedAt).getTime() + cooldownMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} (${remainingMin} min)`}>
-                      <div className="flex items-center gap-2 mt-2">
-                        <div className="h-1 w-20 rounded-full bg-warning/20 overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-warning"
-                            style={{ width: `${progress}%` }}
-                          />
-                        </div>
-                        <span className="text-2xs text-content-tertiary font-mono">{remainingMin}m remaining</span>
-                      </div>
-                    </Tooltip>
+                    <p className="text-2xs text-content-tertiary mt-2">
+                      Will auto-retry in {remainingMin} minutes, or resume manually.
+                    </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      onClick={() => setActiveTab('evaluations')}
-                      className="text-xs text-accent hover:text-accent-muted transition-colors"
-                    >
-                      View errors
-                    </button>
-                    <button
-                      onClick={handleResetCircuitBreaker}
-                      className="text-xs text-warning hover:text-warning/80 transition-colors"
-                    >
-                      Reset now
+                    <Link href="/integrations?highlight=github" className="text-xs text-accent hover:text-accent-muted transition-colors">
+                      Check connection
+                    </Link>
+                    <button onClick={handleResetCircuitBreaker} className="text-xs text-warning hover:text-warning/80 transition-colors">
+                      Resume checks
                     </button>
                   </div>
                 </div>
@@ -402,36 +527,34 @@ export default function PolicyDetailPage() {
 
           const errorCount = policy.errorCount ?? 0;
           const isErrorRateIssue = errorCount > 0;
-
-          const bannerConfig = {
+          type BannerConfig = { border: string; bg: string; title: string; description: string; action: { label: string; tab: string } | null; secondaryAction: { label: string; href: string } | null; guidance?: string };
+          const bannerConfig: Record<string, BannerConfig> = {
             'awaiting': {
-              border: 'border-content-tertiary/30',
-              bg: 'bg-surface-secondary/50',
+              border: 'border-content-tertiary/30', bg: 'bg-surface-secondary/50',
               title: 'Awaiting first check',
               description: 'This policy will run the next time a PR is pushed to a connected repo.',
-              action: null as { label: string; tab: string } | null,
-              secondaryAction: null as { label: string; href: string } | null,
+              action: null, secondaryAction: null,
             },
             'erroring': isErrorRateIssue
               ? {
-                  border: 'border-warning/30',
-                  bg: 'bg-warning/5',
+                  border: 'border-warning/30', bg: 'bg-warning/5',
                   title: 'Check errors detected',
-                  description: `${errorCount} evaluation errors — checks were skipped to avoid blocking PRs.`,
+                  description: `${errorCount} check errors. Checks were skipped to avoid blocking PRs.`,
                   action: { label: 'View check history', tab: 'evaluations' },
                   secondaryAction: { label: 'Check integrations', href: '/integrations' },
+                  guidance: 'Common causes: GitHub token expired, repository permissions changed, or API rate limits.',
                 }
               : {
-                  border: 'border-warning/30',
-                  bg: 'bg-warning/5',
+                  border: 'border-warning/30', bg: 'bg-warning/5',
                   title: 'High failure rate',
                   description: `${policy.failCount} of ${policy.evaluationCount} checks failed.`,
                   action: { label: 'View check history', tab: 'evaluations' },
-                  secondaryAction: null as { label: string; href: string } | null,
+                  secondaryAction: null,
+                  guidance: 'Review the failing checks below to understand why PRs aren\'t passing.',
                 },
           };
 
-          const config = bannerConfig[health.level as keyof typeof bannerConfig];
+          const config = bannerConfig[health.level];
           if (!config) return null;
 
           return (
@@ -444,21 +567,18 @@ export default function PolicyDetailPage() {
                 <div>
                   <p className="text-sm font-medium text-content-primary">{config.title}</p>
                   <p className="text-xs text-content-tertiary mt-0.5">{config.description}</p>
+                  {config.guidance && (
+                    <p className="text-2xs text-content-tertiary mt-1">{config.guidance}</p>
+                  )}
                 </div>
                 <div className="flex items-center gap-3 shrink-0 ml-4">
                   {config.secondaryAction && (
-                    <Link
-                      href={config.secondaryAction.href}
-                      className="text-xs text-content-tertiary hover:text-content-secondary transition-colors whitespace-nowrap"
-                    >
+                    <Link href={config.secondaryAction.href} className="text-xs text-content-tertiary hover:text-content-secondary transition-colors whitespace-nowrap">
                       {config.secondaryAction.label}
                     </Link>
                   )}
                   {config.action && (
-                    <button
-                      onClick={() => setActiveTab(config.action!.tab)}
-                      className="text-xs text-accent hover:text-accent-muted transition-colors whitespace-nowrap"
-                    >
+                    <button onClick={() => setActiveTab(config.action!.tab)} className="text-xs text-accent hover:text-accent-muted transition-colors whitespace-nowrap">
                       {config.action.label}
                     </button>
                   )}
@@ -468,7 +588,8 @@ export default function PolicyDetailPage() {
           );
         })()}
 
-        {policy.readyToPromote && health && !needsAttention(health) && (
+        {/* Promotion Banner */}
+        {policy.readyToPromote && health && !needsAttention(health) && !promotionDismissed && (
           <motion.div
             initial={{ opacity: 0, y: -4 }}
             animate={{ opacity: 1, y: 0 }}
@@ -481,20 +602,65 @@ export default function PolicyDetailPage() {
                 {complianceRate !== null && ` ${complianceRate}% pass rate.`}
               </p>
             </div>
-            <Button size="sm" onClick={handlePromote} disabled={promoting}>
-              {promoting ? 'Promoting...' : `Promote to ${policy.enforcementLevel === 'advisory' ? 'Warn' : 'Require'}`}
+            <Button size="sm" onClick={handlePromoteClick}>
+              Promote to {policy.enforcementLevel === 'advisory' ? 'Warn' : 'Require'}
             </Button>
           </motion.div>
         )}
 
-        {activeTab === 'evaluations' && (
-          <div className="mb-2">
-            <TransitionHint storageKey="tinyops_term_checks_seen" previousTerm="Evaluations" />
-          </div>
+        {/* Promotion Impact Preview Dialog */}
+        {showPromotionPreview && policy && (
+          <motion.div
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="rounded-xl border border-accent/30 bg-surface-secondary/50 px-4 py-4 mb-6"
+          >
+            <div className="flex items-center gap-2 mb-3">
+              <Badge variant="default">{ENFORCEMENT_LABELS[policy.enforcementLevel] ?? policy.enforcementLevel}</Badge>
+              <span className="text-content-tertiary">→</span>
+              <Badge variant="default">
+                {policy.enforcementLevel === 'advisory' ? 'Warn' : 'Require'}
+              </Badge>
+            </div>
+            <p className="text-xs text-content-secondary mb-1">
+              In the last 7 days, this policy evaluated {policy.evaluationCount} PRs.
+            </p>
+            {recentFailures.length > 0 && (
+              <>
+                <p className="text-xs text-content-secondary mb-2">
+                  Of those, {summary.failed} failed. At the new level, these PRs would have been{' '}
+                  {policy.enforcementLevel === 'advisory' ? 'warned about' : 'blocked'}.
+                </p>
+                <div className="space-y-1 mb-3">
+                  {recentFailures.map((e) => (
+                    <div key={e.id} className="flex items-center gap-2 text-2xs text-content-tertiary">
+                      <X className="h-3 w-3 text-danger shrink-0" />
+                      <span>{e.repo}</span>
+                      <span>#{e.prNumber}</span>
+                      <span className="text-content-tertiary">{getRelativeTime(e.evaluatedAt)}</span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+            <div className="flex items-center gap-2">
+              <Button size="sm" onClick={handlePromote} disabled={promoting} loading={promoting}>
+                {promoting ? 'Promoting...' : 'Promote now'}
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => { setShowPromotionPreview(false); setPromotionDismissed(true); }}>
+                Remind me later
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setShowPromotionPreview(false)}>
+                Cancel
+              </Button>
+            </div>
+          </motion.div>
         )}
+
+        {/* Tabs */}
         <Tabs
           tabs={[
-            { id: 'overview', label: 'Overview' },
+            { id: 'overview', label: 'Rules' },
             { id: 'evaluations', label: 'Check history' },
             { id: 'overrides', label: 'Overrides' },
             { id: 'settings', label: 'Settings' },
@@ -502,36 +668,138 @@ export default function PolicyDetailPage() {
           activeTab={activeTab}
           onTabChange={setActiveTab}
         >
+          {/* Rules Tab (was Overview) */}
           {activeTab === 'overview' && (
             <div className="space-y-6">
-              <div>
-                <p className="text-xs font-medium text-content-secondary mb-2">Conditions</p>
-                <ConditionDisplay conditions={conditions} />
-              </div>
-              {policy.message && (
-                <div>
-                  <p className="text-xs font-medium text-content-secondary mb-2">Violation Message</p>
-                  <div className="rounded-lg bg-surface-secondary/50 border border-edge px-4 py-3 text-sm text-content-secondary">
-                    {policy.message}
+              {!editing ? (
+                <>
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-medium text-content-secondary">Conditions</p>
+                    <Button variant="ghost" size="xs" onClick={startEditing}>
+                      Edit
+                    </Button>
                   </div>
-                </div>
+                  <ConditionSyntax
+                    conditions={conditions}
+                    enforcementLevel={policy.enforcementLevel}
+                    repos={repos}
+                    mode="expanded"
+                  />
+                  <div>
+                    <p className="text-xs font-medium text-content-secondary mb-2">Enforcement</p>
+                    <EnforcementBadge level={policy.enforcementLevel} />
+                  </div>
+                  {policy.message && (
+                    <div>
+                      <p className="text-xs font-medium text-content-secondary mb-2">Violation message</p>
+                      <div className="rounded-lg bg-surface-secondary/50 border border-edge px-4 py-3 text-sm text-content-secondary">
+                        {policy.message}
+                      </div>
+                    </div>
+                  )}
+                  <div>
+                    <p className="text-xs font-medium text-content-secondary mb-2">Scope</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {repos.length > 0
+                        ? repos.map((r) => {
+                            const inaccessible = knownRepos.length > 0 && !knownRepos.includes(r);
+                            return (
+                              <Badge key={r} variant={inaccessible ? 'warning' : 'default'}>
+                                {r}{inaccessible && ' (not accessible)'}
+                              </Badge>
+                            );
+                          })
+                        : <span className="text-xs text-content-tertiary">All repositories</span>
+                      }
+                    </div>
+                    {repos.length > 0 && knownRepos.length > 0 && repos.some((r) => !knownRepos.includes(r)) && (
+                      <p className="text-2xs text-warning mt-2 flex items-center gap-1">
+                        <AlertTriangle className="h-3 w-3 shrink-0" />
+                        {repos.filter((r) => !knownRepos.includes(r)).length} repo{repos.filter((r) => !knownRepos.includes(r)).length === 1 ? '' : 's'} no longer accessible.
+                      </p>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between mb-2">
+                    <p className="text-xs font-medium text-accent">Editing policy</p>
+                    <div className="flex gap-2">
+                      <Button variant="ghost" size="xs" onClick={() => setShowDiff(!showDiff)}>
+                        {showDiff ? 'Hide diff' : 'Show diff'}
+                      </Button>
+                      <Button variant="ghost" size="xs" onClick={cancelEditing}>Cancel</Button>
+                      <Button size="xs" onClick={handleSaveEdit} disabled={saving} loading={saving}>
+                        {saving ? 'Saving...' : 'Save changes'}
+                      </Button>
+                    </div>
+                  </div>
+
+                  {showDiff && (
+                    <div className="mb-4">
+                      <p className="text-2xs font-medium text-content-tertiary mb-2">Changes preview</p>
+                      <PolicyDiff
+                        before={{
+                          conditions: conditions,
+                          enforcementLevel: policy.enforcementLevel,
+                          repos,
+                          message: policy.message,
+                        }}
+                        after={{
+                          conditions: {
+                            logic: editLogic,
+                            conditions: editConditions.filter((c) => c.provider && c.check && c.operator).map((c) => ({
+                              provider: c.provider, check: c.check, operator: c.operator as import('@tinyops/shared').Operator,
+                              value: c.value || undefined,
+                            })),
+                          },
+                          enforcementLevel: editEnforcement,
+                          repos: editRepos,
+                          message: editMessage,
+                        }}
+                      />
+                    </div>
+                  )}
+
+                  <ClauseBuilder
+                    logic={editLogic}
+                    conditions={editConditions}
+                    onLogicChange={setEditLogic}
+                    onConditionsChange={setEditConditions}
+                  />
+                  <div className="mt-4">
+                    <EnforcementPicker value={editEnforcement} onChange={setEditEnforcement} />
+                  </div>
+                  <div className="mt-4">
+                    <label className="text-xs font-medium text-content-secondary">Violation Message</label>
+                    <textarea
+                      value={editMessage}
+                      onChange={(e) => setEditMessage(e.target.value)}
+                      maxLength={500}
+                      rows={2}
+                      className="mt-1 w-full px-3 py-2 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all resize-none"
+                    />
+                  </div>
+                  <div className="mt-4">
+                    <ScopePicker repos={editRepos} onChange={setEditRepos} />
+                  </div>
+                </>
               )}
-              <div>
-                <p className="text-xs font-medium text-content-secondary mb-2">Scope</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {(policy.repos as string[]).length > 0
-                    ? (policy.repos as string[]).map((r) => (
-                        <Badge key={r} variant="default">{r}</Badge>
-                      ))
-                    : <span className="text-xs text-content-tertiary">All repositories</span>
-                  }
-                </div>
-              </div>
             </div>
           )}
 
+          {/* Check History Tab */}
           {activeTab === 'evaluations' && (
             <div className="space-y-2">
+              {/* Observe mode summary */}
+              {isObserveMode && wouldHaveBlockedCount > 0 && evaluations.length > 0 && (
+                <div className="rounded-lg bg-warning/5 border border-warning/20 px-3 py-2 mb-2">
+                  <p className="text-xs text-content-secondary">
+                    In observe mode, <span className="font-medium text-warning">{wouldHaveBlockedCount}</span> of {summary.failed} failed checks would have blocked PRs at the Require level.
+                  </p>
+                </div>
+              )}
+
               {evaluations.length > 0 && (
                 <div className="flex items-center gap-4 rounded-lg bg-surface-secondary/30 px-3 py-2 mb-1">
                   <span className="text-2xs text-content-tertiary">
@@ -556,50 +824,91 @@ export default function PolicyDetailPage() {
               {evaluations.length === 0 ? (
                 <div className="text-center py-12">
                   <Clock className="h-8 w-8 text-content-tertiary mx-auto mb-3" />
-                  {(policy.errorCount ?? 0) > 0 ? (
-                    <>
-                      <p className="text-sm text-content-secondary">No successful checks yet</p>
-                      <p className="text-xs text-content-tertiary mt-1">
-                        {policy.errorCount} evaluation{policy.errorCount !== 1 ? 's' : ''} failed with errors.
-                        Check your integration settings.
+                  <p className="text-sm text-content-secondary">No checks yet</p>
+                  <p className="text-xs text-content-tertiary mt-1 mb-4">
+                    This policy will evaluate the next time a PR is pushed to {repoSummary}.
+                  </p>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={handleDryRun}
+                    disabled={dryRunning}
+                    loading={dryRunning}
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                    {dryRunning ? 'Testing...' : 'Test against recent PRs'}
+                  </Button>
+                  {dryRunResults && (
+                    <div className="mt-4 text-left">
+                      <p className="text-xs text-content-secondary mb-2">
+                        {dryRunResults.summary.passed} of {dryRunResults.summary.total} recent PRs would pass this policy
                       </p>
-                    </>
-                  ) : (
-                    <>
-                      <p className="text-sm text-content-secondary">No checks yet</p>
-                      <p className="text-xs text-content-tertiary mt-1">
-                        This policy will run the next time a PR is pushed.
-                      </p>
-                    </>
+                      {dryRunResults.timeout && (
+                        <p className="text-2xs text-warning mb-2">Test timed out. Showing partial results.</p>
+                      )}
+                      <div className="space-y-1">
+                        {dryRunResults.results.map((r, i) => (
+                          <div key={i} className={cn(
+                            'flex items-center gap-2 rounded-lg border px-3 py-2 text-xs',
+                            r.passed ? 'border-edge' : 'border-danger/30',
+                          )}>
+                            {r.passed ? <Check className="h-3 w-3 text-success" /> : <X className="h-3 w-3 text-danger" />}
+                            <span className="text-content-primary">{r.repo}</span>
+                            <span className="text-content-tertiary">#{r.prNumber}</span>
+                            {r.wouldHaveBlocked && (
+                              <span className="text-2xs text-warning bg-warning/10 rounded-full px-1.5 py-0.5">would block</span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                      {dryRunResults.results.length === 0 && (
+                        <p className="text-xs text-content-tertiary">No recent PRs found. Push a PR to one of your targeted repos, then come back and test.</p>
+                      )}
+                    </div>
                   )}
                 </div>
               ) : (
-                evaluations.map((e) => <EvaluationRow key={e.id} evaluation={e} />)
+                evaluations.map((e) => (
+                  <EvaluationRow key={e.id} evaluation={e} isObserveMode={isObserveMode} />
+                ))
               )}
             </div>
           )}
 
+          {/* Overrides Tab */}
           {activeTab === 'overrides' && (
-            <OverrideList
-              policyId={id}
-              canApprove={canApprove}
-              currentUserId={currentUserId}
-            />
+            evaluations.some((e) => e.overrideBy) || evaluations.length > 0 ? (
+              <OverrideList policyId={id} canApprove={canApprove} currentUserId={currentUserId} />
+            ) : (
+              <div className="text-center py-12">
+                <ShieldOff className="h-8 w-8 text-content-tertiary mx-auto mb-3" />
+                <p className="text-sm text-content-secondary">No overrides requested</p>
+                <p className="text-xs text-content-tertiary mt-1">
+                  When a team member needs to bypass this policy for a specific PR, their override request will appear here.
+                </p>
+              </div>
+            )
           )}
 
+          {/* Settings Tab */}
           {activeTab === 'settings' && (
             <div className="space-y-6">
+              <div className="rounded-xl border border-edge bg-surface-secondary/30 p-4">
+                <p className="text-sm font-medium text-content-primary mb-1">Notification preferences</p>
+                <p className="text-xs text-content-tertiary mb-3">
+                  Get notified when this policy catches a violation or encounters errors.
+                </p>
+                <Link href="/settings?tab=notifications">
+                  <Button variant="secondary" size="sm">Manage notifications</Button>
+                </Link>
+              </div>
+
               <div className="rounded-xl border border-danger/20 p-4">
                 <p className="text-sm font-medium text-danger mb-1">Delete Policy</p>
                 <p className="text-xs text-content-tertiary mb-3">
                   This will permanently remove this policy and all its check history.
                 </p>
-                <Button
-                  variant="danger"
-                  size="sm"
-                  onClick={handleDelete}
-                  disabled={deleting}
-                >
+                <Button variant="danger" size="sm" onClick={handleDelete} disabled={deleting}>
                   <Trash2 className="h-3.5 w-3.5" />
                   {deleting ? 'Deleting...' : 'Delete Policy'}
                 </Button>
@@ -607,6 +916,11 @@ export default function PolicyDetailPage() {
             </div>
           )}
         </Tabs>
+
+        {/* Screen reader announcements */}
+        <div className="sr-only" aria-live="polite">
+          {dryRunResults && `Test complete: ${dryRunResults.summary.passed} of ${dryRunResults.summary.total} passed`}
+        </div>
       </div>
     </PageTransition>
   );

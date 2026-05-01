@@ -183,7 +183,7 @@ export default function PrHealthPage() {
 
   if (loading) {
     return (
-      <PageTransition className="space-y-6 p-6">
+      <PageTransition className="space-y-6">
         <Skeleton className="h-8 w-48" />
         <div className="grid grid-cols-4 gap-4">
           <Skeleton className="h-32" />
@@ -198,7 +198,7 @@ export default function PrHealthPage() {
   // Not activated → show pack discovery
   if (!packStatus?.activated) {
     return (
-      <PageTransition className="flex flex-col items-center justify-center min-h-[60vh] px-6">
+      <PageTransition className="flex flex-col items-center justify-center min-h-[60vh]">
         <div className="w-full max-w-lg text-center space-y-8">
           <motion.div
             animate={{ rotate: [0, -5, 5, 0] }}
@@ -236,7 +236,7 @@ export default function PrHealthPage() {
 
   // Activated → show dashboard
   return (
-    <PageTransition className="space-y-6 p-6">
+    <PageTransition className="space-y-6">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>

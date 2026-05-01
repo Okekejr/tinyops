@@ -348,6 +348,55 @@ export class PoliciesService {
     return `${base}-${Date.now().toString(36)}`;
   }
 
+  async duplicate(id: string, orgId: string, newName?: string) {
+    const source = await this.findById(id, orgId);
+    await this.enforcePolicyLimit(orgId);
+
+    const name = (newName ?? `Copy of ${source.name}`).slice(0, 64);
+    const slug = await this.generateSlug(orgId, name);
+    const db = getDb();
+    const [copy] = await db
+      .insert(policies)
+      .values({
+        orgId,
+        name,
+        slug,
+        description: source.description,
+        type: source.type,
+        enforcementLevel: 'advisory',
+        conditions: source.conditions as Record<string, unknown>,
+        repos: source.repos as unknown as Record<string, unknown>,
+        message: source.message,
+        isActive: false,
+        advisoryStartedAt: new Date(),
+      })
+      .returning();
+    return copy;
+  }
+
+  async bulkAction(
+    orgId: string,
+    policyIds: string[],
+    action: 'activate' | 'deactivate' | 'delete',
+  ): Promise<{ succeeded: number; failed: number; errors?: Array<{ policyId: string; error: string }> }> {
+    let succeeded = 0;
+    const errors: Array<{ policyId: string; error: string }> = [];
+
+    for (const policyId of policyIds) {
+      try {
+        await this.findById(policyId, orgId);
+        if (action === 'activate') await this.activate(policyId);
+        else if (action === 'deactivate') await this.deactivate(policyId);
+        else await this.delete(policyId);
+        succeeded++;
+      } catch (err) {
+        errors.push({ policyId, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+
+    return { succeeded, failed: errors.length, ...(errors.length > 0 ? { errors } : {}) };
+  }
+
   private async enforcePolicyLimit(orgId: string) {
     const db = getDb();
     const [org] = await db

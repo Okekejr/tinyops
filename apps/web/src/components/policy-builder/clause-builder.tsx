@@ -4,6 +4,9 @@ import { useState, useRef } from 'react';
 import { Plus, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getOperatorsForCheck, CHECK_CATEGORIES, VALUE_HINTS } from '@tinyops/shared';
+import { CHECK_LABELS, OPERATOR_LABELS } from '@/lib/policy-labels';
+import { Tooltip } from '@/components/ui/tooltip';
+import { Info } from 'lucide-react';
 
 interface Clause {
   provider: string;
@@ -23,32 +26,32 @@ const PROVIDERS = ['github', 'vercel'];
 
 const CHECKS: Record<string, { name: string; label: string }[]> = {
   github: [
-    { name: 'pr.files', label: 'PR files' },
-    { name: 'pr.labels', label: 'PR labels' },
-    { name: 'pr.review_status', label: 'Review status' },
-    { name: 'pr.lines_changed', label: 'Lines changed' },
-    { name: 'pr.age', label: 'PR age (days)' },
-    { name: 'repo.open_prs', label: 'Open PRs' },
+    { name: 'pr.files', label: CHECK_LABELS['pr.files']?.label ?? 'PR files' },
+    { name: 'pr.labels', label: CHECK_LABELS['pr.labels']?.label ?? 'PR labels' },
+    { name: 'pr.review_status', label: CHECK_LABELS['pr.review_status']?.label ?? 'Review status' },
+    { name: 'pr.lines_changed', label: CHECK_LABELS['pr.lines_changed']?.label ?? 'Lines changed' },
+    { name: 'pr.age', label: CHECK_LABELS['pr.age']?.label ?? 'PR age (days)' },
+    { name: 'repo.open_prs', label: CHECK_LABELS['repo.open_prs']?.label ?? 'Open PRs' },
   ],
   vercel: [
-    { name: 'billing.mtd', label: 'Monthly spend' },
-    { name: 'billing.projected', label: 'Projected spend' },
+    { name: 'billing.mtd', label: CHECK_LABELS['billing.mtd']?.label ?? 'Monthly spend' },
+    { name: 'billing.projected', label: CHECK_LABELS['billing.projected']?.label ?? 'Projected spend' },
   ],
 };
 
 const ALL_OPERATORS_LIST = [
-  { value: 'gt', label: '>' },
-  { value: 'lt', label: '<' },
-  { value: 'eq', label: '=' },
-  { value: 'gte', label: '>=' },
-  { value: 'lte', label: '<=' },
-  { value: 'contains', label: 'contains' },
-  { value: 'not_contains', label: 'not contains' },
-  { value: 'matches', label: 'matches' },
-  { value: 'any_match', label: 'any match' },
-  { value: 'none_match', label: 'none match' },
-  { value: 'is_empty', label: 'is empty' },
-  { value: 'is_not_empty', label: 'is not empty' },
+  { value: 'gt', label: OPERATOR_LABELS['gt']?.label ?? '>' },
+  { value: 'lt', label: OPERATOR_LABELS['lt']?.label ?? '<' },
+  { value: 'eq', label: OPERATOR_LABELS['eq']?.label ?? '=' },
+  { value: 'gte', label: OPERATOR_LABELS['gte']?.label ?? '>=' },
+  { value: 'lte', label: OPERATOR_LABELS['lte']?.label ?? '<=' },
+  { value: 'contains', label: OPERATOR_LABELS['contains']?.label ?? 'contains' },
+  { value: 'not_contains', label: OPERATOR_LABELS['not_contains']?.label ?? 'not contains' },
+  { value: 'matches', label: OPERATOR_LABELS['matches']?.label ?? 'matches' },
+  { value: 'any_match', label: OPERATOR_LABELS['any_match']?.label ?? 'any match' },
+  { value: 'none_match', label: OPERATOR_LABELS['none_match']?.label ?? 'none match' },
+  { value: 'is_empty', label: OPERATOR_LABELS['is_empty']?.label ?? 'is empty' },
+  { value: 'is_not_empty', label: OPERATOR_LABELS['is_not_empty']?.label ?? 'is not empty' },
 ];
 
 const selectClass = 'h-9 px-2 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all';
@@ -156,6 +159,13 @@ export function ClauseBuilder({ logic, conditions, onLogicChange, onConditionsCh
                     <option key={c.name} value={c.name}>{c.label}</option>
                   ))}
                 </select>
+                {clause.check && CHECK_LABELS[clause.check] && (
+                  <Tooltip content={`${CHECK_LABELS[clause.check].description}. ${CHECK_LABELS[clause.check].example}`} side="right">
+                    <span className="shrink-0 text-content-tertiary hover:text-content-secondary cursor-help">
+                      <Info className="h-3.5 w-3.5" />
+                    </span>
+                  </Tooltip>
+                )}
                 <select
                   ref={(el) => { operatorRefs.current[index] = el; }}
                   value={clause.operator}
@@ -192,6 +202,11 @@ export function ClauseBuilder({ logic, conditions, onLogicChange, onConditionsCh
               </div>
               {errors[index] && (
                 <p className="text-2xs text-danger mt-1" role="alert">{errors[index]}</p>
+              )}
+              {clause.check && !['is_empty', 'is_not_empty'].includes(clause.operator) && (
+                <p className="text-2xs text-content-tertiary mt-1">
+                  {isNumeric ? 'Enter a number' : clause.operator === 'matches' ? 'Enter a glob pattern (e.g. *.test.*)' : 'Enter a value'}
+                </p>
               )}
             </div>
           );
