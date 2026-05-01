@@ -42,7 +42,7 @@ export function ApiTab() {
 
       <div className="pt-2">
         <a
-          href="https://docs.tinyops.cc/docs/api"
+          href="https://docs.tinyops.cc/api/authentication"
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-1 text-xs text-accent hover:underline"

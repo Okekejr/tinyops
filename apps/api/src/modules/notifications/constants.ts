@@ -1,5 +1,7 @@
 export const MANDATORY_CATEGORIES = ['billing'];
 
+export const QUIET_HOURS_EXEMPT_CATEGORIES = ['billing', 'security', 'rule_alerts'];
+
 export const DEFAULT_PREFERENCES: Record<
   string,
   { emailEnabled: boolean; emailFrequency: string }
@@ -13,5 +15,5 @@ export const DEFAULT_PREFERENCES: Record<
   deploy_safety: { emailEnabled: true, emailFrequency: 'immediate' },
   integration_issues: { emailEnabled: true, emailFrequency: 'daily_digest' },
   policy_violations: { emailEnabled: true, emailFrequency: 'daily_digest' },
-  team_updates: { emailEnabled: true, emailFrequency: 'immediate' },
+  team_updates: { emailEnabled: true, emailFrequency: 'daily_digest' },
 };

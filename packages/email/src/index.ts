@@ -33,6 +33,7 @@ import { DeploySafetyAlert } from './templates/deploy-safety-alert';
 import { PolicyViolation } from './templates/policy-violation';
 import { InvitationReminder } from './templates/invitation-reminder';
 import { IntegrationRestored } from './templates/integration-restored';
+import { NotificationTest } from './templates/notification-test';
 import { PasswordReset } from './templates/password-reset';
 import { OauthLoginHelp } from './templates/oauth-login-help';
 import { RuleExecution } from './templates/rule-execution';
@@ -41,7 +42,7 @@ export {
   Welcome, TeamInvitation, ApprovalRequest, PaymentFailed, PlanChange, DailyDigest,
   PrHealthDigest, ApprovalResponse, UsageLimit, RuleAlert, IntegrationIssue,
   CostGuardAlert, DeploySafetyAlert, PolicyViolation, InvitationReminder, IntegrationRestored,
-  PasswordReset, OauthLoginHelp, RuleExecution,
+  NotificationTest, PasswordReset, OauthLoginHelp, RuleExecution,
 };
 export type { WelcomeProps } from './templates/welcome';
 export type { TeamInvitationProps } from './templates/team-invitation';
@@ -59,6 +60,7 @@ export type { DeploySafetyAlertProps } from './templates/deploy-safety-alert';
 export type { PolicyViolationProps } from './templates/policy-violation';
 export type { InvitationReminderProps } from './templates/invitation-reminder';
 export type { IntegrationRestoredProps } from './templates/integration-restored';
+export type { NotificationTestProps } from './templates/notification-test';
 export type { PasswordResetProps } from './templates/password-reset';
 export type { OauthLoginHelpProps } from './templates/oauth-login-help';
 export type { RuleExecutionProps } from './templates/rule-execution';
@@ -85,6 +87,7 @@ export const templates: Record<string, TemplateEntry> = {
   'policy-violation': { component: PolicyViolation, from: 'transactional' },
   'invitation-reminder': { component: InvitationReminder, from: 'transactional' },
   'integration-restored': { component: IntegrationRestored, from: 'transactional' },
+  'notification-test': { component: NotificationTest, from: 'transactional' },
   'password-reset': { component: PasswordReset, from: 'transactional' },
   'oauth-login-help': { component: OauthLoginHelp, from: 'transactional' },
   'rule-execution': { component: RuleExecution, from: 'transactional' },

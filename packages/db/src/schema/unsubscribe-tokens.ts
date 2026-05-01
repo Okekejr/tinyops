@@ -13,6 +13,7 @@ export const unsubscribeTokens = pgTable(
       .references(() => organizations.id, { onDelete: 'cascade' })
       .notNull(),
     token: varchar('token', { length: 64 }).notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   },
   (table) => [

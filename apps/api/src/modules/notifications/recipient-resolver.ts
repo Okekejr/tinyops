@@ -6,6 +6,7 @@ export interface NotificationRecipient {
   userId: string | null;
   email: string;
   role: string;
+  reason?: string;
 }
 
 interface RecipientContext {
@@ -39,18 +40,22 @@ export class RecipientResolver {
       userId: org.ownerId,
       email: owner.email,
       role: 'owner',
+      reason: 'org owner',
     };
+
+    const adminsWithReason = async () =>
+      (await this.getAdmins(orgId, org.ownerId)).map((a) => ({ ...a, reason: 'org admin' }));
 
     switch (category) {
       case 'billing':
       case 'security':
-        return [ownerRecipient, ...(await this.getAdmins(orgId, org.ownerId))];
+        return [ownerRecipient, ...(await adminsWithReason())];
 
       case 'approvals':
-        return [ownerRecipient, ...(await this.getAdmins(orgId, org.ownerId))];
+        return [ownerRecipient, ...(await adminsWithReason())];
 
       case 'pr_health':
-        return [ownerRecipient];
+        return [ownerRecipient, ...(await adminsWithReason())];
 
       case 'rule_alerts': {
         const recipients = [ownerRecipient];
@@ -61,16 +66,17 @@ export class RecipientResolver {
               userId: context.ruleCreatorId,
               email: creator.email,
               role: 'member',
+              reason: 'rule creator',
             });
           }
         }
-        return [...recipients, ...(await this.getAdmins(orgId, org.ownerId))];
+        return [...recipients, ...(await adminsWithReason())];
       }
 
       case 'cost_guard':
       case 'deploy_safety':
       case 'policy_violations':
-        return [ownerRecipient, ...(await this.getAdmins(orgId, org.ownerId))];
+        return [ownerRecipient, ...(await adminsWithReason())];
 
       case 'integration_issues': {
         const recipients = [ownerRecipient];
@@ -81,14 +87,15 @@ export class RecipientResolver {
               userId: context.integratorId,
               email: integrator.email,
               role: 'member',
+              reason: 'integration owner',
             });
           }
         }
-        return [...recipients, ...(await this.getAdmins(orgId, org.ownerId))];
+        return [...recipients, ...(await adminsWithReason())];
       }
 
       case 'team_updates':
-        return [ownerRecipient, ...(await this.getAdmins(orgId, org.ownerId))];
+        return [ownerRecipient, ...(await adminsWithReason())];
 
       default:
         return [ownerRecipient];

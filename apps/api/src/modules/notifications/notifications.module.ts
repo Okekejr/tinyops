@@ -10,6 +10,8 @@ import { EmailProcessor } from './email.processor';
 import { DigestProcessor } from './digest.processor';
 import { PaymentFailureProcessor } from './payment-failure.processor';
 import { NotificationTriggerProcessor } from './notification-trigger.processor';
+import { DigestScheduler } from './digest-scheduler';
+import { SystemAlertListener } from './system-alert.listener';
 
 @Module({
   imports: [
@@ -30,6 +32,8 @@ import { NotificationTriggerProcessor } from './notification-trigger.processor';
     DigestProcessor,
     PaymentFailureProcessor,
     NotificationTriggerProcessor,
+    DigestScheduler,
+    SystemAlertListener,
   ],
   exports: [NotificationsService, RecipientResolver, EmailQueueService],
 })

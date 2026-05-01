@@ -8,8 +8,8 @@ import {
   HttpCode,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import { getDb, unsubscribeTokens, notificationPreferences } from '@tinyops/db';
-import { eq, and } from 'drizzle-orm';
+import { getDb, unsubscribeTokens } from '@tinyops/db';
+import { eq, and, or, isNull, gte } from 'drizzle-orm';
 import { AppException } from '../../common/app-exception';
 import { NotificationsService } from './notifications.service';
 import { MANDATORY_CATEGORIES, DEFAULT_PREFERENCES } from './constants';
@@ -131,7 +131,15 @@ export class UnsubscribeController {
         orgId: unsubscribeTokens.orgId,
       })
       .from(unsubscribeTokens)
-      .where(eq(unsubscribeTokens.token, token))
+      .where(
+        and(
+          eq(unsubscribeTokens.token, token),
+          or(
+            isNull(unsubscribeTokens.expiresAt),
+            gte(unsubscribeTokens.expiresAt, new Date()),
+          ),
+        ),
+      )
       .limit(1);
 
     if (!record) {

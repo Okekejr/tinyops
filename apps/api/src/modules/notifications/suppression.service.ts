@@ -1,4 +1,5 @@
 import { Injectable, Inject } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import type IORedis from 'ioredis';
 import { logger } from '../../common/logger';
 
@@ -7,8 +8,12 @@ export class SuppressionService {
   private readonly fallbackCache = new Map<string, number>();
   private lastEviction = Date.now();
   private fallbackLoggedAt = 0;
+  private degradedEmittedAt = 0;
 
-  constructor(@Inject('REDIS') private readonly redis: IORedis | null) {}
+  constructor(
+    @Inject('REDIS') private readonly redis: IORedis | null,
+    private readonly eventEmitter: EventEmitter2,
+  ) {}
 
   async isSuppressed(
     orgId: string,
@@ -20,6 +25,7 @@ export class SuppressionService {
 
     if (!this.redis) {
       this.logFallbackOnce('Redis unavailable — using in-memory suppression fallback');
+      this.emitDegradedOnce(orgId);
       return this.checkFallback(key, windowMs);
     }
 
@@ -31,6 +37,7 @@ export class SuppressionService {
     } catch (error) {
       logger.error({ error: String(error) }, 'Redis suppression check failed');
       this.logFallbackOnce('Falling back to in-memory suppression');
+      this.emitDegradedOnce(orgId);
       return this.checkFallback(key, windowMs);
     }
   }
@@ -40,6 +47,18 @@ export class SuppressionService {
     if (now - this.fallbackLoggedAt > 60_000) {
       logger.warn(message);
       this.fallbackLoggedAt = now;
+    }
+  }
+
+  private emitDegradedOnce(orgId: string): void {
+    const now = Date.now();
+    if (now - this.degradedEmittedAt > 60_000) {
+      this.degradedEmittedAt = now;
+      this.eventEmitter.emit('system.degraded', {
+        orgId,
+        type: 'notification-suppression',
+        message: 'Some notifications may be delayed due to a temporary infrastructure issue.',
+      });
     }
   }
 

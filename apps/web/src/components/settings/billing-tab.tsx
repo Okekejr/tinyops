@@ -158,7 +158,7 @@ export function BillingTab() {
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-medium text-content-primary">Plans</h3>
           <a
-            href="https://docs.tinyops.cc/docs/pricing"
+            href="https://tinyops.cc/pricing"
             target="_blank"
             rel="noopener noreferrer"
             className="text-2xs text-accent hover:underline inline-flex items-center gap-1"

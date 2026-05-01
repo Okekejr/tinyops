@@ -1,5 +1,7 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { Inject } from '@nestjs/common';
 import { Job } from 'bullmq';
+import type IORedis from 'ioredis';
 import {
   getDb,
   notifications,
@@ -8,9 +10,10 @@ import {
   users,
   notificationPreferences,
 } from '@tinyops/db';
-import { eq, and, isNull, desc, inArray, sql } from 'drizzle-orm';
+import { eq, and, isNull, desc, inArray, asc, gt } from 'drizzle-orm';
 import { EmailQueueService } from './email-queue.service';
 import { NotificationsService } from './notifications.service';
+import { DEFAULT_PREFERENCES } from './constants';
 import { logger } from '../../common/logger';
 
 const DIGEST_CATEGORIES = [
@@ -28,61 +31,104 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 const MAX_ITEMS_PER_CATEGORY = 20;
+const ORG_BATCH_SIZE = 100;
+const JOB_TIMEOUT_MS = 240_000;
 
-@Processor('digest', { concurrency: 1 })
+@Processor('digest', {
+  concurrency: 1,
+  lockDuration: 300_000,
+  stalledInterval: 60_000,
+})
 export class DigestProcessor extends WorkerHost {
   constructor(
     private readonly emailQueue: EmailQueueService,
     private readonly notificationsService: NotificationsService,
+    @Inject('REDIS') private readonly redis: IORedis | null,
   ) {
     super();
   }
 
-  async process(_job: Job): Promise<void> {
+  async process(_job: Job): Promise<{ orgsProcessed: number; digestsSent: number; durationMs: number }> {
+    const startTime = Date.now();
     logger.info('Digest processor running');
     const db = getDb();
 
-    const orgs = await db
-      .select({
-        id: organizations.id,
-        timezone: organizations.timezone,
-        ownerId: organizations.ownerId,
-      })
-      .from(organizations);
+    let orgsProcessed = 0;
+    let digestsSent = 0;
+    let cursor = await this.redis?.get('digest:cursor') ?? null;
 
-    for (const org of orgs) {
-      try {
-        await this.processOrg(org);
-      } catch (error) {
-        logger.warn(
-          { orgId: org.id, error: String(error) },
-          'Digest processing failed for org — skipping',
-        );
+    while (true) {
+      if (Date.now() - startTime > JOB_TIMEOUT_MS) {
+        logger.warn({ orgsProcessed, cursor }, 'Digest job approaching timeout — stopping');
+        break;
       }
+
+      const baseQuery = db
+        .select({
+          id: organizations.id,
+          timezone: organizations.timezone,
+          ownerId: organizations.ownerId,
+        })
+        .from(organizations);
+
+      const filtered = cursor
+        ? baseQuery.where(gt(organizations.id, cursor))
+        : baseQuery;
+
+      const orgs = await filtered
+        .orderBy(asc(organizations.id))
+        .limit(ORG_BATCH_SIZE);
+
+      if (orgs.length === 0) break;
+
+      for (const org of orgs) {
+        if (Date.now() - startTime > JOB_TIMEOUT_MS) break;
+
+        try {
+          const sent = await this.processOrg(org);
+          digestsSent += sent;
+        } catch (error) {
+          logger.warn(
+            { orgId: org.id, error: String(error) },
+            'Digest processing failed for org — skipping',
+          );
+        }
+        orgsProcessed++;
+      }
+
+      cursor = orgs[orgs.length - 1].id;
+      await this.redis?.set('digest:cursor', cursor);
+
+      if (orgs.length < ORG_BATCH_SIZE) break;
     }
+
+    await this.redis?.del('digest:cursor');
+
+    const durationMs = Date.now() - startTime;
+    logger.info({ orgsProcessed, digestsSent, durationMs }, 'Digest run completed');
+    return { orgsProcessed, digestsSent, durationMs };
   }
 
   private async processOrg(org: {
     id: string;
     timezone: string;
     ownerId: string;
-  }): Promise<void> {
-    const now = new Date();
-    const orgHour = this.getHourInTimezone(now, org.timezone);
-
-    if (orgHour < 9) return;
+  }): Promise<number> {
+    const orgHour = this.getHourInTimezone(new Date(), org.timezone);
+    if (orgHour < 9) return 0;
 
     const db = getDb();
-
     const members = await db
       .select({ userId: orgMembers.userId, email: users.email, name: users.name })
       .from(orgMembers)
       .innerJoin(users, eq(users.id, orgMembers.userId))
       .where(eq(orgMembers.orgId, org.id));
 
+    let sent = 0;
     for (const member of members) {
       try {
-        await this.processUserDigest(member, org, now);
+        const didSend = await this.processUserDigest(member, org);
+        if (didSend) sent++;
       } catch (error) {
         logger.warn(
           { userId: member.userId, orgId: org.id, error: String(error) },
@@ -90,13 +136,13 @@ export class DigestProcessor extends WorkerHost {
         );
       }
     }
+    return sent;
   }
 
   private async processUserDigest(
     member: { userId: string; email: string; name: string | null },
     org: { id: string; timezone: string; ownerId: string },
-    now: Date,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const db = getDb();
 
     const pendingItems = await db
@@ -112,43 +158,51 @@ export class DigestProcessor extends WorkerHost {
       )
       .orderBy(desc(notifications.createdAt));
 
-    const digestEligible = [];
-    for (const item of pendingItems) {
-      const [pref] = await db
-        .select({ emailFrequency: notificationPreferences.emailFrequency })
-        .from(notificationPreferences)
-        .where(
-          and(
-            eq(notificationPreferences.userId, member.userId),
-            eq(notificationPreferences.orgId, org.id),
-            eq(notificationPreferences.category, item.category),
-          ),
-        )
-        .limit(1);
+    const userPrefs = await db
+      .select({
+        category: notificationPreferences.category,
+        emailFrequency: notificationPreferences.emailFrequency,
+      })
+      .from(notificationPreferences)
+      .where(
+        and(
+          eq(notificationPreferences.userId, member.userId),
+          eq(notificationPreferences.orgId, org.id),
+        ),
+      );
 
-      const frequency = pref?.emailFrequency ?? 'daily_digest';
-      if (frequency === 'daily_digest') {
-        digestEligible.push(item);
-      }
-    }
+    const prefMap = new Map(userPrefs.map((p) => [p.category, p]));
 
-    if (digestEligible.length === 0) return;
+    const digestEligible = pendingItems.filter((item) => {
+      const pref = prefMap.get(item.category);
+      const frequency =
+        pref?.emailFrequency ??
+        DEFAULT_PREFERENCES[item.category]?.emailFrequency ??
+        'daily_digest';
+      return frequency === 'daily_digest';
+    });
 
-    const todayStart = this.getStartOfDayInTimezone(now, org.timezone);
-    const alreadySent = await db
-      .select({ id: notifications.id })
+    if (digestEligible.length === 0) return false;
+
+    const todayStr = this.getDateStringInTimezone(new Date(), org.timezone);
+
+    const [latestMarker] = await db
+      .select({ createdAt: notifications.createdAt })
       .from(notifications)
       .where(
         and(
           eq(notifications.userId, member.userId),
           eq(notifications.orgId, org.id),
           eq(notifications.category, '_digest_sent'),
-          sql`${notifications.createdAt} >= ${todayStart}`,
         ),
       )
+      .orderBy(desc(notifications.createdAt))
       .limit(1);
 
-    if (alreadySent.length > 0) return;
+    if (latestMarker?.createdAt) {
+      const markerDateStr = this.getDateStringInTimezone(latestMarker.createdAt, org.timezone);
+      if (todayStr === markerDateStr) return false;
+    }
 
     const sections: Array<{
       category: string;
@@ -176,8 +230,9 @@ export class DigestProcessor extends WorkerHost {
       });
     }
 
-    if (sections.length === 0) return;
+    if (sections.length === 0) return false;
 
+    const now = new Date();
     const frontendUrl = process.env.FRONTEND_URL ?? 'http://localhost:3000';
 
     await this.emailQueue.queueEmail({
@@ -220,6 +275,7 @@ export class DigestProcessor extends WorkerHost {
       { userId: member.userId, orgId: org.id, itemCount: digestEligible.length },
       'Digest queued',
     );
+    return true;
   }
 
   private getHourInTimezone(date: Date, timezone: string): number {
@@ -235,14 +291,11 @@ export class DigestProcessor extends WorkerHost {
     }
   }
 
-  private getStartOfDayInTimezone(date: Date, timezone: string): Date {
+  private getDateStringInTimezone(date: Date, timezone: string): string {
     try {
-      const dayStr = date.toLocaleDateString('en-CA', { timeZone: timezone });
-      return new Date(`${dayStr}T00:00:00`);
+      return new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(date);
     } catch {
-      const d = new Date(date);
-      d.setUTCHours(0, 0, 0, 0);
-      return d;
+      return date.toISOString().slice(0, 10);
     }
   }
 }

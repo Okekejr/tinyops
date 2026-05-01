@@ -5,6 +5,14 @@ export const PLAN_LIMITS = {
   business: { maxRules: -1, maxExecutionsPerDay: -1, integrations: -1, minPollIntervalMin: 1, maxProtectedRepos: -1, maxPolicies: -1, maxTeamMembers: -1 },
 } as const;
 
+// Keep in sync with Stripe price IDs. Base monthly prices for dunning email display only.
+export const PLAN_PRICING: Record<string, number> = {
+  free: 0,
+  pro: 19,
+  team: 49,
+  business: 99,
+};
+
 const INTERVAL_MULTIPLIERS = { m: 1, h: 60, d: 1440 } as const;
 
 export function parseIntervalMinutes(interval: string): number {

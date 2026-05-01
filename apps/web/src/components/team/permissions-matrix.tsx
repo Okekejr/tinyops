@@ -84,7 +84,7 @@ export function PermissionsMatrix() {
           </div>
 
           <a
-            href="https://docs.tinyops.cc/docs/team/roles"
+            href="https://docs.tinyops.cc/getting-started/quickstart"
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1 text-2xs text-accent hover:underline"

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Check, Loader2, Lock, Send, AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
+import { Check, Loader2, Lock, Send, AlertTriangle, ChevronDown, ChevronRight, Info, Moon } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
 import { cn } from '@/lib/utils';
@@ -39,6 +39,25 @@ const CHANNELS = [
   { id: 'inapp', label: 'In-App' },
 ] as const;
 
+const CATEGORY_DESCRIPTIONS: Record<string, string> = {
+  security: 'Security alerts and access changes',
+  billing: 'Payment receipts, failures, and plan changes',
+  approvals: 'Deploy and change approval requests',
+  pr_health: 'Stale PRs, large diffs, missing reviewers',
+  rule_alerts: 'Rule failures, retries, and circuit breaker trips',
+  cost_guard: 'Budget threshold alerts and cost anomalies',
+  deploy_safety: 'Deploy risk assessments and blocked deploys',
+  integration_issues: 'GitHub/provider connection failures',
+  policy_violations: 'Enforcement policy violations and blocks',
+  team_updates: 'Team member changes and activity',
+};
+
+const HOUR_OPTIONS = Array.from({ length: 17 }, (_, i) => {
+  const hour = i + 6;
+  const label = hour === 0 ? '12 AM' : hour < 12 ? `${hour} AM` : hour === 12 ? '12 PM' : `${hour - 12} PM`;
+  return { value: String(hour), label };
+});
+
 export function NotificationsTab() {
   const [preferences, setPreferences] = useState<Preference[]>([]);
   const [loading, setLoading] = useState(true);
@@ -47,6 +66,13 @@ export function NotificationsTab() {
   const [testState, setTestState] = useState<Record<string, 'idle' | 'sending' | 'sent' | 'error'>>({});
   const [testCooldown, setTestCooldown] = useState<Record<string, boolean>>({});
   const [expandedMobile, setExpandedMobile] = useState<string | null>(null);
+  const [quietHours, setQuietHours] = useState({
+    enabled: false,
+    start: '21',
+    end: '8',
+    timezone: typeof window !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : 'UTC',
+    exceptions: ['billing', 'security', 'rule_alerts'] as string[],
+  });
 
   const fetchPreferences = useCallback(async () => {
     try {
@@ -166,6 +192,14 @@ export function NotificationsTab() {
                 <span className="text-sm text-content-primary">
                   {CATEGORY_LABELS[pref.category] ?? pref.category}
                 </span>
+                {CATEGORY_DESCRIPTIONS[pref.category] && (
+                  <span className="relative group">
+                    <Info className="w-3 h-3 text-content-tertiary cursor-help" />
+                    <span className="absolute left-full ml-2 top-1/2 -translate-y-1/2 px-2 py-1 rounded bg-surface-tertiary border border-edge text-2xs text-content-secondary whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-10">
+                      {CATEGORY_DESCRIPTIONS[pref.category]}
+                    </span>
+                  </span>
+                )}
                 {pref.mandatory && <Lock className="w-3 h-3 text-content-tertiary" />}
                 {saving[pref.category] === 'saving' && <Loader2 className="w-3 h-3 text-content-tertiary animate-spin" />}
                 {saving[pref.category] === 'saved' && (
@@ -267,6 +301,12 @@ export function NotificationsTab() {
         })}
       </div>
 
+      {/* Quiet Hours */}
+      <QuietHoursSection
+        value={quietHours}
+        onChange={setQuietHours}
+      />
+
       {/* Test notifications */}
       <div className="mt-8 pt-6 border-t border-edge">
         <h4 className="text-xs font-medium text-content-primary mb-3">Test Notifications</h4>
@@ -294,6 +334,138 @@ export function NotificationsTab() {
             );
           })}
         </div>
+      </div>
+    </div>
+  );
+}
+
+interface QuietHoursValue {
+  enabled: boolean;
+  start: string;
+  end: string;
+  timezone: string;
+  exceptions: string[];
+}
+
+const ALL_EXCEPTION_CATEGORIES = [
+  { id: 'billing', label: 'Billing', locked: true },
+  { id: 'security', label: 'Security' },
+  { id: 'rule_alerts', label: 'Rule alerts' },
+  { id: 'approvals', label: 'Approvals' },
+  { id: 'deploy_safety', label: 'Deploy Safety' },
+  { id: 'cost_guard', label: 'Cost Guard' },
+  { id: 'pr_health', label: 'PR Health' },
+  { id: 'integration_issues', label: 'Integrations' },
+  { id: 'policy_violations', label: 'Policies' },
+  { id: 'team_updates', label: 'Team updates' },
+];
+
+function QuietHoursSection({
+  value,
+  onChange,
+}: {
+  value: QuietHoursValue;
+  onChange: (v: QuietHoursValue) => void;
+}) {
+  const toggleException = (catId: string) => {
+    const next = value.exceptions.includes(catId)
+      ? value.exceptions.filter((c) => c !== catId)
+      : [...value.exceptions, catId];
+    onChange({ ...value, exceptions: next });
+  };
+
+  return (
+    <div className="mt-8 pt-6 border-t border-edge">
+      <div className="rounded-lg border border-edge/50 bg-surface-secondary/50 p-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Moon className="w-4 h-4 text-content-tertiary" />
+            <span className="text-sm font-medium text-content-primary">Do Not Disturb</span>
+          </div>
+          <button
+            onClick={() => onChange({ ...value, enabled: !value.enabled })}
+            className={cn(
+              'relative inline-flex h-5 w-9 items-center rounded-full transition-colors',
+              value.enabled ? 'bg-accent' : 'bg-surface-tertiary',
+            )}
+          >
+            <span
+              className={cn(
+                'inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform',
+                value.enabled ? 'translate-x-[18px]' : 'translate-x-[3px]',
+              )}
+            />
+          </button>
+        </div>
+        <p className="text-xs text-content-tertiary mt-1">
+          Emails are held until quiet hours end. In-app notifications still appear silently.
+        </p>
+
+        <AnimatePresence>
+          {value.enabled && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="overflow-hidden"
+            >
+              <div className="mt-4 space-y-4">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <select
+                    value={value.start}
+                    onChange={(e) => onChange({ ...value, start: e.target.value })}
+                    className="h-7 px-1.5 rounded-md bg-surface-tertiary border border-edge/50 text-2xs text-content-primary"
+                  >
+                    {HOUR_OPTIONS.map((h) => (
+                      <option key={h.value} value={h.value}>{h.label}</option>
+                    ))}
+                  </select>
+                  <span className="text-xs text-content-tertiary">to</span>
+                  <select
+                    value={value.end}
+                    onChange={(e) => onChange({ ...value, end: e.target.value })}
+                    className="h-7 px-1.5 rounded-md bg-surface-tertiary border border-edge/50 text-2xs text-content-primary"
+                  >
+                    {HOUR_OPTIONS.map((h) => (
+                      <option key={h.value} value={h.value}>{h.label}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <p className="text-2xs text-content-tertiary mb-2">
+                    These categories always notify during quiet hours:
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {ALL_EXCEPTION_CATEGORIES.map((cat) => {
+                      const isChecked = cat.locked || value.exceptions.includes(cat.id);
+                      return (
+                        <label
+                          key={cat.id}
+                          className={cn(
+                            'inline-flex items-center gap-1.5 text-xs cursor-pointer',
+                            cat.locked ? 'text-content-tertiary cursor-not-allowed' : 'text-content-secondary',
+                          )}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            disabled={cat.locked}
+                            onChange={() => !cat.locked && toggleException(cat.id)}
+                            className="rounded border-edge accent-accent w-3.5 h-3.5"
+                          />
+                          {cat.label}
+                          {cat.locked && <Lock className="w-2.5 h-2.5" />}
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

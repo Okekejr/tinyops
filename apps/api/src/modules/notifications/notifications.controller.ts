@@ -46,13 +46,10 @@ export class NotificationsController {
       recipients: [
         { userId: req.user.userId, email: user.email, role: req.user.orgRole },
       ],
-      emailTemplateId: 'welcome',
+      emailTemplateId: 'notification-test',
       emailSubject: 'TinyOps test notification',
       emailData: {
         firstName: user.name ?? user.email.split('@')[0],
-        workspaceName: 'Test',
-        planName: 'Test',
-        memberCount: 1,
         appUrl: process.env.FRONTEND_URL ?? 'http://localhost:3000',
       },
     });

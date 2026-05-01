@@ -2,7 +2,7 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import { getDb, organizations, users } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
-import { PLAN_LIMITS } from '@tinyops/shared';
+import { PLAN_PRICING } from '@tinyops/shared';
 import { NotificationsService } from './notifications.service';
 import { RecipientResolver } from './recipient-resolver';
 import { logger } from '../../common/logger';
@@ -74,7 +74,7 @@ export class PaymentFailureProcessor extends WorkerHost {
         severity,
         firstName: owner.name ?? 'there',
         planName,
-        amount: '$19',
+        amount: `$${PLAN_PRICING[org.plan ?? 'free'] ?? 19}`,
         attemptNumber,
         retryDate:
           emailType === 'day3'

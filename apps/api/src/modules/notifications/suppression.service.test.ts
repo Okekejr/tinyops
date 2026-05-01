@@ -9,10 +9,12 @@ const { logger } = await import('../../common/logger');
 
 describe('SuppressionService', () => {
   let mockRedis: { set: ReturnType<typeof vi.fn> };
+  let mockEmitter: { emit: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     mockRedis = { set: vi.fn() };
+    mockEmitter = { emit: vi.fn() };
     vi.mocked(logger.warn).mockClear();
     vi.mocked(logger.error).mockClear();
   });
@@ -24,7 +26,7 @@ describe('SuppressionService', () => {
   describe('with Redis available', () => {
     it('returns false for first notification (SET NX returns OK)', async () => {
       mockRedis.set.mockResolvedValue('OK');
-      const service = new SuppressionService(mockRedis as never);
+      const service = new SuppressionService(mockRedis as never, mockEmitter as never);
 
       const result = await service.isSuppressed('org1', 'alerts', 'key1');
 
@@ -33,7 +35,7 @@ describe('SuppressionService', () => {
 
     it('returns true for duplicate within window (SET NX returns null)', async () => {
       mockRedis.set.mockResolvedValue(null);
-      const service = new SuppressionService(mockRedis as never);
+      const service = new SuppressionService(mockRedis as never, mockEmitter as never);
 
       const result = await service.isSuppressed('org1', 'alerts', 'key1');
 
@@ -42,7 +44,7 @@ describe('SuppressionService', () => {
 
     it('constructs correct Redis key', async () => {
       mockRedis.set.mockResolvedValue('OK');
-      const service = new SuppressionService(mockRedis as never);
+      const service = new SuppressionService(mockRedis as never, mockEmitter as never);
 
       await service.isSuppressed('org-abc', 'billing', 'invoice-123');
 
@@ -57,7 +59,7 @@ describe('SuppressionService', () => {
 
     it('uses correct TTL from windowMs', async () => {
       mockRedis.set.mockResolvedValue('OK');
-      const service = new SuppressionService(mockRedis as never);
+      const service = new SuppressionService(mockRedis as never, mockEmitter as never);
 
       await service.isSuppressed('org1', 'alerts', 'key1', 120_000);
 
@@ -72,7 +74,7 @@ describe('SuppressionService', () => {
 
     it('defaults windowMs to 3600000 (1 hour)', async () => {
       mockRedis.set.mockResolvedValue('OK');
-      const service = new SuppressionService(mockRedis as never);
+      const service = new SuppressionService(mockRedis as never, mockEmitter as never);
 
       await service.isSuppressed('org1', 'alerts', 'key1');
 
@@ -88,7 +90,7 @@ describe('SuppressionService', () => {
 
   describe('fallback when Redis is null', () => {
     it('allows first notification through', async () => {
-      const service = new SuppressionService(null);
+      const service = new SuppressionService(null, mockEmitter as never);
 
       const result = await service.isSuppressed('org1', 'alerts', 'key1');
 
@@ -96,7 +98,7 @@ describe('SuppressionService', () => {
     });
 
     it('suppresses duplicate within window', async () => {
-      const service = new SuppressionService(null);
+      const service = new SuppressionService(null, mockEmitter as never);
 
       await service.isSuppressed('org1', 'alerts', 'key1');
       const result = await service.isSuppressed('org1', 'alerts', 'key1');
@@ -105,7 +107,7 @@ describe('SuppressionService', () => {
     });
 
     it('allows notification after window expires', async () => {
-      const service = new SuppressionService(null);
+      const service = new SuppressionService(null, mockEmitter as never);
 
       await service.isSuppressed('org1', 'alerts', 'key1', 5_000);
       vi.advanceTimersByTime(61_000);
@@ -115,7 +117,7 @@ describe('SuppressionService', () => {
     });
 
     it('treats different keys independently', async () => {
-      const service = new SuppressionService(null);
+      const service = new SuppressionService(null, mockEmitter as never);
 
       await service.isSuppressed('org1', 'alerts', 'key-a');
       const result = await service.isSuppressed('org1', 'alerts', 'key-b');
@@ -127,7 +129,7 @@ describe('SuppressionService', () => {
   describe('fallback when Redis throws', () => {
     it('falls back to in-memory dedup', async () => {
       mockRedis.set.mockRejectedValue(new Error('Connection lost'));
-      const service = new SuppressionService(mockRedis as never);
+      const service = new SuppressionService(mockRedis as never, mockEmitter as never);
 
       const first = await service.isSuppressed('org1', 'alerts', 'key1');
       const second = await service.isSuppressed('org1', 'alerts', 'key1');
@@ -140,7 +142,7 @@ describe('SuppressionService', () => {
 
   describe('eviction', () => {
     it('runs at most once per minute', async () => {
-      const service = new SuppressionService(null);
+      const service = new SuppressionService(null, mockEmitter as never);
 
       await service.isSuppressed('org1', 'a', 'k1', 1_000);
       vi.advanceTimersByTime(2_000);
@@ -152,7 +154,7 @@ describe('SuppressionService', () => {
     });
 
     it('removes stale entries after eviction interval', async () => {
-      const service = new SuppressionService(null);
+      const service = new SuppressionService(null, mockEmitter as never);
       const cache = (service as unknown as { fallbackCache: Map<string, number> }).fallbackCache;
 
       await service.isSuppressed('org1', 'a', 'stale-key', 5_000);
@@ -167,7 +169,7 @@ describe('SuppressionService', () => {
 
   describe('cache size cap', () => {
     it('suppresses when cache reaches 10,000 entries', async () => {
-      const service = new SuppressionService(null);
+      const service = new SuppressionService(null, mockEmitter as never);
       const cache = (service as unknown as { fallbackCache: Map<string, number> }).fallbackCache;
 
       for (let i = 0; i < 10_000; i++) {
@@ -182,7 +184,7 @@ describe('SuppressionService', () => {
 
   describe('log throttling', () => {
     it('logs fallback warning only once per minute', async () => {
-      const service = new SuppressionService(null);
+      const service = new SuppressionService(null, mockEmitter as never);
 
       await service.isSuppressed('org1', 'a', 'k1');
       await service.isSuppressed('org1', 'a', 'k2');
@@ -192,6 +194,55 @@ describe('SuppressionService', () => {
         (c) => typeof c[0] === 'string' && c[0].includes('fallback'),
       );
       expect(warnCalls.length).toBe(1);
+    });
+  });
+
+  describe('system degradation events', () => {
+    it('emits system.degraded when Redis is null', async () => {
+      const service = new SuppressionService(null, mockEmitter as never);
+
+      await service.isSuppressed('org-123', 'alerts', 'key1');
+
+      expect(mockEmitter.emit).toHaveBeenCalledWith('system.degraded', {
+        orgId: 'org-123',
+        type: 'notification-suppression',
+        message: expect.stringContaining('temporary infrastructure issue'),
+      });
+    });
+
+    it('emits system.degraded when Redis throws', async () => {
+      mockRedis.set.mockRejectedValue(new Error('Connection lost'));
+      const service = new SuppressionService(mockRedis as never, mockEmitter as never);
+
+      await service.isSuppressed('org-456', 'alerts', 'key1');
+
+      expect(mockEmitter.emit).toHaveBeenCalledWith('system.degraded', {
+        orgId: 'org-456',
+        type: 'notification-suppression',
+        message: expect.stringContaining('temporary infrastructure issue'),
+      });
+    });
+
+    it('throttles degraded events to once per minute', async () => {
+      const service = new SuppressionService(null, mockEmitter as never);
+
+      await service.isSuppressed('org1', 'a', 'k1');
+      await service.isSuppressed('org1', 'a', 'k2');
+      await service.isSuppressed('org1', 'a', 'k3');
+
+      const degradedCalls = mockEmitter.emit.mock.calls.filter(
+        (c: unknown[]) => c[0] === 'system.degraded',
+      );
+      expect(degradedCalls.length).toBe(1);
+    });
+
+    it('does not emit when Redis works normally', async () => {
+      mockRedis.set.mockResolvedValue('OK');
+      const service = new SuppressionService(mockRedis as never, mockEmitter as never);
+
+      await service.isSuppressed('org1', 'alerts', 'key1');
+
+      expect(mockEmitter.emit).not.toHaveBeenCalled();
     });
   });
 });

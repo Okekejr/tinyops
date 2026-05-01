@@ -18,9 +18,10 @@ export class EmailQueueService {
     @InjectQueue('email-delivery') private readonly emailQueue: Queue,
   ) {}
 
-  async queueEmail(params: EmailJobData): Promise<boolean> {
+  async queueEmail(params: EmailJobData, options?: { delay?: number }): Promise<boolean> {
     try {
       await this.emailQueue.add('send', params, {
+        ...(options?.delay != null && { delay: options.delay }),
         attempts: 3,
         backoff: { type: 'exponential', delay: 2000 },
         removeOnComplete: { count: 500 },
