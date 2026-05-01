@@ -269,8 +269,7 @@ export default function PoliciesPage() {
                   animate={{ opacity: 1, y: 0, transition: { delay: index * 0.03, duration: 0.2 } }}
                   exit={{ opacity: 0, scale: 0.98 }}
                   className={cn(
-                    'group grid grid-cols-[1fr_80px_80px_100px_40px] items-center gap-3 rounded-xl border border-edge border-l-[3px] px-4 py-3 hover:bg-surface-secondary/50 transition-colors',
-                    health.borderClass,
+                    'group grid grid-cols-[1fr_80px_80px_100px_40px] items-center gap-3 rounded-xl border border-edge px-4 py-3 hover:bg-surface-secondary/50 transition-colors',
                     health.level === 'paused' && 'opacity-60',
                     health.level === 'circuit-breaker' && 'bg-warning/[0.02]',
                   )}

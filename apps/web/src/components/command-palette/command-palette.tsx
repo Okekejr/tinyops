@@ -84,6 +84,10 @@ export function CommandPalette() {
     },
     { id: 'quick-approvals', label: 'View pending approvals', icon: ClipboardCheck, group: 'Quick Access', action: () => router.push('/approvals?status=pending') },
     { id: 'quick-policies', label: 'View active policies', icon: Shield, group: 'Quick Access', action: () => router.push('/policies') },
+    { id: 'quick-deploy-status', label: 'Is it safe to deploy?', icon: Rocket, group: 'Quick Access', action: () => router.push('/dashboard/deploy-safety') },
+    { id: 'quick-cost-status', label: 'Cost Guard status', icon: TrendingUp, group: 'Quick Access', action: () => router.push('/dashboard/cost-guard') },
+    { id: 'quick-pr-score', label: 'PR health score', icon: ShieldCheck, group: 'Quick Access', action: () => router.push('/dashboard/pr-health') },
+    { id: 'quick-export-report', label: 'Export protection report', icon: BarChart3, group: 'Quick Access', action: () => window.open('/dashboard/report', '_blank') },
   ];
 
   const filtered = query

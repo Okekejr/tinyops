@@ -1,5 +1,5 @@
 import { getSession } from 'next-auth/react';
-import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate, AuditEvent, TeamMember, OrgScanResult, ScanStatusResponse, SwitchStatusResponse, PrScanStatusResponse, ErrorCode } from '@tinyops/shared';
+import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, DashboardSummary, PackAnalytics, HeartbeatResponse, AnalyticsPeriod, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate, AuditEvent, TeamMember, OrgScanResult, ScanStatusResponse, SwitchStatusResponse, PrScanStatusResponse, ErrorCode } from '@tinyops/shared';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -237,8 +237,12 @@ export const apiClient = {
 
   markDowngradeNotified: () =>
     request<void>('/api/billing/downgrade-notified', { method: 'POST' }),
-  getDashboardAnalytics: (period: '7d' | '30d' = '7d') =>
+  getDashboardAnalytics: (period: AnalyticsPeriod = '7d') =>
     request<DashboardAnalytics>(`/api/analytics/dashboard?period=${period}`),
+  getPackAnalytics: (packId: string, period: AnalyticsPeriod = '7d') =>
+    request<PackAnalytics>(`/api/analytics/pack/${packId}?period=${period}`),
+  getHeartbeat: (limit = 50) =>
+    request<HeartbeatResponse>(`/api/analytics/heartbeat?limit=${limit}`),
 
   // PR Health Pack — async fire-and-poll
   startPrSwitch: (newRepo: string) =>
@@ -288,7 +292,11 @@ export const apiClient = {
     }),
   deactivatePack: (packId: string) =>
     request<{ deleted: number }>(`/api/packs/${packId}/deactivate`, { method: 'POST' }),
-  getDashboardSummary: () => request<unknown>('/api/analytics/dashboard-summary'),
+  getDashboardSummary: () => request<DashboardSummary>('/api/analytics/dashboard-summary'),
+  getPackNotificationPreferences: (packId: string) =>
+    request<Record<string, unknown>>(`/api/packs/${packId}/notification-preferences`),
+  updatePackNotificationPreferences: (packId: string, prefs: Record<string, unknown>) =>
+    request<Record<string, unknown>>(`/api/packs/${packId}/notification-preferences`, { method: 'PUT', body: JSON.stringify(prefs) }),
 
   // Schedules
   getBusinessHours: () =>

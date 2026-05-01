@@ -1,32 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { getDb, executions, rules } from '@tinyops/db';
-import { eq, and, gte, lt, sql, desc, isNotNull } from 'drizzle-orm';
-import type { DashboardAnalytics, ExecutionOverview, TrendPoint } from '@tinyops/shared';
+import { eq, and, gte, lt, sql, desc, isNotNull, inArray } from 'drizzle-orm';
+import type { AnalyticsPeriod, DashboardAnalytics, DashboardSummary, ExecutionOverview, HeartbeatResponse, PackAnalytics, TrendPoint, ZoneTrend } from '@tinyops/shared';
 import { PACK_REGISTRY, type PackCategory } from '@tinyops/shared';
 import { BillingService } from '../billing/billing.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 
 const MINUTES_SAVED_PER_EXECUTION = 5;
-
-export interface DashboardSummary {
-  protectionScore: number;
-  zones: {
-    category: PackCategory;
-    label: string;
-    packId: string;
-    activated: boolean;
-    ruleCount: number;
-    healthStatus: 'healthy' | 'attention' | 'critical' | 'inactive';
-    lastActivity: string | null;
-    recentEvent: string | null;
-  }[];
-  activePacks: number;
-  totalPacks: number;
-  suggestedPacks: {
-    packId: string;
-    reason: string;
-  }[];
-}
 
 interface PeriodStats {
   total: number;
@@ -41,16 +21,17 @@ export class AnalyticsService {
     private readonly integrationsService: IntegrationsService,
   ) {}
 
-  async getDashboard(orgId: string, period: '7d' | '30d'): Promise<DashboardAnalytics> {
-    const days = period === '7d' ? 7 : 30;
+  async getDashboard(orgId: string, period: AnalyticsPeriod): Promise<DashboardAnalytics> {
+    const days = period === '24h' ? 1 : period === '7d' ? 7 : 30;
     const now = new Date();
     const periodStart = new Date(now.getTime() - days * 86_400_000);
     const previousStart = new Date(now.getTime() - days * 2 * 86_400_000);
 
+    const granularity = period === '24h' ? 'hour' as const : 'day' as const;
     const [currentStats, previousStats, trend, usage] = await Promise.all([
       this.getOverviewStats(orgId, periodStart),
       this.getOverviewStats(orgId, previousStart, periodStart),
-      this.getTrend(orgId, periodStart),
+      this.getTrend(orgId, periodStart, granularity),
       this.billingService.getUsage(orgId),
     ]);
 
@@ -111,22 +92,31 @@ export class AnalyticsService {
     };
   }
 
-  private async getTrend(orgId: string, from: Date): Promise<TrendPoint[]> {
+  private async getTrend(orgId: string, from: Date, granularity: 'hour' | 'day' = 'day', ruleIds?: string[]): Promise<TrendPoint[]> {
     const db = getDb();
     const fromStr = from.toISOString();
 
+    const truncExpr = granularity === 'hour'
+      ? sql<string>`to_char(date_trunc('hour', ${executions.startedAt}), 'YYYY-MM-DD"T"HH24:MI:SS')`
+      : sql<string>`date_trunc('day', ${executions.startedAt})::date::text`;
+
+    const conditions = [
+      eq(executions.orgId, orgId),
+      gte(executions.startedAt, sql`${fromStr}::timestamptz`),
+    ];
+    if (ruleIds && ruleIds.length > 0) {
+      conditions.push(inArray(executions.ruleId, ruleIds));
+    }
+
     const rows = await db
       .select({
-        date: sql<string>`date_trunc('day', ${executions.startedAt})::date::text`,
+        date: truncExpr,
         total: sql<number>`count(*)::int`,
         success: sql<number>`count(*) filter (where ${executions.status} = 'success')::int`,
         failure: sql<number>`count(*) filter (where ${executions.status} = 'failure')::int`,
       })
       .from(executions)
-      .where(and(
-        eq(executions.orgId, orgId),
-        gte(executions.startedAt, sql`${fromStr}::timestamptz`),
-      ))
+      .where(and(...conditions))
       .groupBy(sql`1`)
       .orderBy(sql`1`);
 
@@ -161,74 +151,165 @@ export class AnalyticsService {
 
     const now24hAgo = new Date(Date.now() - 86_400_000).toISOString();
 
-    const zones = await Promise.all(
-      packs.map(async (pack) => {
-        const packRules = rulesByPack.get(pack.id) ?? [];
-        const activated = packRules.length > 0;
-        if (activated) activePacks++;
+    const allRuleIds = allPackRules.map((r) => r.id);
+    const now7dAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    const nowTodayStart = new Date(new Date().setHours(0, 0, 0, 0)).toISOString();
 
-        let healthStatus: DashboardSummary['zones'][0]['healthStatus'] = 'inactive';
-        let lastActivity: string | null = null;
-        let recentEvent: string | null = null;
-
-        if (activated) {
-          const ruleIds = packRules.map((r) => r.id);
-          const disabledCount = packRules.filter((r) => !r.enabled).length;
-          const recentFailures = await db
-            .select({ count: sql<number>`count(*)::int` })
+    const [allRecentFailures, allLastExecutions, allDailyTrend, allTodayExecs] = allRuleIds.length > 0
+      ? await Promise.all([
+          db
+            .select({
+              ruleId: executions.ruleId,
+              count: sql<number>`count(*)::int`,
+            })
             .from(executions)
             .where(
               and(
                 eq(executions.orgId, orgId),
                 eq(executions.status, 'failure'),
                 gte(executions.startedAt, sql`${now24hAgo}::timestamptz`),
+                inArray(executions.ruleId, allRuleIds),
               ),
-            );
-
-          const failCount = recentFailures[0]?.count ?? 0;
-
-          if (disabledCount > 0 || failCount >= 3) {
-            healthStatus = 'attention';
-          } else if (failCount >= 10) {
-            healthStatus = 'critical';
-          } else {
-            healthStatus = 'healthy';
-          }
-
-          const lastExecution = await db
-            .select({
+            )
+            .groupBy(executions.ruleId),
+          db
+            .selectDistinctOn([executions.ruleId], {
+              ruleId: executions.ruleId,
               startedAt: executions.startedAt,
               status: executions.status,
-              ruleId: executions.ruleId,
             })
             .from(executions)
-            .where(eq(executions.orgId, orgId))
-            .orderBy(desc(executions.startedAt))
-            .limit(1);
+            .where(
+              and(
+                eq(executions.orgId, orgId),
+                inArray(executions.ruleId, allRuleIds),
+              ),
+            )
+            .orderBy(executions.ruleId, desc(executions.startedAt)),
+          db
+            .select({
+              ruleId: executions.ruleId,
+              date: sql<string>`date_trunc('day', ${executions.startedAt})::date::text`,
+              total: sql<number>`count(*)::int`,
+              success: sql<number>`count(*) filter (where ${executions.status} = 'success')::int`,
+            })
+            .from(executions)
+            .where(
+              and(
+                eq(executions.orgId, orgId),
+                gte(executions.startedAt, sql`${now7dAgo}::timestamptz`),
+                inArray(executions.ruleId, allRuleIds),
+              ),
+            )
+            .groupBy(executions.ruleId, sql`2`)
+            .orderBy(sql`2`),
+          db
+            .select({
+              ruleId: executions.ruleId,
+              count: sql<number>`count(*)::int`,
+            })
+            .from(executions)
+            .where(
+              and(
+                eq(executions.orgId, orgId),
+                gte(executions.startedAt, sql`${nowTodayStart}::timestamptz`),
+                inArray(executions.ruleId, allRuleIds),
+              ),
+            )
+            .groupBy(executions.ruleId),
+        ])
+      : [[], [], [], []];
 
-          if (lastExecution.length > 0) {
-            lastActivity = lastExecution[0].startedAt?.toISOString() ?? null;
-            const matchingRule = packRules.find(
-              (r) => r.id === lastExecution[0].ruleId,
-            );
-            if (matchingRule) {
-              recentEvent = `${matchingRule.name}: ${lastExecution[0].status}`;
-            }
+    const todayExecsByRule = new Map(
+      allTodayExecs.map((e) => [e.ruleId, e.count]),
+    );
+
+    const zones = packs.map((pack) => {
+      const packRules = rulesByPack.get(pack.id) ?? [];
+      const activated = packRules.length > 0;
+      if (activated) activePacks++;
+
+      let healthStatus: DashboardSummary['zones'][0]['healthStatus'] = 'inactive';
+      let lastActivity: string | null = null;
+      let recentEvent: string | null = null;
+      let trend: ZoneTrend | undefined;
+
+      if (activated) {
+        const ruleIds = new Set(packRules.map((r) => r.id));
+        const disabledCount = packRules.filter((r) => !r.enabled).length;
+
+        const failCount = allRecentFailures
+          .filter((f) => ruleIds.has(f.ruleId))
+          .reduce((sum, f) => sum + f.count, 0);
+
+        if (failCount >= 10) {
+          healthStatus = 'critical';
+        } else if (disabledCount > 0 || failCount >= 3) {
+          healthStatus = 'attention';
+        } else {
+          healthStatus = 'healthy';
+        }
+
+        const packLastExec = allLastExecutions
+          .filter((e) => ruleIds.has(e.ruleId))
+          .sort(
+            (a, b) =>
+              new Date(b.startedAt!).getTime() -
+              new Date(a.startedAt!).getTime(),
+          )[0];
+
+        if (packLastExec) {
+          lastActivity = packLastExec.startedAt?.toISOString() ?? null;
+          const matchingRule = packRules.find(
+            (r) => r.id === packLastExec.ruleId,
+          );
+          if (matchingRule) {
+            recentEvent = `${matchingRule.name}: ${packLastExec.status}`;
           }
         }
 
-        return {
-          category: pack.category,
-          label: pack.name,
-          packId: pack.id,
-          activated,
-          ruleCount: packRules.length,
-          healthStatus,
-          lastActivity,
-          recentEvent,
+        const packDailyData = allDailyTrend.filter((d) => ruleIds.has(d.ruleId));
+        const byDate = new Map<string, { total: number; success: number }>();
+        for (const row of packDailyData) {
+          const existing = byDate.get(row.date) ?? { total: 0, success: 0 };
+          existing.total += row.total;
+          existing.success += row.success;
+          byDate.set(row.date, existing);
+        }
+        const trendData = Array.from(byDate.values()).map(
+          (d) => (d.total > 0 ? Math.round((d.success / d.total) * 100) : 0),
+        );
+        const checksToday = allTodayExecs
+          .filter((e) => ruleIds.has(e.ruleId))
+          .reduce((sum, e) => sum + e.count, 0);
+        const totalForPeriod = trendData.reduce((s, v) => s + v, 0);
+        const halfLen = Math.floor(trendData.length / 2);
+        const currentHalf = trendData.slice(halfLen);
+        const previousHalf = trendData.slice(0, halfLen);
+        const currentMetric = currentHalf.length > 0 ? Math.round(currentHalf.reduce((s, v) => s + v, 0) / currentHalf.length) : null;
+        const previousMetric = previousHalf.length > 0 ? Math.round(previousHalf.reduce((s, v) => s + v, 0) / previousHalf.length) : null;
+
+        trend = {
+          trendData,
+          currentMetric,
+          previousMetric,
+          checksToday,
+          issuesCaught: failCount,
         };
-      }),
-    );
+      }
+
+      return {
+        category: pack.category,
+        label: pack.name,
+        packId: pack.id,
+        activated,
+        ruleCount: packRules.length,
+        healthStatus,
+        lastActivity,
+        recentEvent,
+        trend,
+      };
+    });
 
     const baseScore =
       totalPacks > 0
@@ -268,6 +349,121 @@ export class AnalyticsService {
       activePacks,
       totalPacks,
       suggestedPacks,
+    };
+  }
+
+  async getPackAnalytics(orgId: string, packId: string, period: AnalyticsPeriod = '7d'): Promise<PackAnalytics> {
+    const db = getDb();
+    const days = period === '24h' ? 1 : period === '7d' ? 7 : 30;
+    const granularity = period === '24h' ? 'hour' as const : 'day' as const;
+    const now = new Date();
+    const periodStart = new Date(now.getTime() - days * 86_400_000);
+    const previousStart = new Date(now.getTime() - days * 2 * 86_400_000);
+
+    const packRules = await db.select({ id: rules.id, name: rules.name })
+      .from(rules)
+      .where(and(eq(rules.orgId, orgId), eq(rules.packId, packId)));
+
+    const ruleIds = packRules.map((r) => r.id);
+    if (ruleIds.length === 0) {
+      return { packId, period, trend: [], totalExecutions: 0, previousTotalExecutions: 0, successRate: 0, previousSuccessRate: 0, lastCheckedAt: null, recentEvents: [] };
+    }
+
+    const ruleNameMap = new Map(packRules.map((r) => [r.id, r.name]));
+    const periodStartStr = periodStart.toISOString();
+    const previousStartStr = previousStart.toISOString();
+
+    const [trend, currentStats, previousStats, recentExecs] = await Promise.all([
+      this.getTrend(orgId, periodStart, granularity, ruleIds),
+      db.select({
+        total: sql<number>`count(*)::int`,
+        success: sql<number>`count(*) filter (where ${executions.status} = 'success')::int`,
+      }).from(executions).where(and(
+        eq(executions.orgId, orgId),
+        inArray(executions.ruleId, ruleIds),
+        gte(executions.startedAt, sql`${periodStartStr}::timestamptz`),
+      )),
+      db.select({
+        total: sql<number>`count(*)::int`,
+        success: sql<number>`count(*) filter (where ${executions.status} = 'success')::int`,
+      }).from(executions).where(and(
+        eq(executions.orgId, orgId),
+        inArray(executions.ruleId, ruleIds),
+        gte(executions.startedAt, sql`${previousStartStr}::timestamptz`),
+        lt(executions.startedAt, sql`${periodStartStr}::timestamptz`),
+      )),
+      db.select({
+        id: executions.id,
+        ruleId: executions.ruleId,
+        status: executions.status,
+        startedAt: executions.startedAt,
+        durationMs: executions.durationMs,
+        actionResult: executions.actionResult,
+      }).from(executions).where(and(
+        eq(executions.orgId, orgId),
+        inArray(executions.ruleId, ruleIds),
+      )).orderBy(desc(executions.startedAt)).limit(10),
+    ]);
+
+    const cur = currentStats[0] ?? { total: 0, success: 0 };
+    const prev = previousStats[0] ?? { total: 0, success: 0 };
+
+    const lastExec = recentExecs[0];
+    const recentEvents: PackAnalytics['recentEvents'] = recentExecs.map((e) => ({
+      id: e.id,
+      ruleId: e.ruleId,
+      ruleName: ruleNameMap.get(e.ruleId) ?? 'Unknown rule',
+      status: e.status as PackAnalytics['recentEvents'][0]['status'],
+      detail: typeof e.actionResult === 'object' && e.actionResult !== null && 'summary' in e.actionResult
+        ? String((e.actionResult as Record<string, unknown>).summary)
+        : `${e.status}`,
+      triggeredAt: e.startedAt?.toISOString() ?? new Date().toISOString(),
+      durationMs: e.durationMs ?? 0,
+    }));
+
+    return {
+      packId,
+      period,
+      trend,
+      totalExecutions: cur.total,
+      previousTotalExecutions: prev.total,
+      successRate: cur.total > 0 ? Math.round((cur.success / cur.total) * 10000) / 100 : 0,
+      previousSuccessRate: prev.total > 0 ? Math.round((prev.success / prev.total) * 10000) / 100 : 0,
+      lastCheckedAt: lastExec?.startedAt?.toISOString() ?? null,
+      recentEvents,
+    };
+  }
+
+  async getHeartbeat(orgId: string, limit = 50): Promise<HeartbeatResponse> {
+    const db = getDb();
+
+    const allPackRules = await db.select({ id: rules.id, packId: rules.packId })
+      .from(rules)
+      .where(and(eq(rules.orgId, orgId), isNotNull(rules.packId)));
+
+    const ruleIds = allPackRules.map((r) => r.id);
+    if (ruleIds.length === 0) return { events: [] };
+
+    const rulePackMap = new Map(allPackRules.map((r) => [r.id, r.packId!]));
+
+    const rows = await db.select({
+      startedAt: executions.startedAt,
+      status: executions.status,
+      ruleId: executions.ruleId,
+    })
+      .from(executions)
+      .where(and(eq(executions.orgId, orgId), inArray(executions.ruleId, ruleIds)))
+      .orderBy(desc(executions.startedAt))
+      .limit(limit);
+
+    return {
+      events: rows.map((r) => ({
+        timestamp: r.startedAt?.toISOString() ?? new Date().toISOString(),
+        type: r.status === 'success' ? 'success' as const
+          : r.status === 'failure' ? 'failure' as const
+          : 'warning' as const,
+        packId: rulePackMap.get(r.ruleId) ?? '',
+      })),
     };
   }
 

@@ -1,16 +1,35 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useEffect, useState, useRef } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { motion } from 'framer-motion';
-import { Rocket, ArrowRight, Settings } from 'lucide-react';
+import { Rocket, ArrowRight, Settings, ShieldCheck } from 'lucide-react';
+import Link from 'next/link';
 import { Button } from '@/components/ui/button';
+import { IconButton } from '@/components/ui/icon-button';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
+import { WidgetErrorBoundary } from '@/components/ui/widget-error-boundary';
+import { MiniSparkline } from '@/components/ui/mini-sparkline';
+import { TrendDelta } from '@/components/ui/trend-delta';
+import { StatusPulse } from '@/components/ui/status-pulse';
+import { InfoTooltip } from '@/components/ui/info-tooltip';
+import { PeriodToggle, type Period } from '@/components/dashboard/period-toggle';
+import { WaitingForDataState } from '@/components/dashboard/waiting-for-data';
+import { SafeToDeployBanner } from '@/components/deploy-safety/safe-to-deploy';
+import { DeployTimeline, type DeployEvent } from '@/components/deploy-safety/deploy-timeline';
+import { RiskHeatmap, type HeatmapCell } from '@/components/deploy-safety/risk-heatmap';
+import { SafetyChecks, type SafetyCheck } from '@/components/deploy-safety/safety-checks';
 import { apiClient } from '@/lib/api-client';
+import { usePoll } from '@/hooks/use-poll';
 import { Skeleton } from '@/components/ui/skeleton';
 import { FullPageError } from '@/components/ui/full-page-error';
 import { formatErrorForUser } from '@/lib/format-error';
+import { formatRelativeTime } from '@/lib/format-relative-time';
+import { FeedbackLink } from '@/components/dashboard/feedback-link';
 import { DEPLOY_SAFETY_PACK_ID, DEPLOY_SAFETY_RULES } from '@tinyops/shared';
+import type { PackAnalytics, DeploySafetyStatus } from '@tinyops/shared';
+
+const STORAGE_KEY = 'tinyops-period';
 
 interface PackStatusResponse {
   packId: string;
@@ -19,11 +38,125 @@ interface PackStatusResponse {
   missingOptionalRules: string[];
 }
 
+function computeSafetyStatus(
+  analytics: PackAnalytics | null,
+  businessHours: boolean,
+  frozen: boolean,
+  timezone: string,
+): DeploySafetyStatus {
+  const recentFailures = analytics?.recentEvents.filter((e) => e.status === 'failure').length ?? 0;
+  const lastEvent = analytics?.recentEvents[0];
+  const reasons: string[] = [];
+  let status: DeploySafetyStatus['status'] = 'safe';
+
+  if (frozen) {
+    reasons.push('Deploy freeze is currently active');
+    status = 'warning';
+  }
+  if (recentFailures >= 3) {
+    reasons.push(`${recentFailures} failed checks in the last period`);
+    status = 'warning';
+  } else if (recentFailures > 0) {
+    reasons.push(`${recentFailures} failed check${recentFailures > 1 ? 's' : ''} recently`);
+    if (status === 'safe') status = 'caution';
+  }
+  if (!businessHours) {
+    reasons.push('Outside configured business hours');
+    if (status === 'safe') status = 'caution';
+  }
+  if (reasons.length === 0) {
+    reasons.push('All checks passing. Within business hours. No freeze active.');
+  }
+
+  return {
+    status,
+    reasons,
+    timezone,
+    businessHoursActive: businessHours,
+    freezeActive: frozen,
+    recentFailureCount: recentFailures,
+    lastDeployAt: lastEvent?.triggeredAt ?? null,
+    lastDeployStatus: lastEvent?.status ?? null,
+  };
+}
+
+function buildHeatmapData(analytics: PackAnalytics | null): HeatmapCell[] {
+  if (!analytics) return [];
+  const cells = new Map<string, HeatmapCell>();
+  for (const event of analytics.recentEvents) {
+    const d = new Date(event.triggeredAt);
+    const day = d.getDay();
+    const hour = d.getHours();
+    const key = `${day}-${hour}`;
+    const existing = cells.get(key) ?? { day, hour, count: 0, riskLevel: 'none' as const };
+    existing.count++;
+    const isFridayEvening = day === 5 && hour >= 16;
+    const isWeekend = day === 0 || day === 6;
+    const isLateNight = hour >= 22 || hour < 6;
+    if (isFridayEvening || isWeekend) existing.riskLevel = 'high';
+    else if (isLateNight) existing.riskLevel = 'medium';
+    else if (existing.riskLevel === 'none') existing.riskLevel = 'low';
+    cells.set(key, existing);
+  }
+  return Array.from(cells.values());
+}
+
+function buildSafetyChecks(analytics: PackAnalytics | null): SafetyCheck[] {
+  if (!analytics || analytics.recentEvents.length === 0) return [];
+  const latestByRule = new Map<string, PackAnalytics['recentEvents'][0]>();
+  for (const event of analytics.recentEvents) {
+    if (!latestByRule.has(event.ruleId)) latestByRule.set(event.ruleId, event);
+  }
+  return Array.from(latestByRule.values()).map((e) => ({
+    name: e.ruleName,
+    status: e.status === 'success' ? 'passed' as const : e.status === 'failure' ? 'failed' as const : 'skipped' as const,
+    detail: e.detail,
+    ruleId: e.ruleId,
+  }));
+}
+
+function buildTimelineEvents(analytics: PackAnalytics | null): DeployEvent[] {
+  if (!analytics) return [];
+  return analytics.recentEvents.map((e) => {
+    const d = new Date(e.triggeredAt);
+    const isFridayEvening = d.getDay() === 5 && d.getHours() >= 16;
+    const isWeekend = d.getDay() === 0 || d.getDay() === 6;
+    return {
+      id: e.id,
+      ruleId: e.ruleId,
+      ruleName: e.ruleName,
+      status: e.status === 'success' ? 'success' as const : e.status === 'failure' ? 'failure' as const : 'warning' as const,
+      triggeredAt: e.triggeredAt,
+      detail: e.detail,
+      riskLevel: isFridayEvening || isWeekend ? 'high' as const : 'low' as const,
+      riskReason: isFridayEvening ? 'Friday evening deploy' : isWeekend ? 'Weekend deploy' : undefined,
+    };
+  });
+}
+
 export default function DeploySafetyPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+
   const [loading, setLoading] = useState(true);
   const [packStatus, setPackStatus] = useState<PackStatusResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const [period, setPeriodState] = useState<Period>(() => {
+    const url = searchParams.get('period');
+    if (url === '24h' || url === '7d' || url === '30d') return url;
+    if (typeof window !== 'undefined') {
+      const stored = localStorage.getItem(STORAGE_KEY);
+      if (stored === '24h' || stored === '7d' || stored === '30d') return stored;
+    }
+    return '7d';
+  });
+
+  const setPeriod = (p: Period) => {
+    setPeriodState(p);
+    localStorage.setItem(STORAGE_KEY, p);
+    router.replace(`?period=${p}`, { scroll: false });
+  };
 
   const loadPackStatus = () => {
     setLoading(true);
@@ -35,18 +168,52 @@ export default function DeploySafetyPage() {
       .finally(() => setLoading(false));
   };
 
+  useEffect(() => { loadPackStatus(); }, []);
+
+  const { data: pollData, loading: analyticsLoading, refresh } = usePoll<{
+    analytics: PackAnalytics;
+    businessHours: boolean;
+    frozen: boolean;
+    timezone: string;
+  }>(
+    async () => {
+      const [analytics, bhStatus, freezeStatus, tzData] = await Promise.all([
+        apiClient.getPackAnalytics(DEPLOY_SAFETY_PACK_ID, period),
+        apiClient.getBusinessHoursStatus().catch(() => ({ isBusinessHours: true })),
+        apiClient.getFreezeStatus().catch(() => ({ frozen: false, activeWindow: null })),
+        apiClient.getTimezone().catch(() => ({ timezone: 'UTC' })),
+      ]);
+      return {
+        analytics,
+        businessHours: bhStatus.isBusinessHours,
+        frozen: freezeStatus.frozen,
+        timezone: tzData.timezone,
+      };
+    },
+    60_000,
+    packStatus?.activated ?? false,
+  );
+
+  const refreshTimerRef = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => {
-    loadPackStatus();
-  }, []);
+    if (!packStatus?.activated) return;
+    clearTimeout(refreshTimerRef.current);
+    refreshTimerRef.current = setTimeout(() => refresh(), 300);
+    return () => clearTimeout(refreshTimerRef.current);
+  }, [period, packStatus?.activated, refresh]);
+
+  const analytics = pollData?.analytics ?? null;
+  const safetyStatus = pollData
+    ? computeSafetyStatus(analytics, pollData.businessHours, pollData.frozen, pollData.timezone)
+    : null;
 
   if (loading) {
     return (
       <PageTransition className="space-y-6">
         <Skeleton className="h-8 w-48" />
-        <div className="grid grid-cols-4 gap-4">
-          {[1, 2, 3, 4].map((i) => (
-            <Skeleton key={i} className="h-32" />
-          ))}
+        <Skeleton className="h-32 w-full rounded-2xl" />
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-24" />)}
         </div>
       </PageTransition>
     );
@@ -55,16 +222,16 @@ export default function DeploySafetyPage() {
   if (error) {
     return (
       <PageTransition>
-        <FullPageError
-          title="Unable to check setup status"
-          detail={error}
-          onRetry={loadPackStatus}
-        />
+        <FullPageError title="Unable to check setup status" detail={error} onRetry={loadPackStatus} />
       </PageTransition>
     );
   }
 
+  // Discovery / inactive state
   if (!packStatus?.activated) {
+    const liveRules = Object.values(DEPLOY_SAFETY_RULES).filter((r) => r.status === 'live');
+    const roadmapRules = Object.values(DEPLOY_SAFETY_RULES).filter((r) => r.status === 'coming_soon');
+
     return (
       <PageTransition className="flex flex-col items-center justify-center min-h-[60vh] px-6">
         <div className="w-full max-w-lg text-center space-y-8">
@@ -86,30 +253,38 @@ export default function DeploySafetyPage() {
           </div>
 
           <div className="space-y-2 text-left">
-            {Object.values(DEPLOY_SAFETY_RULES).map((rule) => (
-              <div
-                key={rule.name}
-                className="flex items-center gap-3 rounded-lg border border-edge p-3"
-              >
+            {liveRules.map((rule) => (
+              <div key={rule.name} className="flex items-center gap-3 rounded-lg border border-edge p-3">
                 <Rocket className="h-4 w-4 text-content-tertiary shrink-0" />
                 <div className="flex-1">
                   <p className="text-sm text-content-primary">{rule.name}</p>
                   <p className="text-xs text-content-tertiary">{rule.description}</p>
                 </div>
-                {rule.status === 'coming_soon' && (
-                  <span className="text-2xs text-content-tertiary bg-surface-tertiary px-2 py-0.5 rounded-full">
-                    Soon
-                  </span>
-                )}
               </div>
             ))}
           </div>
 
-          <Button
-            size="lg"
-            className="w-full"
-            onClick={() => router.push(`/onboarding?pack=${DEPLOY_SAFETY_PACK_ID}`)}
-          >
+          {roadmapRules.length > 0 && (
+            <details className="text-left">
+              <summary className="text-xs text-content-tertiary cursor-pointer hover:text-content-secondary">
+                Roadmap ({roadmapRules.length} planned {roadmapRules.length === 1 ? 'addition' : 'additions'})
+              </summary>
+              <div className="mt-2 space-y-2">
+                {roadmapRules.map((rule) => (
+                  <div key={rule.name} className="flex items-center gap-3 rounded-lg border border-edge/50 p-3 opacity-60">
+                    <Rocket className="h-4 w-4 text-content-tertiary shrink-0" />
+                    <div className="flex-1">
+                      <p className="text-sm text-content-tertiary">{rule.name}</p>
+                      <p className="text-xs text-content-tertiary">{rule.description}</p>
+                    </div>
+                    <span className="text-2xs text-content-tertiary bg-surface-tertiary px-2 py-0.5 rounded-full">Planned</span>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
+
+          <Button size="lg" className="w-full" onClick={() => router.push(`/onboarding?pack=${DEPLOY_SAFETY_PACK_ID}`)}>
             Set up Deploy Safety
             <ArrowRight className="h-4 w-4" />
           </Button>
@@ -118,44 +293,216 @@ export default function DeploySafetyPage() {
     );
   }
 
+  // Waiting for data state
+  if (analytics && analytics.totalExecutions === 0) {
+    return (
+      <PageTransition className="space-y-6">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-xl font-semibold text-content-primary">Deploy Safety</h1>
+            <p className="text-sm text-content-tertiary mt-1">Setting up...</p>
+          </div>
+          <IconButton
+            icon={<Settings className="h-4 w-4" />}
+            label="Deploy Safety settings"
+            variant="ghost"
+            onClick={() => router.push('/dashboard/deploy-safety/settings')}
+          />
+        </div>
+        <WaitingForDataState
+          packName="Deploy Safety"
+          expectedTimeline="Deploy Safety monitors pushes to your main branch via GitHub webhooks. First data arrives after your next push to main."
+          settingsLink="/integrations"
+        />
+      </PageTransition>
+    );
+  }
+
+  // Activated dashboard
+  const totalExecs = analytics?.totalExecutions ?? 0;
+  const successRate = analytics?.successRate ?? 0;
+  const prevSuccessRate = analytics?.previousSuccessRate ?? 0;
+  const trendValues = analytics?.trend.map((t) => t.total) ?? [];
+  const timelineEvents = buildTimelineEvents(analytics);
+  const heatmapData = buildHeatmapData(analytics);
+  const safetyChecks = buildSafetyChecks(analytics);
+  const failureCount = analytics?.recentEvents.filter((e) => e.status === 'failure').length ?? 0;
+
   return (
     <PageTransition className="space-y-6">
+      {/* Header */}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-xl font-semibold text-content-primary">Deploy Safety</h1>
           <p className="text-sm text-content-tertiary mt-1">
-            {packStatus.ruleCount} {packStatus.ruleCount === 1 ? 'rule' : 'rules'} active
+            Data from: Deploy Safety rule checks via GitHub webhooks.
+            {analytics?.lastCheckedAt && ` Last synced ${formatRelativeTime(analytics.lastCheckedAt)}.`}
           </p>
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => router.push('/dashboard/deploy-safety/settings')}
-        >
-          <Settings className="h-3.5 w-3.5" />
-        </Button>
+        <div className="flex items-center gap-3">
+          <PeriodToggle value={period} onChange={setPeriod} />
+          <IconButton
+            icon={<Settings className="h-4 w-4" />}
+            label="Deploy Safety settings"
+            variant="ghost"
+            onClick={() => router.push('/dashboard/deploy-safety/settings')}
+          />
+        </div>
       </div>
 
-      <StaggerList className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        <StaggerItem>
+      {/* Safe to Deploy Banner — HERO */}
+      {safetyStatus && (
+        <WidgetErrorBoundary>
+          <SafeToDeployBanner
+            safetyStatus={safetyStatus.status}
+            reasons={safetyStatus.reasons}
+            lastDeployAt={safetyStatus.lastDeployAt}
+            lastDeployStatus={safetyStatus.lastDeployStatus}
+            timezone={safetyStatus.timezone}
+            verifiedAt={new Date().toISOString()}
+          />
+        </WidgetErrorBoundary>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        {/* Row 1: Stat Cards */}
+        <div className="lg:col-span-full">
+          <StaggerList className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <StaggerItem>
+              <div className="rounded-xl border border-edge bg-surface-secondary p-4">
+                <div className="flex items-center gap-1 mb-2">
+                  <p className="text-2xs font-medium uppercase tracking-wider text-content-tertiary">Deploys This Period</p>
+                  <InfoTooltip text="Number of deploy events detected in the selected time range" />
+                </div>
+                <div className="flex items-center gap-2">
+                  <p className="text-xl font-mono font-semibold text-content-primary">{totalExecs}</p>
+                  {analytics && analytics.previousTotalExecutions > 0 && (
+                    <TrendDelta current={totalExecs} previous={analytics.previousTotalExecutions} format="absolute" />
+                  )}
+                </div>
+                {trendValues.length > 1 && <MiniSparkline data={trendValues} width={60} height={18} />}
+              </div>
+            </StaggerItem>
+            <StaggerItem>
+              <div className="rounded-xl border border-edge bg-surface-secondary p-4">
+                <p className="text-2xs font-medium uppercase tracking-wider text-content-tertiary mb-2">Success Rate</p>
+                <div className="flex items-center gap-2">
+                  <p className="text-xl font-mono font-semibold text-content-primary">{successRate}%</p>
+                  {prevSuccessRate > 0 && <TrendDelta current={successRate} previous={prevSuccessRate} />}
+                </div>
+              </div>
+            </StaggerItem>
+            <StaggerItem>
+              <div className="rounded-xl border border-edge bg-surface-secondary p-4">
+                <p className="text-2xs font-medium uppercase tracking-wider text-content-tertiary mb-2">Issues Caught</p>
+                <p className="text-xl font-mono font-semibold text-content-primary">{failureCount}</p>
+              </div>
+            </StaggerItem>
+            <StaggerItem>
+              <div className="rounded-xl border border-edge bg-surface-secondary p-4">
+                <p className="text-2xs font-medium uppercase tracking-wider text-content-tertiary mb-2">Last Deploy</p>
+                <div className="flex items-center gap-2">
+                  {analytics?.lastCheckedAt ? (
+                    <>
+                      <p className="text-sm font-mono text-content-primary">{formatRelativeTime(analytics.lastCheckedAt)}</p>
+                      <StatusPulse status="active" />
+                    </>
+                  ) : (
+                    <p className="text-sm text-content-tertiary">None yet</p>
+                  )}
+                </div>
+              </div>
+            </StaggerItem>
+          </StaggerList>
+        </div>
+
+        {/* Row 2: Deploy Timeline + Risk Heatmap */}
+        <div className="lg:col-span-8">
+          <WidgetErrorBoundary>
+            <div className="rounded-xl border border-edge bg-surface-secondary p-5">
+              <p className="text-xs font-medium uppercase tracking-wider text-content-tertiary mb-4">
+                Deploy Timeline
+              </p>
+              <DeployTimeline
+                events={timelineEvents}
+                loading={analyticsLoading}
+                emptyMessage="No deploy events this period."
+              />
+            </div>
+          </WidgetErrorBoundary>
+        </div>
+        <div className="lg:col-span-4">
+          <WidgetErrorBoundary>
+            <div className="rounded-xl border border-edge bg-surface-secondary p-5">
+              <p className="text-xs font-medium uppercase tracking-wider text-content-tertiary mb-4">
+                Deploy Risk Patterns
+              </p>
+              <RiskHeatmap data={heatmapData} loading={analyticsLoading} />
+            </div>
+          </WidgetErrorBoundary>
+        </div>
+
+        {/* Row 3: Safety Checks + Rule Status */}
+        <div className="lg:col-span-8">
+          <WidgetErrorBoundary>
+            <SafetyChecks checks={safetyChecks} loading={analyticsLoading} />
+          </WidgetErrorBoundary>
+        </div>
+        <div className="lg:col-span-4">
           <div className="rounded-xl border border-edge bg-surface-secondary p-5">
-            <p className="text-2xs font-medium uppercase tracking-wider text-content-tertiary mb-3">Status</p>
-            <p className="text-2xl font-semibold text-success">Active</p>
+            <p className="text-xs font-medium uppercase tracking-wider text-content-tertiary mb-3">
+              Active Rules
+            </p>
+            <div className="space-y-2">
+              {Object.values(DEPLOY_SAFETY_RULES)
+                .filter((r) => r.status === 'live')
+                .map((rule) => (
+                  <div key={rule.name} className="flex items-center gap-2">
+                    <div className="h-2 w-2 rounded-full bg-success" />
+                    <span className="text-xs text-content-primary">{rule.name}</span>
+                  </div>
+                ))}
+              {Object.values(DEPLOY_SAFETY_RULES)
+                .filter((r) => r.status === 'coming_soon')
+                .map((rule) => (
+                  <div key={rule.name} className="flex items-center gap-2 opacity-50">
+                    <div className="h-2 w-2 rounded-full bg-content-tertiary" />
+                    <span className="text-xs text-content-tertiary">{rule.name}</span>
+                    <span className="text-2xs bg-surface-tertiary px-1.5 py-0.5 rounded-full">Planned</span>
+                  </div>
+                ))}
+            </div>
           </div>
-        </StaggerItem>
-        <StaggerItem>
-          <div className="rounded-xl border border-edge bg-surface-secondary p-5">
-            <p className="text-2xs font-medium uppercase tracking-wider text-content-tertiary mb-3">Rules</p>
-            <p className="text-2xl font-semibold text-content-primary">{packStatus.ruleCount}</p>
+        </div>
+
+        {/* Row 4: Freeze Window / Business Hours link */}
+        <div className="lg:col-span-full">
+          <div className="rounded-lg border border-edge bg-surface-secondary p-3 flex items-center justify-between">
+            <div>
+              <p className="text-sm text-content-primary">Work Hours & Freeze Windows</p>
+              <p className="text-xs text-content-tertiary">
+                {pollData?.businessHours ? 'Currently within work hours' : 'Outside work hours'}.
+                {pollData?.frozen ? ' Freeze active.' : ' No freeze active.'}
+                {pollData?.timezone ? ` (${pollData.timezone})` : ''}
+              </p>
+            </div>
+            <Link href="/dashboard/schedules" className="text-xs text-accent hover:text-accent-muted transition-colors">
+              Configure
+            </Link>
           </div>
-        </StaggerItem>
-        <StaggerItem>
-          <div className="rounded-xl border border-edge bg-surface-secondary p-5">
-            <p className="text-2xs font-medium uppercase tracking-wider text-content-tertiary mb-3">Deploys Watched</p>
-            <p className="text-2xl font-semibold text-content-primary">0</p>
+        </div>
+
+        {/* All clear banner */}
+        {totalExecs > 0 && failureCount === 0 && !pollData?.frozen && (
+          <div className="lg:col-span-full rounded-xl border border-success/20 bg-success/5 p-4 text-center">
+            <ShieldCheck className="h-5 w-5 text-success mx-auto mb-2" />
+            <p className="text-sm text-content-secondary">
+              No issues detected. All deploy checks passing.
+            </p>
           </div>
-        </StaggerItem>
-      </StaggerList>
+        )}
+      </div>
+      <FeedbackLink context="Deploy Safety" />
     </PageTransition>
   );
 }

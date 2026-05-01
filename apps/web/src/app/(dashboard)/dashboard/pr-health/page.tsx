@@ -1,11 +1,16 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useEffect, useState, useRef } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ShieldCheck, ArrowRight, Check } from 'lucide-react';
+import Link from 'next/link';
 import { Button } from '@/components/ui/button';
+import { IconButton } from '@/components/ui/icon-button';
 import { PageTransition } from '@/components/ui/motion';
+import { TrendDelta } from '@/components/ui/trend-delta';
+import { WidgetErrorBoundary } from '@/components/ui/widget-error-boundary';
+import { PeriodToggle, type Period } from '@/components/dashboard/period-toggle';
 import { PackPreview } from '@/components/pr-health/pack-preview';
 import { HealthScoreGauge } from '@/components/pr-health/health-score-gauge';
 import { AlertCard } from '@/components/pr-health/alert-card';
@@ -17,12 +22,19 @@ import { RepoSwitcher } from '@/components/pr-health/repo-switcher';
 import { UpgradeModal } from '@/components/pr-health/upgrade-modal';
 import { TeamInvitePrompt } from '@/components/pr-health/team-invite-prompt';
 import { apiClient } from '@/lib/api-client';
+import { usePoll } from '@/hooks/use-poll';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { PackStatus, HealthScore, Finding } from '@/lib/pr-health';
+import type { PackAnalytics } from '@tinyops/shared';
+import { FeedbackLink } from '@/components/dashboard/feedback-link';
 import { RefreshCw, Settings, AlertCircle } from 'lucide-react';
+
+const STORAGE_KEY = 'tinyops-period';
+const PR_HEALTH_PACK_ID = 'pr-health';
 
 export default function PrHealthPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [loading, setLoading] = useState(true);
   const [packStatus, setPackStatus] = useState<PackStatus | null>(null);
   const [healthScore, setHealthScore] = useState<HealthScore | null>(null);
@@ -32,6 +44,36 @@ export default function PrHealthPage() {
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [switchedRepo, setSwitchedRepo] = useState<string | null>(null);
   const [scanInProgress, setScanInProgress] = useState(false);
+
+  const [period, setPeriodState] = useState<Period>(() => {
+    const url = searchParams.get('period');
+    if (url === '24h' || url === '7d' || url === '30d') return url;
+    if (typeof window !== 'undefined') {
+      const stored = localStorage.getItem(STORAGE_KEY);
+      if (stored === '24h' || stored === '7d' || stored === '30d') return stored;
+    }
+    return '7d';
+  });
+
+  const setPeriod = (p: Period) => {
+    setPeriodState(p);
+    localStorage.setItem(STORAGE_KEY, p);
+    router.replace(`?period=${p}`, { scroll: false });
+  };
+
+  const { data: packAnalytics, refresh: refreshAnalytics } = usePoll<PackAnalytics>(
+    () => apiClient.getPackAnalytics(PR_HEALTH_PACK_ID, period),
+    60_000,
+    packStatus?.activated ?? false,
+  );
+
+  const analyticsTimerRef = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => {
+    if (!packStatus?.activated) return;
+    clearTimeout(analyticsTimerRef.current);
+    analyticsTimerRef.current = setTimeout(() => refreshAnalytics(), 300);
+    return () => clearTimeout(analyticsTimerRef.current);
+  }, [period, packStatus?.activated, refreshAnalytics]);
 
   useEffect(() => {
     loadData();
@@ -213,26 +255,25 @@ export default function PrHealthPage() {
               Last scanned: {formatRelativeTime(healthScore.scannedAt)}
             </div>
           )}
+          <PeriodToggle value={period} onChange={setPeriod} />
           <NotificationBell
             findings={findings}
             onSnooze={handleSnooze}
             onDismiss={handleDismiss}
           />
-          <Button
+          <IconButton
+            icon={<RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />}
+            label="Refresh scan"
             variant="ghost"
-            size="sm"
             onClick={handleRefresh}
             disabled={refreshing}
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-          </Button>
-          <Button
+          />
+          <IconButton
+            icon={<Settings className="h-3.5 w-3.5" />}
+            label="PR Health settings"
             variant="ghost"
-            size="sm"
             onClick={() => router.push('/dashboard/pr-health/settings')}
-          >
-            <Settings className="h-3.5 w-3.5" />
-          </Button>
+          />
         </div>
       </div>
 
@@ -279,12 +320,22 @@ export default function PrHealthPage() {
 
       {/* Stat Cards */}
       {healthScore && (
-        <div className="grid grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="rounded-xl border border-edge bg-surface-secondary p-5 flex flex-col items-center justify-center">
             <HealthScoreGauge score={healthScore.score} size="md" />
+            {packAnalytics && packAnalytics.previousSuccessRate > 0 && (
+              <div className="mt-2">
+                <TrendDelta
+                  current={healthScore.score}
+                  previous={Math.round(packAnalytics.previousSuccessRate)}
+                  size="sm"
+                />
+                <span className="text-2xs text-content-tertiary ml-1">from last {period}</span>
+              </div>
+            )}
           </div>
-          <StatCard label="Open PRs" value={healthScore.totalPrs} />
-          <StatCard label="Issues" value={healthScore.issues} />
+          <StatCard label="Open PRs" value={healthScore.totalPrs} inverted />
+          <StatCard label="Issues" value={healthScore.issues} inverted />
           <StatCard
             label="Avg Age"
             value={(() => {
@@ -293,6 +344,7 @@ export default function PrHealthPage() {
               const avg = Math.round(stalePrs.reduce((sum, f) => sum + (f.value ?? 0), 0) / stalePrs.length);
               return `${avg}d`;
             })()}
+            inverted
           />
         </div>
       )}
@@ -329,17 +381,27 @@ export default function PrHealthPage() {
 
       {/* Bottom Row: Sparkline + Rule Activity */}
       {healthScore && (
-        <div className="grid grid-cols-[1fr_320px] gap-4">
-          <div className="rounded-xl border border-edge bg-surface-secondary p-5 space-y-3">
-            <h2 className="text-xs font-medium uppercase tracking-wider text-content-tertiary">
-              Health Trend
-            </h2>
-            <HealthSparkline
-              data={[healthScore.score]}
-              currentValue={healthScore.score}
-              delta={0}
-            />
-          </div>
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4">
+          <WidgetErrorBoundary>
+            <div className="rounded-xl border border-edge bg-surface-secondary p-5 space-y-3">
+              <h2 className="text-xs font-medium uppercase tracking-wider text-content-tertiary">
+                Health Trend
+              </h2>
+              <HealthSparkline
+                data={
+                  packAnalytics?.trend.map((point) =>
+                    point.total > 0 ? Math.round((point.success / point.total) * 100) : 0
+                  ) ?? [healthScore.score]
+                }
+                currentValue={healthScore.score}
+                delta={
+                  packAnalytics && packAnalytics.previousSuccessRate > 0
+                    ? healthScore.score - Math.round(packAnalytics.previousSuccessRate)
+                    : 0
+                }
+              />
+            </div>
+          </WidgetErrorBoundary>
           <div className="rounded-xl border border-edge bg-surface-secondary p-5 space-y-3">
             <h2 className="text-xs font-medium uppercase tracking-wider text-content-tertiary">
               Rule Activity
@@ -349,10 +411,22 @@ export default function PrHealthPage() {
         </div>
       )}
 
+      {/* Cross-repo hint */}
+      {packStatus?.repo && (
+        <p className="text-xs text-content-tertiary">
+          Monitoring {packStatus.repo}.{' '}
+          <Link href="/integrations" className="text-accent hover:text-accent-muted transition-colors">
+            Connect another repo
+          </Link>{' '}
+          to compare health across projects.
+        </p>
+      )}
+
       {/* PLG Growth Hooks */}
       <UpgradeBanner activatedAt={packStatus.activatedAt} repo={packStatus.repo} onUpgradeClick={() => setShowUpgradeModal(true)} />
       <TeamInvitePrompt activatedAt={packStatus.activatedAt} findings={findings} />
       <UpgradeModal isOpen={showUpgradeModal} onClose={() => setShowUpgradeModal(false)} />
+      <FeedbackLink context="PR Health" />
     </PageTransition>
   );
 }
@@ -361,10 +435,12 @@ function StatCard({
   label,
   value,
   detail,
+  inverted,
 }: {
   label: string;
   value: string | number;
   detail?: React.ReactNode;
+  inverted?: boolean;
 }) {
   return (
     <div className="rounded-xl border border-edge bg-surface-secondary p-5">

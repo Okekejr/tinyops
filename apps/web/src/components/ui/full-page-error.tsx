@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, RefreshCw, Copy, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { FeedbackLink } from '@/components/dashboard/feedback-link';
 import { cn } from '@/lib/utils';
 
 interface FullPageErrorProps {
@@ -60,9 +61,7 @@ export function FullPageError({
           {copied ? <Check className="h-3 w-3 text-success" /> : <Copy className="h-3 w-3" />}
         </button>
       )}
-      {!isRecoverableError && (
-        <p className="text-2xs text-content-tertiary">If this persists, contact support with this reference.</p>
-      )}
+      <FeedbackLink context={requestId ? `Error ref: ${requestId}` : title} />
     </div>
   );
 }

@@ -10,6 +10,7 @@ import { RuleConfigCard } from '@/components/pr-health/rule-config-card';
 import { ThresholdSlider } from '@/components/pr-health/threshold-slider';
 import { apiClient } from '@/lib/api-client';
 import { PR_HEALTH_RULES } from '@tinyops/shared';
+import { NotificationPreferences } from '@/components/dashboard/notification-preferences';
 import type { PackStatus } from '@/lib/pr-health';
 import { Skeleton } from '@/components/ui/skeleton';
 
@@ -178,6 +179,24 @@ export default function PrHealthSettingsPage() {
             )}
           </RuleConfigCard>
         ))}
+      </div>
+
+      {/* Notifications */}
+      <div className="border-t border-edge pt-6">
+        <NotificationPreferences
+          packId="pr-health"
+          currentPreferences={{
+            slackEnabled: false,
+            slackChannel: '',
+            emailEnabled: false,
+            emailRecipients: [],
+            dashboardOnly: true,
+            threshold: 'warnings',
+          }}
+          onSave={async (prefs) => {
+            await apiClient.updatePackNotificationPreferences('pr-health', prefs as unknown as Record<string, unknown>);
+          }}
+        />
       </div>
 
       {/* Deactivate */}

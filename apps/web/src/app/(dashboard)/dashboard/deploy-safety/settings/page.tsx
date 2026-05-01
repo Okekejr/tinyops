@@ -9,6 +9,7 @@ import { PageTransition } from '@/components/ui/motion';
 import { RuleConfigCard } from '@/components/pr-health/rule-config-card';
 import { apiClient } from '@/lib/api-client';
 import { DEPLOY_SAFETY_PACK_ID, DEPLOY_SAFETY_RULES } from '@tinyops/shared';
+import { NotificationPreferences } from '@/components/dashboard/notification-preferences';
 import { Skeleton } from '@/components/ui/skeleton';
 
 interface RuleState {
@@ -112,6 +113,24 @@ export default function DeploySafetySettingsPage() {
             </p>
           </RuleConfigCard>
         ))}
+      </div>
+
+      {/* Notifications */}
+      <div className="border-t border-edge pt-6">
+        <NotificationPreferences
+          packId="deploy-safety"
+          currentPreferences={{
+            slackEnabled: false,
+            slackChannel: '',
+            emailEnabled: false,
+            emailRecipients: [],
+            dashboardOnly: true,
+            threshold: 'warnings',
+          }}
+          onSave={async (prefs) => {
+            await apiClient.updatePackNotificationPreferences('deploy-safety', prefs as unknown as Record<string, unknown>);
+          }}
+        />
       </div>
 
       <div className="border-t border-edge pt-6">

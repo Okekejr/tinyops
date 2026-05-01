@@ -60,9 +60,21 @@ export function TeamActivityFeed({ canManageMembers, onInviteClick }: Props) {
   const prefersReducedMotion = useReducedMotion();
 
   const {
-    events, loading, loadingMore, loadMoreError, error, hasMore,
+    events: allEvents, loading, loadingMore, loadMoreError, error, hasMore,
     newEventCount, loadMore, showNewEvents, refresh,
-  } = useActivityFeed({ filter: filter === 'all' ? undefined : filter });
+  } = useActivityFeed();
+
+  const events = filter === 'all'
+    ? allEvents
+    : allEvents.filter((e) => {
+        const category = e.action?.split('.')[0] ?? '';
+        const categoryMap: Record<string, string> = {
+          policy: 'policies', rule: 'rules', team: 'team',
+          approval: 'approvals', integration: 'integrations',
+          freeze: 'freezes', schedule: 'freezes',
+        };
+        return (categoryMap[category] ?? category) === filter;
+      });
 
   const handleShowNewEvents = useCallback(() => {
     showNewEvents();
@@ -77,7 +89,7 @@ export function TeamActivityFeed({ canManageMembers, onInviteClick }: Props) {
     );
     observer.observe(loadMoreRef.current);
     return () => observer.disconnect();
-  }, [hasMore, loadingMore, loadMore, events.length]);
+  }, [hasMore, loadingMore, loadMore, allEvents.length]);
 
   const timeGroups = groupEventsByTime(events);
 
@@ -119,7 +131,7 @@ export function TeamActivityFeed({ canManageMembers, onInviteClick }: Props) {
   }
 
   return (
-    <div className="rounded-xl border border-edge bg-surface-secondary p-5">
+    <div className="rounded-xl border border-edge bg-surface-secondary p-5 min-h-[320px]">
       <div className="sr-only" aria-live="polite" role="status">
         {newEventCount > 0 && `${newEventCount} new ${newEventCount === 1 ? 'event' : 'events'} available`}
         {loadingMore && 'Loading more events'}
