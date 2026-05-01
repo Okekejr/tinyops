@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import { Check, Loader2, AlertTriangle, Lock, Mail } from 'lucide-react';
+import { toast } from 'sonner';
 import { Logo } from '@/components/brand/logo';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
@@ -72,6 +73,9 @@ export default function UnsubscribePage() {
         ),
       );
       setSaving((s) => ({ ...s, [category]: 'saved' }));
+      if (!currentEnabled) {
+        toast.success(`Email notifications re-enabled for ${category}. Changes take effect immediately.`, { duration: 3000 });
+      }
       setTimeout(() => setSaving((s) => ({ ...s, [category]: undefined as any })), 1500);
     } catch {
       setSaving((s) => ({ ...s, [category]: 'error' }));

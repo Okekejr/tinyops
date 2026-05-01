@@ -3,15 +3,18 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { apiClient } from '@/lib/api-client';
 
-interface Notification {
+export interface Notification {
   id: string;
   category: string;
   title: string;
   body: string;
   actionUrl: string | null;
   resourceType: string | null;
+  resourceId: string | null;
   severity: string;
   readAt: string | null;
+  emailSentAt: string | null;
+  reason: string | null;
   createdAt: string;
 }
 
@@ -33,7 +36,7 @@ interface UseNotificationsResult {
   refetch: () => void;
 }
 
-const POLL_INTERVAL = 30_000;
+const UNREAD_POLL_INTERVAL = 15_000;
 
 export function useNotifications(): UseNotificationsResult {
   const [unreadCount, setUnreadCount] = useState(0);
@@ -64,7 +67,12 @@ export function useNotifications(): UseNotificationsResult {
       setError(false);
       try {
         const data = await apiClient.getNotifications(filters);
-        setNotifications(data.items);
+        setNotifications(data.items.map((item: Record<string, unknown>) => ({
+          ...item,
+          resourceId: (item.resourceId as string | null) ?? null,
+          emailSentAt: (item.emailSentAt as string | null) ?? null,
+          reason: (item.reason as string | null) ?? null,
+        })) as Notification[]);
         setTotal(data.total);
       } catch {
         setError(true);
@@ -128,14 +136,25 @@ export function useNotifications(): UseNotificationsResult {
 
   useEffect(() => {
     fetchUnreadCount();
-    const interval = setInterval(fetchUnreadCount, POLL_INTERVAL);
+
+    const poll = () => {
+      if (document.visibilityState === 'visible') {
+        fetchUnreadCount();
+      }
+    };
+
+    const interval = setInterval(poll, UNREAD_POLL_INTERVAL);
     return () => clearInterval(interval);
   }, [fetchUnreadCount]);
 
   useEffect(() => {
-    const handleFocus = () => fetchUnreadCount();
-    window.addEventListener('focus', handleFocus);
-    return () => window.removeEventListener('focus', handleFocus);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        fetchUnreadCount();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
   }, [fetchUnreadCount]);
 
   return {

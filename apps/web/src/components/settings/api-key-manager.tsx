@@ -110,7 +110,7 @@ function GenerateKeyModal({ onClose, onGenerate }: { onClose: () => void; onGene
               I&apos;ve copied this key
             </Button>
             <a
-              href="https://docs.tinyops.cc/docs/api"
+              href="https://docs.tinyops.cc/api/authentication"
               target="_blank"
               rel="noopener noreferrer"
               className="block text-center text-2xs text-accent hover:underline"

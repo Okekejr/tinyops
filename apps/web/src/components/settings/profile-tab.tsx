@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import { AlertTriangle, Check, Loader2, Lock, X as XIcon } from 'lucide-react';
+import { AlertTriangle, Check, Loader2, Lock } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 import { toast } from 'sonner';
 import { showErrorToast } from '@/lib/error-toast';
@@ -144,28 +144,6 @@ export function ProfileTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean)
     return () => window.removeEventListener('beforeunload', handler);
   }, [isDirty]);
 
-  const [completeDismissed, setCompleteDismissed] = useState(() => {
-    if (typeof window === 'undefined') return false;
-    return localStorage.getItem('tinyops:profile-complete-dismissed') === 'true';
-  });
-
-  const completeness = useMemo(() => {
-    let pct = 0;
-    const hasName = name.trim().length >= 2;
-    if (hasName) pct += 50;
-    if (isOAuth) pct += 50;
-    let hint = '';
-    if (!hasName) hint = 'Set your display name';
-    else if (!isOAuth && pct < 100) hint = 'Connect via GitHub or set a password';
-    return { pct: Math.min(pct, 100), hint: pct >= 100 ? '' : hint };
-  }, [name, isOAuth]);
-
-  const showCompleteness = !completeDismissed && completeness.pct < 100 && !loading && !fetchError;
-
-  const dismissCompleteness = () => {
-    setCompleteDismissed(true);
-    localStorage.setItem('tinyops:profile-complete-dismissed', 'true');
-  };
 
   if (loading) {
     return (
@@ -205,34 +183,6 @@ export function ProfileTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean)
 
   return (
     <form onSubmit={(e) => { e.preventDefault(); if (canSave) handleSave(); }} className="space-y-8 max-w-lg">
-      {showCompleteness && (
-        <div className="flex items-center gap-4 rounded-xl border border-accent/20 bg-accent/[0.02] p-4">
-          <div className="relative h-12 w-12 shrink-0">
-            <svg viewBox="0 0 36 36" className="h-12 w-12 -rotate-90">
-              <circle cx="18" cy="18" r="16" fill="none" stroke="rgb(var(--gray-3))" strokeWidth="2.5" />
-              <motion.circle
-                cx="18" cy="18" r="16" fill="none" stroke="rgb(var(--accent-raw, 52 211 153))" strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeDasharray={100.53}
-                initial={{ strokeDashoffset: 100.53 }}
-                animate={{ strokeDashoffset: 100.53 * (1 - completeness.pct / 100) }}
-                transition={{ duration: 0.8, ease: [0.25, 0.46, 0.45, 0.94] }}
-              />
-            </svg>
-            <span className="absolute inset-0 flex items-center justify-center text-2xs font-bold text-content-primary">
-              {completeness.pct}%
-            </span>
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-content-primary">Profile {completeness.pct}% complete</p>
-            {completeness.hint && <p className="text-2xs text-content-tertiary mt-0.5">{completeness.hint}</p>}
-          </div>
-          <button onClick={dismissCompleteness} className="text-content-tertiary hover:text-content-secondary shrink-0" aria-label="Dismiss">
-            <XIcon className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-
       <div className="space-y-5">
         <div>
           <h3 className="text-sm font-medium text-content-primary">Personal Information</h3>

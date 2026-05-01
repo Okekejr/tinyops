@@ -2,18 +2,26 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   Check,
   AlertTriangle,
   Info,
   ShieldAlert,
-  Loader2,
   Filter,
+  ChevronDown,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Settings,
+  Mail,
+  MailX,
+  Bell,
 } from 'lucide-react';
 import { useNotifications } from '@/hooks/use-notifications';
 import { formatRelativeTime } from '@/lib/format-relative-time';
+import { groupNotifications, groupByDate, type GroupedNotification } from '@/lib/group-notifications';
 import { PageTransition } from '@/components/ui/motion';
+import { PageHeader } from '@/components/ui/page-header';
 import { toast } from 'sonner';
 
 const CATEGORIES = [
@@ -23,6 +31,7 @@ const CATEGORIES = [
   { id: 'pr_health', label: 'PR Health' },
   { id: 'billing', label: 'Billing' },
   { id: 'team_updates', label: 'Team' },
+  { id: 'security', label: 'Security' },
   { id: 'deploy_safety', label: 'Deploy Safety' },
   { id: 'integration_issues', label: 'Integrations' },
   { id: 'policy_violations', label: 'Policies' },
@@ -48,6 +57,8 @@ export default function NotificationsPage() {
   const [category, setCategory] = useState('all');
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [page, setPage] = useState(0);
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
+  const [allExpanded, setAllExpanded] = useState(false);
 
   const {
     notifications,
@@ -83,34 +94,94 @@ export default function NotificationsPage() {
     if (actionUrl) router.push(actionUrl);
   };
 
+  const toggleGroup = (key: string) => {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const grouped = groupNotifications(notifications);
+  const dateSections = groupByDate(grouped);
+  const hasGroups = grouped.some((g) => g.count > 1);
+
+  const toggleAll = () => {
+    if (allExpanded) {
+      setExpandedGroups(new Set());
+      setAllExpanded(false);
+    } else {
+      const allKeys = new Set(grouped.filter((g) => g.count > 1).map((g) => g.latest.id));
+      setExpandedGroups(allKeys);
+      setAllExpanded(true);
+    }
+  };
+
   return (
     <PageTransition>
-      <div className="max-w-3xl mx-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-6">
-          <h2 className="text-lg font-medium text-content-primary">
-            Notifications
-          </h2>
-          {unreadCount > 0 && (
-            <button
-              onClick={handleMarkAllRead}
-              className="text-xs text-accent hover:text-accent/80 transition-colors"
-            >
-              Mark all as read
-            </button>
-          )}
+      <div className="w-full">
+        <PageHeader
+          title="Notifications"
+          subtitle="Stay on top of rule alerts, approvals, and team activity"
+          actions={
+            <div className="flex items-center gap-3">
+              {hasGroups && (
+                <button
+                  onClick={toggleAll}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-edge text-xs text-content-secondary hover:text-content-primary hover:bg-surface-secondary transition-colors"
+                >
+                  {allExpanded ? <ChevronsDownUp className="w-3.5 h-3.5" /> : <ChevronsUpDown className="w-3.5 h-3.5" />}
+                  {allExpanded ? 'Collapse all' : 'Expand all'}
+                </button>
+              )}
+              {unreadCount > 0 && (
+                <button
+                  onClick={handleMarkAllRead}
+                  className="px-3 py-1.5 rounded-lg bg-accent/10 text-accent text-xs font-medium hover:bg-accent/20 transition-colors"
+                >
+                  Mark all as read
+                </button>
+              )}
+            </div>
+          }
+        />
+
+        {/* Stat cards */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-6">
+          <div className="rounded-xl border border-edge bg-surface-secondary/30 p-4">
+            <div className="flex items-center gap-2 mb-1">
+              <Bell className="w-3.5 h-3.5 text-content-tertiary" />
+              <span className="text-2xs text-content-tertiary uppercase tracking-wider">Unread</span>
+            </div>
+            <span className="text-2xl font-semibold text-content-primary">{unreadCount}</span>
+          </div>
+          <div className="rounded-xl border border-edge bg-surface-secondary/30 p-4">
+            <div className="flex items-center gap-2 mb-1">
+              <Mail className="w-3.5 h-3.5 text-content-tertiary" />
+              <span className="text-2xs text-content-tertiary uppercase tracking-wider">Total</span>
+            </div>
+            <span className="text-2xl font-semibold text-content-primary">{total}</span>
+          </div>
+          <div className="rounded-xl border border-edge bg-surface-secondary/30 p-4">
+            <div className="flex items-center gap-2 mb-1">
+              <Settings className="w-3.5 h-3.5 text-content-tertiary" />
+              <span className="text-2xs text-content-tertiary uppercase tracking-wider">Categories</span>
+            </div>
+            <span className="text-2xl font-semibold text-content-primary">{new Set(notifications.map((n) => n.category)).size}</span>
+          </div>
         </div>
 
         {/* Filters */}
-        <div className="flex items-center gap-4 mb-6">
-          <div className="flex gap-1 flex-wrap">
+        <div className="flex items-center justify-between gap-4 mb-6">
+          <div className="flex gap-1.5 flex-wrap">
             {CATEGORIES.map((c) => (
               <button
                 key={c.id}
                 onClick={() => { setCategory(c.id); setPage(0); }}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                   category === c.id
-                    ? 'bg-surface-tertiary text-content-primary'
+                    ? 'bg-surface-tertiary text-content-primary border border-edge'
                     : 'text-content-tertiary hover:text-content-secondary hover:bg-surface-tertiary/50'
                 }`}
               >
@@ -120,10 +191,10 @@ export default function NotificationsPage() {
           </div>
           <button
             onClick={() => { setUnreadOnly(!unreadOnly); setPage(0); }}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
               unreadOnly
-                ? 'bg-accent/10 text-accent'
-                : 'text-content-tertiary hover:text-content-secondary'
+                ? 'bg-accent/10 text-accent border border-accent/20'
+                : 'text-content-tertiary hover:text-content-secondary border border-transparent'
             }`}
           >
             <Filter className="w-3 h-3" />
@@ -132,92 +203,78 @@ export default function NotificationsPage() {
         </div>
 
         {/* Content */}
-        {loading && (
-          <div className="space-y-2">
-            {[...Array(5)].map((_, i) => (
-              <div key={i} className="h-20 rounded-lg bg-surface-secondary animate-pulse" />
-            ))}
-          </div>
-        )}
+        <div className="rounded-xl border border-edge bg-surface-secondary/30 overflow-hidden">
+          {loading && (
+            <div className="p-4 space-y-2">
+              {[...Array(5)].map((_, i) => (
+                <div key={i} className="h-16 rounded-lg bg-surface-tertiary/20 animate-pulse" />
+              ))}
+            </div>
+          )}
 
-        {error && !loading && (
-          <div className="flex flex-col items-center py-16 text-center">
-            <AlertTriangle className="w-8 h-8 text-content-tertiary mb-3" />
-            <p className="text-sm text-content-secondary mb-4">
-              Couldn&apos;t load notifications.
-            </p>
-            <button
-              onClick={() => fetchNotifications({ category: category === 'all' ? undefined : category, unreadOnly, limit: 20, offset: page * 20 })}
-              className="text-xs text-accent hover:underline"
-            >
-              Retry
-            </button>
-          </div>
-        )}
+          {error && !loading && (
+            <div className="flex flex-col items-center py-20 text-center">
+              <AlertTriangle className="w-8 h-8 text-content-tertiary mb-3" />
+              <p className="text-sm text-content-secondary mb-4">Couldn&apos;t load notifications.</p>
+              <button
+                onClick={() => fetchNotifications({ category: category === 'all' ? undefined : category, unreadOnly, limit: 20, offset: page * 20 })}
+                className="px-4 py-2 rounded-lg border border-edge text-xs text-content-primary hover:bg-surface-secondary transition-colors"
+              >
+                Retry
+              </button>
+            </div>
+          )}
 
-        {!loading && !error && notifications.length === 0 && (
-          <div className="flex flex-col items-center py-16 text-center">
-            <Check className="w-8 h-8 text-success mb-3" />
-            <p className="text-sm text-content-secondary">
-              {unreadOnly ? 'No unread notifications.' : 'All caught up.'}
-            </p>
-            <p className="text-xs text-content-tertiary mt-1">
-              Notifications appear here when your rules run, approvals need
-              attention, or something needs your action.
-            </p>
-          </div>
-        )}
+          {!loading && !error && notifications.length === 0 && (
+            <div className="flex flex-col items-center py-20 text-center">
+              <motion.div
+                initial={{ scale: 0 }}
+                animate={{ scale: 1 }}
+                transition={{ type: 'spring', stiffness: 400, damping: 20 }}
+              >
+                <Check className="w-8 h-8 text-success mb-3" />
+              </motion.div>
+              <p className="text-sm text-content-secondary">
+                {unreadOnly ? 'No unread notifications.' : 'All caught up.'}
+              </p>
+              <p className="text-xs text-content-tertiary mt-1">Next digest: tomorrow at 9:00 AM</p>
+              <button
+                onClick={() => router.push('/settings?tab=notifications')}
+                className="text-xs text-accent hover:underline mt-3 inline-flex items-center gap-1"
+              >
+                <Settings className="w-3.5 h-3.5" />
+                Configure notifications
+              </button>
+            </div>
+          )}
 
-        {!loading && !error && notifications.length > 0 && (
-          <div className="space-y-1">
-            {notifications.map((n, i) => {
-              const Icon = SEVERITY_ICONS[n.severity] ?? Info;
-              const isUnread = !n.readAt;
-
-              return (
-                <motion.button
-                  key={n.id}
-                  initial={{ opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: i * 0.02, duration: 0.15 }}
-                  onClick={() => handleClick(n.id, n.actionUrl, n.readAt)}
-                  className="w-full text-left flex items-start gap-3 px-4 py-3.5 rounded-lg border border-edge/50 hover:bg-surface-secondary/50 active:bg-surface-secondary transition-colors"
-                >
-                  {isUnread && (
-                    <span className="h-2 w-2 rounded-full bg-accent shrink-0 mt-2" />
-                  )}
-                  {!isUnread && <span className="h-2 w-2 shrink-0" />}
-                  <Icon
-                    className={`w-4 h-4 shrink-0 mt-0.5 ${SEVERITY_COLORS[n.severity] ?? 'text-content-tertiary'}`}
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span
-                        className={`text-sm ${
-                          isUnread
-                            ? 'font-medium text-content-primary'
-                            : 'text-content-secondary'
-                        }`}
-                      >
-                        {n.title}
-                      </span>
-                      <span className="text-2xs text-content-tertiary whitespace-nowrap shrink-0">
-                        {formatRelativeTime(n.createdAt)}
-                      </span>
-                    </div>
-                    <p className="text-xs text-content-tertiary mt-0.5 line-clamp-2">
-                      {n.body}
-                    </p>
+          {!loading && !error && dateSections.length > 0 && (
+            <div className="divide-y divide-edge/50">
+              {dateSections.map((section) => (
+                <div key={section.label}>
+                  <div className="flex items-center gap-3 px-5 py-2 bg-surface-tertiary/20">
+                    <span className="text-2xs text-content-tertiary uppercase tracking-wider font-medium">
+                      {section.label}
+                    </span>
                   </div>
-                </motion.button>
-              );
-            })}
-          </div>
-        )}
+                  {section.groups.map((group) => (
+                    <FullPageGroupItem
+                      key={group.latest.id}
+                      group={group}
+                      isExpanded={expandedGroups.has(group.latest.id)}
+                      onToggle={() => toggleGroup(group.latest.id)}
+                      onClick={handleClick}
+                    />
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
 
         {/* Pagination */}
         {total > 20 && (
-          <div className="flex items-center justify-between mt-6 pt-4 border-t border-edge">
+          <div className="flex items-center justify-between mt-4">
             <span className="text-xs text-content-tertiary">
               {page * 20 + 1}–{Math.min((page + 1) * 20, total)} of {total}
             </span>
@@ -241,5 +298,110 @@ export default function NotificationsPage() {
         )}
       </div>
     </PageTransition>
+  );
+}
+
+function FullPageGroupItem({
+  group,
+  isExpanded,
+  onToggle,
+  onClick,
+}: {
+  group: GroupedNotification;
+  isExpanded: boolean;
+  onToggle: () => void;
+  onClick: (id: string, actionUrl: string | null, readAt: string | null) => void;
+}) {
+  const n = group.latest;
+  const Icon = SEVERITY_ICONS[n.severity] ?? Info;
+  const isGrouped = group.count > 1;
+
+  return (
+    <div className="border-b border-edge/30 last:border-0">
+      <button
+        onClick={() => {
+          if (isGrouped) onToggle();
+          else onClick(n.id, n.actionUrl, n.readAt);
+        }}
+        className="w-full text-left flex items-start gap-3 px-5 py-3.5 hover:bg-surface-tertiary/30 active:bg-surface-tertiary/50 transition-colors"
+      >
+        <div className="flex items-center gap-2 mt-0.5">
+          {group.hasUnread && (
+            <span className="h-1.5 w-1.5 rounded-full bg-accent shrink-0" />
+          )}
+          <Icon className={`w-4 h-4 shrink-0 ${SEVERITY_COLORS[n.severity] ?? 'text-content-tertiary'}`} />
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-baseline justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className={`text-sm truncate ${group.hasUnread ? 'font-medium text-content-primary' : 'text-content-secondary'}`}>
+                {n.title}
+              </span>
+              {isGrouped && (
+                <span className="bg-surface-tertiary text-2xs font-medium rounded-md px-1.5 py-0.5 text-content-secondary shrink-0">
+                  x{group.count}
+                </span>
+              )}
+              {isGrouped && (
+                <ChevronDown className={`w-3 h-3 text-content-tertiary transition-transform shrink-0 ${isExpanded ? 'rotate-180' : ''}`} />
+              )}
+            </div>
+            <span className="text-2xs text-content-tertiary whitespace-nowrap shrink-0">
+              {formatRelativeTime(n.createdAt)}
+            </span>
+          </div>
+          <p className="text-xs text-content-tertiary mt-0.5 line-clamp-2">{n.body}</p>
+          <div className="flex items-center gap-2 mt-1">
+            {isGrouped && (
+              <span className="text-2xs text-content-tertiary/60">{group.count} occurrences in last hour</span>
+            )}
+            {n.emailSentAt && (
+              <span className="relative group/tip">
+                <Mail className="w-3 h-3 text-content-tertiary" />
+                <span className="absolute left-full ml-1 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded bg-surface-tertiary border border-edge text-2xs text-content-secondary whitespace-nowrap opacity-0 group-hover/tip:opacity-100 transition-opacity pointer-events-none z-10">
+                  Email sent {new Date(n.emailSentAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
+                </span>
+              </span>
+            )}
+            {!n.emailSentAt && n.readAt && (
+              <span className="relative group/tip">
+                <MailX className="w-3 h-3 text-content-tertiary/50" />
+                <span className="absolute left-full ml-1 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded bg-surface-tertiary border border-edge text-2xs text-content-secondary whitespace-nowrap opacity-0 group-hover/tip:opacity-100 transition-opacity pointer-events-none z-10">
+                  Email skipped (read in-app)
+                </span>
+              </span>
+            )}
+            {n.reason && (
+              <span className="text-2xs text-content-tertiary italic">via {n.reason}</span>
+            )}
+          </div>
+        </div>
+      </button>
+
+      <AnimatePresence>
+        {isGrouped && isExpanded && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="overflow-hidden bg-surface-tertiary/10"
+          >
+            {group.items.slice(1).map((item) => (
+              <button
+                key={item.id}
+                onClick={() => onClick(item.id, item.actionUrl, item.readAt)}
+                className="w-full text-left px-5 py-2.5 pl-14 hover:bg-surface-tertiary/20 transition-colors border-t border-edge/20"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-content-secondary truncate">{item.title}</span>
+                  <span className="text-2xs text-content-tertiary whitespace-nowrap">{formatRelativeTime(item.createdAt)}</span>
+                </div>
+              </button>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   );
 }

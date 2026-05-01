@@ -9,12 +9,13 @@ import {
   AlertTriangle,
   Info,
   ShieldAlert,
-  Zap,
-  Loader2,
+  ChevronDown,
+  Settings,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useNotifications } from '@/hooks/use-notifications';
 import { formatRelativeTime } from '@/lib/format-relative-time';
+import { groupNotifications, groupByDate, type GroupedNotification } from '@/lib/group-notifications';
 
 const CATEGORY_FILTERS = [
   { id: 'all', label: 'All' },
@@ -22,6 +23,12 @@ const CATEGORY_FILTERS = [
   { id: 'rule_alerts', label: 'Alerts' },
   { id: 'team_updates', label: 'Team' },
   { id: 'billing', label: 'Billing' },
+  { id: 'security', label: 'Security' },
+  { id: 'pr_health', label: 'PR Health' },
+  { id: 'cost_guard', label: 'Cost' },
+  { id: 'deploy_safety', label: 'Deploys' },
+  { id: 'policy_violations', label: 'Policies' },
+  { id: 'integration_issues', label: 'Integrations' },
 ];
 
 const SEVERITY_ICONS: Record<string, typeof Info> = {
@@ -38,9 +45,15 @@ const SEVERITY_COLORS: Record<string, string> = {
   success: 'text-emerald-400',
 };
 
+const BANNER_KEY = 'tinyops:notif-v2-banner-dismissed';
+
 export function NotificationCenter() {
   const [isOpen, setIsOpen] = useState(false);
   const [activeFilter, setActiveFilter] = useState('all');
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
+  const [bannerDismissed, setBannerDismissed] = useState(true);
+  const [isRinging, setIsRinging] = useState(false);
+  const prevUnreadRef = useRef(0);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
 
@@ -57,13 +70,23 @@ export function NotificationCenter() {
   } = useNotifications();
 
   useEffect(() => {
-    if (isOpen) {
-      fetchNotifications({
-        category: activeFilter === 'all' ? undefined : activeFilter,
-        limit: 20,
-      });
+    setBannerDismissed(localStorage.getItem(BANNER_KEY) === 'true');
+  }, []);
+
+  useEffect(() => {
+    if (unreadCount > prevUnreadRef.current && prevUnreadRef.current !== 0 && !isOpen) {
+      setIsRinging(true);
+      const timeout = setTimeout(() => setIsRinging(false), 1500);
+      return () => clearTimeout(timeout);
     }
-  }, [isOpen, activeFilter, fetchNotifications]);
+    prevUnreadRef.current = unreadCount;
+  }, [unreadCount, isOpen]);
+
+  useEffect(() => {
+    if (isOpen) {
+      fetchNotifications({ limit: 60 });
+    }
+  }, [isOpen, fetchNotifications]);
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -79,9 +102,7 @@ export function NotificationCenter() {
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape' && isOpen) {
-        setIsOpen(false);
-      }
+      if (e.key === 'Escape' && isOpen) setIsOpen(false);
     }
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
@@ -98,10 +119,7 @@ export function NotificationCenter() {
   const handleMarkAllRead = useCallback(() => {
     markAllRead();
     toast('All marked as read', {
-      action: {
-        label: 'Undo',
-        onClick: () => undoMarkAllRead(),
-      },
+      action: { label: 'Undo', onClick: () => undoMarkAllRead() },
       duration: 5000,
     });
   }, [markAllRead, undoMarkAllRead]);
@@ -112,6 +130,29 @@ export function NotificationCenter() {
     if (actionUrl) router.push(actionUrl);
   };
 
+  const toggleGroup = (key: string) => {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const dismissBanner = () => {
+    setBannerDismissed(true);
+    localStorage.setItem(BANNER_KEY, 'true');
+  };
+
+  const MAX_VISIBLE_GROUPS = 5;
+
+  const filtered = activeFilter === 'all'
+    ? notifications
+    : notifications.filter((n) => n.category === activeFilter);
+  const grouped = groupNotifications(filtered);
+  const capped = grouped.slice(0, MAX_VISIBLE_GROUPS);
+  const dateSections = groupByDate(capped);
+
   return (
     <div className="relative" ref={dropdownRef}>
       <button
@@ -119,9 +160,18 @@ export function NotificationCenter() {
         className="relative flex items-center justify-center h-8 w-8 rounded-lg text-content-tertiary hover:text-content-primary hover:bg-surface-tertiary transition-colors"
         aria-label={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ''}`}
       >
-        <Bell className="h-4 w-4" />
+        <motion.div
+          animate={isRinging ? {
+            rotate: [0, 15, -15, 12, -12, 8, -8, 0],
+          } : { rotate: 0 }}
+          transition={isRinging ? { duration: 0.8, ease: 'easeInOut' } : {}}
+          style={{ transformOrigin: 'top center' }}
+        >
+          <Bell className="h-4 w-4" />
+        </motion.div>
         {unreadCount > 0 && (
           <motion.span
+            key={unreadCount}
             initial={{ scale: 0 }}
             animate={{ scale: 1 }}
             transition={{ type: 'spring', stiffness: 500, damping: 25 }}
@@ -146,9 +196,7 @@ export function NotificationCenter() {
           >
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3 border-b border-edge">
-              <span className="text-xs font-medium text-content-primary">
-                Notifications
-              </span>
+              <span className="text-xs font-medium text-content-primary">Notifications</span>
               <div className="flex items-center gap-3">
                 {unreadCount > 0 && (
                   <button
@@ -167,8 +215,18 @@ export function NotificationCenter() {
               </div>
             </div>
 
+            {/* Upgrade banner */}
+            {!bannerDismissed && (
+              <div className="flex items-center justify-between px-3 py-2 bg-accent/5 border-b border-edge">
+                <span className="text-2xs text-accent">Notifications now group similar alerts</span>
+                <button onClick={dismissBanner} className="text-2xs text-content-tertiary hover:text-content-secondary ml-2">
+                  Dismiss
+                </button>
+              </div>
+            )}
+
             {/* Category filters */}
-            <div className="flex gap-1 px-3 py-2 border-b border-edge overflow-x-auto">
+            <div className="flex gap-1 px-3 py-2 border-b border-edge overflow-x-auto scrollbar-hide">
               {CATEGORY_FILTERS.map((f) => (
                 <button
                   key={f.id}
@@ -184,97 +242,169 @@ export function NotificationCenter() {
               ))}
             </div>
 
-            {/* Content */}
-            <div className="max-h-80 overflow-y-auto" role="listbox">
-              {loading && (
+            {/* Content — fixed height prevents layout shift on tab switch */}
+            <div className="h-80 overflow-y-auto" role="listbox">
+              {loading && notifications.length === 0 && (
                 <div className="space-y-1 p-2">
-                  {[...Array(3)].map((_, i) => (
-                    <div key={i} className="h-16 rounded-lg bg-surface-tertiary/30 animate-pulse" />
+                  {[...Array(5)].map((_, i) => (
+                    <div key={i} className="h-14 rounded-lg bg-surface-tertiary/30 animate-pulse" />
                   ))}
                 </div>
               )}
 
-              {error && !loading && (
+              {error && !loading && notifications.length === 0 && (
                 <div className="px-4 py-8 text-center">
                   <AlertTriangle className="h-5 w-5 text-content-tertiary mx-auto mb-2" />
-                  <p className="text-xs text-content-secondary mb-3">
-                    Couldn&apos;t load notifications.
-                  </p>
-                  <button
-                    onClick={refetch}
-                    className="text-2xs text-accent hover:underline"
+                  <p className="text-xs text-content-secondary mb-3">Couldn&apos;t load notifications.</p>
+                  <button onClick={refetch} className="text-2xs text-accent hover:underline">Retry</button>
+                </div>
+              )}
+
+              {!loading && !error && filtered.length === 0 && (
+                <div className="px-4 py-8 text-center">
+                  <motion.div
+                    initial={{ scale: 0 }}
+                    animate={{ scale: 1 }}
+                    transition={{ type: 'spring', stiffness: 400, damping: 20 }}
                   >
-                    Retry
+                    <Check className="h-6 w-6 text-success mx-auto mb-2" />
+                  </motion.div>
+                  <p className="text-xs text-content-secondary">All caught up.</p>
+                  <p className="text-2xs text-content-tertiary mt-1">Next digest: tomorrow at 9:00 AM</p>
+                  <button
+                    onClick={() => { setIsOpen(false); router.push('/settings?tab=notifications'); }}
+                    className="text-2xs text-accent hover:underline mt-2 inline-flex items-center gap-1"
+                  >
+                    <Settings className="w-3 h-3" />
+                    Configure notifications
                   </button>
                 </div>
               )}
 
-              {!loading && !error && notifications.length === 0 && (
-                <div className="px-4 py-8 text-center">
-                  <Check className="h-6 w-6 text-success mx-auto mb-2" />
-                  <p className="text-xs text-content-secondary">
-                    All caught up.
-                  </p>
-                  <p className="text-2xs text-content-tertiary mt-1">
-                    Notifications appear here when your rules run, approvals
-                    need attention, or something needs your action.
-                  </p>
+              {!loading && !error && filtered.length > 0 && dateSections.map((section) => (
+                <div key={section.label}>
+                  <DateSeparator label={section.label} />
+                  {section.groups.map((group) => (
+                    <NotificationGroupItem
+                      key={group.latest.id}
+                      group={group}
+                      isExpanded={expandedGroups.has(group.latest.id)}
+                      onToggle={() => toggleGroup(group.latest.id)}
+                      onClick={handleNotificationClick}
+                    />
+                  ))}
+                </div>
+              ))}
+
+              {grouped.length > MAX_VISIBLE_GROUPS && (
+                <div className="px-4 py-2 border-t border-edge/50">
+                  <button
+                    onClick={() => { setIsOpen(false); router.push('/notifications'); }}
+                    className="text-2xs text-accent hover:underline w-full text-center"
+                  >
+                    View all {grouped.length} notifications
+                  </button>
                 </div>
               )}
-
-              {!loading &&
-                !error &&
-                notifications.map((n, i) => {
-                  const Icon = SEVERITY_ICONS[n.severity] ?? Info;
-                  const isUnread = !n.readAt;
-
-                  return (
-                    <motion.button
-                      key={n.id}
-                      initial={{ opacity: 0, y: 4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: i * 0.03, duration: 0.15 }}
-                      onClick={() => handleNotificationClick(n.id, n.actionUrl, n.readAt)}
-                      className="w-full text-left px-4 py-3 border-b border-edge/50 last:border-0 hover:bg-surface-tertiary/50 active:bg-surface-tertiary/80 transition-colors"
-                      role="option"
-                      aria-selected={false}
-                    >
-                      <div className="flex items-start gap-2.5">
-                        {isUnread && (
-                          <span className="h-2 w-2 rounded-full bg-accent shrink-0 mt-1.5" />
-                        )}
-                        {!isUnread && <span className="h-2 w-2 shrink-0" />}
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <Icon className={`h-3 w-3 shrink-0 ${SEVERITY_COLORS[n.severity] ?? 'text-content-tertiary'}`} />
-                            <span
-                              className={`text-xs truncate ${
-                                isUnread
-                                  ? 'font-medium text-content-primary'
-                                  : 'text-content-secondary'
-                              }`}
-                              style={{
-                                display: '-webkit-box',
-                                WebkitLineClamp: 2,
-                                WebkitBoxOrient: 'vertical',
-                                overflow: 'hidden',
-                              }}
-                            >
-                              {n.title}
-                            </span>
-                          </div>
-                          <p className="text-2xs text-content-tertiary mt-0.5 truncate">
-                            {n.body}
-                          </p>
-                          <span className="text-2xs text-content-tertiary mt-0.5 block">
-                            {formatRelativeTime(n.createdAt)}
-                          </span>
-                        </div>
-                      </div>
-                    </motion.button>
-                  );
-                })}
             </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function DateSeparator({ label }: { label: string }) {
+  return (
+    <div className="flex items-center gap-2 px-4 py-1.5">
+      <div className="h-px flex-1 bg-edge/30" />
+      <span className="text-2xs text-content-tertiary uppercase tracking-wider font-medium">
+        {label}
+      </span>
+      <div className="h-px flex-1 bg-edge/30" />
+    </div>
+  );
+}
+
+function NotificationGroupItem({
+  group,
+  isExpanded,
+  onToggle,
+  onClick,
+}: {
+  group: GroupedNotification;
+  isExpanded: boolean;
+  onToggle: () => void;
+  onClick: (id: string, actionUrl: string | null, readAt: string | null) => void;
+}) {
+  const n = group.latest;
+  const Icon = SEVERITY_ICONS[n.severity] ?? Info;
+  const isGrouped = group.count > 1;
+
+  return (
+    <div>
+      <button
+        onClick={() => {
+          if (isGrouped) onToggle();
+          else onClick(n.id, n.actionUrl, n.readAt);
+        }}
+        className="w-full text-left px-4 py-3 border-b border-edge/50 last:border-0 hover:bg-surface-tertiary/50 active:bg-surface-tertiary/80 transition-colors"
+        role="option"
+        aria-selected={false}
+      >
+        <div className="flex items-start gap-2">
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-1.5">
+              {group.hasUnread && (
+                <span className="h-1.5 w-1.5 rounded-full bg-accent shrink-0" />
+              )}
+              <Icon className={`h-3 w-3 shrink-0 ${SEVERITY_COLORS[n.severity] ?? 'text-content-tertiary'}`} />
+              <span className={`text-xs truncate ${group.hasUnread ? 'font-medium text-content-primary' : 'text-content-secondary'}`}>
+                {n.title}
+              </span>
+              {isGrouped && (
+                <span className="bg-surface-tertiary text-2xs font-medium rounded-md px-1.5 py-0.5 text-content-secondary shrink-0">
+                  x{group.count}
+                </span>
+              )}
+              {isGrouped && (
+                <ChevronDown className={`w-3 h-3 text-content-tertiary transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
+              )}
+            </div>
+            <p className="text-2xs text-content-tertiary mt-0.5 truncate">{n.body}</p>
+            <div className="flex items-center gap-2 mt-0.5">
+              <span className="text-2xs text-content-tertiary">{formatRelativeTime(n.createdAt)}</span>
+              {isGrouped && (
+                <span className="text-2xs text-content-tertiary/60">
+                  {group.count} in last hour
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      </button>
+
+      <AnimatePresence>
+        {isGrouped && isExpanded && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="overflow-hidden"
+          >
+            {group.items.slice(1).map((item) => (
+              <button
+                key={item.id}
+                onClick={() => onClick(item.id, item.actionUrl, item.readAt)}
+                className="w-full text-left pl-9 pr-4 py-2 border-b border-edge/30 last:border-0 hover:bg-surface-tertiary/30 transition-colors"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-2xs text-content-secondary truncate">{item.title}</span>
+                  <span className="text-2xs text-content-tertiary whitespace-nowrap">{formatRelativeTime(item.createdAt)}</span>
+                </div>
+              </button>
+            ))}
           </motion.div>
         )}
       </AnimatePresence>

@@ -1,6 +1,5 @@
-import { Text, Link } from '@react-email/components';
+import { Text, Link, Section, Row, Column } from '@react-email/components';
 import { Layout } from '../components/layout';
-import { AlertBox } from '../components/alert-box';
 import { CtaButton } from '../components/cta-button';
 import { Divider } from '../components/divider';
 import { text, colors } from '../components/styles';
@@ -8,7 +7,7 @@ import { text, colors } from '../components/styles';
 export interface DigestSection {
   category: string;
   label: string;
-  items: Array<{ title: string; detail: string; url?: string }>;
+  items: Array<{ title: string; detail: string; url?: string; severity?: string }>;
   overflowCount?: number;
 }
 
@@ -19,6 +18,20 @@ export interface DailyDigestProps {
   appUrl: string;
   unsubscribeUrl?: string | null;
 }
+
+const SEVERITY_DOTS: Record<string, string> = {
+  danger: '●',
+  warning: '●',
+  info: '●',
+  success: '●',
+};
+
+const SEVERITY_DOT_COLORS: Record<string, string> = {
+  danger: '#ef4444',
+  warning: '#f59e0b',
+  info: '#60a5fa',
+  success: '#34d399',
+};
 
 export function DailyDigest({
   firstName,
@@ -32,6 +45,10 @@ export function DailyDigest({
     0,
   );
 
+  const summaryParts = sections.map(
+    (s) => `${s.items.length + (s.overflowCount ?? 0)} ${s.label.toLowerCase()}`,
+  );
+
   return (
     <Layout
       preview={`${totalItems} notification${totalItems !== 1 ? 's' : ''} from today`}
@@ -39,7 +56,14 @@ export function DailyDigest({
       category="daily digest"
     >
       <Text style={text.h1}>Daily digest</Text>
-      <Text style={{ ...text.label, margin: '0 0 24px 0' }}>{date}</Text>
+      <Text style={{ ...text.label, margin: '0 0 16px 0' }}>{date}</Text>
+
+      {/* Summary bar */}
+      <Section style={{ margin: '0 0 24px 0', padding: '12px 16px', backgroundColor: '#1a1a2e', borderRadius: '8px' }}>
+        <Text style={{ ...text.bodySmall, margin: 0, color: colors.textSecondary }}>
+          {summaryParts.join(' | ')}
+        </Text>
+      </Section>
 
       <Text style={text.body}>
         Hey {firstName}, here&apos;s what happened since your last digest.
@@ -51,39 +75,48 @@ export function DailyDigest({
           <Text style={{ ...text.h3, margin: '0 0 12px 0' }}>
             {section.label} ({section.items.length + (section.overflowCount ?? 0)})
           </Text>
-          {section.items.map((item, j) => (
-            <Text
-              key={j}
-              style={{ ...text.bodySmall, margin: '0 0 8px 0' }}
-            >
-              {item.url ? (
-                <Link
-                  href={item.url}
-                  style={{ color: colors.accentText, textDecoration: 'underline' }}
-                >
-                  {item.title}
-                </Link>
-              ) : (
-                <span style={{ color: colors.textPrimary }}>{item.title}</span>
-              )}
-              {item.detail && (
-                <>
-                  {' — '}
-                  <span style={{ color: colors.textSecondary }}>
-                    {item.detail}
-                  </span>
-                </>
-              )}
-            </Text>
-          ))}
+          {section.items.map((item, j) => {
+            const dotColor = SEVERITY_DOT_COLORS[item.severity ?? 'info'] ?? SEVERITY_DOT_COLORS.info;
+            return (
+              <Row key={j} style={{ marginBottom: '8px' }}>
+                <Column style={{ width: '16px', verticalAlign: 'top' }}>
+                  <Text style={{ margin: 0, fontSize: '10px', lineHeight: '18px', color: dotColor }}>
+                    {SEVERITY_DOTS[item.severity ?? 'info'] ?? SEVERITY_DOTS.info}
+                  </Text>
+                </Column>
+                <Column>
+                  <Text style={{ ...text.bodySmall, margin: 0 }}>
+                    {item.url ? (
+                      <Link
+                        href={item.url}
+                        style={{ color: colors.accentText, textDecoration: 'underline' }}
+                      >
+                        {item.title}
+                      </Link>
+                    ) : (
+                      <span style={{ color: colors.textPrimary }}>{item.title}</span>
+                    )}
+                    {item.detail && (
+                      <>
+                        {' — '}
+                        <span style={{ color: colors.textSecondary }}>
+                          {item.detail}
+                        </span>
+                      </>
+                    )}
+                  </Text>
+                </Column>
+              </Row>
+            );
+          })}
           {section.overflowCount != null && section.overflowCount > 0 && (
-            <Text
-              style={{
-                ...text.caption,
-                margin: '4px 0 0 0',
-              }}
-            >
-              and {section.overflowCount} more — view all in dashboard
+            <Text style={{ ...text.caption, margin: '4px 0 0 0' }}>
+              <Link
+                href={`${appUrl}/notifications?category=${section.category}`}
+                style={{ color: colors.accentText, textDecoration: 'underline' }}
+              >
+                View all {section.items.length + section.overflowCount} in dashboard &rarr;
+              </Link>
             </Text>
           )}
         </div>
@@ -92,13 +125,17 @@ export function DailyDigest({
       <CtaButton href={`${appUrl}/dashboard`}>
         View all in dashboard
       </CtaButton>
+
+      <Text style={{ ...text.caption, margin: '24px 0 0 0', color: colors.textTertiary }}>
+        You&apos;re receiving this because your email frequency for these categories is set to &quot;Daily Digest.&quot;
+      </Text>
     </Layout>
   );
 }
 
 DailyDigest.PreviewProps = {
   firstName: 'Emmanuel',
-  date: 'April 30, 2026',
+  date: 'May 1, 2026',
   sections: [
     {
       category: 'pr_health',
@@ -108,11 +145,13 @@ DailyDigest.PreviewProps = {
           title: 'PR #42 has been open for 6 days',
           detail: 'tinyops/api-gateway',
           url: 'https://github.com/tinyops/api-gateway/pull/42',
+          severity: 'warning',
         },
         {
           title: 'PR #56 has 847 lines changed',
           detail: 'Consider splitting. tinyops/web',
           url: 'https://github.com/tinyops/web/pull/56',
+          severity: 'warning',
         },
       ],
       overflowCount: 3,
@@ -122,8 +161,9 @@ DailyDigest.PreviewProps = {
       label: 'Rule Alerts',
       items: [
         {
-          title: 'Auto-scale staging failed',
+          title: 'Auto-scale staging failed (x3)',
           detail: 'Connection timeout after 5s',
+          severity: 'danger',
         },
       ],
     },

@@ -6,13 +6,13 @@ import {
   unsubscribeTokens,
   users,
 } from '@tinyops/db';
-import { eq, and, desc, isNull, sql, inArray } from 'drizzle-orm';
+import { eq, and, desc, isNull, sql, inArray, or, gte, ne } from 'drizzle-orm';
 import { randomBytes } from 'crypto';
 import { SuppressionService } from './suppression.service';
 import { EmailQueueService } from './email-queue.service';
 import type { NotificationRecipient } from './recipient-resolver';
 import { logger } from '../../common/logger';
-import { MANDATORY_CATEGORIES, DEFAULT_PREFERENCES } from './constants';
+import { MANDATORY_CATEGORIES, DEFAULT_PREFERENCES, QUIET_HOURS_EXEMPT_CATEGORIES } from './constants';
 
 interface NotifyParams {
   orgId: string;
@@ -129,6 +129,7 @@ export class NotificationsService {
           resourceType,
           resourceId,
           severity,
+          reason: recipient.reason,
         })
         .returning({ id: notifications.id });
       notificationId = inserted.id;
@@ -166,6 +167,13 @@ export class NotificationsService {
       unsubscribeUrl = `${frontendUrl}/unsubscribe/${token}`;
     }
 
+    const isMandatory = MANDATORY_CATEGORIES.includes(category);
+    const readInAppDelay = isMandatory ? 0 : 60_000;
+    const quietHoursDelay = recipient.userId
+      ? await this.computeQuietHoursDelay(recipient.userId, orgId, category)
+      : undefined;
+    const effectiveDelay = Math.max(quietHoursDelay ?? 0, readInAppDelay) || undefined;
+
     await this.emailQueue.queueEmail({
       to: recipient.email,
       subject: emailSubject,
@@ -173,7 +181,7 @@ export class NotificationsService {
       data: emailData ?? {},
       notificationId,
       unsubscribeUrl,
-    });
+    }, effectiveDelay != null ? { delay: effectiveDelay } : undefined);
   }
 
   async getEffectivePreference(
@@ -321,6 +329,7 @@ export class NotificationsService {
     const conditions = [
       eq(notifications.userId, userId),
       eq(notifications.orgId, orgId),
+      ne(notifications.category, '_digest_sent'),
     ];
 
     if (filters?.unreadOnly) {
@@ -396,18 +405,76 @@ export class NotificationsService {
     return Number(result?.count ?? 0);
   }
 
+  private async computeQuietHoursDelay(
+    userId: string,
+    orgId: string,
+    category: string,
+  ): Promise<number | undefined> {
+    if (QUIET_HOURS_EXEMPT_CATEGORIES.includes(category)) return undefined;
+
+    const db = getDb();
+    const [qh] = await db
+      .select({
+        enabled: notificationPreferences.quietHoursEnabled,
+        start: notificationPreferences.quietHoursStart,
+        end: notificationPreferences.quietHoursEnd,
+        timezone: notificationPreferences.quietHoursTimezone,
+      })
+      .from(notificationPreferences)
+      .where(
+        and(
+          eq(notificationPreferences.userId, userId),
+          eq(notificationPreferences.orgId, orgId),
+          eq(notificationPreferences.category, '_quiet_hours'),
+        ),
+      )
+      .limit(1);
+
+    if (!qh?.enabled) return undefined;
+
+    const tz = qh.timezone ?? 'UTC';
+    const now = new Date();
+    let userHour: number;
+    try {
+      userHour = parseInt(
+        now.toLocaleString('en-US', { hour: 'numeric', hour12: false, timeZone: tz }),
+        10,
+      );
+    } catch {
+      userHour = now.getUTCHours();
+    }
+
+    const start = parseInt(qh.start ?? '21', 10);
+    const end = parseInt(qh.end ?? '8', 10);
+    const inQuietHours = start > end
+      ? (userHour >= start || userHour < end)
+      : (userHour >= start && userHour < end);
+
+    if (!inQuietHours) return undefined;
+
+    const hoursUntilEnd = start > end
+      ? (end - userHour + 24) % 24
+      : end - userHour;
+
+    return hoursUntilEnd * 3_600_000;
+  }
+
   async getOrCreateUnsubscribeToken(
     userId: string,
     orgId: string,
   ): Promise<string> {
     const db = getDb();
     const [existing] = await db
-      .select({ token: unsubscribeTokens.token })
+      .select({ token: unsubscribeTokens.token, expiresAt: unsubscribeTokens.expiresAt })
       .from(unsubscribeTokens)
       .where(
         and(
           eq(unsubscribeTokens.userId, userId),
           eq(unsubscribeTokens.orgId, orgId),
+          or(
+            isNull(unsubscribeTokens.expiresAt),
+            gte(unsubscribeTokens.expiresAt, new Date()),
+          ),
         ),
       )
       .limit(1);
@@ -415,8 +482,9 @@ export class NotificationsService {
     if (existing) return existing.token;
 
     const token = randomBytes(32).toString('hex');
+    const expiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
     try {
-      await db.insert(unsubscribeTokens).values({ userId, orgId, token });
+      await db.insert(unsubscribeTokens).values({ userId, orgId, token, expiresAt });
     } catch {
       const [retry] = await db
         .select({ token: unsubscribeTokens.token })

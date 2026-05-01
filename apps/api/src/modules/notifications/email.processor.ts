@@ -30,6 +30,18 @@ export class EmailProcessor extends WorkerHost {
       return;
     }
 
+    if (notificationId) {
+      const [notif] = await db
+        .select({ readAt: notifications.readAt })
+        .from(notifications)
+        .where(eq(notifications.id, notificationId))
+        .limit(1);
+      if (notif?.readAt) {
+        logger.info({ notificationId, to }, 'Skipping email — already read in-app');
+        return;
+      }
+    }
+
     if (this.redis) {
       const rateKey = `email:rate:${Math.floor(Date.now() / 1000)}`;
       const count = await this.redis.incr(rateKey);

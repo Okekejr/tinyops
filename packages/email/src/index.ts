@@ -31,11 +31,13 @@ import { DeploySafetyAlert } from './templates/deploy-safety-alert';
 import { PolicyViolation } from './templates/policy-violation';
 import { InvitationReminder } from './templates/invitation-reminder';
 import { IntegrationRestored } from './templates/integration-restored';
+import { NotificationTest } from './templates/notification-test';
 
 export {
   Welcome, TeamInvitation, ApprovalRequest, PaymentFailed, PlanChange, DailyDigest,
   PrHealthDigest, ApprovalResponse, UsageLimit, RuleAlert, IntegrationIssue,
   CostGuardAlert, DeploySafetyAlert, PolicyViolation, InvitationReminder, IntegrationRestored,
+  NotificationTest,
 };
 export type { WelcomeProps } from './templates/welcome';
 export type { TeamInvitationProps } from './templates/team-invitation';
@@ -53,6 +55,7 @@ export type { DeploySafetyAlertProps } from './templates/deploy-safety-alert';
 export type { PolicyViolationProps } from './templates/policy-violation';
 export type { InvitationReminderProps } from './templates/invitation-reminder';
 export type { IntegrationRestoredProps } from './templates/integration-restored';
+export type { NotificationTestProps } from './templates/notification-test';
 
 export interface TemplateEntry {
   component: React.ComponentType<any>;
@@ -76,6 +79,7 @@ export const templates: Record<string, TemplateEntry> = {
   'policy-violation': { component: PolicyViolation, from: 'transactional' },
   'invitation-reminder': { component: InvitationReminder, from: 'transactional' },
   'integration-restored': { component: IntegrationRestored, from: 'transactional' },
+  'notification-test': { component: NotificationTest, from: 'transactional' },
 };
 
 export type TemplateId = keyof typeof templates;
