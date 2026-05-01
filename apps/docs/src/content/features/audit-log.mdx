@@ -1,0 +1,113 @@
+---
+title: Audit Log
+description: Comprehensive audit trail tracking every action, change, and decision in your organization
+---
+
+import { Callout, Steps } from 'nextra/components'
+
+# Audit Log
+
+The Audit Log provides a comprehensive, tamper-evident record of every significant action in your TinyOps organization. From policy changes to approval decisions, every event is captured with full context. This gives you the compliance trail you need for security reviews, incident investigations, and regulatory requirements.
+
+## How It Works
+
+TinyOps uses a decorator-based capture system (`@Audit()`) that automatically records events as they happen. Every auditable action passes through this layer, ensuring consistent capture without requiring manual logging from each feature. The system is designed to be resilient. Audit failures never block user requests.
+
+## Tracked Events
+
+| Category | Events |
+| --- | --- |
+| Policy | `created`, `updated`, `deleted`, `promoted` |
+| Rule | `created`, `updated`, `deleted`, `toggled`, `secret_rotated` |
+| Approval | `requested`, `approved`, `denied` |
+| Org settings | All settings changes |
+| Team members | Invited, removed, role changed |
+
+## Event Data Structure
+
+Each audit event captures the following fields:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `orgId` | string | Organization where the event occurred |
+| `actorId` | string | User who performed the action |
+| `action` | string | The specific action taken (e.g., `rule.created`) |
+| `resourceType` | string | Type of resource affected (e.g., `rule`, `policy`) |
+| `resourceId` | string | Unique identifier of the affected resource |
+| `resourceName` | string | Human-readable name of the resource |
+| `metadata` | object | Additional context specific to the event type |
+| `createdAt` | timestamp | When the event was recorded |
+
+### Example Event
+
+```yaml filename="audit-event-example.yaml"
+orgId: org_abc123
+actorId: user_xyz789
+action: rule.secret_rotated
+resourceType: rule
+resourceId: rule_def456
+resourceName: deploy-notification
+metadata:
+  previousSecretPrefix: whsec_old...
+  rotatedBy: user_xyz789
+  reason: scheduled_rotation
+createdAt: "2026-04-30T14:22:00Z"
+```
+
+## Resilient Writes
+
+The audit system prioritizes reliability and uses multiple fallback strategies:
+
+| Strategy | Description |
+| --- | --- |
+| Retries | 2 retries with exponential backoff on write failure |
+| Dead-letter table | Failed writes are stored in a fallback table for later processing |
+| Non-blocking | Audit failures never block the user's original request |
+
+<Callout type="info">
+If an audit write fails after all retries, the event is written to the dead-letter table. A background process periodically retries dead-letter events. No audit events are silently dropped.
+</Callout>
+
+## Decorator-Based Capture
+
+TinyOps uses the `@Audit()` decorator pattern to capture events consistently across the codebase:
+
+```yaml filename="audit-decorator-usage.yaml"
+# Conceptual example of how audit capture works
+service: RuleService
+method: rotateSecret
+decorator: "@Audit()"
+captures:
+  action: rule.secret_rotated
+  resourceType: rule
+  resourceId: from method parameter
+  metadata: automatically captured from method context
+```
+
+This approach ensures:
+- Every auditable action is captured consistently
+- New features inherit audit logging by adding the decorator
+- Capture logic is decoupled from business logic
+
+## Querying the Audit Log
+
+Filter audit events using these parameters:
+
+| Filter | Description |
+| --- | --- |
+| Date range | Start and end timestamps |
+| Actor | Filter by specific user |
+| Action | Filter by event type (e.g., `rule.created`) |
+| Resource type | Filter by category (`rule`, `policy`, `approval`) |
+| Resource ID | Find all events for a specific resource |
+
+<Callout type="warning">
+Audit log retention varies by plan. Free plans retain 30 days, Pro plans retain 90 days, and Team/Business plans retain 1 year. Export logs before the retention window closes if you need them for compliance.
+</Callout>
+
+## Related
+
+- [Approvals](/features/approvals) - all approval decisions appear in the audit log
+- [Policies](/features/policies) - policy lifecycle events are tracked
+- [Webhooks](/features/webhooks) - secret rotations are logged
+- [Dashboard & Analytics](/features/dashboard-analytics) - high-level activity feed summarizes audit events

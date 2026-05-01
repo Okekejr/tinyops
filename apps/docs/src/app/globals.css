@@ -1,0 +1,414 @@
+/* ── TinyOps Docs — Mintlify-style dark theme ── */
+
+:root {
+  --gray-1: 8 8 12;
+  --gray-2: 17 17 21;
+  --gray-3: 26 26 31;
+  --gray-4: 35 35 40;
+  --gray-5: 45 45 51;
+  --gray-6: 58 58 65;
+  --gray-7: 78 78 87;
+  --gray-8: 113 113 122;
+  --gray-9: 161 161 170;
+  --gray-10: 212 212 216;
+  --gray-11: 240 240 243;
+  --gray-12: 250 250 252;
+
+  --emerald-1: 16 69 52;
+  --emerald-2: 20 83 63;
+  --emerald-3: 5 150 105;
+  --emerald-4: 16 185 129;
+  --emerald-5: 52 211 153;
+  --emerald-6: 110 231 183;
+  --emerald-7: 167 243 208;
+
+  color-scheme: dark;
+
+  /* Override Nextra's primary color to emerald */
+  --nextra-primary-hue: 157deg;
+  --nextra-primary-saturation: 72%;
+  --nextra-primary-lightness: 45%;
+  --nextra-bg: var(--gray-1);
+}
+
+.dark {
+  --nextra-primary-hue: 157deg;
+  --nextra-primary-saturation: 72%;
+  --nextra-primary-lightness: 50%;
+  --nextra-bg: var(--gray-1);
+}
+
+/* ── Base ── */
+body, html {
+  background: rgb(var(--gray-1));
+  color: rgb(var(--gray-12));
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+::selection {
+  background-color: rgb(var(--emerald-4) / 0.25);
+  color: rgb(var(--gray-12));
+}
+
+/* ── Nextra navbar — sticky dark header ── */
+.nextra-navbar,
+header.nextra-navbar {
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 40 !important;
+  background: rgb(var(--gray-1)) !important;
+}
+.nextra-navbar-blur {
+  background: rgb(var(--gray-1) / 0.85) !important;
+  backdrop-filter: blur(12px) !important;
+  border-bottom-color: rgb(var(--gray-4) / 0.4) !important;
+}
+
+/* ── Sidebar — Mintlify style ── */
+/* Sidebar background */
+aside[class*="sidebar"],
+nav[class*="sidebar"],
+.nextra-sidebar-container {
+  background: rgb(var(--gray-1)) !important;
+  border-right-color: rgb(var(--gray-4) / 0.3) !important;
+}
+
+/* Active sidebar item — emerald pill like Mintlify */
+a[data-active="true"] {
+  background: rgb(var(--emerald-4) / 0.1) !important;
+  color: rgb(var(--emerald-4)) !important;
+  border-radius: 6px;
+  font-weight: 500;
+}
+
+/* Sidebar section titles — accent color like Mintlify "Getting Started" */
+.nextra-sidebar li > span,
+aside [class*="separator"] {
+  color: rgb(var(--emerald-4)) !important;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+/* Sidebar links — subtle gray, white on hover */
+.nextra-sidebar a {
+  color: rgb(var(--gray-9)) !important;
+  transition: color 150ms;
+}
+.nextra-sidebar a:hover {
+  color: rgb(var(--gray-12)) !important;
+}
+
+/* ── Content typography ── */
+/* Headings — crisp white */
+article h1 {
+  color: rgb(var(--gray-12)) !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.02em;
+}
+article h2, article h3, article h4, article h5, article h6 {
+  color: rgb(var(--gray-12)) !important;
+  font-weight: 600 !important;
+}
+
+/* Body text — softer gray */
+article p, article li {
+  color: rgb(var(--gray-10));
+}
+
+/* Links — emerald accent, no underline */
+article a {
+  color: rgb(var(--emerald-4));
+  text-decoration: none !important;
+}
+article a:hover {
+  color: rgb(var(--emerald-5));
+  text-decoration: none !important;
+}
+
+/* ── Code blocks — darker surface ── */
+pre {
+  background: rgb(var(--gray-2)) !important;
+  border: 1px solid rgb(var(--gray-4) / 0.3) !important;
+  border-radius: 12px !important;
+}
+
+/* Inline code */
+:not(pre) > code {
+  background: rgb(var(--gray-3)) !important;
+  border: 1px solid rgb(var(--gray-4) / 0.3) !important;
+  border-radius: 4px !important;
+  padding: 2px 6px !important;
+  font-size: 0.85em !important;
+}
+
+/* ── TOC (right sidebar) — Mintlify "On this page" ── */
+nav[class*="toc"] a {
+  color: rgb(var(--gray-8));
+  font-size: 0.8125rem;
+  transition: color 150ms;
+}
+nav[class*="toc"] a:hover {
+  color: rgb(var(--gray-11));
+}
+nav[class*="toc"] a[aria-current="true"] {
+  color: rgb(var(--emerald-4)) !important;
+  font-weight: 500;
+}
+
+/* ── Breadcrumb — accent color like Mintlify ── */
+nav[aria-label="breadcrumb"] a,
+nav[aria-label="breadcrumb"] span {
+  color: rgb(var(--emerald-4));
+  font-size: 0.8125rem;
+}
+
+/* ── Cards — Mintlify-style: transparent bg, individual bordered items on page surface ── */
+/* Grid wrapper — no background, just layout */
+.nextra-cards {
+  background: transparent !important;
+}
+
+/* Individual cards — transparent bg, subtle border, Mintlify hover */
+.nextra-card {
+  background: transparent !important;
+  border-color: rgb(var(--gray-4) / 0.5) !important;
+  border-radius: 10px !important;
+  box-shadow: none !important;
+}
+.nextra-card,
+.nextra-card:hover {
+  text-decoration: none !important;
+}
+.nextra-card:hover {
+  background: rgb(var(--gray-2) / 0.4) !important;
+  border-color: rgb(var(--gray-5)) !important;
+  box-shadow: none !important;
+}
+
+/* ── Callouts — ALL types use the same Mintlify blue style ── */
+.nextra-callout {
+  border-radius: 12px !important;
+  border: 1px solid rgb(100 140 200 / 0.3) !important;
+  padding: 1rem 1.25rem !important;
+  font-size: 0.875rem !important;
+  line-height: 1.6 !important;
+  background: rgb(20 30 60 / 0.5) !important;
+  color: rgb(160 180 220) !important;
+}
+.nextra-callout svg {
+  color: rgb(130 160 210) !important;
+  flex-shrink: 0;
+}
+.nextra-callout p,
+.nextra-callout li,
+.nextra-callout strong {
+  color: rgb(160 180 220) !important;
+}
+.nextra-callout a {
+  color: rgb(var(--emerald-4)) !important;
+}
+
+/* ── Tables ── */
+table {
+  border-color: rgb(var(--gray-4) / 0.3);
+}
+th {
+  background: rgb(var(--gray-2)) !important;
+  color: rgb(var(--gray-11)) !important;
+  font-weight: 600;
+  font-size: 0.8125rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+td {
+  border-color: rgb(var(--gray-4) / 0.3) !important;
+  color: rgb(var(--gray-10));
+}
+tr:hover td {
+  background: rgb(var(--gray-2) / 0.5);
+}
+
+/* ── Search ── */
+button[data-search-trigger],
+[data-search] input {
+  background: rgb(var(--gray-2)) !important;
+  border-color: rgb(var(--gray-4) / 0.4) !important;
+}
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgb(var(--gray-5)); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: rgb(var(--gray-7)); }
+
+/* ── Feedback link in TOC area (not content mailto links) ── */
+nav[class*="toc"] a[href^="mailto:"] {
+  color: rgb(var(--gray-8)) !important;
+  font-size: 0.8125rem;
+}
+nav[class*="toc"] a[href^="mailto:"]:hover {
+  color: rgb(var(--emerald-4)) !important;
+}
+
+/* ── Navigation (prev/next) ── */
+a[class*="nextra-nav-link"],
+a[class*="navigation"] {
+  border-color: rgb(var(--gray-4) / 0.3) !important;
+  border-radius: 10px !important;
+}
+a[class*="nextra-nav-link"]:hover,
+a[class*="navigation"]:hover {
+  border-color: rgb(var(--emerald-4) / 0.2) !important;
+  background: rgb(var(--gray-2)) !important;
+}
+
+/* ── ApiEndpoint component ── */
+.api-endpoint {
+  margin: 1rem 0;
+  padding: 1rem;
+  border-radius: 12px;
+  border: 1px solid rgb(var(--gray-4) / 0.3);
+  background: rgb(var(--gray-2));
+}
+.api-endpoint-header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+.api-method {
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  font-family: var(--font-geist-mono), monospace;
+  font-weight: 700;
+  border: 1px solid;
+}
+.method-get { background: rgb(96 165 250 / 0.1); color: rgb(96 165 250); border-color: rgb(96 165 250 / 0.2); }
+.method-post { background: rgb(var(--emerald-4) / 0.1); color: rgb(var(--emerald-4)); border-color: rgb(var(--emerald-4) / 0.2); }
+.method-put { background: rgb(245 158 11 / 0.1); color: rgb(245 158 11); border-color: rgb(245 158 11 / 0.2); }
+.method-delete { background: rgb(239 68 68 / 0.1); color: rgb(239 68 68); border-color: rgb(239 68 68 / 0.2); }
+.method-patch { background: rgb(168 85 247 / 0.1); color: rgb(168 85 247); border-color: rgb(168 85 247 / 0.2); }
+.api-path { font-size: 0.875rem; font-family: var(--font-geist-mono), monospace; color: rgb(var(--gray-12)); }
+.api-auth { font-size: 0.75rem; color: rgb(var(--gray-8)); }
+.api-description { font-size: 0.875rem; color: rgb(var(--gray-9)); margin: 0; }
+
+/* ── IntegrationBadge component ── */
+.integration-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  border: 1px solid rgb(var(--gray-5) / 0.5);
+  background: rgb(var(--gray-3));
+}
+.badge-github { color: rgb(var(--gray-10)); }
+.badge-vercel { color: rgb(var(--gray-10)); }
+.badge-supabase { color: rgb(var(--emerald-4)); }
+.badge-slack { color: rgb(168 85 247); }
+.badge-email { color: rgb(96 165 250); }
+
+/* ── 404 page ── */
+.not-found-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 60vh;
+  text-align: center;
+  padding: 2rem;
+  gap: 1rem;
+}
+.not-found-title { font-size: 1.5rem; font-weight: 600; color: rgb(var(--gray-12)); margin: 0.5rem 0 0; }
+.not-found-description { font-size: 0.875rem; color: rgb(var(--gray-8)); max-width: 400px; }
+.not-found-actions { display: flex; gap: 0.75rem; margin-top: 0.5rem; }
+.not-found-link-primary {
+  padding: 0.5rem 1rem; border-radius: 8px; font-size: 0.875rem; font-weight: 500;
+  background: rgb(var(--emerald-4)); color: rgb(var(--gray-1)); text-decoration: none;
+}
+.not-found-link-primary:hover { opacity: 0.9; }
+.not-found-link-secondary {
+  padding: 0.5rem 1rem; border-radius: 8px; font-size: 0.875rem; font-weight: 500;
+  border: 1px solid rgb(var(--gray-5)); color: rgb(var(--gray-10)); text-decoration: none;
+}
+.not-found-link-secondary:hover { background: rgb(var(--gray-3)); }
+
+/* ── Navbar buttons ── */
+.nav-secondary-cta {
+  padding: 6px 14px;
+  border-radius: 8px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  border: 1px solid rgb(var(--gray-5));
+  color: rgb(var(--gray-10));
+  text-decoration: none !important;
+  transition: border-color 150ms, color 150ms;
+  white-space: nowrap;
+}
+.nav-secondary-cta:hover {
+  border-color: rgb(var(--gray-7));
+  color: rgb(var(--gray-12));
+}
+
+.dashboard-cta {
+  padding: 6px 14px;
+  border-radius: 8px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: rgb(var(--emerald-4));
+  color: rgb(var(--gray-1));
+  text-decoration: none !important;
+  transition: opacity 150ms, box-shadow 150ms;
+  white-space: nowrap;
+}
+.dashboard-cta:hover {
+  opacity: 0.9;
+  box-shadow: 0 0 12px rgb(var(--emerald-4) / 0.2);
+}
+
+/* ── Navbar layout — logo left, search center, buttons right (Mintlify pattern) ── */
+header.nextra-navbar {
+  position: relative;
+}
+header.nextra-navbar nav[style] {
+  justify-content: space-between !important;
+}
+/* Logo — stays left */
+header.nextra-navbar nav[style] > a:first-child {
+  margin-inline-end: 0 !important;
+  flex-shrink: 0;
+}
+/* Search — absolutely centered in the navbar, both axes */
+header.nextra-navbar .nextra-search {
+  position: absolute !important;
+  left: 50% !important;
+  top: 50% !important;
+  transform: translate(-50%, -50%) !important;
+  width: 400px !important;
+}
+header.nextra-navbar .nextra-search input {
+  width: 100% !important;
+}
+/* Home button — push to far right */
+header.nextra-navbar .nav-secondary-cta {
+  margin-left: auto !important;
+}
+
+/* ── Footer — hidden ── */
+footer[class*="nextra"],
+footer {
+  display: none !important;
+}
+
+/* ── Sidebar collapse toggle button — hidden ── */
+.nextra-sidebar button[aria-label],
+.nextra-sidebar > button,
+.nextra-sidebar button[class*="toggle"] {
+  display: none !important;
+}
