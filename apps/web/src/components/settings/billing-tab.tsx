@@ -1,0 +1,189 @@
+'use client';
+
+import { useState } from 'react';
+import { motion } from 'framer-motion';
+import { Zap, ExternalLink } from 'lucide-react';
+import { showErrorToast } from '@/lib/error-toast';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import { apiClient } from '@/lib/api-client';
+import { cn } from '@/lib/utils';
+import { useBillingStatus } from '@/contexts/billing-status-context';
+import { GracePeriodCard } from '@/components/billing/grace-period-card';
+import { PaymentRecoveryForm } from '@/components/billing/payment-recovery-form';
+import { RecoveryConfirmation } from '@/components/billing/recovery-confirmation';
+
+export function UsageMeter({ label, used, limit }: { label: string; used: number; limit: number | string }) {
+  const isUnlimited = limit === -1 || limit === 'Unlimited';
+  const percentage = isUnlimited ? 10 : (used / (limit as number)) * 100;
+  const exceeded = !isUnlimited && used > (limit as number);
+  const isNearLimit = !isUnlimited && (percentage > 80 || exceeded);
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between">
+        <span className="text-xs text-content-secondary">{label}</span>
+        <span className="text-xs font-mono text-content-tertiary">
+          {used} / {isUnlimited ? '∞' : limit}{exceeded ? ' (over limit)' : ''}
+        </span>
+      </div>
+      <div className="h-1.5 rounded-full bg-surface-tertiary overflow-hidden">
+        <motion.div
+          initial={{ width: 0 }}
+          animate={{ width: `${Math.min(percentage, 100)}%` }}
+          transition={{ duration: 0.8, ease: [0.25, 0.46, 0.45, 0.94] }}
+          className={cn('h-full rounded-full', isNearLimit ? 'bg-warning' : 'bg-accent')}
+        />
+      </div>
+    </div>
+  );
+}
+
+function UsageMini({ label, used, limit }: { label: string; used: number; limit: number | string }) {
+  const isUnlimited = limit === -1 || limit === 'Unlimited';
+  return (
+    <div className="text-center">
+      <p className="text-lg font-bold text-content-primary">
+        {used}<span className="text-xs font-normal text-content-tertiary">/{isUnlimited ? '∞' : limit}</span>
+      </p>
+      <p className="text-2xs text-content-tertiary mt-0.5">{label}</p>
+    </div>
+  );
+}
+
+export function BillingTab() {
+  const [portalLoading, setPortalLoading] = useState(false);
+  const { billingStatus, loading } = useBillingStatus();
+
+  const handleManageBilling = async () => {
+    setPortalLoading(true);
+    try {
+      const { url } = await apiClient.createPortalSession();
+      window.location.href = url;
+    } catch (e) {
+      showErrorToast(e);
+    } finally {
+      setPortalLoading(false);
+    }
+  };
+
+  if (loading || !billingStatus) {
+    return (
+      <div className="space-y-8">
+        <Skeleton className="h-48 rounded-xl" />
+        <Skeleton className="h-32 rounded-xl" />
+      </div>
+    );
+  }
+
+  const { plan, paymentStatus, usage, isBillingManager, hasStripeCustomer } = billingStatus;
+  const planLabel = plan.charAt(0).toUpperCase() + plan.slice(1);
+  const isPastDue = paymentStatus === 'past_due';
+  const isUnpaid = paymentStatus === 'unpaid';
+  const proPriceId = process.env.NEXT_PUBLIC_STRIPE_PRO_MONTHLY_PRICE_ID;
+
+  return (
+    <div className="space-y-8">
+      <RecoveryConfirmation />
+      {(isPastDue || isUnpaid) && <GracePeriodCard />}
+      {isUnpaid && <PaymentRecoveryForm />}
+
+      {/* Hero card */}
+      <div className={cn(
+        'rounded-xl border p-6 relative overflow-hidden',
+        isPastDue
+          ? 'border-warning/20 bg-warning/[0.02]'
+          : 'border-accent/20 bg-gradient-to-br from-accent/[0.04] to-transparent',
+      )}>
+        <div className={cn(
+          'absolute inset-0 opacity-20 pointer-events-none',
+          !isPastDue && 'bg-[radial-gradient(ellipse_at_top_right,rgb(var(--accent-raw,52_211_153)/0.15),transparent_70%)]',
+        )} />
+
+        <div className="relative">
+          <div className="flex items-center justify-between mb-6">
+            <div className="flex items-center gap-3">
+              <div className={cn(
+                'flex h-10 w-10 items-center justify-center rounded-xl',
+                isPastDue ? 'bg-warning/10' : 'bg-accent/10',
+              )}>
+                <Zap className={cn('h-5 w-5', isPastDue ? 'text-warning' : 'text-accent')} />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-content-primary">{planLabel} Plan</p>
+                <p className="text-xs text-content-tertiary">
+                  {isPastDue && 'Payment issue. '}
+                  {plan === 'free' ? 'Perfect for getting started' : `$${plan === 'pro' ? '19' : plan === 'team' ? '49' : '99'}/mo`}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              {hasStripeCustomer && isBillingManager && (
+                <Button variant="ghost" size="sm" onClick={handleManageBilling} disabled={portalLoading}>
+                  Manage Billing
+                </Button>
+              )}
+              {plan === 'free' && proPriceId && (
+                <Button size="sm" onClick={async () => {
+                  try {
+                    const { url } = await apiClient.createCheckoutSession(proPriceId);
+                    window.location.href = url;
+                  } catch (e) { showErrorToast(e); }
+                }}>
+                  Upgrade to Pro
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {/* Usage meters inside hero */}
+          <div className="grid grid-cols-3 gap-6 py-4 px-2 rounded-lg bg-surface-primary/50 border border-edge/30">
+            <UsageMini label="Seats" used={usage.integrations?.used ?? 0} limit={usage.integrations?.limit ?? 'Unlimited'} />
+            <UsageMini label="Rules" used={usage.rules.used} limit={usage.rules.limit} />
+            <UsageMini label="Executions" used={usage.executionsPerDay.used} limit={usage.executionsPerDay.limit} />
+          </div>
+        </div>
+      </div>
+
+      {/* Detailed usage */}
+      <div className="space-y-4">
+        <h3 className="text-sm font-medium text-content-primary">Usage Details</h3>
+        <UsageMeter label="Rules" used={usage.rules.used} limit={usage.rules.limit} />
+        <UsageMeter label="Executions today" used={usage.executionsPerDay.used} limit={usage.executionsPerDay.limit} />
+        <UsageMeter label="Integrations" used={usage.integrations.used} limit={usage.integrations.limit} />
+      </div>
+
+      {/* Plan comparison */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-medium text-content-primary">Plans</h3>
+          <a
+            href="https://docs.tinyops.cc/docs/pricing"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-2xs text-accent hover:underline inline-flex items-center gap-1"
+          >
+            Plans and pricing <ExternalLink className="h-2.5 w-2.5" />
+          </a>
+        </div>
+        <div className="grid grid-cols-4 gap-3">
+          {[
+            { name: 'Free', price: '$0', features: '5 rules, 100/day' },
+            { name: 'Pro', price: '$19/mo', features: '50 rules, 5K/day' },
+            { name: 'Team', price: '$49/mo', features: 'Unlimited rules' },
+            { name: 'Business', price: '$99/mo', features: 'Everything + SSO' },
+          ].map((p) => (
+            <div key={p.name} className={cn(
+              'rounded-xl border p-4 text-center transition-colors',
+              p.name.toLowerCase() === plan ? 'border-accent/30 bg-accent/[0.02]' : 'border-edge hover:border-edge-secondary',
+            )}>
+              <p className="text-sm font-semibold text-content-primary">{p.name}</p>
+              <p className="text-lg font-bold text-content-primary mt-1">{p.price}</p>
+              <p className="text-2xs text-content-tertiary mt-1">{p.features}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
