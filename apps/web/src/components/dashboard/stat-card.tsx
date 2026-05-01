@@ -27,7 +27,7 @@ export function StatCard({ label, value, previousValue, currentValue, suffix, lo
   const isPositive = trend !== null && trend >= 0;
 
   return (
-    <div className="rounded-xl border border-edge bg-surface-secondary p-5">
+    <div className="rounded-xl border border-edge bg-surface-secondary p-5 h-full">
       <p className="text-2xs font-medium uppercase tracking-wider text-content-tertiary mb-3">
         {label}
       </p>

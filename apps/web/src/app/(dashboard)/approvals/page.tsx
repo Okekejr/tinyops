@@ -1,11 +1,15 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { Check, AlertTriangle } from 'lucide-react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { Check, AlertTriangle, ChevronDown, Trash2, X } from 'lucide-react';
 import Link from 'next/link';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { toast } from 'sonner';
 import { PageTransition } from '@/components/ui/motion';
+import { PageHeader } from '@/components/ui/page-header';
+import { Tabs } from '@/components/ui/tabs';
+import { Badge } from '@/components/ui/badge';
+import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { Button } from '@/components/ui/button';
 import { ApprovalCard } from '@/components/approvals/approval-card';
 import { ShortcutBar } from '@/components/approvals/shortcut-bar';
@@ -16,6 +20,7 @@ import { usePermissions } from '@/hooks/use-permissions';
 import { useApprovalShortcuts } from '@/hooks/use-approval-shortcuts';
 import { apiClient } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
+import { cn } from '@/lib/utils';
 import type { ApprovalSummary, TeamMember } from '@tinyops/shared';
 
 type PollData = { data: ApprovalSummary[]; page: number; pageSize: number };
@@ -34,6 +39,16 @@ export default function ApprovalsPage() {
   const [rolledBackIds, setRolledBackIds] = useState<Set<string>>(new Set());
   const [lastInputMethod, setLastInputMethod] = useState<'keyboard' | 'mouse'>('keyboard');
   const [members, setMembers] = useState<Map<string, string>>(new Map());
+
+  const [activeTab, setActiveTab] = useState<'pending' | 'history'>('pending');
+  const [history, setHistory] = useState<ApprovalSummary[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState(false);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [hasMoreHistory, setHasMoreHistory] = useState(false);
+  const [selectedApprovalIds, setSelectedApprovalIds] = useState<Set<string>>(new Set());
+  const [batchDenyTarget, setBatchDenyTarget] = useState<ApprovalSummary[] | null>(null);
+  const [contextOpenId, setContextOpenId] = useState<string | null>(null);
 
   const actionInFlightRef = useRef(false);
   const confirmTimeoutRef = useRef<NodeJS.Timeout>();
@@ -56,7 +71,7 @@ export default function ApprovalsPage() {
   }, []);
 
   const { data, loading, setData, error, refresh, isStale, lastSuccessAt } = usePoll<PollData>(fetchApprovals, 15000);
-  const approvals = data?.data ?? [];
+  const approvals = useMemo(() => data?.data ?? [], [data]);
 
   useEffect(() => {
     currentDataRef.current = approvals;
@@ -110,6 +125,70 @@ export default function ApprovalsPage() {
     window.addEventListener('pointerdown', handler);
     return () => window.removeEventListener('pointerdown', handler);
   }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'history') return;
+    setHistoryLoading(true);
+    setHistoryError(false);
+    Promise.all([
+      apiClient.getApprovals('approved', { page: historyPage, pageSize: 25 }),
+      apiClient.getApprovals('denied', { page: historyPage, pageSize: 25 }),
+      apiClient.getApprovals('expired', { page: historyPage, pageSize: 25 }),
+    ]).then(([approved, denied, expired]) => {
+      const all = [...(approved.data ?? []), ...(denied.data ?? []), ...(expired.data ?? [])]
+        .sort((a, b) => {
+          const bDate = new Date(b.resolvedAt ?? b.createdAt ?? 0).getTime();
+          const aDate = new Date(a.resolvedAt ?? a.createdAt ?? 0).getTime();
+          return bDate - aDate;
+        });
+      setHistory((prev) => historyPage === 1 ? all : [...prev, ...all]);
+      setHasMoreHistory(approved.data.length === 25 || denied.data.length === 25 || expired.data.length === 25);
+    }).catch(() => setHistoryError(true))
+    .finally(() => setHistoryLoading(false));
+  }, [activeTab, historyPage]);
+
+  useEffect(() => {
+    const currentIds = new Set(approvals.map((a) => a.id));
+    setSelectedApprovalIds((prev) => {
+      const pruned = new Set([...prev].filter((id) => currentIds.has(id)));
+      return pruned.size === prev.size ? prev : pruned;
+    });
+  }, [approvals]);
+
+  const handleBatchApprove = useCallback(async () => {
+    const ids = Array.from(selectedApprovalIds);
+    const targets = approvals.filter((a) => ids.includes(a.id));
+    const results = await Promise.allSettled(
+      ids.map((id) => apiClient.approveRequest(id)),
+    );
+    const succeeded = results.filter((r) => r.status === 'fulfilled').length;
+    const failed = results.filter((r) => r.status === 'rejected').length;
+    if (failed === 0) {
+      toast.success(`${succeeded} approval${succeeded !== 1 ? 's' : ''} approved`);
+    } else {
+      toast.error(`${succeeded} approved, ${failed} failed.`);
+    }
+    setSelectedApprovalIds(new Set());
+    skipNextPollRef.current = false;
+    refresh();
+  }, [selectedApprovalIds, approvals, refresh]);
+
+  const handleBatchDeny = useCallback(async () => {
+    if (!batchDenyTarget) return;
+    const results = await Promise.allSettled(
+      batchDenyTarget.map((a) => apiClient.denyRequest(a.id)),
+    );
+    const succeeded = results.filter((r) => r.status === 'fulfilled').length;
+    const failed = results.filter((r) => r.status === 'rejected').length;
+    if (failed === 0) {
+      toast.success(`${succeeded} approval${succeeded !== 1 ? 's' : ''} denied`);
+    } else {
+      toast.error(`${succeeded} denied, ${failed} failed.`);
+    }
+    setSelectedApprovalIds(new Set());
+    setBatchDenyTarget(null);
+    refresh();
+  }, [batchDenyTarget, refresh]);
 
   const clearDenyState = useCallback(() => {
     clearTimeout(confirmTimeoutRef.current);
@@ -284,6 +363,13 @@ export default function ApprovalsPage() {
     handleDeny();
   }, [hasInteracted, handleDeny]);
 
+  const handleContext = useCallback(() => {
+    if (approvals.length === 0) return;
+    const current = approvals[activeIndex];
+    if (!current) return;
+    setContextOpenId((prev) => prev === current.id ? null : current.id);
+  }, [approvals, activeIndex]);
+
   useApprovalShortcuts({
     enabled: canApprove && !isHelpOpen,
     onApprove: guardedApprove,
@@ -292,6 +378,7 @@ export default function ApprovalsPage() {
     onPrevious: handlePrevious,
     onHelp: handleHelp,
     onEscape: handleEscape,
+    onContext: handleContext,
   });
 
   const exitAnimation = prefersReducedMotion
@@ -300,117 +387,303 @@ export default function ApprovalsPage() {
 
   const confirmText = lastInputMethod === 'keyboard' ? 'Press D to confirm' : 'Click again to confirm';
 
+  const isBatchSelecting = selectedApprovalIds.size > 0;
+
+  const historyDecisionBadge = (status: string) => {
+    if (status === 'approved') return <Badge variant="success">Approved</Badge>;
+    if (status === 'denied') return <Badge variant="danger">Denied</Badge>;
+    if (status === 'expired') return <Badge variant="default">Expired</Badge>;
+    return <Badge variant="default">{status}</Badge>;
+  };
+
   return (
     <PageTransition>
-      <div className="max-w-2xl mx-auto">
-        <div className="flex items-center justify-between mb-6">
-          <div>
-            <h2 className="text-lg font-semibold text-content-primary tracking-tight">
-              Pending Approvals
-              {approvals.length > 0 && (
-                <span className="ml-2 text-sm font-normal text-content-tertiary">({approvals.length})</span>
+      <div>
+        <PageHeader
+          title="Approvals"
+          subtitle="Review and process approval requests"
+          actions={
+            <div className="flex items-center gap-2">
+              <InfoTooltip text="Approvals expire after the configured timeout. To prevent bottlenecks, consider adding multiple admins to your team." />
+              <Button variant="ghost" size="sm" onClick={handleHelp} className="hidden sm:flex">
+                ? Shortcuts
+              </Button>
+            </div>
+          }
+        />
+
+        <Tabs
+          variant="underline"
+          size="sm"
+          tabs={[
+            { id: 'pending', label: `Pending (${approvals.length})` },
+            { id: 'history', label: 'History' },
+          ]}
+          activeTab={activeTab}
+          onTabChange={(tab) => setActiveTab(tab as 'pending' | 'history')}
+        >
+          {activeTab === 'pending' && (
+            <>
+              <StaleDataBanner visible={isStale} onRetry={refresh} context="Pending approvals" lastSuccessAt={lastSuccessAt} />
+
+              {!canApprove && approvals.length > 0 && (
+                <div className="rounded-lg border border-edge bg-surface-secondary/30 px-4 py-3 mb-4">
+                  <p className="text-xs text-content-tertiary">
+                    You can view pending approvals but only admins and owners can approve or deny requests.
+                  </p>
+                </div>
               )}
-            </h2>
-            <p className="text-xs text-content-tertiary mt-0.5">Review and process approval requests</p>
-          </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={handleHelp}
-            className="hidden sm:flex"
-          >
-            ? Shortcuts
-          </Button>
-        </div>
 
-        <StaleDataBanner visible={isStale} onRetry={refresh} context="Pending approvals" lastSuccessAt={lastSuccessAt} />
+              {loading && !data && (
+                <div className="space-y-3">
+                  {[1, 2, 3].map(i => (
+                    <div key={i} className="rounded-xl border border-edge p-5 bg-surface-secondary/30 animate-pulse">
+                      <div className="h-4 w-48 bg-surface-tertiary rounded mb-2" />
+                      <div className="h-3 w-32 bg-surface-tertiary rounded" />
+                    </div>
+                  ))}
+                </div>
+              )}
 
-        {!canApprove && approvals.length > 0 && (
-          <div className="rounded-lg border border-edge bg-surface-secondary/30 px-4 py-3 mb-4">
-            <p className="text-xs text-content-tertiary">
-              You can view pending approvals but only admins and owners can approve or deny requests.
-            </p>
-          </div>
-        )}
+              {!!error && !data && (
+                <div className="flex flex-col items-center justify-center py-16 text-center">
+                  <AlertTriangle className="h-8 w-8 text-warning mb-3" />
+                  <p className="text-sm font-medium text-content-primary">Could not load approvals</p>
+                  <Button variant="ghost" size="sm" onClick={refresh} className="mt-3">
+                    Retry
+                  </Button>
+                </div>
+              )}
 
-        {loading && !data && (
-          <div className="space-y-3">
-            {[1, 2, 3].map(i => (
-              <div key={i} className="rounded-xl border border-edge p-5 bg-surface-secondary/30 animate-pulse">
-                <div className="h-4 w-48 bg-surface-tertiary rounded mb-2" />
-                <div className="h-3 w-32 bg-surface-tertiary rounded" />
-              </div>
-            ))}
-          </div>
-        )}
+              {!loading && approvals.length === 0 && data && (
+                <div className="flex flex-col items-center justify-center py-16 text-center">
+                  <Check className="h-8 w-8 text-success mb-3" />
+                  <p className="text-sm font-medium text-content-primary">All caught up</p>
+                  <p className="text-xs text-content-tertiary mt-1">No pending approvals right now</p>
+                  <div className="flex items-center gap-3 mt-4">
+                    <Button variant="ghost" size="sm" onClick={() => setActiveTab('history')}>
+                      View history
+                    </Button>
+                    <Link href="/logs">
+                      <Button variant="ghost" size="sm">
+                        View activity
+                      </Button>
+                    </Link>
+                  </div>
+                </div>
+              )}
 
-        {!!error && !data && (
-          <div className="flex flex-col items-center justify-center py-16 text-center">
-            <AlertTriangle className="h-8 w-8 text-warning mb-3" />
-            <p className="text-sm font-medium text-content-primary">Could not load approvals</p>
-            <Button variant="ghost" size="sm" onClick={refresh} className="mt-3">
-              Retry
-            </Button>
-          </div>
-        )}
-
-        {!loading && approvals.length === 0 && data && (
-          <div className="flex flex-col items-center justify-center py-16 text-center">
-            <Check className="h-8 w-8 text-success mb-3" />
-            <p className="text-sm font-medium text-content-primary">All caught up</p>
-            <p className="text-xs text-content-tertiary mt-1">No pending approvals</p>
-            <Link href="/rules" className="text-xs text-accent hover:text-accent-muted transition-colors mt-3">
-              View all rules
-            </Link>
-          </div>
-        )}
-
-        {approvals.length > 0 && (
-          <>
-            <ul
-              ref={listRef}
-              tabIndex={0}
-              aria-label="Pending approvals"
-              className="space-y-3 outline-none focus-visible:ring-2 focus-visible:ring-accent/50 rounded-xl"
-            >
-              <AnimatePresence mode="popLayout">
-                {approvals.map((approval, i) => {
-                  const isExpired = new Date(approval.expiresAt).getTime() < Date.now();
-                  return (
-                    <motion.div
-                      key={approval.id}
-                      layout
-                      initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={exitAnimation}
-                      transition={{ duration: 0.2, ease: [0.25, 0.46, 0.45, 0.94] }}
-                    >
-                      <ApprovalCard
-                        ref={(el) => {
-                          if (el) cardRefs.current.set(approval.id, el);
-                          else cardRefs.current.delete(approval.id);
+              {approvals.length > 0 && (
+                <>
+                  {approvals.length >= 3 && canApprove && (
+                    <div className="flex items-center gap-3 mb-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (selectedApprovalIds.size === approvals.length) {
+                            setSelectedApprovalIds(new Set());
+                          } else {
+                            setSelectedApprovalIds(new Set(approvals.map((a) => a.id)));
+                          }
                         }}
-                        approval={approval}
-                        requesterName={members.get(approval.requestedBy)}
-                        isActive={activeIndex === i}
-                        isConfirmingDeny={confirmingDenyId === approval.id}
-                        denyCountdown={denyCountdown}
-                        showShortcuts={hasInteracted && lastInputMethod === 'keyboard'}
-                        canApprove={canApprove}
-                        isRolledBack={rolledBackIds.has(approval.id)}
-                        isExpired={isExpired}
-                        confirmText={confirmText}
-                        onApprove={handleApprove}
-                        onDeny={handleDeny}
-                        onSelect={() => handleCardSelect(i)}
-                      />
-                    </motion.div>
-                  );
-                })}
-              </AnimatePresence>
-            </ul>
-            <ShortcutBar />
-          </>
+                        className="text-xs text-content-secondary hover:text-accent transition-colors"
+                      >
+                        {selectedApprovalIds.size === approvals.length ? 'Deselect all' : 'Select all'}
+                      </button>
+                      {selectedApprovalIds.size > 0 && (
+                        <span className="text-xs text-content-tertiary">
+                          {selectedApprovalIds.size} selected
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <ul
+                    ref={listRef}
+                    tabIndex={0}
+                    aria-label="Pending approvals"
+                    className={cn('space-y-3 outline-none focus-visible:ring-2 focus-visible:ring-accent/50 rounded-xl', isBatchSelecting && 'pb-20')}
+                  >
+                    <AnimatePresence mode="popLayout">
+                      {approvals.map((approval, i) => {
+                        const isExpired = new Date(approval.expiresAt).getTime() < Date.now();
+                        return (
+                          <motion.div
+                            key={approval.id}
+                            layout
+                            initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={exitAnimation}
+                            transition={{ duration: 0.2, ease: [0.25, 0.46, 0.45, 0.94] }}
+                          >
+                            <ApprovalCard
+                              ref={(el) => {
+                                if (el) cardRefs.current.set(approval.id, el);
+                                else cardRefs.current.delete(approval.id);
+                              }}
+                              approval={approval}
+                              requesterName={members.get(approval.requestedBy)}
+                              isActive={activeIndex === i}
+                              isConfirmingDeny={confirmingDenyId === approval.id}
+                              denyCountdown={denyCountdown}
+                              showShortcuts={hasInteracted && lastInputMethod === 'keyboard'}
+                              canApprove={canApprove}
+                              isRolledBack={rolledBackIds.has(approval.id)}
+                              isExpired={isExpired}
+                              confirmText={confirmText}
+                              contextOpen={contextOpenId === approval.id}
+                              onContextToggle={() => setContextOpenId((prev) => prev === approval.id ? null : approval.id)}
+                              onApprove={handleApprove}
+                              onDeny={handleDeny}
+                              onSelect={() => handleCardSelect(i)}
+                            />
+                          </motion.div>
+                        );
+                      })}
+                    </AnimatePresence>
+                  </ul>
+                  <ShortcutBar />
+                </>
+              )}
+            </>
+          )}
+
+          {activeTab === 'history' && (
+            <>
+              {historyLoading && history.length === 0 && (
+                <div className="space-y-3">
+                  {[1, 2, 3].map(i => (
+                    <div key={i} className="rounded-xl border border-edge p-5 bg-surface-secondary/30 animate-pulse">
+                      <div className="h-4 w-48 bg-surface-tertiary rounded mb-2" />
+                      <div className="h-3 w-32 bg-surface-tertiary rounded" />
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {historyError && (
+                <div className="flex flex-col items-center justify-center py-16 text-center">
+                  <AlertTriangle className="h-8 w-8 text-warning mb-3" />
+                  <p className="text-sm font-medium text-content-primary">Could not load history</p>
+                  <Button variant="ghost" size="sm" onClick={() => { setHistoryError(false); setHistoryPage(1); }} className="mt-3">
+                    Retry
+                  </Button>
+                </div>
+              )}
+
+              {!historyError && history.length === 0 && !historyLoading && (
+                <div className="flex flex-col items-center justify-center py-16 text-center">
+                  <p className="text-sm text-content-secondary">No approval history yet</p>
+                </div>
+              )}
+
+              {history.length > 0 && (
+                <div className="space-y-2">
+                  {history.map((item) => (
+                    <div key={item.id} className="rounded-xl border border-edge p-4 bg-surface-secondary/30">
+                      <div className="flex items-start justify-between">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-medium text-content-primary">
+                              {item.ruleSnapshot?.name ?? 'Unknown rule'}
+                            </span>
+                            {historyDecisionBadge(item.status)}
+                          </div>
+                          <p className="text-xs text-content-tertiary">
+                            {item.actionType.replace(/_/g, ' ')}
+                            {item.resolvedBy && members.get(item.resolvedBy) && (
+                              <> by {members.get(item.resolvedBy)}</>
+                            )}
+                          </p>
+                        </div>
+                        <span className="text-2xs text-content-tertiary shrink-0 ml-4">
+                          {(item.resolvedAt || item.createdAt)
+                            ? new Date(item.resolvedAt ?? item.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+                            : '—'}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+
+                  {hasMoreHistory && (
+                    <div className="flex justify-center pt-2">
+                      <Button variant="ghost" size="sm" onClick={() => setHistoryPage((p) => p + 1)} disabled={historyLoading}>
+                        {historyLoading ? 'Loading...' : 'Load more'}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </Tabs>
+
+        <AnimatePresence>
+          {isBatchSelecting && (
+            <motion.div
+              initial={{ y: 20, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 20, opacity: 0 }}
+              transition={{ type: 'spring', damping: 25, stiffness: 400 }}
+              aria-live="assertive"
+              className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 rounded-xl border border-edge bg-surface-secondary px-5 py-3 shadow-lg"
+            >
+              <span className="text-sm text-content-secondary">{selectedApprovalIds.size} selected</span>
+              <Button size="sm" onClick={handleBatchApprove}>Approve all</Button>
+              <Button variant="danger" size="sm" onClick={() => {
+                const targets = approvals.filter((a) => selectedApprovalIds.has(a.id));
+                setBatchDenyTarget(targets);
+              }}>
+                Deny all
+              </Button>
+              <button
+                type="button"
+                onClick={() => setSelectedApprovalIds(new Set())}
+                className="ml-1 text-content-tertiary hover:text-content-secondary transition-colors"
+                aria-label="Clear selection"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {batchDenyTarget && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+            onClick={() => setBatchDenyTarget(null)}
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ type: 'spring', bounce: 0.15, duration: 0.3 }}
+              className="w-full max-w-md rounded-xl border border-edge bg-surface-secondary p-6"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h3 className="text-sm font-semibold text-content-primary mb-2">
+                Deny {batchDenyTarget.length} approval{batchDenyTarget.length !== 1 ? 's' : ''}?
+              </h3>
+              <p className="text-xs text-content-tertiary mb-3">
+                The affected rules will not execute until re-requested:
+              </p>
+              <ul className="text-xs text-content-secondary space-y-1 mb-6 max-h-40 overflow-y-auto">
+                {batchDenyTarget.map((a) => (
+                  <li key={a.id} className="flex items-center gap-2">
+                    <span className="h-1 w-1 rounded-full bg-danger shrink-0" />
+                    {a.ruleSnapshot?.name ?? 'Unknown rule'}
+                  </li>
+                ))}
+              </ul>
+              <div className="flex items-center justify-end gap-2">
+                <Button variant="ghost" size="sm" onClick={() => setBatchDenyTarget(null)}>Cancel</Button>
+                <Button variant="danger" size="sm" onClick={handleBatchDeny}>
+                  <Trash2 className="h-3.5 w-3.5" /> Deny all
+                </Button>
+              </div>
+            </motion.div>
+          </motion.div>
         )}
 
         <ShortcutHelp open={isHelpOpen} onClose={() => setIsHelpOpen(false)} />

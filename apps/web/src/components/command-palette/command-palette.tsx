@@ -20,9 +20,14 @@ import {
   RefreshCw,
   PanelLeftClose,
   Search,
+  Snowflake,
+  Activity,
+  ScrollText,
 } from 'lucide-react';
 import { useCommandPalette } from '@/hooks/use-command-palette';
 import { useSidebar } from '@/contexts/sidebar-context';
+import { apiClient } from '@/lib/api-client';
+import { showErrorToast } from '@/lib/error-toast';
 import { toast } from 'sonner';
 
 interface Command {
@@ -37,6 +42,8 @@ export function CommandPalette() {
   const { isOpen, close } = useCommandPalette();
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [confirmAction, setConfirmAction] = useState<{ label: string; onConfirm: () => void } | null>(null);
+  const [actionInFlight, setActionInFlight] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
   const { toggle: toggleSidebar } = useSidebar();
@@ -84,7 +91,82 @@ export function CommandPalette() {
     },
     { id: 'action-create-policy', label: 'Create new policy', icon: Plus, group: 'Actions', action: () => router.push('/policies/new') },
     { id: 'action-browse-templates', label: 'Browse policy templates', icon: Shield, group: 'Actions', action: () => router.push('/policies/templates') },
-    { id: 'quick-approvals', label: 'View pending approvals', icon: ClipboardCheck, group: 'Quick Access', action: () => router.push('/approvals?status=pending') },
+    {
+      id: 'action-freeze-1h',
+      label: 'Quick freeze (1 hour)',
+      icon: Snowflake,
+      group: 'Actions',
+      action: () => {
+        setConfirmAction({
+          label: 'Freeze all time-constrained rules for 1 hour?',
+          onConfirm: () => {
+            setActionInFlight(true);
+            close();
+            apiClient.quickFreeze(60)
+              .then(async () => {
+                toast.success('Freeze activated for 1 hour', {
+                  action: {
+                    label: 'Undo',
+                    onClick: async () => {
+                      try {
+                        const windows = await apiClient.getFreezeWindows();
+                        const latest = windows.find((w) => w.computedStatus === 'active');
+                        if (latest) await apiClient.endFreezeWindowEarly(latest.id);
+                        toast.success('Freeze ended');
+                      } catch { /* best effort */ }
+                    },
+                  },
+                });
+              })
+              .catch((e) => showErrorToast(e))
+              .finally(() => setActionInFlight(false));
+          },
+        });
+      },
+    },
+    {
+      id: 'action-freeze-4h',
+      label: 'Quick freeze (4 hours)',
+      icon: Snowflake,
+      group: 'Actions',
+      action: () => {
+        setConfirmAction({
+          label: 'Freeze all time-constrained rules for 4 hours?',
+          onConfirm: () => {
+            setActionInFlight(true);
+            close();
+            apiClient.quickFreeze(240)
+              .then(async () => {
+                toast.success('Freeze activated for 4 hours', {
+                  action: {
+                    label: 'Undo',
+                    onClick: async () => {
+                      try {
+                        const windows = await apiClient.getFreezeWindows();
+                        const latest = windows.find((w) => w.computedStatus === 'active');
+                        if (latest) await apiClient.endFreezeWindowEarly(latest.id);
+                        toast.success('Freeze ended');
+                      } catch { /* best effort */ }
+                    },
+                  },
+                });
+              })
+              .catch((e) => showErrorToast(e))
+              .finally(() => setActionInFlight(false));
+          },
+        });
+      },
+    },
+    {
+      id: 'action-new-freeze-window',
+      label: 'New freeze window',
+      icon: CalendarClock,
+      group: 'Actions',
+      action: () => router.push('/schedules?newWindow=true'),
+    },
+    { id: 'quick-approvals', label: 'View pending approvals', icon: ClipboardCheck, group: 'Quick Access', action: () => router.push('/approvals') },
+    { id: 'quick-failures', label: 'View recent failures', icon: Activity, group: 'Quick Access', action: () => router.push('/logs?status=failure') },
+    { id: 'quick-activity', label: 'View all activity', icon: ScrollText, group: 'Quick Access', action: () => router.push('/logs') },
     { id: 'quick-policies', label: 'View active policies', icon: Shield, group: 'Quick Access', action: () => router.push('/policies') },
     { id: 'quick-attention', label: 'View policies needing attention', icon: Shield, group: 'Quick Access', action: () => router.push('/policies?filter=attention') },
     { id: 'quick-coverage', label: 'View enforcement coverage map', icon: Shield, group: 'Quick Access', action: () => router.push('/policies?view=coverage') },
@@ -112,17 +194,27 @@ export function CommandPalette() {
 
   const executeCommand = useCallback(
     (cmd: Command) => {
-      close();
+      if (actionInFlight) return;
       setQuery('');
       cmd.action();
+      if (!confirmAction) {
+        close();
+      }
     },
-    [close],
+    [close, actionInFlight, confirmAction],
   );
+
+  const handleConfirm = useCallback(() => {
+    if (!confirmAction || actionInFlight) return;
+    confirmAction.onConfirm();
+    setConfirmAction(null);
+  }, [confirmAction, actionInFlight]);
 
   useEffect(() => {
     if (isOpen) {
       setQuery('');
       setSelectedIndex(0);
+      setConfirmAction(null);
       setTimeout(() => inputRef.current?.focus(), 50);
     }
   }, [isOpen]);
@@ -136,7 +228,18 @@ export function CommandPalette() {
 
     const handler = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        close();
+        if (confirmAction) {
+          setConfirmAction(null);
+        } else {
+          close();
+        }
+        return;
+      }
+      if (confirmAction) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          handleConfirm();
+        }
         return;
       }
       if (e.key === 'ArrowDown') {
@@ -155,7 +258,7 @@ export function CommandPalette() {
 
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [isOpen, close, flatFiltered, selectedIndex, executeCommand]);
+  }, [isOpen, close, flatFiltered, selectedIndex, executeCommand, confirmAction, handleConfirm]);
 
   return (
     <AnimatePresence>
@@ -188,37 +291,62 @@ export function CommandPalette() {
               </div>
 
               <div className="max-h-[320px] overflow-y-auto py-2">
-                {groupedResults.length === 0 && (
-                  <p className="text-sm text-content-tertiary text-center py-8">
-                    No results found
-                  </p>
-                )}
-                {groupedResults.map(({ group, items }) => (
-                  <div key={group}>
-                    <p className="px-4 py-1.5 text-[11px] font-medium text-content-tertiary uppercase tracking-wider">
-                      {group}
-                    </p>
-                    {items.map((cmd) => {
-                      const globalIndex = flatFiltered.indexOf(cmd);
-                      const isSelected = globalIndex === selectedIndex;
-                      return (
-                        <button
-                          key={cmd.id}
-                          onClick={() => executeCommand(cmd)}
-                          onMouseEnter={() => setSelectedIndex(globalIndex)}
-                          className={`flex w-full items-center gap-3 px-4 py-2 text-sm transition-colors ${
-                            isSelected
-                              ? 'bg-surface-secondary text-content-primary'
-                              : 'text-content-secondary hover:bg-surface-secondary/50'
-                          }`}
-                        >
-                          <cmd.icon className="h-4 w-4 shrink-0" />
-                          <span>{cmd.label}</span>
-                        </button>
-                      );
-                    })}
+                {confirmAction ? (
+                  <div className="px-4 py-6 text-center">
+                    <Snowflake className="h-8 w-8 text-warning mx-auto mb-3" />
+                    <p className="text-sm text-content-primary font-medium mb-1">{confirmAction.label}</p>
+                    <p className="text-xs text-content-tertiary mb-4">Press Enter to confirm or Esc to cancel</p>
+                    <div className="flex items-center justify-center gap-2">
+                      <button
+                        onClick={() => setConfirmAction(null)}
+                        className="px-3 py-1.5 text-xs text-content-tertiary hover:text-content-secondary transition-colors"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        onClick={handleConfirm}
+                        disabled={actionInFlight}
+                        className="px-3 py-1.5 text-xs bg-warning/10 text-warning rounded-lg hover:bg-warning/20 transition-colors"
+                      >
+                        {actionInFlight ? 'Activating...' : 'Confirm'}
+                      </button>
+                    </div>
                   </div>
-                ))}
+                ) : (
+                  <>
+                    {groupedResults.length === 0 && (
+                      <p className="text-sm text-content-tertiary text-center py-8">
+                        No results found
+                      </p>
+                    )}
+                    {groupedResults.map(({ group, items }) => (
+                      <div key={group}>
+                        <p className="px-4 py-1.5 text-[11px] font-medium text-content-tertiary uppercase tracking-wider">
+                          {group}
+                        </p>
+                        {items.map((cmd) => {
+                          const globalIndex = flatFiltered.indexOf(cmd);
+                          const isSelected = globalIndex === selectedIndex;
+                          return (
+                            <button
+                              key={cmd.id}
+                              onClick={() => executeCommand(cmd)}
+                              onMouseEnter={() => setSelectedIndex(globalIndex)}
+                              className={`flex w-full items-center gap-3 px-4 py-2 text-sm transition-colors ${
+                                isSelected
+                                  ? 'bg-surface-secondary text-content-primary'
+                                  : 'text-content-secondary hover:bg-surface-secondary/50'
+                              }`}
+                            >
+                              <cmd.icon className="h-4 w-4 shrink-0" />
+                              <span>{cmd.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </>
+                )}
               </div>
 
               <div className="flex items-center justify-end gap-4 px-4 py-2 border-t border-edge/30 text-2xs text-content-tertiary">

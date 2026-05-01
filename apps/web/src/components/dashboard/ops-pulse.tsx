@@ -1,0 +1,191 @@
+'use client';
+
+import { useState, useEffect, useCallback, useRef } from 'react';
+import Link from 'next/link';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { StatusPulse } from '@/components/ui/status-pulse';
+import { Tooltip } from '@/components/ui/tooltip';
+import { apiClient } from '@/lib/api-client';
+import { useRulesData } from '@/hooks/use-rules-data';
+import { cn } from '@/lib/utils';
+
+interface RecentFailure {
+  id: string;
+  ruleId: string;
+  status: string;
+  startedAt: string;
+}
+
+function formatTimeAgo(dateStr: string): string {
+  const diff = Date.now() - new Date(dateStr).getTime();
+  if (diff < 60_000) return 'just now';
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
+  return `${Math.floor(diff / 86_400_000)}d ago`;
+}
+
+function formatLastVisit(ms: number): string {
+  if (ms < 3_600_000) return `${Math.floor(ms / 60_000)} minutes`;
+  if (ms < 86_400_000) return `${Math.floor(ms / 3_600_000)} hours`;
+  return `${Math.floor(ms / 86_400_000)} days`;
+}
+
+interface OpsPulseProps {
+  className?: string;
+  collapsed?: boolean;
+}
+
+export function OpsPulse({ className, collapsed }: OpsPulseProps) {
+  const prefersReducedMotion = useReducedMotion();
+  const { getName } = useRulesData();
+  const [health, setHealth] = useState<'healthy' | 'attention' | 'critical' | null>(null);
+  const [recentFailures, setRecentFailures] = useState<RecentFailure[]>([]);
+  const [showPopover, setShowPopover] = useState(false);
+  const [error, setError] = useState(false);
+  const [sinceLastVisit, setSinceLastVisit] = useState<{ elapsed: number; failureCount: number } | null>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  const fetchHealth = useCallback(() => {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    apiClient.getExecutions({ status: 'failure', pageSize: 5 })
+      .then((res) => {
+        const failures = (res.data ?? []).map((e) => ({
+          id: e.id,
+          ruleId: e.ruleId ?? '',
+          status: e.status,
+          startedAt: e.startedAt ? new Date(e.startedAt).toISOString() : new Date().toISOString(),
+        }));
+        setRecentFailures(failures);
+        const recentCount = failures.filter((f) => {
+          const age = Date.now() - new Date(f.startedAt).getTime();
+          return age < 3_600_000;
+        }).length;
+        setHealth(recentCount >= 3 ? 'critical' : recentCount >= 1 ? 'attention' : 'healthy');
+        setError(false);
+      })
+      .catch(() => setError(true));
+  }, []);
+
+  useEffect(() => {
+    fetchHealth();
+    const interval = setInterval(fetchHealth, 60_000);
+    const handleVisibility = () => { if (!document.hidden) fetchHealth(); };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => { clearInterval(interval); document.removeEventListener('visibilitychange', handleVisibility); };
+  }, [fetchHealth]);
+
+  useEffect(() => {
+    const lastVisitStr = localStorage.getItem('tinyops:last-visit');
+    if (lastVisitStr && recentFailures.length > 0) {
+      const lastVisit = Number(lastVisitStr);
+      const elapsed = Date.now() - lastVisit;
+      if (elapsed > 3_600_000) {
+        const failuresSince = recentFailures.filter((f) =>
+          new Date(f.startedAt).getTime() > lastVisit,
+        ).length;
+        setSinceLastVisit({ elapsed, failureCount: failuresSince });
+      }
+    }
+    localStorage.setItem('tinyops:last-visit', String(Date.now()));
+  }, [recentFailures]);
+
+  useEffect(() => {
+    if (!showPopover) return;
+    const handler = (e: MouseEvent) => {
+      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
+        setShowPopover(false);
+      }
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [showPopover]);
+
+  useEffect(() => {
+    if (!showPopover) return;
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowPopover(false);
+    };
+    document.addEventListener('keydown', handler);
+    return () => document.removeEventListener('keydown', handler);
+  }, [showPopover]);
+
+  if (health === null && !error) return null;
+
+  const pulseStatus = error ? 'inactive' : health === 'critical' ? 'critical' : health === 'attention' ? 'warning' : 'active';
+  const label = error
+    ? 'Could not check system health'
+    : health === 'critical' ? 'Multiple recent failures'
+    : health === 'attention' ? 'Recent failure detected'
+    : 'All systems healthy';
+
+  if (collapsed) {
+    return (
+      <Tooltip content={label} side="right">
+        <button
+          type="button"
+          onClick={() => setShowPopover(!showPopover)}
+          className={cn('flex items-center justify-center w-full py-2', className)}
+        >
+          <StatusPulse status={pulseStatus} />
+        </button>
+      </Tooltip>
+    );
+  }
+
+  return (
+    <div className={cn('relative', className)} ref={popoverRef}>
+      <button
+        type="button"
+        onClick={() => setShowPopover(!showPopover)}
+        className="flex items-center gap-2.5 w-full rounded-lg px-3 py-2 text-xs text-content-tertiary hover:text-content-secondary hover:bg-surface-secondary transition-colors"
+      >
+        <StatusPulse status={pulseStatus} />
+        <span className="truncate">{label}</span>
+      </button>
+
+      <AnimatePresence>
+        {showPopover && (
+          <motion.div
+            initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 4 }}
+            transition={{ duration: 0.2, ease: [0.25, 0.46, 0.45, 0.94] }}
+            className="absolute bottom-full left-0 mb-2 w-72 rounded-xl border border-edge bg-surface-primary p-4 shadow-xl z-50"
+          >
+            <p className="text-xs font-medium text-content-primary mb-3">Ops Pulse</p>
+
+            {sinceLastVisit && sinceLastVisit.failureCount > 0 && (
+              <div className="rounded-lg bg-warning/5 border border-warning/20 px-3 py-2 mb-3">
+                <p className="text-2xs text-warning">
+                  Since you were last here ({formatLastVisit(sinceLastVisit.elapsed)} ago): {sinceLastVisit.failureCount} failure{sinceLastVisit.failureCount !== 1 ? 's' : ''}
+                </p>
+              </div>
+            )}
+
+            {recentFailures.length === 0 ? (
+              <p className="text-xs text-content-tertiary py-4 text-center">All clear. No recent failures.</p>
+            ) : (
+              <div className="space-y-2">
+                {recentFailures.map((f) => (
+                  <div key={f.id} className="flex items-center gap-2">
+                    <span className="h-1.5 w-1.5 rounded-full bg-danger shrink-0" />
+                    <span className="text-xs text-content-secondary truncate flex-1">{getName(f.ruleId)}</span>
+                    <span className="text-2xs text-content-tertiary shrink-0">{formatTimeAgo(f.startedAt)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <Link
+              href="/logs?status=failure"
+              onClick={() => setShowPopover(false)}
+              className="block text-center text-2xs text-accent hover:text-accent-muted transition-colors mt-3 pt-3 border-t border-edge"
+            >
+              View all activity
+            </Link>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

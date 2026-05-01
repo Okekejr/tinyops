@@ -157,6 +157,13 @@ Shadows:
   --shadow-lg:  [modal shadow]
   --shadow-glow: [accent glow for focus/active states]
 
+**BANNED PATTERN: Left-border accent cards**
+Never use `border-l-2` or `border-l-4` with status colors to indicate state on cards or list items. This is a generic AI-generated pattern that looks like slop. Instead use:
+- Status dots (small colored circles)
+- Badges with background tint
+- Subtle background tints on the full card
+- Icon color to convey status
+
 Z-Index:
   --z-dropdown:  10
   --z-sticky:    20

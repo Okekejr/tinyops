@@ -1,32 +1,99 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { Suspense, useState, useEffect } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { motion } from 'framer-motion';
-import { CalendarClock, ArrowRight } from 'lucide-react';
+import { CalendarClock, ArrowRight, RefreshCw } from 'lucide-react';
 import { PageTransition } from '@/components/ui/motion';
+import { StatusPulse } from '@/components/ui/status-pulse';
+import { InfoTooltip } from '@/components/ui/info-tooltip';
+import { InlineError } from '@/components/ui/inline-error';
 import { BusinessHoursEditor } from '@/components/schedules/business-hours-editor';
 import { FreezeWindowList } from '@/components/schedules/freeze-window-list';
+import { ScheduleTimeline } from '@/components/schedules/schedule-timeline';
+import { PageHeader } from '@/components/ui/page-header';
 import { Button } from '@/components/ui/button';
 import { apiClient } from '@/lib/api-client';
+import type { FreezeWindow } from '@tinyops/shared';
 
 export default function SchedulesPage() {
+  return (
+    <Suspense fallback={null}>
+      <SchedulesPageContent />
+    </Suspense>
+  );
+}
+
+function formatTimeRemaining(dateStr: string | undefined): string {
+  if (!dateStr) return '';
+  const ms = new Date(dateStr).getTime() - Date.now();
+  if (ms <= 0) return 'ending now';
+  const hours = Math.floor(ms / 3_600_000);
+  const mins = Math.floor((ms % 3_600_000) / 60_000);
+  if (hours > 24) return `in ${Math.floor(hours / 24)}d ${hours % 24}h`;
+  if (hours > 0) return `in ${hours}h ${mins}m`;
+  return `in ${mins}m`;
+}
+
+function SchedulesPageContent() {
+  const searchParams = useSearchParams();
   const [hasConfig, setHasConfig] = useState<boolean | null>(null);
+  const [showEditor, setShowEditor] = useState(false);
+  const [autoOpenForm, setAutoOpenForm] = useState(false);
+
+  useEffect(() => {
+    if (searchParams.get('newWindow') === 'true') {
+      setAutoOpenForm(true);
+      setShowEditor(true);
+    }
+  }, [searchParams]);
+
+  const [currentState, setCurrentState] = useState<{
+    isBusinessHours: boolean;
+    freezeActive: boolean;
+    freezeName?: string;
+    freezeEndsAt?: string;
+  } | null>(null);
+  const [stateError, setStateError] = useState(false);
+
+  const [businessHoursData, setBusinessHoursData] = useState<Record<string, { enabled: boolean; start: string; end: string }> | null>(null);
+  const [freezeWindows, setFreezeWindows] = useState<FreezeWindow[]>([]);
+  const [timezone, setTimezone] = useState('UTC');
+  const [timezoneError, setTimezoneError] = useState(false);
 
   useEffect(() => {
     Promise.all([
       apiClient.getBusinessHours(),
       apiClient.getFreezeWindows(),
-    ]).then(([bh, fw]) => {
+      apiClient.getTimezone().catch(() => { setTimezoneError(true); return { timezone: 'UTC' }; }),
+      apiClient.getBusinessHoursStatus().catch(() => null),
+      apiClient.getFreezeStatus().catch(() => null),
+    ]).then(([bh, fw, tz, bhStatus, fsStatus]) => {
+      setBusinessHoursData(bh.schedule);
+      setFreezeWindows(fw);
+      setTimezone(tz.timezone);
       setHasConfig(!!bh.schedule || fw.length > 0);
-    }).catch((e) => { console.error(e); setHasConfig(true); });
-  }, []);
 
-  const [showEditor, setShowEditor] = useState(false);
+      if (bhStatus && fsStatus) {
+        setCurrentState({
+          isBusinessHours: bhStatus.isBusinessHours,
+          freezeActive: fsStatus.frozen,
+          freezeName: fsStatus.activeWindow?.name,
+          freezeEndsAt: fsStatus.activeWindow?.endsAt,
+        });
+      } else {
+        setStateError(true);
+      }
+    }).catch(() => {
+      setHasConfig(true);
+      setStateError(true);
+    });
+  }, []);
 
   if (hasConfig === null) {
     return (
       <PageTransition>
-        <div className="max-w-3xl">
+        <div>
           <div className="space-y-4 mt-8">
             {[1, 2, 3].map((i) => (
               <div key={i} className="h-12 rounded-lg bg-surface-secondary animate-pulse" />
@@ -40,8 +107,8 @@ export default function SchedulesPage() {
   if (!hasConfig && !showEditor) {
     return (
       <PageTransition>
-        <div className="max-w-3xl">
-          <div className="flex flex-col items-center justify-center py-20 text-center">
+        <div>
+          <div className="flex flex-col items-center justify-center min-h-[60vh] text-center">
             <motion.div
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
@@ -71,28 +138,86 @@ export default function SchedulesPage() {
 
   return (
     <PageTransition>
-      <div className="max-w-3xl">
-        <div className="mb-8">
-          <h2 className="text-lg font-semibold text-content-primary mb-1">Schedules</h2>
-          <p className="text-sm text-content-tertiary">
-            Control when your rules run. Set business hours and freeze windows, and your rules will automatically respect them.
-          </p>
-        </div>
+      <div>
+        <PageHeader
+          title="Schedules"
+          subtitle="Control when your rules run with business hours and freeze windows."
+        />
+
+        {stateError ? (
+          <InlineError
+            message="Could not check current schedule status"
+            onRetry={() => {
+              setStateError(false);
+              Promise.all([
+                apiClient.getBusinessHoursStatus(),
+                apiClient.getFreezeStatus(),
+              ]).then(([bh, fs]) => {
+                setCurrentState({
+                  isBusinessHours: bh.isBusinessHours,
+                  freezeActive: fs.frozen,
+                  freezeName: fs.activeWindow?.name,
+                  freezeEndsAt: fs.activeWindow?.endsAt,
+                });
+              }).catch(() => setStateError(true));
+            }}
+            className="mb-6"
+          />
+        ) : currentState && (
+          <div className="flex items-center gap-3 rounded-xl border border-edge bg-surface-secondary/30 px-5 py-3 mb-6">
+            <StatusPulse
+              status={currentState.freezeActive ? 'warning' : currentState.isBusinessHours ? 'active' : 'inactive'}
+            />
+            <div>
+              <p className="text-sm font-medium text-content-primary">
+                {currentState.freezeActive
+                  ? `Freeze active: ${currentState.freezeName}`
+                  : currentState.isBusinessHours
+                    ? 'Within business hours'
+                    : 'Outside business hours'}
+              </p>
+              <p className="text-xs text-content-tertiary">
+                {currentState.freezeActive && currentState.freezeEndsAt
+                  ? `Ends ${formatTimeRemaining(currentState.freezeEndsAt)}`
+                  : currentState.isBusinessHours
+                    ? 'Rules with time constraints are active'
+                    : 'Time-constrained rules are paused'}
+              </p>
+            </div>
+          </div>
+        )}
+
+        <section className="mb-8">
+          <h3 className="text-sm font-medium text-content-primary mb-3">Weekly Overview</h3>
+          <ScheduleTimeline
+            businessHours={businessHoursData}
+            freezeWindows={freezeWindows}
+            timezone={timezone}
+            loading={hasConfig === null}
+            timezoneError={timezoneError}
+          />
+        </section>
 
         <section className="mb-12">
-          <h3 className="text-sm font-medium text-content-primary mb-1">Business Hours</h3>
+          <div className="flex items-center gap-1.5 mb-1">
+            <h3 className="text-sm font-medium text-content-primary">Business Hours</h3>
+            <InfoTooltip text="Rules with the 'business hours' constraint will only run during these times." />
+          </div>
           <p className="text-xs text-content-tertiary mb-4">
-            Define when your team is working. Rules with the &quot;business hours&quot; constraint will only run during these times.
+            Define when your team is working.
           </p>
           <BusinessHoursEditor />
         </section>
 
         <section>
-          <h3 className="text-sm font-medium text-content-primary mb-1">Freeze Windows</h3>
+          <div className="flex items-center gap-1.5 mb-1">
+            <h3 className="text-sm font-medium text-content-primary">Freeze Windows</h3>
+            <InfoTooltip text="All rules with freeze window constraints will pause during active freeze windows." />
+          </div>
           <p className="text-xs text-content-tertiary mb-4">
             Temporarily pause rules during sensitive periods like deployments, holidays, or maintenance.
           </p>
-          <FreezeWindowList />
+          <FreezeWindowList initialShowForm={autoOpenForm} />
         </section>
       </div>
     </PageTransition>

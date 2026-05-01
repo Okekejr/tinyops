@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import { apiClient } from '@/lib/api-client';
+import { useRulesData } from '@/hooks/use-rules-data';
 import { toast } from 'sonner';
 import { showErrorToast } from '@/lib/error-toast';
 import { cn } from '@/lib/utils';
@@ -25,7 +26,10 @@ function formatTimeRange(w: FreezeWindow, timezone: string): string {
   const opts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: timezone };
   const start = new Date(w.startsAt).toLocaleString('en-US', opts);
   const end = new Date(w.endsAt).toLocaleString('en-US', opts);
-  return `${start} — ${end}`;
+  const tzAbbr = new Intl.DateTimeFormat('en', { timeZone: timezone, timeZoneName: 'short' })
+    .formatToParts(new Date())
+    .find((p) => p.type === 'timeZoneName')?.value ?? timezone;
+  return `${start} – ${end} ${tzAbbr}`;
 }
 
 function timeUntil(date: Date): string {
@@ -38,31 +42,30 @@ function timeUntil(date: Date): string {
   return `${mins}m`;
 }
 
-export function FreezeWindowList() {
+export function FreezeWindowList({ initialShowForm }: { initialShowForm?: boolean }) {
   const [windows, setWindows] = useState<FreezeWindow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [showForm, setShowForm] = useState(false);
+  const [showForm, setShowForm] = useState(initialShowForm ?? false);
   const [showQuickFreeze, setShowQuickFreeze] = useState(false);
   const [menuOpen, setMenuOpen] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<FreezeWindow | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [orgTimezone, setOrgTimezone] = useState('UTC');
-  const [affectedRuleCount, setAffectedRuleCount] = useState(0);
+
+  const { ruleMap } = useRulesData();
+  const affectedRuleCount = Array.from(ruleMap.values()).filter((r) => {
+    const guard = r.scheduleGuard as Record<string, unknown> | null;
+    return guard?.excludeFreezeWindows === true;
+  }).length;
 
   const refresh = async () => {
     try {
-      const [data, tz, rulesRes] = await Promise.all([
+      const [data, tz] = await Promise.all([
         apiClient.getFreezeWindows(),
         apiClient.getTimezone(),
-        apiClient.getRules(),
       ]);
       setWindows(data);
       setOrgTimezone(tz.timezone);
-      const count = (rulesRes.data ?? []).filter((r) => {
-        const guard = (r as unknown as { scheduleGuard: Record<string, unknown> | null }).scheduleGuard;
-        return guard?.excludeFreezeWindows;
-      }).length;
-      setAffectedRuleCount(count);
     } catch { /* ignore */ } finally {
       setLoading(false);
     }

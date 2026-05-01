@@ -1,8 +1,11 @@
 'use client';
 
 import { forwardRef } from 'react';
-import { Clock, Check, X } from 'lucide-react';
+import { Clock, Check, X, ChevronDown, ExternalLink } from 'lucide-react';
+import Link from 'next/link';
+import { motion, AnimatePresence } from 'framer-motion';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { Kbd } from '@/components/ui/kbd';
 import { cn } from '@/lib/utils';
 
@@ -26,6 +29,8 @@ interface ApprovalCardProps {
   isRolledBack: boolean;
   isExpired: boolean;
   confirmText: string;
+  contextOpen?: boolean;
+  onContextToggle?: () => void;
   onApprove: () => void;
   onDeny: () => void;
   onSelect: () => void;
@@ -70,6 +75,8 @@ export const ApprovalCard = forwardRef<HTMLLIElement, ApprovalCardProps>(
       isRolledBack,
       isExpired,
       confirmText,
+      contextOpen,
+      onContextToggle,
       onApprove,
       onDeny,
       onSelect,
@@ -77,7 +84,9 @@ export const ApprovalCard = forwardRef<HTMLLIElement, ApprovalCardProps>(
     ref,
   ) {
     const timeRemaining = formatTimeRemaining(approval.expiresAt);
-    const isExpiring = !isExpired && new Date(approval.expiresAt).getTime() - Date.now() < 3600000;
+    const timeLeft = new Date(approval.expiresAt).getTime() - Date.now();
+    const urgency = isExpired ? 'expired' : timeLeft < 600_000 ? 'critical' : timeLeft < 1_800_000 ? 'warning' : 'normal';
+    const showContext = contextOpen ?? false;
 
     return (
       <li
@@ -106,19 +115,71 @@ export const ApprovalCard = forwardRef<HTMLLIElement, ApprovalCardProps>(
               {describeAction(approval.actionType, approval.ruleSnapshot?.mode)}
             </p>
             <p className="text-xs text-content-tertiary mt-1">
-              Requested by {requesterName ?? 'a team member'} — {formatRelativeTime(approval.createdAt)}
+              Requested by {requesterName ?? 'a team member'} {formatRelativeTime(approval.createdAt)}
             </p>
             {approval.notes && (
               <p className="text-xs text-content-secondary mt-2 italic">&quot;{approval.notes}&quot;</p>
             )}
           </div>
-          <div className="flex items-center gap-1.5 text-2xs text-content-tertiary shrink-0 ml-4">
-            <Clock className="h-3 w-3" />
-            <span className={cn(isExpired && 'text-danger', isExpiring && 'text-warning')}>
-              {isExpired ? 'Expired' : timeRemaining}
-            </span>
+          <div className="flex items-center gap-2 shrink-0 ml-4">
+            {urgency === 'critical' && (
+              <Badge variant="danger" size="sm">Expires in {Math.max(1, Math.ceil(timeLeft / 60000))}m</Badge>
+            )}
+            {urgency === 'warning' && (
+              <Badge variant="warning" size="sm">Expires in {Math.ceil(timeLeft / 60000)}m</Badge>
+            )}
+            {urgency === 'expired' && (
+              <Badge variant="danger" size="sm">Expired</Badge>
+            )}
+            {urgency === 'normal' && (
+              <div className="flex items-center gap-1.5 text-2xs text-content-tertiary">
+                <Clock className="h-3 w-3" />
+                <span>{timeRemaining}</span>
+              </div>
+            )}
           </div>
         </div>
+
+        {approval.ruleSnapshot && (
+          <div className="mt-3 pt-3 border-t border-edge/50">
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); onContextToggle?.(); }}
+              className="flex items-center gap-1.5 text-2xs text-content-tertiary hover:text-content-secondary transition-colors"
+            >
+              <ChevronDown className={cn('h-3 w-3 transition-transform duration-200', showContext && 'rotate-180')} />
+              {showContext ? 'Hide context' : 'Show context'}
+              {showShortcuts && <Kbd className="ml-1">C</Kbd>}
+            </button>
+            <AnimatePresence>
+              {showContext && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.25, ease: [0.25, 0.46, 0.45, 0.94] }}
+                  className="overflow-hidden"
+                >
+                  <div className="mt-2 rounded-lg bg-surface-primary p-3 border border-edge text-xs space-y-1.5">
+                    <p><span className="text-content-tertiary">Action:</span> <span className="text-content-secondary">{describeAction(approval.actionType, approval.ruleSnapshot.mode)}</span></p>
+                    <p><span className="text-content-tertiary">Rule mode:</span> <span className="text-content-secondary">{approval.ruleSnapshot.mode ?? 'live'}</span></p>
+                    {approval.notes && (
+                      <p><span className="text-content-tertiary">Note:</span> <span className="text-content-secondary">{approval.notes}</span></p>
+                    )}
+                    <Link
+                      href={`/rules/${(approval as unknown as { ruleId?: string }).ruleId ?? ''}`}
+                      target="_blank"
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex items-center gap-1 text-accent hover:text-accent-muted transition-colors mt-1"
+                    >
+                      View rule <ExternalLink className="h-3 w-3" />
+                    </Link>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        )}
 
         {isActive && canApprove && !isExpired && (
           <div className="flex items-center gap-2 mt-4 pt-4 border-t border-edge/50">

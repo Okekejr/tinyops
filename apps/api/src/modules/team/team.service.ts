@@ -467,7 +467,7 @@ export class TeamService {
     const conditions = [eq(auditEvents.orgId, orgId)];
 
     if (options.since) {
-      conditions.push(sql`${auditEvents.createdAt} < ${options.since}`);
+      conditions.push(sql`${auditEvents.createdAt} < ${options.since.toISOString()}`);
     }
 
     if (options.filter && options.filter !== 'all') {
@@ -519,8 +519,8 @@ export class TeamService {
     if (filters.action) conditions.push(eq(auditEvents.action, filters.action));
     if (filters.actorId) conditions.push(eq(auditEvents.actorId, filters.actorId));
     if (filters.resourceType) conditions.push(eq(auditEvents.resourceType, filters.resourceType));
-    if (filters.from) conditions.push(sql`${auditEvents.createdAt} >= ${filters.from}`);
-    if (filters.to) conditions.push(sql`${auditEvents.createdAt} <= ${filters.to}`);
+    if (filters.from) conditions.push(sql`${auditEvents.createdAt} >= ${filters.from.toISOString()}`);
+    if (filters.to) conditions.push(sql`${auditEvents.createdAt} <= ${filters.to.toISOString()}`);
     if (filters.search) conditions.push(sql`${auditEvents.resourceName} ILIKE ${'%' + filters.search + '%'}`);
 
     const offset = (filters.page - 1) * filters.pageSize;
@@ -567,8 +567,8 @@ export class TeamService {
     if (filters.action) conditions.push(eq(auditEvents.action, filters.action));
     if (filters.actorId) conditions.push(eq(auditEvents.actorId, filters.actorId));
     if (filters.resourceType) conditions.push(eq(auditEvents.resourceType, filters.resourceType));
-    if (filters.from) conditions.push(sql`${auditEvents.createdAt} >= ${filters.from}`);
-    if (filters.to) conditions.push(sql`${auditEvents.createdAt} <= ${filters.to}`);
+    if (filters.from) conditions.push(sql`${auditEvents.createdAt} >= ${filters.from.toISOString()}`);
+    if (filters.to) conditions.push(sql`${auditEvents.createdAt} <= ${filters.to.toISOString()}`);
 
     const rows = await db
       .select({
@@ -604,7 +604,7 @@ export class TeamService {
 
   async getAuditHealth(orgId: string) {
     const db = getDb();
-    const thirtyDaysAgo = new Date(Date.now() - 30 * 86400000);
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 86400000).toISOString();
 
     const [{ totalEvents }] = await db
       .select({ totalEvents: sql<number>`count(*)::int` })

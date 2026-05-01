@@ -239,6 +239,7 @@ When recommending UI, always anchor to these principles:
 - Shadows for elevation: use layered shadows for depth
 - Border radius: consistent (6-8px for cards, 4-6px for inputs, full-round for avatars)
 - Prefer shadows over borders for card separation
+- **NEVER use `border-l-2`/`border-l-4` with status colors on cards** — this is AI-slop. Use status dots, badges, or background tints instead
 
 ### Icons
 - Consistent style (outline OR filled, not mixed)
