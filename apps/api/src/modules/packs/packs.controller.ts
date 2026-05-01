@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  Put,
   Post,
   Param,
   Body,
@@ -71,5 +72,35 @@ export class PacksController {
     @Param('packId') packId: string,
   ) {
     return this.packsService.deactivatePack(req.user.orgId, packId);
+  }
+
+  @Get(':packId/notification-preferences')
+  async getNotificationPreferences(
+    @Req() req: AuthenticatedRequest,
+    @Param('packId') packId: string,
+  ) {
+    const org = await this.organizationsService.findById(req.user.orgId);
+    const prefs = (org?.notificationPreferences as Record<string, unknown>) ?? {};
+    return prefs[packId] ?? {
+      slackEnabled: false,
+      slackChannel: '',
+      emailEnabled: false,
+      emailRecipients: [],
+      dashboardOnly: true,
+      threshold: 'warnings',
+    };
+  }
+
+  @Put(':packId/notification-preferences')
+  async updateNotificationPreferences(
+    @Req() req: AuthenticatedRequest,
+    @Param('packId') packId: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    const org = await this.organizationsService.findById(req.user.orgId);
+    const existing = (org?.notificationPreferences as Record<string, unknown>) ?? {};
+    const updated = { ...existing, [packId]: body };
+    await this.organizationsService.updateNotificationPreferences(req.user.orgId, updated);
+    return body;
   }
 }

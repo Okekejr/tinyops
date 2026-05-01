@@ -141,6 +141,13 @@
       "when": 1777585699381,
       "tag": "0019_third_ulik",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1777595736507,
+      "tag": "0020_notification_preferences",
+      "breakpoints": true
     }
   ]
 }

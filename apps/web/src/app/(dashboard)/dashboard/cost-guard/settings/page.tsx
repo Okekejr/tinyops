@@ -10,6 +10,7 @@ import { RuleConfigCard } from '@/components/pr-health/rule-config-card';
 import { ThresholdSlider } from '@/components/pr-health/threshold-slider';
 import { apiClient } from '@/lib/api-client';
 import { COST_GUARD_PACK_ID, COST_GUARD_RULES } from '@tinyops/shared';
+import { NotificationPreferences } from '@/components/dashboard/notification-preferences';
 import { Skeleton } from '@/components/ui/skeleton';
 import { FullPageError } from '@/components/ui/full-page-error';
 import { formatErrorForUser } from '@/lib/format-error';
@@ -185,6 +186,24 @@ export default function CostGuardSettingsPage() {
             )}
           </RuleConfigCard>
         ))}
+      </div>
+
+      {/* Notifications */}
+      <div className="border-t border-edge pt-6">
+        <NotificationPreferences
+          packId="cost-guard"
+          currentPreferences={{
+            slackEnabled: false,
+            slackChannel: '',
+            emailEnabled: false,
+            emailRecipients: [],
+            dashboardOnly: true,
+            threshold: 'warnings',
+          }}
+          onSave={async (prefs) => {
+            await apiClient.updatePackNotificationPreferences('cost-guard', prefs as unknown as Record<string, unknown>);
+          }}
+        />
       </div>
 
       <div className="border-t border-edge pt-6">

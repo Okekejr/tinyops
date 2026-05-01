@@ -51,10 +51,10 @@ export function FlowCard({
 
   const borderColor =
     validationState === 'valid'
-      ? 'border-l-success/60'
+      ? 'border-success/30'
       : validationState === 'error'
-        ? 'border-l-danger/60'
-        : 'border-l-edge';
+        ? 'border-danger/30'
+        : 'border-edge';
 
   const handleContinue = () => {
     onContinue?.();
@@ -72,7 +72,7 @@ export function FlowCard({
     >
       <div
         className={cn(
-          'rounded-xl border border-edge bg-surface-secondary/30 border-l-[3px] transition-colors duration-200',
+          'rounded-xl border bg-surface-secondary/30 transition-colors duration-200',
           borderColor,
         )}
       >

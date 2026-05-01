@@ -51,6 +51,6 @@ export function showErrorToast(
     description: formatted.description,
     action,
     duration: persistent ? Infinity : 5000,
-    className: action ? 'border-l-2 border-l-danger/40' : undefined,
+    className: action ? 'border-danger/30' : undefined,
   });
 }

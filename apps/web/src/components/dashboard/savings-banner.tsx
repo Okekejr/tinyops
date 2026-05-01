@@ -62,7 +62,7 @@ export function SavingsBanner({ timeSavedMin, executionCount, loading }: Savings
   }
 
   return (
-    <div className="rounded-xl border border-edge bg-surface-secondary p-6 border-l-2 border-l-accent">
+    <div className="rounded-xl border border-edge bg-surface-secondary p-6">
       <div className="flex items-start gap-4">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/10">
           <Clock className="h-5 w-5 text-accent" />

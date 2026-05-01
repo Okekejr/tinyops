@@ -42,10 +42,10 @@ interface ViolationData {
 }
 
 const STATUS_CONFIG = {
-  pass: { icon: CheckCircle, label: 'Passing', borderColor: 'border-l-success', iconColor: 'text-success', bgColor: 'bg-success/5' },
-  advisory: { icon: AlertTriangle, label: 'Needs attention', borderColor: 'border-l-accent', iconColor: 'text-accent', bgColor: 'bg-accent/5' },
-  warn: { icon: AlertTriangle, label: 'Needs attention', borderColor: 'border-l-warning', iconColor: 'text-warning', bgColor: 'bg-warning/5' },
-  block: { icon: Shield, label: 'Action required', borderColor: 'border-l-danger', iconColor: 'text-danger', bgColor: 'bg-danger/5' },
+  pass: { icon: CheckCircle, label: 'Passing', borderColor: 'border-success/30', iconColor: 'text-success', bgColor: 'bg-success/5' },
+  advisory: { icon: AlertTriangle, label: 'Needs attention', borderColor: 'border-accent/30', iconColor: 'text-accent', bgColor: 'bg-accent/5' },
+  warn: { icon: AlertTriangle, label: 'Needs attention', borderColor: 'border-warning/30', iconColor: 'text-warning', bgColor: 'bg-warning/5' },
+  block: { icon: Shield, label: 'Action required', borderColor: 'border-danger/30', iconColor: 'text-danger', bgColor: 'bg-danger/5' },
 } as const;
 
 function getStatusKey(evaluation: ViolationData['evaluation']): keyof typeof STATUS_CONFIG {

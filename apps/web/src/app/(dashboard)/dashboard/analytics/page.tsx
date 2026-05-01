@@ -12,7 +12,7 @@ import { StatCard } from '@/components/dashboard/stat-card';
 import { SavingsBanner } from '@/components/dashboard/savings-banner';
 import { ExecutionChart } from '@/components/dashboard/execution-chart';
 import { UsageBars } from '@/components/dashboard/usage-bars';
-import { PeriodToggle } from '@/components/dashboard/period-toggle';
+import { PeriodToggle, type Period } from '@/components/dashboard/period-toggle';
 import { cn } from '@/lib/utils';
 
 function formatDuration(ms: number): string {
@@ -99,7 +99,7 @@ export default function AnalyticsPage() {
             <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
             Refresh
           </Button>
-          <PeriodToggle value={period} onChange={setPeriod} />
+          <PeriodToggle value={period} onChange={(v) => setPeriod(v as '7d' | '30d')} periods={['7d', '30d']} />
         </div>
       </div>
 

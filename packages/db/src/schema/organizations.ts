@@ -17,6 +17,7 @@ export const organizations = pgTable('organizations', {
   downgradeNotifiedAt: timestamp('downgrade_notified_at', { withTimezone: true }),
   timezone: varchar('timezone', { length: 64 }).notNull().default('UTC'),
   approvalSettings: jsonb('approval_settings'),
+  notificationPreferences: jsonb('notification_preferences').default({}),
   githubAvatarUrl: text('github_avatar_url'),
   avatarUrl: text('avatar_url'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),

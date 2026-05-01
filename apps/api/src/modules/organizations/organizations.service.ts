@@ -82,4 +82,12 @@ export class OrganizationsService {
       .set({ avatarUrl, updatedAt: new Date() })
       .where(eq(organizations.id, orgId));
   }
+
+  async updateNotificationPreferences(orgId: string, prefs: Record<string, unknown>) {
+    const db = getDb();
+    await db
+      .update(organizations)
+      .set({ notificationPreferences: prefs, updatedAt: new Date() })
+      .where(eq(organizations.id, orgId));
+  }
 }

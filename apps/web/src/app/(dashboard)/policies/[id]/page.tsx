@@ -60,9 +60,9 @@ function EvaluationRow({ evaluation }: { evaluation: PolicyEvaluation }) {
   })();
 
   const borderClass = (() => {
-    if (isError) return 'border-l-4 border-l-warning border-edge';
-    if (isSkipped) return 'border-l-4 border-l-content-tertiary/30 border-edge';
-    if (!evaluation.passed) return 'border-l-4 border-l-danger border-edge';
+    if (isError) return 'border-warning/30';
+    if (isSkipped) return 'border-edge';
+    if (!evaluation.passed) return 'border-danger/30';
     return 'border-edge';
   })();
 
