@@ -1,10 +1,10 @@
-import { Text, Link } from '@react-email/components';
+import { Text, Link, Section } from '@react-email/components';
 import { Layout } from '../components/layout';
 import { MetricRow } from '../components/metric-row';
+import { DataCard } from '../components/data-card';
 import { AlertBox } from '../components/alert-box';
 import { StatusIndicator } from '../components/status-indicator';
 import { CtaButton } from '../components/cta-button';
-import { Divider } from '../components/divider';
 import { text, colors } from '../components/styles';
 
 interface Issue {
@@ -86,15 +86,20 @@ export function PrHealthDigest({
       {repos.length > 0 && (
         <>
           <Text style={{ ...text.h3, margin: '24px 0 12px 0' }}>Top repositories</Text>
-          {repos.map((repo, i) => (
-            <Text key={i} style={{ ...text.bodySmall, margin: '0 0 6px 0' }}>
-              <span style={{ color: scoreColor(repo.healthPercent), fontSize: '8px' }}>&#9679;</span>
-              {'  '}
-              <span style={{ color: colors.textPrimary, fontWeight: 500 }}>{repo.name}</span>
-              {'  '}
-              <span style={{ color: colors.textTertiary }}>{repo.healthPercent}%  ·  {repo.prCount} PRs merged</span>
-            </Text>
-          ))}
+          <DataCard>
+            {repos.map((repo, i) => (
+              <Section key={i} style={{ padding: '8px 0' }}>
+                <Text style={{ ...text.body, margin: '0', fontWeight: 500 }}>
+                  <span style={{ color: scoreColor(repo.healthPercent), fontSize: '8px' }}>●</span>
+                  {'  '}
+                  {repo.name}
+                </Text>
+                <Text style={{ ...text.caption, margin: '2px 0 0 0' }}>
+                  {repo.healthPercent}% health · {repo.prCount} PRs merged
+                </Text>
+              </Section>
+            ))}
+          </DataCard>
         </>
       )}
 

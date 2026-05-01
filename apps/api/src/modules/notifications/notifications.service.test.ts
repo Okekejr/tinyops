@@ -111,6 +111,8 @@ describe('NotificationsService', () => {
         [{ email: 'user@test.com', emailBouncedAt: null }], // user lookup
         [{ emailEnabled: true, emailFrequency: 'immediate' }], // pref lookup
         [{ token: 'existing-token' }], // unsubscribe token
+        [{ token: 'existing-token' }], // frequencyOptions token
+        [{ emailEnabled: true, emailFrequency: 'immediate' }], // frequencyOptions pref
       ];
 
       await service.notify({
@@ -138,6 +140,8 @@ describe('NotificationsService', () => {
         [{ email: 'user@test.com', emailBouncedAt: null }],
         [{ emailEnabled: true, emailFrequency: 'immediate' }],
         [{ token: 'tok' }],
+        [{ token: 'tok' }],
+        [{ emailEnabled: true, emailFrequency: 'immediate' }],
       ];
 
       await service.notify(baseParams);
@@ -156,13 +160,17 @@ describe('NotificationsService', () => {
 
       queryResults = [
         [{ id: 'notif-1' }], // insert for user-1
-        [{ email: 'a@test.com', emailBouncedAt: null }],
-        [{ emailEnabled: true, emailFrequency: 'immediate' }],
-        [{ token: 'tok-1' }],
+        [{ email: 'a@test.com', emailBouncedAt: null }], // user lookup
+        [{ emailEnabled: true, emailFrequency: 'immediate' }], // pref check
+        [{ token: 'tok-1' }], // unsubscribe token
+        [{ token: 'tok-1' }], // frequencyOptions token
+        [{ emailEnabled: true, emailFrequency: 'immediate' }], // frequencyOptions pref
         [{ id: 'notif-2' }], // insert for user-2
         [{ email: 'b@test.com', emailBouncedAt: null }],
         [{ emailEnabled: true, emailFrequency: 'immediate' }],
         [{ token: 'tok-2' }],
+        [{ token: 'tok-2' }],
+        [{ emailEnabled: true, emailFrequency: 'immediate' }],
       ];
 
       await service.notify(twoRecipients);

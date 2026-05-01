@@ -3,6 +3,7 @@ import { Layout } from '../components/layout';
 import { StatusIndicator } from '../components/status-indicator';
 import { MetricRow } from '../components/metric-row';
 import { CtaButton } from '../components/cta-button';
+import { ProgressBar } from '../components/progress-bar';
 import { text, colors } from '../components/styles';
 
 export interface UsageLimitProps {
@@ -43,6 +44,12 @@ export function UsageLimit({
           { value: String(limit), label: 'Daily limit' },
           { value: `${percentage}%`, label: 'Consumed', color: percentage >= 90 ? colors.danger : colors.warning },
         ]}
+      />
+
+      <ProgressBar
+        percentage={percentage}
+        label="Daily execution usage"
+        detail={`${used.toLocaleString()} of ${limit.toLocaleString()} executions`}
       />
 
       <Text style={text.body}>

@@ -5,7 +5,6 @@ import { DataCard } from '../components/data-card';
 import { InfoRow } from '../components/info-row';
 import { AlertBox } from '../components/alert-box';
 import { CtaButton } from '../components/cta-button';
-import { Divider } from '../components/divider';
 import { text } from '../components/styles';
 
 export interface ApprovalRequestProps {
@@ -48,12 +47,9 @@ export function ApprovalRequest({
 
       <DataCard>
         <InfoRow label="Rule" value={ruleName} />
-        <Divider />
         <InfoRow label="Repository" value={repoName} />
-        <Divider />
         <InfoRow label="Triggered by" value={triggerEvent} />
-        <Divider />
-        <InfoRow label="Requested" value={requestedAt} />
+        <InfoRow label="Requested" value={requestedAt} last />
       </DataCard>
 
       {notes && (

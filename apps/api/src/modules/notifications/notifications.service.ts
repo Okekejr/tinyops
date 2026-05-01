@@ -174,11 +174,24 @@ export class NotificationsService {
       : undefined;
     const effectiveDelay = Math.max(quietHoursDelay ?? 0, readInAppDelay) || undefined;
 
+    let frequencyOptions = null;
+    if (recipient.userId && unsubscribeUrl) {
+      const freqToken = await this.getOrCreateUnsubscribeToken(recipient.userId, orgId);
+      const apiBaseUrl = process.env.API_URL || process.env.FRONTEND_URL?.replace('://', '://api.') || 'https://api.tinyops.cc';
+      const prefs = await this.getEffectivePreference(recipient.userId, orgId, category);
+      frequencyOptions = {
+        current: prefs.emailFrequency as 'immediate' | 'daily_digest',
+        immediateUrl: `${apiBaseUrl}/api/unsubscribe/${freqToken}/category/${category}/frequency/immediate`,
+        digestUrl: `${apiBaseUrl}/api/unsubscribe/${freqToken}/category/${category}/frequency/daily_digest`,
+        disableUrl: `${apiBaseUrl}/api/unsubscribe/${freqToken}/category/${category}`,
+      };
+    }
+
     await this.emailQueue.queueEmail({
       to: recipient.email,
       subject: emailSubject,
       templateId: emailTemplateId,
-      data: emailData ?? {},
+      data: { ...(emailData ?? {}), unsubscribeUrl, frequencyOptions },
       notificationId,
       unsubscribeUrl,
     }, effectiveDelay != null ? { delay: effectiveDelay } : undefined);

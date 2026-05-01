@@ -14,6 +14,8 @@ export { MetricRow } from './components/metric-row';
 export { MetricDisplay } from './components/metric-display';
 export { CodeBlock } from './components/code-block';
 export { Divider } from './components/divider';
+export { ProgressBar } from './components/progress-bar';
+export { StepList } from './components/step-list';
 
 import { Welcome } from './templates/welcome';
 import { TeamInvitation } from './templates/team-invitation';
@@ -32,12 +34,15 @@ import { PolicyViolation } from './templates/policy-violation';
 import { InvitationReminder } from './templates/invitation-reminder';
 import { IntegrationRestored } from './templates/integration-restored';
 import { NotificationTest } from './templates/notification-test';
+import { PasswordReset } from './templates/password-reset';
+import { OauthLoginHelp } from './templates/oauth-login-help';
+import { RuleExecution } from './templates/rule-execution';
 
 export {
   Welcome, TeamInvitation, ApprovalRequest, PaymentFailed, PlanChange, DailyDigest,
   PrHealthDigest, ApprovalResponse, UsageLimit, RuleAlert, IntegrationIssue,
   CostGuardAlert, DeploySafetyAlert, PolicyViolation, InvitationReminder, IntegrationRestored,
-  NotificationTest,
+  NotificationTest, PasswordReset, OauthLoginHelp, RuleExecution,
 };
 export type { WelcomeProps } from './templates/welcome';
 export type { TeamInvitationProps } from './templates/team-invitation';
@@ -56,6 +61,9 @@ export type { PolicyViolationProps } from './templates/policy-violation';
 export type { InvitationReminderProps } from './templates/invitation-reminder';
 export type { IntegrationRestoredProps } from './templates/integration-restored';
 export type { NotificationTestProps } from './templates/notification-test';
+export type { PasswordResetProps } from './templates/password-reset';
+export type { OauthLoginHelpProps } from './templates/oauth-login-help';
+export type { RuleExecutionProps } from './templates/rule-execution';
 
 export interface TemplateEntry {
   component: React.ComponentType<any>;
@@ -80,6 +88,9 @@ export const templates: Record<string, TemplateEntry> = {
   'invitation-reminder': { component: InvitationReminder, from: 'transactional' },
   'integration-restored': { component: IntegrationRestored, from: 'transactional' },
   'notification-test': { component: NotificationTest, from: 'transactional' },
+  'password-reset': { component: PasswordReset, from: 'transactional' },
+  'oauth-login-help': { component: OauthLoginHelp, from: 'transactional' },
+  'rule-execution': { component: RuleExecution, from: 'transactional' },
 };
 
 export type TemplateId = keyof typeof templates;

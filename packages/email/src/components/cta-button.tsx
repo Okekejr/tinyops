@@ -5,9 +5,10 @@ interface CtaButtonProps {
   href: string;
   children: string;
   variant?: 'primary' | 'secondary';
+  showUrl?: boolean;
 }
 
-export function CtaButton({ href, children, variant = 'primary' }: CtaButtonProps) {
+export function CtaButton({ href, children, variant = 'primary', showUrl = false }: CtaButtonProps) {
   const isPrimary = variant === 'primary';
   return (
     <Section style={{ textAlign: 'center' as const, padding: '32px 0 8px 0' }}>
@@ -44,18 +45,20 @@ export function CtaButton({ href, children, variant = 'primary' }: CtaButtonProp
       >
         {children}
       </Button>
-      <Text
-        style={{
-          ...textStyles.caption,
-          margin: '12px 0 0 0',
-          textAlign: 'center' as const,
-          fontFamily: "'Geist Mono', 'SF Mono', monospace",
-          fontSize: '11px',
-          wordBreak: 'break-all' as const,
-        }}
-      >
-        {href}
-      </Text>
+      {showUrl && (
+        <Text
+          style={{
+            ...textStyles.caption,
+            margin: '12px 0 0 0',
+            textAlign: 'center' as const,
+            fontFamily: "'Geist Mono', 'SF Mono', monospace",
+            fontSize: '11px',
+            wordBreak: 'break-all' as const,
+          }}
+        >
+          {href}
+        </Text>
+      )}
     </Section>
   );
 }

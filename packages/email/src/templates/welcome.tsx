@@ -3,8 +3,8 @@ import { Layout } from '../components/layout';
 import { DataCard } from '../components/data-card';
 import { InfoRow } from '../components/info-row';
 import { CtaButton } from '../components/cta-button';
-import { Divider } from '../components/divider';
-import { text, colors } from '../components/styles';
+import { StepList } from '../components/step-list';
+import { text } from '../components/styles';
 
 export interface WelcomeProps {
   firstName: string;
@@ -38,25 +38,16 @@ export function Welcome({
 
       <DataCard>
         <InfoRow label="Workspace" value={workspaceName} />
-        <Divider />
         <InfoRow label="Plan" value={planName} />
-        <Divider />
-        <InfoRow label="Team" value={`${memberCount} member${memberCount !== 1 ? 's' : ''}`} />
+        <InfoRow label="Team" value={`${memberCount} member${memberCount !== 1 ? 's' : ''}`} last />
       </DataCard>
 
       <Text style={text.body}>Here&apos;s what to do first:</Text>
-      <Text style={{ ...text.body, margin: '0 0 8px 0' }}>
-        <span style={{ color: colors.accent, fontWeight: 600 }}>1.</span>{' '}
-        Connect your GitHub repositories
-      </Text>
-      <Text style={{ ...text.body, margin: '0 0 8px 0' }}>
-        <span style={{ color: colors.accent, fontWeight: 600 }}>2.</span>{' '}
-        Configure your first rule
-      </Text>
-      <Text style={{ ...text.body, margin: '0 0 24px 0' }}>
-        <span style={{ color: colors.accent, fontWeight: 600 }}>3.</span>{' '}
-        Invite your team
-      </Text>
+      <StepList steps={[
+        'Connect your GitHub repositories',
+        'Configure your first rule',
+        'Invite your team',
+      ]} />
 
       <CtaButton href={`${appUrl}/dashboard`}>Open your dashboard</CtaButton>
 

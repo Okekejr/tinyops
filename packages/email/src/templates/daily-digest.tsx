@@ -72,8 +72,20 @@ export function DailyDigest({
       {sections.map((section, i) => (
         <div key={i}>
           {i > 0 && <Divider />}
-          <Text style={{ ...text.h3, margin: '0 0 12px 0' }}>
-            {section.label} ({section.items.length + (section.overflowCount ?? 0)})
+          <Text style={{
+            ...text.h3,
+            margin: '0 0 12px 0',
+            backgroundColor: colors.bgRaised,
+            display: 'inline-block' as const,
+            padding: '4px 10px',
+            borderRadius: '4px',
+            border: `1px solid ${colors.borderSubtle}`,
+          }}>
+            {section.label}
+            {'  '}
+            <span style={{ color: colors.textTertiary, fontWeight: 400 }}>
+              {section.items.length + (section.overflowCount ?? 0)}
+            </span>
           </Text>
           {section.items.map((item, j) => {
             const dotColor = SEVERITY_DOT_COLORS[item.severity ?? 'info'] ?? SEVERITY_DOT_COLORS.info;
