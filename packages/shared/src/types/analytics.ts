@@ -93,6 +93,9 @@ export interface DashboardSummary {
     packId: string;
     reason: string;
   }[];
+  evalFailureCount: number;
+  evalHealth: number;
+  evalTotal: number;
 }
 
 export interface PackAnalytics {
@@ -132,7 +135,7 @@ export interface DeploySafetyStatus {
 export interface HeartbeatResponse {
   events: {
     timestamp: string;
-    type: 'success' | 'warning' | 'failure';
+    type: 'success' | 'warning' | 'failure' | 'eval_failure';
     packId: string;
   }[];
 }

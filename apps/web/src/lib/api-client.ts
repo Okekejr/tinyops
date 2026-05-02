@@ -678,9 +678,9 @@ export const apiClient = {
       { method: 'POST', body: JSON.stringify({ gracePeriodHours }) },
     ),
 
-  getPolicyWebhookDeliveries: (limit = 20, offset = 0) =>
+  getPolicyWebhookDeliveries: (limit = 20, offset = 0, evalStatus?: string) =>
     request<{ data: PolicyWebhookDelivery[]; total: number }>(
-      `/api/policy-webhooks/deliveries?limit=${limit}&offset=${offset}`,
+      `/api/policy-webhooks/deliveries?limit=${limit}&offset=${offset}${evalStatus ? `&evalStatus=${evalStatus}` : ''}`,
     ),
 
   getPolicyWebhookDeliveryStats: () =>
@@ -697,4 +697,26 @@ export const apiClient = {
 
   deletePolicyWebhookSecret: () =>
     request<{ disabled: boolean }>('/api/policy-webhooks/secret', { method: 'DELETE' }),
+
+  reEvaluatePolicies: (repo?: string, prNumber?: number) =>
+    request<{ ok: boolean; queued: number }>(
+      '/api/policy-webhooks/re-evaluate',
+      { method: 'POST', body: JSON.stringify({ repo, prNumber }) },
+    ),
+
+  getEnforcementGaps: () =>
+    request<{ gaps: import('@tinyops/shared').EnforcementGap[] }>(
+      '/api/policy-webhooks/enforcement-gaps',
+    ),
+
+  getPolicyAlertConfig: () =>
+    request<{ failureThreshold: number; commitStatusOnFailure: boolean; escalationThreshold: number }>(
+      '/api/policy-webhooks/alert-config',
+    ),
+
+  updatePolicyAlertConfig: (config: { failureThreshold?: number; commitStatusOnFailure?: boolean; escalationThreshold?: number }) =>
+    request<{ ok: boolean }>(
+      '/api/policy-webhooks/alert-config',
+      { method: 'PUT', body: JSON.stringify(config) },
+    ),
 };

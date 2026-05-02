@@ -19,6 +19,7 @@ import { ApprovalsModule } from './modules/approvals/approvals.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { ResendWebhookModule } from './modules/resend-webhook/resend-webhook.module';
 import { EventEmitterModule } from '@nestjs/event-emitter';
+import { ScheduleModule } from '@nestjs/schedule';
 import { RedisModule } from './redis.module';
 import { AuditModule } from './common/interceptors/audit.module';
 import { StorageModule } from './common/services/storage.module';
@@ -27,6 +28,7 @@ import { HealthController } from './health.controller';
 @Module({
   imports: [
     EventEmitterModule.forRoot(),
+    ScheduleModule.forRoot(),
     RedisModule,
     BullModule.forRoot({
       connection: {

@@ -668,4 +668,41 @@ export class EnforcementService {
       target_url: `${appConfig.frontendUrl}/policies/${policyId}`,
     });
   }
+
+  async getMatchingPolicyCount(orgId: string, repo: string): Promise<number> {
+    const policies = await this.policiesService.findByOrgAndRepo(orgId, repo);
+    return policies.length;
+  }
+
+  async postEvaluationFailedStatuses(orgId: string, repo: string, sha: string): Promise<void> {
+    const matchingPolicies = await this.policiesService.findByOrgAndRepo(orgId, repo);
+    for (const policy of matchingPolicies) {
+      await this.postCommitStatus(orgId, repo, sha, {
+        state: 'error',
+        context: `TinyOps/${policy.slug}`,
+        description: 'Policy check failed after 3 retries. Click Details for next steps.',
+        target_url: `${appConfig.frontendUrl}/policies/${policy.id}`,
+      }).catch((err) => {
+        log.warn({ err, policySlug: policy.slug }, 'Failed to post evaluation-failed commit status');
+      });
+    }
+  }
+
+  async postRetryPendingStatuses(
+    orgId: string,
+    repo: string,
+    sha: string,
+    attempt: number,
+    maxAttempts: number,
+  ): Promise<void> {
+    const matchingPolicies = await this.policiesService.findByOrgAndRepo(orgId, repo);
+    for (const policy of matchingPolicies) {
+      await this.postCommitStatus(orgId, repo, sha, {
+        state: 'pending',
+        context: `TinyOps/${policy.slug}`,
+        description: `Evaluating (retry ${attempt}/${maxAttempts})...`,
+        target_url: `${appConfig.frontendUrl}/policies/${policy.id}`,
+      }).catch(() => {});
+    }
+  }
 }
