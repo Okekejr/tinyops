@@ -1,18 +1,20 @@
 import { Module } from '@nestjs/common';
 import { PoliciesController } from './policies.controller';
 import { PolicyWebhookController } from './policy-webhook.controller';
+import { PolicyWebhookSettingsController } from './policy-webhook-settings.controller';
 import { ViolationsController } from './violations.controller';
 import { OverridesController } from './overrides.controller';
 import { PoliciesService } from './policies.service';
 import { EnforcementService } from './enforcement.service';
 import { OverridesService } from './overrides.service';
+import { PolicyWebhookService } from './policy-webhook.service';
 import { IntegrationsModule } from '../integrations/integrations.module';
 import { EngineModule } from '../engine/engine.module';
 
 @Module({
   imports: [IntegrationsModule, EngineModule],
-  controllers: [PoliciesController, PolicyWebhookController, ViolationsController, OverridesController],
-  providers: [PoliciesService, EnforcementService, OverridesService],
-  exports: [PoliciesService, EnforcementService, OverridesService],
+  controllers: [PoliciesController, PolicyWebhookController, PolicyWebhookSettingsController, ViolationsController, OverridesController],
+  providers: [PoliciesService, EnforcementService, OverridesService, PolicyWebhookService],
+  exports: [PoliciesService, EnforcementService, OverridesService, PolicyWebhookService],
 })
 export class PoliciesModule {}

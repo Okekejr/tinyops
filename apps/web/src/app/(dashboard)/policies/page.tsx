@@ -17,6 +17,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { PolicyCard } from '@/components/policies/policy-card';
 import { CoverageBar } from '@/components/policies/coverage-bar';
 import { ConnectionBanner } from '@/components/policies/connection-banner';
+import { WebhookSecurityBanner } from '@/components/policies/webhook-security-banner';
 import { GSAPReveal, GSAPStagger } from '@/components/motion/gsap-animations';
 import { KeyboardHelp } from '@/components/policies/keyboard-help';
 import { PolicyConstellation } from '@/components/policies/policy-constellation';
@@ -434,6 +435,9 @@ export default function PoliciesPage() {
 
         {/* Connection Banner */}
         <ConnectionBanner className="mb-4" />
+
+        {/* Webhook Security Banner */}
+        <WebhookSecurityBanner />
 
         {/* Header */}
         <div className="flex items-center justify-between mb-6">
