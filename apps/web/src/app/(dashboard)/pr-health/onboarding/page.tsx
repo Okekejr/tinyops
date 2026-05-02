@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, Suspense } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Github,
   Check,
@@ -22,7 +22,17 @@ import { getScoreLabel, getScoreColor } from '@/lib/pr-health';
 import type { ScanResult } from '@/lib/pr-health';
 
 export default function PrHealthOnboardingPage() {
+  return (
+    <Suspense>
+      <PrHealthOnboardingContent />
+    </Suspense>
+  );
+}
+
+function PrHealthOnboardingContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const isRecovery = searchParams.get('recover') === 'true';
   const [step, setStep] = useState(1);
   const [githubConnected, setGithubConnected] = useState(false);
   const [checkingGithub, setCheckingGithub] = useState(true);
@@ -196,7 +206,7 @@ export default function PrHealthOnboardingPage() {
                 <div className="space-y-6">
                   <div>
                     <h2 className="text-xl font-semibold text-content-primary mb-1">
-                      Choose a repository to protect
+                      {isRecovery ? 'Select a repo to restore monitoring' : 'Choose a repository to protect'}
                     </h2>
                     <p className="text-sm text-content-tertiary">
                       We&apos;ll scan its open PRs immediately.
@@ -225,7 +235,7 @@ export default function PrHealthOnboardingPage() {
                       <ShieldCheck className="h-7 w-7 text-accent" />
                     </div>
                     <h2 className="text-xl font-semibold text-content-primary mb-1">
-                      {selectedRepo.split('/').pop()} is protected
+                      {isRecovery ? 'Monitoring restored' : `${selectedRepo.split('/').pop()} is protected`}
                     </h2>
                     <p className="text-sm text-content-tertiary">
                       {scanResult.empty

@@ -21,14 +21,17 @@ import { UpgradeBanner } from '@/components/pr-health/upgrade-banner';
 import { RepoSwitcher } from '@/components/pr-health/repo-switcher';
 import { UpgradeModal } from '@/components/pr-health/upgrade-modal';
 import { TeamInvitePrompt } from '@/components/pr-health/team-invite-prompt';
+import { MonitoringDegradedBanner } from '@/components/pr-health/monitoring-degraded-banner';
 import { apiClient } from '@/lib/api-client';
 import { usePoll } from '@/hooks/use-poll';
 import { useRepoContext } from '@/contexts/repo-context';
 import { ScopeBadge } from '@/components/dashboard/scope-badge';
 import { Skeleton } from '@/components/ui/skeleton';
+import { cn } from '@/lib/utils';
 import type { PackStatus, HealthScore, Finding } from '@/lib/pr-health';
 import type { PackAnalytics } from '@tinyops/shared';
 import { FeedbackLink } from '@/components/dashboard/feedback-link';
+import { formatRelativeTime } from '@/lib/format-relative-time';
 import { RefreshCw, Settings, AlertCircle } from 'lucide-react';
 
 const STORAGE_KEY = 'tinyops-period';
@@ -46,6 +49,8 @@ export default function PrHealthPage() {
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [switchedRepo, setSwitchedRepo] = useState<string | null>(null);
   const [scanInProgress, setScanInProgress] = useState(false);
+  const [recoverySuccess, setRecoverySuccess] = useState(false);
+  const prevMonitoringStatusRef = useRef<string | undefined>();
 
   const [period, setPeriodState] = useState<Period>(() => {
     const url = searchParams.get('period');
@@ -85,6 +90,20 @@ export default function PrHealthPage() {
   useEffect(() => {
     loadData();
   }, []);
+
+  useEffect(() => {
+    if (prevMonitoringStatusRef.current === 'broken' && packStatus?.monitoringStatus === 'active') {
+      setRecoverySuccess(true);
+      setTimeout(() => setRecoverySuccess(false), 5000);
+    }
+    prevMonitoringStatusRef.current = packStatus?.monitoringStatus;
+  }, [packStatus?.monitoringStatus]);
+
+  useEffect(() => {
+    if (packStatus?.monitoringStatus !== 'broken') return;
+    const interval = setInterval(() => loadData(), 60_000);
+    return () => clearInterval(interval);
+  }, [packStatus?.monitoringStatus]);
 
   const loadData = async () => {
     try {
@@ -266,17 +285,28 @@ export default function PrHealthPage() {
           <RepoSwitcher
             currentRepo={packStatus.repo!}
             healthScore={healthScore?.score ?? null}
+            monitoringBroken={packStatus?.monitoringStatus === 'broken'}
             onSwitchComplete={handleSwitchComplete}
             onUpgradeClick={() => setShowUpgradeModal(true)}
+            onNavigateToRecovery={() => router.push('/pr-health/onboarding?recover=true')}
           />
         </div>
         <div className="flex items-center gap-3">
-          {healthScore?.scannedAt && (
-            <div className="flex items-center gap-1.5 text-2xs text-content-tertiary">
-              <span className="h-1.5 w-1.5 rounded-full bg-success animate-pulse" />
-              Last scanned: {formatRelativeTime(healthScore.scannedAt)}
-            </div>
-          )}
+          {healthScore?.scannedAt && (() => {
+            const isStaleData = packStatus?.monitoringStatus === 'broken'
+              && (Date.now() - new Date(healthScore.scannedAt).getTime()) > 24 * 60 * 60 * 1000;
+            return (
+              <div className="flex items-center gap-1.5 text-2xs text-content-tertiary">
+                <span className={cn(
+                  'h-1.5 w-1.5 rounded-full',
+                  isStaleData ? 'bg-warning animate-pulse' : 'bg-success animate-pulse'
+                )} />
+                <span className={isStaleData ? 'text-warning' : undefined}>
+                  Last scanned: {formatRelativeTime(healthScore.scannedAt)}
+                </span>
+              </div>
+            );
+          })()}
           <PeriodToggle value={period} onChange={setPeriod} />
           <NotificationBell
             findings={findings}
@@ -312,6 +342,34 @@ export default function PrHealthPage() {
           </button>
         </div>
       )}
+
+      {/* Monitoring Degraded Banner */}
+      {packStatus?.monitoringStatus === 'broken' && (
+        <MonitoringDegradedBanner
+          degradedAt={packStatus.degradedAt}
+          degradedReason={packStatus.degradedReason}
+          recoveryAttempts={packStatus.recoveryAttempts}
+          onReactivate={() => router.push('/pr-health/onboarding?recover=true')}
+        />
+      )}
+
+      {/* Recovery Success Banner */}
+      <AnimatePresence>
+        {recoverySuccess && (
+          <motion.div
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            className="flex items-center gap-2 rounded-lg bg-success/10 border border-success/20 px-4 py-2"
+            role="status"
+          >
+            <Check className="h-4 w-4 text-success" />
+            <span className="text-sm text-content-secondary">
+              Monitoring restored. Your next scan will begin shortly.
+            </span>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Scan In-Progress Banner */}
       {scanInProgress && (
@@ -476,12 +534,3 @@ function StatCard({
   );
 }
 
-function formatRelativeTime(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  const minutes = Math.floor(diff / 60000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.floor(hours / 24)}d ago`;
-}
