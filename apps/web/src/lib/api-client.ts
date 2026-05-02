@@ -368,6 +368,10 @@ export const apiClient = {
     request<{ reset: boolean }>(`/api/policies/${id}/reset-circuit-breaker`, { method: 'POST' }),
   getPolicyAttentionCount: () =>
     request<{ count: number }>('/api/policies/attention-count'),
+  getPolicyErrorTrend: () =>
+    request<number[]>('/api/policies/error-trend'),
+  getPolicyHealthStatus: () =>
+    request<{ reliabilityRate: number | null; recentErrorCount: number }>('/api/policies/health-status'),
   validatePolicyConditions: (conditions: { logic: string; conditions: Array<{ provider: string; check: string }> }) =>
     request<{ warnings: string[] }>('/api/policies/validate-conditions', {
       method: 'POST',
@@ -548,7 +552,7 @@ export const apiClient = {
         sha: string;
         passed: boolean;
         enforcementLevel: string;
-        conditionResults: Array<{ condition: Record<string, unknown>; passed: boolean; actualValue: unknown; message: string }>;
+        conditionResults: Array<{ condition: Record<string, unknown>; passed: boolean; actualValue: unknown; message: string; dataUnavailable?: boolean }>;
         statusPosted: string;
         violationMessage: string | null;
         durationMs: number | null;
@@ -564,6 +568,11 @@ export const apiClient = {
         enforcementLabel: string;
         message: string | null;
       } | null;
+      batchStats?: {
+        total: number;
+        evaluated: number;
+        errors: number;
+      };
     }>(`/api/violations/${evaluationId}`),
 
   // --- Notifications ---
