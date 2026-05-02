@@ -7,7 +7,7 @@ export function handleSessionExpired(error: unknown): boolean {
   if (redirecting) return true;
   if (error instanceof ApiError && (error.code === 'SESSION_EXPIRED' || error.status === 401)) {
     redirecting = true;
-    signOut({ callbackUrl: '/auth/signin?reason=expired' });
+    signOut({ callbackUrl: '/login?reason=expired' });
     return true;
   }
   return false;

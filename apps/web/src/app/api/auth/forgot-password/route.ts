@@ -7,9 +7,10 @@ import { eq, and, gte } from 'drizzle-orm';
 
 const ipRequestMap = new Map<string, { count: number; resetAt: number }>();
 const IP_RATE_LIMIT = 10;
-const IP_WINDOW_MS = 3600000; // 1 hour
+const IP_WINDOW_MS = 3600000;
 const EMAIL_RATE_LIMIT = 3;
 const MAP_SIZE_LIMIT = 10000;
+const MIN_RESPONSE_MS = 1500;
 
 function checkIpRateLimit(ip: string): boolean {
   if (ipRequestMap.size > MAP_SIZE_LIMIT) {
@@ -27,9 +28,19 @@ function checkIpRateLimit(ip: string): boolean {
 }
 
 export async function POST(request: NextRequest) {
-  const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  const startTime = Date.now();
+  const ip =
+    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+
   if (!checkIpRateLimit(ip)) {
-    return NextResponse.json({ success: true });
+    const elapsed = Date.now() - startTime;
+    if (elapsed < MIN_RESPONSE_MS) {
+      await new Promise((r) => setTimeout(r, MIN_RESPONSE_MS - elapsed));
+    }
+    return NextResponse.json(
+      { error: 'Too many requests' },
+      { status: 429 },
+    );
   }
 
   let email: string;
@@ -43,86 +54,101 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true });
   }
 
-  // Fire-and-forget: return immediately for constant response time (timing attack mitigation)
   const processReset = async () => {
-    try {
-      const db = getDb();
-      const [user] = await db
-        .select()
-        .from(users)
-        .where(eq(users.email, email))
-        .limit(1);
+    const db = getDb();
+    const [user] = await db
+      .select()
+      .from(users)
+      .where(eq(users.email, email))
+      .limit(1);
 
-      if (!user) return;
+    if (!user) return;
 
-      // Check per-email rate limit
-      const oneHourAgo = new Date(Date.now() - 3600000);
-      const recentTokens = await db
-        .select()
-        .from(passwordResetTokens)
-        .where(
-          and(
-            eq(passwordResetTokens.userId, user.id),
-            gte(passwordResetTokens.createdAt, oneHourAgo),
-          )
-        );
+    const oneHourAgo = new Date(Date.now() - 3600000);
+    const recentTokens = await db
+      .select()
+      .from(passwordResetTokens)
+      .where(
+        and(
+          eq(passwordResetTokens.userId, user.id),
+          gte(passwordResetTokens.createdAt, oneHourAgo),
+          eq(passwordResetTokens.used, false),
+        ),
+      );
 
-      if (recentTokens.length >= EMAIL_RATE_LIMIT) return;
+    if (recentTokens.length >= EMAIL_RATE_LIMIT) return;
 
-      // GitHub-only account: send a different email
-      if (!user.passwordHash && user.githubId) {
-        const loginUrl = `${process.env.NEXTAUTH_URL || 'https://tinyops.cc'}/login`;
-        await sendEmail({
-          to: email,
-          subject: 'Sign in to TinyOps',
-          react: createElement(OauthLoginHelp, {
-            provider: 'GitHub',
-            loginUrl,
-            appUrl: process.env.NEXTAUTH_URL || 'https://tinyops.cc',
-          }),
-        });
-        return;
-      }
-
-      // Email user: generate reset token
-      if (!user.passwordHash) return;
-
-      // Invalidate existing tokens
-      await db
-        .update(passwordResetTokens)
-        .set({ used: true })
-        .where(
-          and(
-            eq(passwordResetTokens.userId, user.id),
-            eq(passwordResetTokens.used, false),
-          )
-        );
-
-      const token = crypto.randomBytes(32).toString('base64url');
-      const expiresAt = new Date(Date.now() + 3600000); // 1 hour
-
-      await db.insert(passwordResetTokens).values({
-        userId: user.id,
-        token,
-        expiresAt,
+    if (!user.passwordHash && user.githubId) {
+      const loginUrl = `${process.env.NEXTAUTH_URL || 'https://tinyops.cc'}/login`;
+      await sendEmail({
+        to: email,
+        subject: 'Sign in to TinyOps',
+        react: createElement(OauthLoginHelp, {
+          provider: 'GitHub',
+          loginUrl,
+          appUrl: process.env.NEXTAUTH_URL || 'https://tinyops.cc',
+        }),
       });
+      return;
+    }
 
-      const resetUrl = `${process.env.NEXTAUTH_URL || 'https://tinyops.cc'}/reset-password?token=${token}`;
+    if (!user.passwordHash) return;
+
+    await db
+      .update(passwordResetTokens)
+      .set({ used: true })
+      .where(
+        and(
+          eq(passwordResetTokens.userId, user.id),
+          eq(passwordResetTokens.used, false),
+        ),
+      );
+
+    const token = crypto.randomBytes(32).toString('base64url');
+    const expiresAt = new Date(Date.now() + 3600000);
+
+    await db.insert(passwordResetTokens).values({
+      userId: user.id,
+      token,
+      expiresAt,
+    });
+
+    try {
       await sendEmail({
         to: email,
         subject: 'Reset your TinyOps password',
         react: createElement(PasswordReset, {
-          resetUrl,
+          resetUrl: `${process.env.NEXTAUTH_URL || 'https://tinyops.cc'}/reset-password?token=${token}`,
           expiresIn: '1 hour',
+          userEmail: email,
         }),
       });
-    } catch (err) {
-      console.error('Password reset error:', err);
+    } catch (emailErr) {
+      try {
+        await db
+          .delete(passwordResetTokens)
+          .where(eq(passwordResetTokens.token, token));
+      } catch {
+        // Token cleanup failed — orphaned token will expire in 1 hour
+      }
+      throw emailErr;
     }
   };
 
-  processReset();
+  try {
+    await processReset();
+  } catch (err) {
+    console.error('[forgot-password] Reset failed:', {
+      email: email.replace(/(.{2}).*(@.*)/, '$1***$2'),
+      error: err instanceof Error ? err.message : 'Unknown error',
+      timestamp: new Date().toISOString(),
+    });
+  }
+
+  const elapsed = Date.now() - startTime;
+  if (elapsed < MIN_RESPONSE_MS) {
+    await new Promise((r) => setTimeout(r, MIN_RESPONSE_MS - elapsed));
+  }
 
   return NextResponse.json({ success: true });
 }
-
