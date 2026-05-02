@@ -39,19 +39,7 @@ export class PoliciesController {
 
   @Get('attention-count')
   async getAttentionCount(@Req() req: AuthenticatedRequest) {
-    const all = await this.policiesService.findAll(req.user.orgId);
-    let count = 0;
-    for (const p of all) {
-      if (!p.isActive) continue;
-      const errorCount = p.errorCount ?? 0;
-      const totalAttempts = (p.evaluationCount ?? 0) + errorCount;
-      const hasCircuitBreaker = p.circuitBreakerTrippedAt &&
-        Date.now() - new Date(p.circuitBreakerTrippedAt).getTime() < 30 * 60 * 1000;
-      const hasErrorRate = errorCount > 0 && totalAttempts >= 5 && errorCount / totalAttempts > 0.05;
-      const hasHighFailRate = (p.evaluationCount ?? 0) >= 5 &&
-        ((p.failCount ?? 0) / (p.evaluationCount ?? 1)) > 0.2;
-      if (hasCircuitBreaker || hasErrorRate || hasHighFailRate) count++;
-    }
+    const count = await this.policiesService.getAttentionCount(req.user.orgId);
     return { count };
   }
 
@@ -71,9 +59,27 @@ export class PoliciesController {
     return this.policiesService.create(req.user.orgId, input);
   }
 
+  @Get('summary')
+  async getSummary(@Req() req: AuthenticatedRequest) {
+    return this.policiesService.getSummary(req.user.orgId);
+  }
+
   @Get()
-  async findAll(@Req() req: AuthenticatedRequest) {
-    return this.policiesService.findAll(req.user.orgId);
+  async findAll(
+    @Req() req: AuthenticatedRequest,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('filter') filter?: string,
+    @Query('search') search?: string,
+    @Query('repo') repo?: string,
+  ) {
+    return this.policiesService.findAll(req.user.orgId, {
+      page: page ? (parseInt(page, 10) || 1) : undefined,
+      pageSize: pageSize ? Math.min(parseInt(pageSize, 10) || 20, 100) : undefined,
+      filter,
+      search,
+      repo,
+    });
   }
 
   @Get(':id')

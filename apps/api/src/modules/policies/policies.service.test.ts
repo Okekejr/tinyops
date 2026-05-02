@@ -153,7 +153,7 @@ describe('PoliciesService', () => {
     it('defaults enforcementLevel to advisory when not provided', async () => {
       queryResults = [
         [{ id: 'org-1', plan: 'pro' }], // enforcePolicyLimit: get org
-        [createPolicy(), createPolicy({ id: 'pol-2' })], // enforcePolicyLimit: count policies
+        [{ count: 2 }], // enforcePolicyLimit: count query
         [], // generateSlug: slug check (no collision)
         [createPolicy()], // insert returning
       ];
@@ -166,7 +166,7 @@ describe('PoliciesService', () => {
     it('generates slug from policy name', async () => {
       queryResults = [
         [{ id: 'org-1', plan: 'pro' }],
-        [createPolicy()],
+        [{ count: 1 }],
         [], // generateSlug: no collision
         [createPolicy({ slug: 'my-test-policy' })],
       ];
@@ -179,7 +179,7 @@ describe('PoliciesService', () => {
     it('appends suffix on slug collision', async () => {
       queryResults = [
         [{ id: 'org-1', plan: 'pro' }],
-        [createPolicy()],
+        [{ count: 1 }],
         [{ id: 'existing' }], // generateSlug: first slug exists
         [], // generateSlug: slug-2 is free
         [createPolicy({ slug: 'no-direct-push-2' })],
@@ -194,7 +194,7 @@ describe('PoliciesService', () => {
       const collisions = Array.from({ length: 20 }, () => [{ id: 'existing' }]);
       queryResults = [
         [{ id: 'org-1', plan: 'pro' }],
-        [createPolicy()],
+        [{ count: 1 }],
         ...collisions,
         [createPolicy({ slug: 'no-direct-push-timestamp' })],
       ];
@@ -207,12 +207,9 @@ describe('PoliciesService', () => {
     });
 
     it('throws PLAN_LIMIT_EXCEEDED when at policy limit', async () => {
-      const existingPolicies = Array.from({ length: PLAN_LIMITS.free.maxPolicies }, (_, i) =>
-        createPolicy({ id: `pol-${i}` }),
-      );
       queryResults = [
         [{ id: 'org-1', plan: 'free' }],
-        existingPolicies,
+        [{ count: PLAN_LIMITS.free.maxPolicies }],
       ];
 
       try {
@@ -227,7 +224,7 @@ describe('PoliciesService', () => {
     it('throws CONFLICT on duplicate templateId', async () => {
       queryResults = [
         [{ id: 'org-1', plan: 'pro' }],
-        [createPolicy()],
+        [{ count: 1 }],
       ];
       mockFindFirst.mockResolvedValueOnce(createPolicy({ templateId: 'branch-protection' }));
 
@@ -238,7 +235,7 @@ describe('PoliciesService', () => {
     it('throws CONFLICT on duplicate name when no templateId', async () => {
       queryResults = [
         [{ id: 'org-1', plan: 'pro' }],
-        [createPolicy()],
+        [{ count: 1 }],
       ];
       mockFindFirst.mockResolvedValueOnce(createPolicy({ name: 'No Direct Push' }));
 
@@ -248,21 +245,57 @@ describe('PoliciesService', () => {
   });
 
   describe('findAll', () => {
-    it('returns all policies for an org', async () => {
+    it('returns paginated policies for an org', async () => {
       const policiesList = [createPolicy(), createPolicy({ id: 'pol-2', name: 'Deploy Safety' })];
-      queryResults = [policiesList];
+      queryResults = [
+        policiesList, // data query
+        [{ count: 2 }], // count query
+      ];
 
       const result = await service.findAll('org-1');
 
-      expect(result).toEqual(policiesList);
+      expect(result.data).toEqual(policiesList);
+      expect(result.total).toBe(2);
+      expect(result.page).toBe(1);
+      expect(result.pageSize).toBe(20);
+      expect(result.totalPages).toBe(1);
     });
 
-    it('returns empty array when org has no policies', async () => {
-      queryResults = [[]];
+    it('returns empty data with totalPages 1 when org has no policies', async () => {
+      queryResults = [
+        [], // data query
+        [{ count: 0 }], // count query
+      ];
 
       const result = await service.findAll('org-1');
 
-      expect(result).toEqual([]);
+      expect(result.data).toEqual([]);
+      expect(result.total).toBe(0);
+      expect(result.totalPages).toBe(1);
+    });
+
+    it('respects page and pageSize options', async () => {
+      queryResults = [
+        [createPolicy()], // data query (page 2)
+        [{ count: 25 }], // count query
+      ];
+
+      const result = await service.findAll('org-1', { page: 2, pageSize: 10 });
+
+      expect(result.page).toBe(2);
+      expect(result.pageSize).toBe(10);
+      expect(result.totalPages).toBe(3);
+    });
+
+    it('clamps pageSize to 100', async () => {
+      queryResults = [
+        [],
+        [{ count: 0 }],
+      ];
+
+      const result = await service.findAll('org-1', { pageSize: 500 });
+
+      expect(result.pageSize).toBe(100);
     });
   });
 
@@ -350,11 +383,10 @@ describe('PoliciesService', () => {
   });
 
   describe('findByOrgAndRepo', () => {
-    it('returns policies matching a specific repo', async () => {
+    it('returns policies matching a specific repo (SQL JSONB filter)', async () => {
       const matching = createPolicy({ repos: ['octo/app', 'octo/lib'] });
       const global = createPolicy({ id: 'pol-2', repos: [] });
-      const nonMatching = createPolicy({ id: 'pol-3', repos: ['other/repo'] });
-      queryResults = [[matching, global, nonMatching]];
+      queryResults = [[matching, global]];
 
       const result = await service.findByOrgAndRepo('org-1', 'octo/app');
 
@@ -374,8 +406,7 @@ describe('PoliciesService', () => {
     });
 
     it('returns empty array when no policies match', async () => {
-      const nonMatching = createPolicy({ repos: ['other/repo'] });
-      queryResults = [[nonMatching]];
+      queryResults = [[]];
 
       const result = await service.findByOrgAndRepo('org-1', 'my/repo');
 
@@ -657,7 +688,7 @@ describe('PoliciesService', () => {
     it('allows creation when under limit', async () => {
       queryResults = [
         [{ id: 'org-1', plan: 'free' }],
-        [createPolicy()], // 1 policy, limit is 2
+        [{ count: 1 }], // 1 policy, limit is 2
         [], // generateSlug: no collision
         [createPolicy({ id: 'pol-new' })], // insert returning
       ];
@@ -680,12 +711,9 @@ describe('PoliciesService', () => {
     });
 
     it('defaults to free plan when org.plan is null', async () => {
-      const freePolicies = Array.from({ length: PLAN_LIMITS.free.maxPolicies }, (_, i) =>
-        createPolicy({ id: `pol-${i}` }),
-      );
       queryResults = [
         [{ id: 'org-1', plan: null }],
-        freePolicies,
+        [{ count: PLAN_LIMITS.free.maxPolicies }],
       ];
 
       try {
