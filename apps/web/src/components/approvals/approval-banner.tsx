@@ -7,6 +7,7 @@ import { Avatar } from '@/components/ui/avatar';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
 import { showErrorToast } from '@/lib/error-toast';
+import { formatError } from '@/lib/format-error';
 
 interface ApprovalBannerProps {
   approval: {
@@ -55,9 +56,30 @@ export function ApprovalBanner({
   const handleApprove = async () => {
     setLoading('approve');
     try {
-      await apiClient.approveRequest(approval.id);
-      toast.success(`Rule ${ruleName} has been approved and enabled`);
-      onResolved?.();
+      const result = await apiClient.approveRequest(approval.id);
+      if (result.status === 'approved_execution_failed') {
+        toast.warning('Approved, but the action failed', {
+          description: 'The triggered action could not complete.',
+          duration: Infinity,
+          action: {
+            label: 'Retry',
+            onClick: () => {
+              toast.promise(
+                apiClient.retryApprovalExecution(approval.id),
+                {
+                  loading: 'Retrying action...',
+                  success: 'Action retried successfully',
+                  error: (err) => formatError(err).message,
+                },
+              );
+            },
+          },
+        });
+        onResolved?.();
+      } else {
+        toast.success(`Rule ${ruleName} has been approved and enabled`);
+        onResolved?.();
+      }
     } catch (e) {
       showErrorToast(e);
     } finally {

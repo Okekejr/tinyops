@@ -132,6 +132,7 @@ export class ApprovalsService {
 
     let executedAt: Date | null = null;
     let finalStatus = 'approved';
+    let executionError: string | undefined;
 
     try {
       if (existing.executedAt) {
@@ -140,8 +141,13 @@ export class ApprovalsService {
         await this.executeApprovedAction(existing);
         executedAt = new Date();
       }
-    } catch {
+    } catch (err) {
       finalStatus = 'approved_execution_failed';
+      log.error(
+        { err, approvalId, orgId: existing.orgId, ruleId: existing.ruleId, actionType: existing.actionType },
+        'Approval execution failed',
+      );
+      executionError = err instanceof Error ? err.message : String(err);
     }
 
     const [updated] = await db
@@ -151,6 +157,9 @@ export class ApprovalsService {
         resolvedAt: new Date(),
         resolvedBy: responderId,
         executedAt,
+        ...(executionError && {
+          ruleSnapshot: { ...(existing.ruleSnapshot as any), executionError },
+        }),
       })
       .where(eq(approvals.id, approvalId))
       .returning();
@@ -158,33 +167,61 @@ export class ApprovalsService {
     await this.auditWriter.write({
       orgId: existing.orgId, actorId: responderId, action: 'approval.approved', resourceType: 'approval',
       resourceId: approvalId, resourceName: null,
-      metadata: { actionType: existing.actionType, ruleId: existing.ruleId, executionStatus: finalStatus },
+      metadata: { actionType: existing.actionType, ruleId: existing.ruleId, executionStatus: finalStatus, executionError },
     });
 
     const ruleName = (existing.ruleSnapshot as any)?.name ?? 'a rule';
-    this.notificationsService.notify({
-      orgId: existing.orgId,
-      category: 'approvals',
-      title: `Approved: ${ruleName}`,
-      body: `Your approval request was approved.`,
-      actionUrl: `${FRONTEND_URL}/approvals/${approvalId}`,
-      resourceType: 'approval',
-      resourceId: approvalId,
-      severity: 'success',
-      recipients: [{ userId: existing.requestedBy, email: '', role: 'requester' }],
-      emailTemplateId: 'approval-request',
-      emailSubject: `Approved: ${ruleName}`,
-      emailData: {
-        requesterName: 'Your team',
-        ruleName,
-        repoName: '',
-        triggerEvent: 'Approved',
-        requestedAt: new Date().toLocaleString('en-US'),
-        expiryHours: 0,
-        approvalId,
-        appUrl: FRONTEND_URL,
-      },
-    }).catch((error) => log.warn({ error: String(error) }, 'Failed to send approval notification'));
+    if (finalStatus === 'approved_execution_failed') {
+      this.notificationsService.notify({
+        orgId: existing.orgId,
+        category: 'approvals',
+        title: `Action failed: ${ruleName}`,
+        body: `Your request was approved. The triggered action failed: ${executionError ?? 'Unknown error.'}`,
+        actionUrl: `${FRONTEND_URL}/approvals?tab=history&status=approved_execution_failed`,
+        resourceType: 'approval',
+        resourceId: approvalId,
+        severity: 'danger',
+        recipients: [{ userId: existing.requestedBy, email: '', role: 'requester' }],
+        emailTemplateId: 'approval-request',
+        emailSubject: `Action failed: ${ruleName}`,
+        emailData: {
+          requesterName: 'Your team',
+          ruleName,
+          repoName: '',
+          triggerEvent: 'Action Failed',
+          requestedAt: new Date().toLocaleString('en-US'),
+          expiryHours: 0,
+          approvalId,
+          appUrl: FRONTEND_URL,
+        },
+      }).catch((error) => log.warn({ error: String(error) }, 'Failed to send execution failure notification'));
+    } else if (finalStatus === 'approved') {
+      this.notificationsService.notify({
+        orgId: existing.orgId,
+        category: 'approvals',
+        title: `Approved: ${ruleName}`,
+        body: `Your approval request was approved.`,
+        actionUrl: `${FRONTEND_URL}/approvals/${approvalId}`,
+        resourceType: 'approval',
+        resourceId: approvalId,
+        severity: 'success',
+        recipients: [{ userId: existing.requestedBy, email: '', role: 'requester' }],
+        emailTemplateId: 'approval-request',
+        emailSubject: `Approved: ${ruleName}`,
+        emailData: {
+          requesterName: 'Your team',
+          ruleName,
+          repoName: '',
+          triggerEvent: 'Approved',
+          requestedAt: new Date().toLocaleString('en-US'),
+          expiryHours: 0,
+          approvalId,
+          appUrl: FRONTEND_URL,
+        },
+      }).catch((error) => log.warn({ error: String(error) }, 'Failed to send approval notification'));
+    } else {
+      log.warn({ finalStatus, approvalId }, 'Unexpected approval status after execution');
+    }
 
     return updated;
   }
@@ -263,18 +300,29 @@ export class ApprovalsService {
 
   async retryExecution(approvalId: string, orgId: string, actorId: string) {
     const db = getDb();
-    const [existing] = await db
-      .select()
-      .from(approvals)
-      .where(and(eq(approvals.id, approvalId), eq(approvals.orgId, orgId)))
-      .limit(1);
 
-    if (!existing) throw new AppException({ code: 'NOT_FOUND', message: 'Approval not found', status: HttpStatus.NOT_FOUND, recoverable: false });
-    if (existing.status !== 'approved_execution_failed')
-      throw new AppException({ code: 'VALIDATION_FAILED', message: 'Only failed executions can be retried', status: HttpStatus.BAD_REQUEST });
+    const [claimed] = await db
+      .update(approvals)
+      .set({ status: 'approved_execution_failed' })
+      .where(
+        and(
+          eq(approvals.id, approvalId),
+          eq(approvals.orgId, orgId),
+          eq(approvals.status, 'approved_execution_failed'),
+        ),
+      )
+      .returning();
+
+    if (!claimed) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'Approval not found or already being retried',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
 
     try {
-      await this.executeApprovedAction(existing);
+      await this.executeApprovedAction(claimed);
       const [updated] = await db
         .update(approvals)
         .set({ status: 'approved', executedAt: new Date() })
@@ -282,7 +330,11 @@ export class ApprovalsService {
         .returning();
       return updated;
     } catch (error) {
-      throw new AppException({ code: 'VALIDATION_FAILED', message: `Retry failed: ${(error as Error).message}`, status: HttpStatus.BAD_REQUEST });
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: `Retry failed: ${(error as Error).message}`,
+        status: HttpStatus.BAD_REQUEST,
+      });
     }
   }
 

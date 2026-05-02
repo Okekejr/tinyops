@@ -54,6 +54,9 @@ function EvaluationRow({ evaluation, isObserveMode }: { evaluation: PolicyEvalua
   const isSkipped = evaluation.status === 'circuit_breaker_skip';
   const isNormal = evaluation.status === 'evaluated';
   const wouldBlock = isObserveMode && !evaluation.passed && isNormal;
+  const hasUnavailableData = evaluation.conditionResults?.some((r) => r.dataUnavailable);
+  const unavailableCount = evaluation.conditionResults?.filter((r) => r.dataUnavailable).length ?? 0;
+  const totalConditions = evaluation.conditionResults?.length ?? 0;
 
   const statusIcon = (() => {
     if (isError) return <AlertCircle className="h-3.5 w-3.5 text-warning" />;
@@ -90,6 +93,16 @@ function EvaluationRow({ evaluation, isObserveMode }: { evaluation: PolicyEvalua
           {wouldBlock && (
             <span className="text-2xs font-medium text-warning bg-warning/10 rounded-full px-1.5 py-0.5">
               would block
+            </span>
+          )}
+          {hasUnavailableData && isNormal && (
+            <span
+              className="text-2xs font-medium text-warning bg-warning/10 rounded-full px-1.5 py-0.5 inline-flex items-center gap-1"
+              title={`${unavailableCount} check${unavailableCount > 1 ? 's' : ''} could not verify data and were auto-passed. If this persists, check your connections on the Integrations page.`}
+              aria-label={`${unavailableCount} of ${totalConditions} checks skipped due to unavailable data`}
+            >
+              <AlertTriangle className="h-2.5 w-2.5" aria-hidden="true" />
+              {unavailableCount} of {totalConditions} skipped
             </span>
           )}
         </div>

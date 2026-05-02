@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useSearchParams, useRouter } from 'next/navigation';
 import { Check, AlertTriangle, ChevronDown, Trash2, X } from 'lucide-react';
 import Link from 'next/link';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
@@ -20,12 +21,14 @@ import { usePermissions } from '@/hooks/use-permissions';
 import { useApprovalShortcuts } from '@/hooks/use-approval-shortcuts';
 import { apiClient } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
+import { formatError } from '@/lib/format-error';
 import { cn } from '@/lib/utils';
 import type { ApprovalSummary, TeamMember } from '@tinyops/shared';
 
 type PollData = { data: ApprovalSummary[]; page: number; pageSize: number };
 
 export default function ApprovalsPage() {
+  const router = useRouter();
   const prefersReducedMotion = useReducedMotion();
   const permissions = usePermissions();
   const canApprove = permissions.canApprove ?? false;
@@ -40,7 +43,11 @@ export default function ApprovalsPage() {
   const [lastInputMethod, setLastInputMethod] = useState<'keyboard' | 'mouse'>('keyboard');
   const [members, setMembers] = useState<Map<string, string>>(new Map());
 
-  const [activeTab, setActiveTab] = useState<'pending' | 'history'>('pending');
+  const searchParams = useSearchParams();
+  const initialTab = searchParams.get('tab') === 'history' ? 'history' : 'pending';
+  const statusFilter = searchParams.get('status');
+  const [activeTab, setActiveTab] = useState<'pending' | 'history'>(initialTab);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
   const [history, setHistory] = useState<ApprovalSummary[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState(false);
@@ -134,15 +141,23 @@ export default function ApprovalsPage() {
       apiClient.getApprovals('approved', { page: historyPage, pageSize: 25 }),
       apiClient.getApprovals('denied', { page: historyPage, pageSize: 25 }),
       apiClient.getApprovals('expired', { page: historyPage, pageSize: 25 }),
-    ]).then(([approved, denied, expired]) => {
-      const all = [...(approved.data ?? []), ...(denied.data ?? []), ...(expired.data ?? [])]
-        .sort((a, b) => {
+      apiClient.getApprovals('approved_execution_failed', { page: historyPage, pageSize: 25 }),
+    ]).then(([approved, denied, expired, executionFailed]) => {
+      const all = [
+        ...(approved.data ?? []),
+        ...(denied.data ?? []),
+        ...(expired.data ?? []),
+        ...(executionFailed.data ?? []),
+      ].sort((a, b) => {
           const bDate = new Date(b.resolvedAt ?? b.createdAt ?? 0).getTime();
           const aDate = new Date(a.resolvedAt ?? a.createdAt ?? 0).getTime();
           return bDate - aDate;
         });
       setHistory((prev) => historyPage === 1 ? all : [...prev, ...all]);
-      setHasMoreHistory(approved.data.length === 25 || denied.data.length === 25 || expired.data.length === 25);
+      setHasMoreHistory(
+        approved.data.length === 25 || denied.data.length === 25 ||
+        expired.data.length === 25 || executionFailed.data.length === 25,
+      );
     }).catch(() => setHistoryError(true))
     .finally(() => setHistoryLoading(false));
   }, [activeTab, historyPage]);
@@ -157,16 +172,29 @@ export default function ApprovalsPage() {
 
   const handleBatchApprove = useCallback(async () => {
     const ids = Array.from(selectedApprovalIds);
-    const targets = approvals.filter((a) => ids.includes(a.id));
     const results = await Promise.allSettled(
       ids.map((id) => apiClient.approveRequest(id)),
     );
-    const succeeded = results.filter((r) => r.status === 'fulfilled').length;
-    const failed = results.filter((r) => r.status === 'rejected').length;
-    if (failed === 0) {
-      toast.success(`${succeeded} approval${succeeded !== 1 ? 's' : ''} approved`);
+    const fulfilled = results.filter((r): r is PromiseFulfilledResult<ApprovalSummary> => r.status === 'fulfilled');
+    const rejected = results.filter((r) => r.status === 'rejected');
+    const executionFailed = fulfilled.filter((r) => r.value.status === 'approved_execution_failed');
+    const succeeded = fulfilled.length - executionFailed.length;
+
+    if (executionFailed.length > 0) {
+      toast.warning(
+        `${succeeded} approved, ${executionFailed.length} action${executionFailed.length > 1 ? 's' : ''} failed`,
+        {
+          duration: Infinity,
+          action: {
+            label: 'View failed',
+            onClick: () => setActiveTab('history'),
+          },
+        },
+      );
+    } else if (rejected.length > 0) {
+      toast.error(`${succeeded} approved, ${rejected.length} failed`);
     } else {
-      toast.error(`${succeeded} approved, ${failed} failed.`);
+      toast.success(`${succeeded} approval${succeeded !== 1 ? 's' : ''} approved`);
     }
     setSelectedApprovalIds(new Set());
     skipNextPollRef.current = false;
@@ -226,8 +254,27 @@ export default function ApprovalsPage() {
     setAnnouncement(`Approved. ${nextName ? `Showing: ${nextName}` : 'Queue empty.'}`);
 
     try {
-      await apiClient.approveRequest(removed.id);
-      toast.success(`"${removed.ruleSnapshot?.name || 'Request'}" approved`);
+      const result = await apiClient.approveRequest(removed.id);
+      if (result.status === 'approved_execution_failed') {
+        toast.warning('Approved, but the action failed', {
+          description: result.ruleSnapshot?.name
+            ? `"${result.ruleSnapshot.name}" was approved but the triggered action could not complete.`
+            : 'The action could not be completed.',
+          duration: Infinity,
+          action: {
+            label: 'Retry',
+            onClick: () => {
+              toast.promise(apiClient.retryApprovalExecution(removed.id), {
+                loading: 'Retrying action...',
+                success: 'Action retried successfully',
+                error: (err) => formatError(err).message,
+              });
+            },
+          },
+        });
+      } else {
+        toast.success(`"${removed.ruleSnapshot?.name || 'Request'}" approved`);
+      }
     } catch (e) {
       setData(prev => {
         if (!prev) return prev;
@@ -389,8 +436,14 @@ export default function ApprovalsPage() {
 
   const isBatchSelecting = selectedApprovalIds.size > 0;
 
+  const filteredHistory = statusFilter
+    ? history.filter((a) => a.status === statusFilter)
+    : history;
+
   const historyDecisionBadge = (status: string) => {
     if (status === 'approved') return <Badge variant="success">Approved</Badge>;
+    if (status === 'approved_execution_failed')
+      return <Badge variant="warning">Action failed</Badge>;
     if (status === 'denied') return <Badge variant="danger">Denied</Badge>;
     if (status === 'expired') return <Badge variant="default">Expired</Badge>;
     return <Badge variant="default">{status}</Badge>;
@@ -571,15 +624,29 @@ export default function ApprovalsPage() {
                 </div>
               )}
 
-              {!historyError && history.length === 0 && !historyLoading && (
+              {!historyError && filteredHistory.length === 0 && !historyLoading && (
                 <div className="flex flex-col items-center justify-center py-16 text-center">
-                  <p className="text-sm text-content-secondary">No approval history yet</p>
+                  <p className="text-sm text-content-secondary">
+                    {statusFilter ? 'No matching approvals' : 'No approval history yet'}
+                  </p>
                 </div>
               )}
 
-              {history.length > 0 && (
+              {statusFilter && (
+                <div className="flex items-center gap-2 mb-3 text-xs text-content-secondary">
+                  <span>Showing: {statusFilter.replace(/_/g, ' ')}</span>
+                  <button
+                    className="text-accent underline"
+                    onClick={() => router.replace('/approvals?tab=history')}
+                  >
+                    Clear filter
+                  </button>
+                </div>
+              )}
+
+              {filteredHistory.length > 0 && (
                 <div className="space-y-2">
-                  {history.map((item) => (
+                  {filteredHistory.map((item) => (
                     <div key={item.id} className="rounded-xl border border-edge p-4 bg-surface-secondary/30">
                       <div className="flex items-start justify-between">
                         <div className="space-y-1">
@@ -595,12 +662,44 @@ export default function ApprovalsPage() {
                               <> by {members.get(item.resolvedBy)}</>
                             )}
                           </p>
+                          {item.status === 'approved_execution_failed' && (
+                            <p className="text-2xs text-warning/80 font-mono truncate mt-0.5">
+                              {(item.ruleSnapshot as any)?.executionError ?? 'Action could not be completed'}
+                            </p>
+                          )}
                         </div>
-                        <span className="text-2xs text-content-tertiary shrink-0 ml-4">
-                          {(item.resolvedAt || item.createdAt)
-                            ? new Date(item.resolvedAt ?? item.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
-                            : '—'}
-                        </span>
+                        <div className="flex items-center gap-2 shrink-0 ml-4">
+                          {item.status === 'approved_execution_failed' && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              disabled={retryingId === item.id}
+                              aria-label={`Retry action for ${(item.ruleSnapshot as any)?.name ?? 'this rule'}`}
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                setRetryingId(item.id);
+                                try {
+                                  await apiClient.retryApprovalExecution(item.id);
+                                  toast.success('Action retried successfully');
+                                  setHistory((prev) => prev.map((a) =>
+                                    a.id === item.id ? { ...a, status: 'approved' } : a
+                                  ));
+                                } catch (err) {
+                                  showErrorToast(err);
+                                } finally {
+                                  setRetryingId(null);
+                                }
+                              }}
+                            >
+                              {retryingId === item.id ? 'Retrying...' : 'Retry'}
+                            </Button>
+                          )}
+                          <span className="text-2xs text-content-tertiary">
+                            {(item.resolvedAt || item.createdAt)
+                              ? new Date(item.resolvedAt ?? item.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+                              : ''}
+                          </span>
+                        </div>
                       </div>
                     </div>
                   ))}

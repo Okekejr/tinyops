@@ -34,7 +34,8 @@ export class ConditionService {
           condition,
           passed: true,
           actualValue: null,
-          message: 'Data unavailable — skipped',
+          message: 'Data unavailable, skipped',
+          dataUnavailable: true,
         };
         results.push(result);
         if (group.logic === 'or') { groupPassed = true; break; }
