@@ -85,7 +85,7 @@ export function Layout({
                   {' · '}
                 </>
               )}
-              <Link href="mailto:support@tinyops.cc?subject=TinyOps%20Support%20Request&body=Hi%20TinyOps%20team%2C%0A%0AI%20need%20help%20with%3A%0A%0A" style={footerLink}>
+              <Link href="mailto:hello@tinyops.cc?subject=TinyOps%20Support%20Request&body=Hi%20TinyOps%20team%2C%0A%0AI%20need%20help%20with%3A%0A%0A" style={footerLink}>
                 Support
               </Link>
               {' · '}

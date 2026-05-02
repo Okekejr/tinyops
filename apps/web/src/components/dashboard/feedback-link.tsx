@@ -2,7 +2,7 @@
 
 import { useSession } from 'next-auth/react';
 
-const SUPPORT_EMAIL = 'support@tinyops.cc';
+import { SUPPORT_EMAIL } from '@/lib/constants';
 
 export function FeedbackLink({ context }: { context?: string }) {
   const { data: session } = useSession();

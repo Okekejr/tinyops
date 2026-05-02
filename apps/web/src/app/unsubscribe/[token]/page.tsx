@@ -129,8 +129,8 @@ export default function UnsubscribePage() {
           </h1>
           <p className="text-sm text-content-secondary mb-6">
             Log in to manage your preferences in Settings, or contact{' '}
-            <a href="mailto:support@tinyops.cc" className="text-accent hover:underline">
-              support@tinyops.cc
+            <a href="mailto:hello@tinyops.cc" className="text-accent hover:underline">
+              hello@tinyops.cc
             </a>
           </p>
           <a

@@ -72,7 +72,7 @@ export default async function RootLayout({
           feedback={{
             content: 'Question? Give us feedback →',
             labels: 'docs-feedback',
-            link: 'mailto:support@tinyops.cc?subject=Docs%20Feedback&body=Page%3A%20%0A%0AFeedback%3A%20',
+            link: 'mailto:hello@tinyops.cc?subject=Docs%20Feedback&body=Page%3A%20%0A%0AFeedback%3A%20',
           }}
           sidebar={{ defaultMenuCollapseLevel: 2, toggleButton: false }}
           darkMode={false}

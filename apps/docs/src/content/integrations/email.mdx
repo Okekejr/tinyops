@@ -19,7 +19,7 @@ The Email integration is enabled by default for all TinyOps workspaces. There is
 
 ### Verify Sender Address
 
-All emails are sent from `notifications@tinyops.cc`. Ensure this address is allowlisted in your organization's email filters if you use strict spam policies.
+All emails are sent from `noreply@tinyops.cc`. Ensure this address is allowlisted in your organization's email filters if you use strict spam policies.
 
 ### Start Using in Rules
 
@@ -134,7 +134,7 @@ actions:
 <Callout type="warning">
 **Common issues:**
 
-- **Email not received:** Check your spam or junk folder. Add `notifications@tinyops.cc` to your contacts or allowlist.
+- **Email not received:** Check your spam or junk folder. Add `noreply@tinyops.cc` to your contacts or allowlist.
 - **Invalid `to` address:** The `to` param must be a valid email address. Template variables that resolve to non-email strings will cause delivery failure.
 - **Body formatting:** Email bodies are sent as plain text. HTML tags in the body will be displayed as raw text, not rendered.
 - **Rate limits:** TinyOps allows up to 100 emails per rule execution. If a rule targets more recipients, split them across multiple rules or use a mailing list address.
