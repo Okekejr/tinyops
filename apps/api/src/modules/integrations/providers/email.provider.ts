@@ -1,6 +1,7 @@
 import { BaseProvider } from '../base.provider';
 import { sendTemplateEmail } from '@tinyops/email';
 import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult, ValidateCredentialsResult } from '@tinyops/shared';
+import { appConfig } from '../../../common/app-config';
 
 export class EmailProvider extends BaseProvider {
   readonly name = 'email';
@@ -43,7 +44,7 @@ export class EmailProvider extends BaseProvider {
           repoName: params.repoName as string | undefined,
           executionUrl: params.executionUrl as string | undefined,
           orgName: (params.orgName as string) || 'Your team',
-          appUrl: process.env.FRONTEND_URL || 'https://tinyops.cc',
+          appUrl: appConfig.frontendUrl,
         },
       });
       return { success: true, data: { sent: true, to: params.to } };

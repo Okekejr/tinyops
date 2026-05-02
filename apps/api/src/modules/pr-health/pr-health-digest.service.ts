@@ -4,6 +4,7 @@ import { eq, and, gt } from 'drizzle-orm';
 import { PR_HEALTH_PACK_ID, SCORE_WEIGHTS } from '@tinyops/shared';
 import { sendTemplateEmail } from '@tinyops/email';
 import type { Finding } from '@tinyops/shared';
+import { appConfig } from '../../common/app-config';
 
 @Injectable()
 export class PrHealthDigestService {
@@ -99,7 +100,7 @@ export class PrHealthDigestService {
           url: undefined,
         })),
         repos: [{ name: repo, healthPercent: score, prCount: allPrNumbers.size }],
-        appUrl: process.env.FRONTEND_URL ?? 'https://tinyops.cc',
+        appUrl: appConfig.frontendUrl,
       },
     });
   }

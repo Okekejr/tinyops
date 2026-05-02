@@ -29,6 +29,11 @@ const CODE_MESSAGES: Partial<Record<ErrorCode, (error: ApiError) => FormattedErr
     return { message: ref ? `Server error — if this persists, contact support (ref: ${ref})` : 'Server error. Try again.' };
   },
   SERVICE_UNAVAILABLE: () => ({ message: 'Service temporarily unavailable. Try again.' }),
+  ORG_MEMBERSHIP_REVOKED: () => ({
+    message: 'Your access has been revoked',
+    description: 'You are no longer a member of this organization. Contact the org owner if you think this is a mistake.',
+    persistent: true,
+  }),
 };
 
 export interface FormattedError {

@@ -9,6 +9,7 @@ import { GlobalExceptionFilter } from './common/exception-filter';
 import { SchedulerService } from './modules/scheduler/scheduler.service';
 import { WebhookService } from './modules/webhooks/webhook.service';
 import { logger } from './common/logger';
+import { appConfig } from './common/app-config';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
@@ -18,7 +19,7 @@ async function bootstrap() {
   app.use(helmet());
 
   app.enableCors({
-    origin: process.env.FRONTEND_URL ?? 'http://localhost:3000',
+    origin: appConfig.frontendUrl,
     credentials: true,
   });
 

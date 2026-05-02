@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Plus, Copy, Check, RotateCw, Trash2, AlertTriangle, Key, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 
@@ -179,18 +180,27 @@ function GenerateKeyModal({ onClose, onGenerate }: { onClose: () => void; onGene
 export function ApiKeyManager() {
   const [keys, setKeys] = useState<ApiKey[]>(MOCK_KEYS);
   const [showGenerate, setShowGenerate] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<{ type: 'rotate' | 'revoke'; keyId: string; keyName: string } | null>(null);
 
-  const handleRotate = (keyId: string) => {
+  const handleRotateClick = (keyId: string) => {
     const key = keys.find((k) => k.id === keyId);
-    if (!window.confirm(`Rotate "${key?.name}"? The old key will stop working immediately.`)) return;
-    toast('API key management is coming soon. Your request has been noted.');
+    setConfirmAction({ type: 'rotate', keyId, keyName: key?.name ?? '' });
   };
 
-  const handleRevoke = (keyId: string) => {
+  const handleRevokeClick = (keyId: string) => {
     const key = keys.find((k) => k.id === keyId);
-    if (!window.confirm(`Revoke "${key?.name}"? This cannot be undone.`)) return;
-    setKeys((prev) => prev.filter((k) => k.id !== keyId));
-    toast('API key management is coming soon. Your request has been noted.');
+    setConfirmAction({ type: 'revoke', keyId, keyName: key?.name ?? '' });
+  };
+
+  const handleConfirmAction = () => {
+    if (!confirmAction) return;
+    if (confirmAction.type === 'rotate') {
+      toast('API key management is coming soon. Your request has been noted.');
+    } else {
+      setKeys((prev) => prev.filter((k) => k.id !== confirmAction.keyId));
+      toast('API key management is coming soon. Your request has been noted.');
+    }
+    setConfirmAction(null);
   };
 
   return (
@@ -231,14 +241,14 @@ export function ApiKeyManager() {
               <span className="text-xs text-content-tertiary">{key.expiresAt ?? 'Never'}</span>
               <div className="flex items-center justify-end gap-1">
                 <button
-                  onClick={() => handleRotate(key.id)}
+                  onClick={() => handleRotateClick(key.id)}
                   className="p-1 rounded-md text-content-tertiary hover:text-content-secondary hover:bg-surface-tertiary transition-colors"
                   aria-label={`Rotate key ${key.name}`}
                 >
                   <RotateCw className="h-3.5 w-3.5" />
                 </button>
                 <button
-                  onClick={() => handleRevoke(key.id)}
+                  onClick={() => handleRevokeClick(key.id)}
                   className="p-1 rounded-md text-content-tertiary hover:text-danger hover:bg-danger/5 transition-colors"
                   aria-label={`Revoke key ${key.name}`}
                 >
@@ -249,6 +259,24 @@ export function ApiKeyManager() {
           ))}
         </div>
       )}
+
+      <ConfirmationModal
+        open={!!confirmAction}
+        onConfirm={handleConfirmAction}
+        onCancel={() => setConfirmAction(null)}
+        title={
+          confirmAction?.type === 'rotate'
+            ? 'Rotate API key?'
+            : 'Revoke API key?'
+        }
+        description={
+          confirmAction?.type === 'rotate'
+            ? 'The current key will stop working immediately. Any services using it will lose access.'
+            : 'This cannot be undone. Any services using this key will lose access.'
+        }
+        confirmLabel={confirmAction?.type === 'rotate' ? 'Rotate key' : 'Revoke key'}
+        confirmingLabel={confirmAction?.type === 'rotate' ? 'Rotating...' : 'Revoking...'}
+      />
 
       <AnimatePresence>
         {showGenerate && (

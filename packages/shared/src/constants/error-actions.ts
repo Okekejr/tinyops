@@ -7,7 +7,8 @@ export type ErrorAction =
   | 'show_inline'
   | 'show_field_errors'
   | 'show_message'
-  | 'auto_retry';
+  | 'auto_retry'
+  | 'force_logout';
 
 export const ERROR_ACTION_MAP: Record<ErrorCode, ErrorAction> = {
   VALIDATION_FAILED: 'show_field_errors',
@@ -23,4 +24,5 @@ export const ERROR_ACTION_MAP: Record<ErrorCode, ErrorAction> = {
   SERVICE_UNAVAILABLE: 'retry',
   WEBHOOK_SIGNATURE_MISSING: 'show_message',
   WEBHOOK_SIGNATURE_INVALID: 'show_message',
+  ORG_MEMBERSHIP_REVOKED: 'force_logout',
 };

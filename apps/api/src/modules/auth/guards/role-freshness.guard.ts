@@ -4,36 +4,43 @@ import { and, eq } from 'drizzle-orm';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { AppException } from '../../../common/app-exception';
 
-// Refreshes orgRole from the database for write operations (POST/PUT/DELETE/PATCH).
-// GET/HEAD/OPTIONS use the JWT role without refresh — acceptable since no @Roles is applied to GET endpoints.
-// Rejects removed users (not found in org_members) on write operations.
+const CACHE_TTL_MS = 5 * 60 * 1000;
+const membershipCache = new Map<string, { role: string; checkedAt: number }>();
+
 @Injectable()
 export class RoleFreshnessGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context
-      .switchToHttp()
-      .getRequest<AuthenticatedRequest>();
-
-    if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return true;
-
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const user = request.user;
     if (!user?.orgId || !user?.userId) return true;
+
+    const isRead = ['GET', 'HEAD', 'OPTIONS'].includes(request.method);
+    const cacheKey = `${user.userId}:${user.orgId}`;
+    const cached = membershipCache.get(cacheKey);
+
+    if (isRead && cached && Date.now() - cached.checkedAt < CACHE_TTL_MS) {
+      user.orgRole = cached.role;
+      return true;
+    }
 
     const db = getDb();
     const [member] = await db
       .select({ role: orgMembers.role })
       .from(orgMembers)
-      .where(
-        and(
-          eq(orgMembers.orgId, user.orgId),
-          eq(orgMembers.userId, user.userId),
-        ),
-      )
+      .where(and(eq(orgMembers.orgId, user.orgId), eq(orgMembers.userId, user.userId)))
       .limit(1);
 
     if (!member) {
-      throw new AppException({ code: 'FORBIDDEN', message: 'You are no longer a member of this organization', status: HttpStatus.FORBIDDEN, recoverable: false });
+      membershipCache.delete(cacheKey);
+      throw new AppException({
+        code: 'ORG_MEMBERSHIP_REVOKED',
+        message: 'Your access to this organization has been revoked',
+        status: HttpStatus.FORBIDDEN,
+        recoverable: false,
+      });
     }
+
+    membershipCache.set(cacheKey, { role: member.role, checkedAt: Date.now() });
     user.orgRole = member.role;
     return true;
   }

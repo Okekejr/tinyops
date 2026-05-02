@@ -6,12 +6,15 @@ import { getDb, rules, executions, integrations, webhookDeliveries, businessHour
 import { eq, and, isNull, lt, sql } from 'drizzle-orm';
 import { parseIntervalMs, evaluateScheduleGuard, isInRecurringFreezeWindow, type ScheduleGuard, type BusinessHoursSchedule } from '@tinyops/shared';
 import { decryptCredentials } from './modules/integrations/credential-encryption';
+import { validateEncryptionKey } from './modules/integrations/credential-encryption';
 import { GitHubProvider } from './modules/integrations/providers/github.provider';
 import { VercelProvider } from './modules/integrations/providers/vercel.provider';
 import { SupabaseProvider } from './modules/integrations/providers/supabase.provider';
 import { SlackProvider } from './modules/integrations/providers/slack.provider';
 import { EmailProvider } from './modules/integrations/providers/email.provider';
 import type { BaseProvider } from './modules/integrations/base.provider';
+
+validateEncryptionKey();
 
 function sanitizeExecutionError(error: unknown): string {
   const raw = String(error);

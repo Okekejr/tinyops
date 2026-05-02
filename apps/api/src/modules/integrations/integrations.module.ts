@@ -1,8 +1,10 @@
-import { Module } from '@nestjs/common';
+import { Module, OnModuleInit } from '@nestjs/common';
 import { IntegrationsController } from './integrations.controller';
 import { IntegrationsService } from './integrations.service';
 import { OrgScanService } from './org-scan.service';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { validateEncryptionKey } from './credential-encryption';
+import { logger } from '../../common/logger';
 
 @Module({
   imports: [NotificationsModule],
@@ -10,4 +12,9 @@ import { NotificationsModule } from '../notifications/notifications.module';
   providers: [IntegrationsService, OrgScanService],
   exports: [IntegrationsService],
 })
-export class IntegrationsModule {}
+export class IntegrationsModule implements OnModuleInit {
+  onModuleInit() {
+    validateEncryptionKey();
+    logger.info('ENCRYPTION_KEY validated');
+  }
+}

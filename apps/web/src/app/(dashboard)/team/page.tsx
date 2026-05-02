@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { showErrorToast } from '@/lib/error-toast';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
 import { SectionErrorBoundary } from '@/components/ui/section-error-boundary';
@@ -88,6 +89,8 @@ export default function TeamPage() {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
+  const [confirmAction, setConfirmAction] = useState<{ type: 'remove' | 'transfer'; member: { id: string; name?: string | null } } | null>(null);
+  const [confirming, setConfirming] = useState(false);
 
   const pendingRef = useRef<HTMLDivElement>(null);
   const membersRef = useRef<HTMLDivElement>(null);
@@ -171,31 +174,34 @@ export default function TeamPage() {
     }
   };
 
-  const handleRemove = async (memberId: string) => {
+  const handleRemoveClick = (memberId: string) => {
     const member = members.find((m) => m.id === memberId);
-    if (!window.confirm(
-      `Remove ${member?.name ?? 'this member'} from the team? They will lose access to all rules and configurations.`
-    )) return;
-    try {
-      await apiClient.removeMember(memberId);
-      toast.success('Member removed');
-      fetchTeam();
-    } catch (e) {
-      showErrorToast(e);
-    }
+    setConfirmAction({ type: 'remove', member: { id: memberId, name: member?.name } });
   };
 
-  const handleTransferOwnership = async (memberId: string) => {
+  const handleTransferClick = (memberId: string) => {
     const member = members.find((m) => m.id === memberId);
-    if (!window.confirm(
-      `Transfer ownership to ${member?.name ?? 'this member'}? You will become an admin.`
-    )) return;
+    setConfirmAction({ type: 'transfer', member: { id: memberId, name: member?.name } });
+  };
+
+  const handleConfirmAction = async () => {
+    if (!confirmAction) return;
+    setConfirming(true);
     try {
-      await apiClient.transferOwnership(member?.userId ?? memberId);
-      toast.success('Ownership transferred');
+      if (confirmAction.type === 'remove') {
+        await apiClient.removeMember(confirmAction.member.id);
+        toast.success('Member removed');
+      } else {
+        const member = members.find((m) => m.id === confirmAction.member.id);
+        await apiClient.transferOwnership(member?.userId ?? confirmAction.member.id);
+        toast.success('Ownership transferred');
+      }
       fetchTeam();
     } catch (e) {
       showErrorToast(e);
+    } finally {
+      setConfirming(false);
+      setConfirmAction(null);
     }
   };
 
@@ -323,8 +329,8 @@ export default function TeamPage() {
                       isCurrentUser={m.userId === currentUserId}
                       currentUserRole={currentUserRole}
                       onChangeRole={handleChangeRole}
-                      onRemove={handleRemove}
-                      onTransferOwnership={handleTransferOwnership}
+                      onRemove={handleRemoveClick}
+                      onTransferOwnership={handleTransferClick}
                     />
                   ))}
                 </div>
@@ -376,6 +382,25 @@ export default function TeamPage() {
         open={inviteOpen}
         onClose={() => setInviteOpen(false)}
         onInvited={fetchTeam}
+      />
+
+      <ConfirmationModal
+        open={!!confirmAction}
+        onConfirm={handleConfirmAction}
+        onCancel={() => setConfirmAction(null)}
+        title={
+          confirmAction?.type === 'remove'
+            ? 'Remove member?'
+            : 'Transfer ownership?'
+        }
+        description={
+          confirmAction?.type === 'remove'
+            ? `${confirmAction.member.name ?? 'This member'} will lose access to all rules and configurations.`
+            : `${confirmAction?.member.name ?? 'This member'} will become the owner and you will become an admin.`
+        }
+        confirmLabel={confirmAction?.type === 'remove' ? 'Remove' : 'Transfer'}
+        confirmingLabel={confirmAction?.type === 'remove' ? 'Removing...' : 'Transferring...'}
+        confirming={confirming}
       />
     </PageTransition>
   );

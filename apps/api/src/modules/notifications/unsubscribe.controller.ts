@@ -11,6 +11,7 @@ import type { Response } from 'express';
 import { getDb, unsubscribeTokens } from '@tinyops/db';
 import { eq, and, or, isNull, gte } from 'drizzle-orm';
 import { AppException } from '../../common/app-exception';
+import { appConfig } from '../../common/app-config';
 import { NotificationsService } from './notifications.service';
 import { MANDATORY_CATEGORIES, DEFAULT_PREFERENCES } from './constants';
 
@@ -95,7 +96,7 @@ export class UnsubscribeController {
     @Param('frequency') frequency: string,
     @Res() res: Response,
   ) {
-    const frontendUrl = process.env.FRONTEND_URL || 'https://tinyops.cc';
+    const frontendUrl = appConfig.frontendUrl;
 
     if (!['immediate', 'daily_digest'].includes(frequency)) {
       return res.redirect(`${frontendUrl}/unsubscribe/${token}?error=invalid_frequency`);

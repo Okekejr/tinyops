@@ -17,6 +17,7 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { Audit } from '../../common/interceptors/audit.interceptor';
 import { AppException } from '../../common/app-exception';
+import { appConfig } from '../../common/app-config';
 import { PolicyWebhookService } from './policy-webhook.service';
 
 @Controller('api/policy-webhooks')
@@ -44,7 +45,7 @@ export class PolicyWebhookSettingsController {
       });
     }
 
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? process.env.API_URL ?? 'https://api.tinyops.cc';
+    const apiUrl = appConfig.apiUrl;
     return {
       secret: plaintext,
       webhookUrl: `${apiUrl}/api/webhooks/github/${req.user.orgId}`,

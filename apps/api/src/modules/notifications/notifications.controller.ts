@@ -17,6 +17,7 @@ import type { AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { getDb, users } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
 import { NotificationsService } from './notifications.service';
+import { appConfig } from '../../common/app-config';
 
 @Controller('api/notifications')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
@@ -50,7 +51,7 @@ export class NotificationsController {
       emailSubject: 'TinyOps test notification',
       emailData: {
         firstName: user.name ?? user.email.split('@')[0],
-        appUrl: process.env.FRONTEND_URL ?? 'http://localhost:3000',
+        appUrl: appConfig.frontendUrl,
       },
     });
 

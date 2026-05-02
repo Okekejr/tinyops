@@ -202,6 +202,10 @@ export const apiClient = {
   },
   checkIntegrationHealth: (provider: string) =>
     request<{ healthy: boolean }>(`/api/integrations/${provider}/health`),
+  verifyIntegration: (provider: string) =>
+    request<{ verified: boolean; provider: string }>(`/api/integrations/${provider}/verify`),
+  getIntegrationDependencies: (provider: string) =>
+    request<{ rules: number; schedules: number }>(`/api/integrations/${provider}/dependencies`),
   startScan: (signal?: AbortSignal) =>
     request<{ scanId: string; status: 'running' | 'completed' | 'cached' }>('/api/integrations/github/scan-org', { method: 'POST', signal }),
   checkScanPermissions: () =>
