@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
 import { getDb, policyEvaluations } from '@tinyops/db';
 import { eq, and, gte, sql } from 'drizzle-orm';
 import type { EnforcementLevel, ConditionEvalResult, PolicyConditionGroup, ConditionConfig } from '@tinyops/shared';
@@ -36,6 +38,20 @@ interface EvaluationResult {
   };
 }
 
+interface EvaluationBatchResult {
+  results: EvaluationResult[];
+  attempted: number;
+  succeeded: number;
+  failed: number;
+  skipped: number;
+  failedPolicySlugs: string[];
+}
+
+function sanitizeErrorForNotification(msg: string): string {
+  const firstLine = msg.split('\n')[0].slice(0, 200);
+  return firstLine.replace(/https?:\/\/[^\s]+/g, '[url-redacted]');
+}
+
 const EVALUATION_TIMEOUT_MS = 5_000;
 const CIRCUIT_BREAKER_THRESHOLD = 0.8;
 const CIRCUIT_BREAKER_MIN_EVALS = 5;
@@ -52,6 +68,7 @@ export class EnforcementService {
     private readonly conditionService: ConditionService,
     private readonly integrationsService: IntegrationsService,
     private readonly policiesService: PoliciesService,
+    @InjectQueue('notification-triggers') private readonly triggerQueue: Queue,
   ) {}
 
   async evaluatePoliciesForPR(
@@ -59,11 +76,13 @@ export class EnforcementService {
     repo: string,
     prNumber: number,
     sha: string,
-  ): Promise<EvaluationResult[]> {
+  ): Promise<EvaluationBatchResult> {
     const deadline = Date.now() + EVALUATION_TIMEOUT_MS;
 
     const matchingPolicies = await this.policiesService.findByOrgAndRepo(orgId, repo);
-    if (matchingPolicies.length === 0) return [];
+    if (matchingPolicies.length === 0) {
+      return { results: [], attempted: 0, succeeded: 0, failed: 0, skipped: 0, failedPolicySlugs: [] };
+    }
 
     const uniqueChecks = new Set<string>();
     for (const policy of matchingPolicies) {
@@ -90,6 +109,8 @@ export class EnforcementService {
     await Promise.allSettled(fetchPromises);
 
     const results: EvaluationResult[] = [];
+    const failureErrors = new Map<string, string>();
+    const circuitBreakerSkips = new Set<string>();
 
     const evaluationPromises = matchingPolicies.map(async (policy) => {
       const evalStart = Date.now();
@@ -121,7 +142,12 @@ export class EnforcementService {
         } catch (insertErr) {
           log.error({ err: insertErr }, 'Failed to insert timeout eval row');
         }
-        await this.policiesService.incrementErrorCount(policy.id);
+        failureErrors.set(policy.id, `Evaluation timed out after ${EVALUATION_TIMEOUT_MS}ms`);
+        try {
+          await this.policiesService.incrementErrorCount(policy.id);
+        } catch (incErr) {
+          log.warn({ err: incErr, policyId: policy.id }, 'Failed to increment error count');
+        }
         return this.postTimeoutStatus(orgId, repo, sha, policy.slug, policy.id);
       }
 
@@ -146,6 +172,7 @@ export class EnforcementService {
           } catch (insertErr) {
             log.error({ err: insertErr }, 'Failed to insert circuit breaker skip eval row');
           }
+          circuitBreakerSkips.add(policy.id);
           return this.postCircuitBreakerStatus(orgId, repo, sha, policy.slug, policy.id);
         }
 
@@ -239,21 +266,72 @@ export class EnforcementService {
         } catch (insertErr) {
           log.error({ err: insertErr }, 'Failed to insert error eval row');
         }
-        await this.policiesService.incrementErrorCount(policy.id);
-        await this.postFailOpenStatus(orgId, repo, sha, policy.slug, policy.id);
+        failureErrors.set(policy.id, err instanceof Error ? err.message : String(err));
+        try {
+          await this.policiesService.incrementErrorCount(policy.id);
+          await this.postFailOpenStatus(orgId, repo, sha, policy.slug, policy.id);
+        } catch (postErr) {
+          log.error({ err: postErr, policyId: policy.id }, 'Failed to post fail-open status after error');
+        }
       }
     });
 
     await Promise.allSettled(evaluationPromises);
 
-    if (results.length === 0 && matchingPolicies.length > 0) {
+    const attemptedCount = matchingPolicies.length;
+    const succeededCount = results.length;
+    const skippedCount = circuitBreakerSkips.size;
+    const failedCount = attemptedCount - succeededCount - skippedCount;
+
+    const succeededIds = new Set(results.map((r) => r.policyId));
+    const failedPolicies = matchingPolicies.filter(
+      (p) => !succeededIds.has(p.id) && !circuitBreakerSkips.has(p.id),
+    );
+    const failedSlugs = failedPolicies.map((p) => p.slug);
+
+    if (failedCount > 0) {
       log.error(
-        { orgId, repo, prNumber, sha, policyCount: matchingPolicies.length },
-        'All policy evaluations failed, no results returned',
+        { orgId, repo, prNumber, sha, failedCount, attemptedCount, skippedCount, failedSlugs },
+        'Partial policy evaluation failure',
       );
+
+      const isCritical = failedCount > (attemptedCount - skippedCount) / 2;
+      if (isCritical) {
+        log.error(
+          { orgId, repo, prNumber, sha, failedCount, attemptedCount, skippedCount, failedSlugs },
+          'CRITICAL: Majority of policy evaluations failed — likely systemic issue',
+        );
+      }
+
+      for (const fp of failedPolicies) {
+        this.triggerQueue
+          .add('policy-eval-failure', {
+            type: 'policy_evaluation_failure',
+            orgId,
+            policyId: fp.id,
+            policySlug: fp.slug,
+            policyName: fp.name,
+            repo,
+            prNumber,
+            sha,
+            errorMessage: sanitizeErrorForNotification(failureErrors.get(fp.id) ?? 'Unknown evaluation error'),
+            failedAt: new Date().toISOString(),
+            batchFailedCount: failedCount,
+            batchAttemptedCount: attemptedCount,
+            isCritical,
+          }, { attempts: 1, removeOnComplete: { count: 50 } })
+          .catch((queueErr) => log.warn({ err: queueErr }, 'Failed to enqueue policy failure notification'));
+      }
     }
 
-    return results;
+    return {
+      results,
+      attempted: attemptedCount,
+      succeeded: succeededCount,
+      failed: Math.max(failedCount, 0),
+      skipped: skippedCount,
+      failedPolicySlugs: failedSlugs,
+    };
   }
 
   async dryRunPolicy(
@@ -589,7 +667,7 @@ export class EnforcementService {
     await this.postCommitStatus(orgId, repo, sha, {
       state: 'success',
       context: `TinyOps/${slug}`,
-      description: 'Skipped — passed to keep your PR unblocked (policy has errors, contact your TinyOps admin)',
+      description: 'Skipped — auto-passed to keep your PR unblocked (policy error, admin notified)',
       target_url: `${this.frontendUrl}/policies/${policyId}`,
     });
   }

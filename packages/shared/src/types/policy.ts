@@ -98,6 +98,8 @@ export interface PolicySummary {
   complianceRate: number | null;
   totalEvaluations: number;
   totalPasses: number;
+  totalErrors?: number;
+  evaluationReliabilityRate?: number | null;
   lastEvaluatedAt: string | null;
   coveredRepoCount: number;
   hasAllReposPolicy: boolean;

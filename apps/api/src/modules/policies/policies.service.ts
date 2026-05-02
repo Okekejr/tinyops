@@ -1,6 +1,6 @@
 import { Injectable, HttpStatus } from '@nestjs/common';
 import { getDb, policies, policyEvaluations, organizations } from '@tinyops/db';
-import { eq, and, sql, desc } from 'drizzle-orm';
+import { eq, and, sql, desc, gte } from 'drizzle-orm';
 import { PLAN_LIMITS, type PlanType, type CreatePolicyInput, type UpdatePolicyInput, type PolicySummary } from '@tinyops/shared';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { AppException } from '../../common/app-exception';
@@ -341,6 +341,7 @@ export class PoliciesService {
         active: sql<number>`count(*) filter (where ${policies.isActive} = true)::int`,
         totalEvaluations: sql<number>`coalesce(sum(${policies.evaluationCount}), 0)::int`,
         totalPasses: sql<number>`coalesce(sum(${policies.passCount}), 0)::int`,
+        totalErrors: sql<number>`coalesce(sum(${policies.errorCount}), 0)::int`,
         lastEvaluatedAt: sql<string | null>`max(${policies.lastEvaluatedAt})`,
       })
       .from(policies)
@@ -367,6 +368,11 @@ export class PoliciesService {
       ? Math.round((stats.totalPasses / stats.totalEvaluations) * 100)
       : null;
 
+    const totalAttempts = stats.totalEvaluations + stats.totalErrors;
+    const evaluationReliabilityRate = totalAttempts > 0
+      ? Math.round(((totalAttempts - stats.totalErrors) / totalAttempts) * 100)
+      : null;
+
     return {
       total: stats.total,
       active: stats.active,
@@ -374,6 +380,8 @@ export class PoliciesService {
       complianceRate,
       totalEvaluations: stats.totalEvaluations,
       totalPasses: stats.totalPasses,
+      totalErrors: stats.totalErrors,
+      evaluationReliabilityRate,
       lastEvaluatedAt: stats.lastEvaluatedAt,
       coveredRepoCount: coveredRepos.size,
       hasAllReposPolicy,
@@ -530,6 +538,61 @@ export class PoliciesService {
         ),
       );
     return count;
+  }
+
+  async getRecentErrorTrend(orgId: string, hours = 24): Promise<number[]> {
+    const db = getDb();
+    const cappedHours = Math.min(Math.max(hours, 1), 168);
+    const cutoff = new Date(Date.now() - cappedHours * 3_600_000);
+
+    const rows = await db
+      .select({
+        hour: sql<string>`date_trunc('hour', ${policyEvaluations.evaluatedAt})`,
+        errorCount: sql<number>`count(*) filter (where ${policyEvaluations.status} in ('error', 'timeout'))::int`,
+      })
+      .from(policyEvaluations)
+      .where(
+        and(
+          eq(policyEvaluations.orgId, orgId),
+          gte(policyEvaluations.evaluatedAt, cutoff),
+        ),
+      )
+      .groupBy(sql`date_trunc('hour', ${policyEvaluations.evaluatedAt})`)
+      .orderBy(sql`date_trunc('hour', ${policyEvaluations.evaluatedAt})`);
+
+    const errorsByHour = new Map(rows.map((r) => [new Date(r.hour).getTime(), r.errorCount]));
+    const result: number[] = [];
+    for (let i = cappedHours - 1; i >= 0; i--) {
+      const hourStart = new Date(Date.now() - i * 3_600_000);
+      hourStart.setUTCMinutes(0, 0, 0);
+      result.push(errorsByHour.get(hourStart.getTime()) ?? 0);
+    }
+    return result;
+  }
+
+  async getHealthStatus(orgId: string): Promise<{ reliabilityRate: number | null; recentErrorCount: number }> {
+    const db = getDb();
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 3_600_000);
+
+    const [stats] = await db
+      .select({
+        totalRecent: sql<number>`count(*)::int`,
+        errorsRecent: sql<number>`count(*) filter (where ${policyEvaluations.status} in ('error', 'timeout'))::int`,
+      })
+      .from(policyEvaluations)
+      .where(
+        and(
+          eq(policyEvaluations.orgId, orgId),
+          gte(policyEvaluations.evaluatedAt, sevenDaysAgo),
+        ),
+      );
+
+    return {
+      reliabilityRate: stats.totalRecent > 0
+        ? Math.round(((stats.totalRecent - stats.errorsRecent) / stats.totalRecent) * 100)
+        : null,
+      recentErrorCount: stats.errorsRecent,
+    };
   }
 
   private attentionCondition() {

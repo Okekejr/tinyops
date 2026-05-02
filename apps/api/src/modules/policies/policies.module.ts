@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { BullModule } from '@nestjs/bullmq';
 import { PoliciesController } from './policies.controller';
 import { PolicyWebhookController } from './policy-webhook.controller';
 import { PolicyWebhookSettingsController } from './policy-webhook-settings.controller';
@@ -12,7 +13,7 @@ import { IntegrationsModule } from '../integrations/integrations.module';
 import { EngineModule } from '../engine/engine.module';
 
 @Module({
-  imports: [IntegrationsModule, EngineModule],
+  imports: [IntegrationsModule, EngineModule, BullModule.registerQueue({ name: 'notification-triggers' })],
   controllers: [PoliciesController, PolicyWebhookController, PolicyWebhookSettingsController, ViolationsController, OverridesController],
   providers: [PoliciesService, EnforcementService, OverridesService, PolicyWebhookService],
   exports: [PoliciesService, EnforcementService, OverridesService, PolicyWebhookService],

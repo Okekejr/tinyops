@@ -195,6 +195,33 @@ export default function PoliciesPage() {
 
   useEffect(() => { fetchSummary(); }, [fetchSummary]);
 
+  useEffect(() => {
+    const totalErrors = summary?.totalErrors ?? 0;
+    const rate = summary?.evaluationReliabilityRate ?? null;
+    if (totalErrors > 0 && rate !== null && rate < 90) {
+      const dismissedRate = sessionStorage.getItem('eval-reliability-dismissed');
+      if (dismissedRate === String(rate)) return;
+      toast.warning(
+        `Policy checks are partially failing. ${totalErrors} evaluation errors detected.`,
+        {
+          id: 'eval-reliability-warning',
+          duration: Infinity,
+          dismissible: true,
+          action: {
+            label: 'View affected',
+            onClick: () => {
+              setFilter('attention');
+              sessionStorage.setItem('eval-reliability-dismissed', String(rate));
+            },
+          },
+          onDismiss: () => {
+            sessionStorage.setItem('eval-reliability-dismissed', String(rate));
+          },
+        },
+      );
+    }
+  }, [summary]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const refreshList = useCallback(() => {
     setTransitioning(true);
     Promise.all([
@@ -587,20 +614,35 @@ export default function PoliciesPage() {
                   )}
                 </div>
 
-                {/* Active Policies */}
-                <div className="rounded-xl border border-edge bg-surface-secondary/30 p-4">
-                  {summaryLoading ? <Skeleton className="h-[36px] rounded-lg" /> : (
-                  <>
-                  <p className="text-2xs text-content-tertiary uppercase tracking-wide mb-1">Active</p>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xl font-semibold text-content-primary">
-                      {activeCount}
-                    </span>
-                    <StatusPulse status="active" size="sm" />
+                {/* Active Policies / Reliability */}
+                {summaryLoading ? (
+                  <div className="rounded-xl border border-edge bg-surface-secondary/30 p-4"><Skeleton className="h-[36px] rounded-lg" /></div>
+                ) : (summary?.evaluationReliabilityRate ?? null) !== null && summary!.evaluationReliabilityRate! < 95 ? (
+                  <button
+                    onClick={() => setFilter('attention')}
+                    className="rounded-xl border border-warning/20 bg-warning/5 p-4 text-left transition-colors hover:bg-warning/10"
+                  >
+                    <p className="text-2xs font-medium text-warning uppercase tracking-wide mb-1">
+                      Eval Reliability
+                    </p>
+                    <p className="text-2xl font-semibold text-warning">
+                      {summary!.evaluationReliabilityRate}%
+                    </p>
+                    <p className="text-2xs text-content-tertiary mt-0.5">
+                      of checks completing ({activeCount} active)
+                    </p>
+                  </button>
+                ) : (
+                  <div className="rounded-xl border border-edge bg-surface-secondary/30 p-4">
+                    <p className="text-2xs text-content-tertiary uppercase tracking-wide mb-1">Active</p>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xl font-semibold text-content-primary">
+                        {activeCount}
+                      </span>
+                      <StatusPulse status="active" size="sm" />
+                    </div>
                   </div>
-                  </>
-                  )}
-                </div>
+                )}
 
                 {/* Need Action */}
                 {summaryLoading ? (

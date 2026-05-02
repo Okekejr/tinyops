@@ -4,7 +4,7 @@ import { OrgGuard } from '../auth/guards/org.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
 import { getDb, policyEvaluations, policies } from '@tinyops/db';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, sql } from 'drizzle-orm';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -58,6 +58,21 @@ export class ViolationsController {
       : policy?.enforcementLevel === 'block' ? 'Require'
       : 'Unknown';
 
+    const [batchStats] = await db
+      .select({
+        total: sql<number>`count(*)::int`,
+        errors: sql<number>`count(*) filter (where ${policyEvaluations.status} in ('error', 'timeout'))::int`,
+      })
+      .from(policyEvaluations)
+      .where(
+        and(
+          eq(policyEvaluations.orgId, orgId),
+          eq(policyEvaluations.repo, evaluation.repo),
+          eq(policyEvaluations.prNumber, evaluation.prNumber),
+          eq(policyEvaluations.sha, evaluation.sha),
+        ),
+      );
+
     return {
       evaluation: {
         id: evaluation.id,
@@ -82,6 +97,11 @@ export class ViolationsController {
         enforcementLabel,
         message: policy.message,
       } : null,
+      batchStats: {
+        total: batchStats.total,
+        evaluated: batchStats.total - batchStats.errors,
+        errors: batchStats.errors,
+      },
     };
   }
 }

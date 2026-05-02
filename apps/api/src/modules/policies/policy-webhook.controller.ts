@@ -303,6 +303,14 @@ export class PolicyWebhookController {
 
     this.enforcementService
       .evaluatePoliciesForPR(orgId, repo, prNumber, sha)
+      .then((batch) => {
+        if (batch.failed > 0) {
+          log.warn(
+            { orgId, repo, prNumber, sha, failed: batch.failed, attempted: batch.attempted },
+            'PR evaluation completed with failures',
+          );
+        }
+      })
       .catch((err) => {
         log.error({ err }, 'Background evaluation failed');
       });

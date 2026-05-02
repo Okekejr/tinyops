@@ -171,6 +171,7 @@ describe('EnforcementService', () => {
       conditionService,
       createIntegrationsService() as never,
       createPoliciesService() as never,
+      { add: vi.fn().mockResolvedValue(undefined) } as never,
     );
   });
 
@@ -183,12 +184,14 @@ describe('EnforcementService', () => {
   // ─── evaluatePoliciesForPR: basic flow ─────────────────────────────────────
 
   describe('evaluatePoliciesForPR', () => {
-    it('returns empty array when no policies match', async () => {
+    it('returns empty batch when no policies match', async () => {
       mockFindByOrgAndRepo.mockResolvedValue([]);
 
-      const results = await service.evaluatePoliciesForPR('org-1', 'repo-a', 1, 'abc123');
+      const batch = await service.evaluatePoliciesForPR('org-1', 'repo-a', 1, 'abc123');
 
-      expect(results).toEqual([]);
+      expect(batch.results).toEqual([]);
+      expect(batch.attempted).toBe(0);
+      expect(batch.failed).toBe(0);
     });
 
     it('fetches data for each unique provider:check pair', async () => {
@@ -258,11 +261,11 @@ describe('EnforcementService', () => {
         [{ total: 1, failed: 0 }],
       ];
 
-      const results = await service.evaluatePoliciesForPR('org-1', 'repo-a', 1, 'sha1');
+      const batch = await service.evaluatePoliciesForPR('org-1', 'repo-a', 1, 'sha1');
 
-      expect(results).toHaveLength(1);
-      expect(results[0].passed).toBe(true);
-      expect(results[0].statusPosted).toBe('success');
+      expect(batch.results).toHaveLength(1);
+      expect(batch.results[0].passed).toBe(true);
+      expect(batch.results[0].statusPosted).toBe('success');
     });
 
     it('returns failing result when conditions fail', async () => {
@@ -273,12 +276,12 @@ describe('EnforcementService', () => {
         [{ total: 1, failed: 1 }],
       ];
 
-      const results = await service.evaluatePoliciesForPR('org-1', 'repo-a', 1, 'sha1');
+      const batch = await service.evaluatePoliciesForPR('org-1', 'repo-a', 1, 'sha1');
 
-      expect(results).toHaveLength(1);
-      expect(results[0].passed).toBe(false);
-      expect(results[0].enforcementLevel).toBe('block');
-      expect(results[0].statusPosted).toBe('failure');
+      expect(batch.results).toHaveLength(1);
+      expect(batch.results[0].passed).toBe(false);
+      expect(batch.results[0].enforcementLevel).toBe('block');
+      expect(batch.results[0].statusPosted).toBe('failure');
     });
 
     it('calls updateStats after successful evaluation', async () => {
@@ -302,9 +305,9 @@ describe('EnforcementService', () => {
         [{ total: 1, failed: 1 }],
       ];
 
-      const results = await service.evaluatePoliciesForPR('org-1', 'repo-a', 1, 'sha1');
+      const batch = await service.evaluatePoliciesForPR('org-1', 'repo-a', 1, 'sha1');
 
-      expect(results[0].violationMessage).toBe('PR too big!');
+      expect(batch.results[0].violationMessage).toBe('PR too big!');
     });
 
     it('sets violationMessage from description when policy.message is null', async () => {
@@ -315,10 +318,10 @@ describe('EnforcementService', () => {
         [{ total: 1, failed: 1 }],
       ];
 
-      const results = await service.evaluatePoliciesForPR('org-1', 'repo-a', 1, 'sha1');
+      const batch = await service.evaluatePoliciesForPR('org-1', 'repo-a', 1, 'sha1');
 
-      expect(results[0].violationMessage).toBeDefined();
-      expect(results[0].violationMessage!.length).toBeGreaterThan(0);
+      expect(batch.results[0].violationMessage).toBeDefined();
+      expect(batch.results[0].violationMessage!.length).toBeGreaterThan(0);
     });
 
     it('includes target_url with evaluation ID in final status', async () => {
@@ -351,9 +354,9 @@ describe('EnforcementService', () => {
         [{ total: 1, failed: 0 }],
       ];
 
-      const results = await service.evaluatePoliciesForPR('org-1', 'repo-a', 1, 'sha1');
+      const batch = await service.evaluatePoliciesForPR('org-1', 'repo-a', 1, 'sha1');
 
-      expect(results[0].passed).toBe(true);
+      expect(batch.results[0].passed).toBe(true);
     });
 
     it('posts success status when evaluation throws', async () => {
@@ -564,9 +567,9 @@ describe('EnforcementService', () => {
         [{ total: 1, failed: 1 }],
       ];
 
-      const results = await service.evaluatePoliciesForPR('org-1', 'repo-a', 1, 'sha1');
+      const batch = await service.evaluatePoliciesForPR('org-1', 'repo-a', 1, 'sha1');
 
-      expect(results[0].statusPosted).toBe('success');
+      expect(batch.results[0].statusPosted).toBe('success');
     });
 
     it('posts success status for warn level even when failed', async () => {
@@ -577,9 +580,9 @@ describe('EnforcementService', () => {
         [{ total: 1, failed: 1 }],
       ];
 
-      const results = await service.evaluatePoliciesForPR('org-1', 'repo-a', 1, 'sha1');
+      const batch = await service.evaluatePoliciesForPR('org-1', 'repo-a', 1, 'sha1');
 
-      expect(results[0].statusPosted).toBe('success');
+      expect(batch.results[0].statusPosted).toBe('success');
     });
 
     it('posts failure status for block level when failed', async () => {
@@ -590,9 +593,9 @@ describe('EnforcementService', () => {
         [{ total: 1, failed: 1 }],
       ];
 
-      const results = await service.evaluatePoliciesForPR('org-1', 'repo-a', 1, 'sha1');
+      const batch = await service.evaluatePoliciesForPR('org-1', 'repo-a', 1, 'sha1');
 
-      expect(results[0].statusPosted).toBe('failure');
+      expect(batch.results[0].statusPosted).toBe('failure');
     });
 
     it('prefixes advisory description with "Observing:" when failed', async () => {

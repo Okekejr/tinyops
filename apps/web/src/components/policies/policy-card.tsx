@@ -75,6 +75,11 @@ export function PolicyCard({
             <div className={cn('h-2.5 w-2.5 rounded-full shrink-0', health.dotClass)} />
           </div>
         </Tooltip>
+        {policy.errorCount > 0 && (
+          <span className="text-2xs text-warning font-medium pointer-events-auto">
+            {policy.errorCount} error{policy.errorCount === 1 ? '' : 's'}
+          </span>
+        )}
         <span className="text-sm font-medium text-content-primary truncate flex-1">
           {policy.name}
         </span>
@@ -161,9 +166,17 @@ export function PolicyCard({
                 style={{ width: `${passRate ?? 0}%` }}
               />
             </div>
-            <span className="text-2xs font-mono text-content-secondary">
-              {passRate}%
-            </span>
+            {policy.errorCount > 0 ? (
+              <Tooltip content={`Excludes ${policy.errorCount} evaluations that could not complete`}>
+                <span className="text-2xs font-mono text-content-secondary">
+                  {passRate}%*
+                </span>
+              </Tooltip>
+            ) : (
+              <span className="text-2xs font-mono text-content-secondary">
+                {passRate}%
+              </span>
+            )}
           </div>
           <span className="text-2xs text-content-tertiary">
             {policy.evaluationCount} check{policy.evaluationCount === 1 ? '' : 's'}
