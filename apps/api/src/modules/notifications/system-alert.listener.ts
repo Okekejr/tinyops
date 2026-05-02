@@ -43,6 +43,20 @@ export class SystemAlertListener {
 
   @OnEvent('system.recovered')
   async handleRecovered(payload: { orgId: string }): Promise<void> {
-    logger.info({ orgId: payload.orgId }, 'System recovered');
+    logger.info({ orgId: payload.orgId }, 'System recovered — notifying admins');
+
+    await this.triggerQueue.add('system-alert', {
+      type: 'system_alert',
+      orgId: payload.orgId,
+      title: 'System monitoring restored',
+      body: 'All health checks are running normally. No action required.',
+      severity: 'success' as const,
+    }, {
+      attempts: 1,
+      removeOnComplete: { count: 10 },
+      removeOnFail: { count: 10 },
+    }).catch((error) => {
+      logger.warn({ error: String(error) }, 'Failed to queue recovery alert');
+    });
   }
 }

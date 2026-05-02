@@ -68,6 +68,7 @@ export default function IntegrationsPage() {
   const [updatingProvider, setUpdatingProvider] = useState<ProviderInfo | null>(null);
   const [disconnectingProvider, setDisconnectingProvider] = useState<ProviderInfo | null>(null);
   const [healthProvider, setHealthProvider] = useState<ProviderInfo | null>(null);
+  const [depCount, setDepCount] = useState<{ rules: number; schedules: number }>({ rules: 0, schedules: 0 });
 
   const loadIntegrations = () => {
     setFetchError(null);
@@ -106,6 +107,16 @@ export default function IntegrationsPage() {
         });
     }
   }, [connectedState]);
+
+  useEffect(() => {
+    if (!healthProvider) return;
+    setDepCount({ rules: 0, schedules: 0 });
+    let cancelled = false;
+    apiClient.getIntegrationDependencies(healthProvider.id)
+      .then((data) => { if (!cancelled) setDepCount(data); })
+      .catch(() => { if (!cancelled) setDepCount({ rules: 0, schedules: 0 }); });
+    return () => { cancelled = true; };
+  }, [healthProvider]);
 
   const healthData = useMemo(() => {
     const data: Record<string, { points: number[]; eventsPerDay: number; lastSync: string } | null> = {};
@@ -318,7 +329,7 @@ export default function IntegrationsPage() {
           <HealthDetail
             provider={healthProvider}
             healthy={healthStatus[healthProvider.id]}
-            dependencyCount={{ rules: 0, schedules: 0 }}
+            dependencyCount={depCount}
             onClose={() => setHealthProvider(null)}
           />
         )}

@@ -63,6 +63,7 @@ describe('DigestProcessor', () => {
   let processor: DigestProcessor;
 
   beforeEach(() => {
+    vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.cc');
     selectResult = [];
     selectIndex = 0;
     mockEmailQueue = { queueEmail: vi.fn().mockResolvedValue(true) };

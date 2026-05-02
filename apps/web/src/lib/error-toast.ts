@@ -16,9 +16,19 @@ export function showErrorToast(
   const ref = error instanceof ApiError ? error.details?.requestId : undefined;
   const toastId = ref ? `error-${status}-${ref}` : `error-${status || 'unknown'}`;
 
+  const code = error instanceof ApiError ? error.code : undefined;
+
   let action: { label: string; onClick: () => void } | undefined;
 
-  if (status === 401) {
+  if (code === 'ORG_MEMBERSHIP_REVOKED') {
+    action = {
+      label: 'Sign out',
+      onClick: async () => {
+        const { signOut } = await import('next-auth/react');
+        signOut({ callbackUrl: '/' });
+      },
+    };
+  } else if (status === 401) {
     action = {
       label: 'Sign in',
       onClick: async () => {

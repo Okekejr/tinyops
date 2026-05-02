@@ -21,7 +21,7 @@ import { WebhookSecurityBanner } from '@/components/policies/webhook-security-ba
 import { GSAPReveal, GSAPStagger } from '@/components/motion/gsap-animations';
 import { KeyboardHelp } from '@/components/policies/keyboard-help';
 import { PolicyConstellation } from '@/components/policies/policy-constellation';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, ApiError } from '@/lib/api-client';
 import { toast } from 'sonner';
 import { showErrorToast } from '@/lib/error-toast';
 import { cn } from '@/lib/utils';
@@ -306,11 +306,12 @@ export default function PoliciesPage() {
       setDeleteTarget(null);
       refreshListRef.current();
       toast('Policy deleted', {
+        description: 'Evaluation history has been removed.',
         action: {
-          label: 'Restore copy',
-          onClick: () => handleRestore(),
+          label: 'Recreate from config',
+          onClick: () => handleRecreateFromConfig(),
         },
-        duration: 8000,
+        duration: 10000,
       });
     } catch (e) {
       showErrorToast(e);
@@ -320,12 +321,12 @@ export default function PoliciesPage() {
     }
   };
 
-  const handleRestore = async () => {
+  const handleRecreateFromConfig = async () => {
     const cached = deletedPolicyCacheRef.current;
     if (!cached) return;
     try {
       await apiClient.createPolicy({
-        name: `Restored: ${cached.name}`.slice(0, 64),
+        name: cached.name.slice(0, 64),
         type: cached.type,
         enforcementLevel: cached.enforcementLevel,
         conditions: cached.conditions,
@@ -333,9 +334,16 @@ export default function PoliciesPage() {
         message: cached.message,
       });
       refreshListRef.current();
-      toast.success('Copy restored in paused state. Previous check history was not restored.');
-    } catch {
-      toast.error('Could not restore. Policy limit may have been reached.');
+      toast.success('Policy recreated in paused state', {
+        description: 'This is a new policy. Evaluation history starts fresh.',
+      });
+    } catch (e) {
+      const status = e instanceof ApiError ? e.status : 0;
+      toast.error(
+        status === 409
+          ? 'A policy with this name already exists.'
+          : 'Could not recreate policy. Plan limit may have been reached.',
+      );
     } finally {
       deletedPolicyCacheRef.current = null;
     }

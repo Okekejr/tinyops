@@ -50,7 +50,7 @@ export const providers: ProviderInfo[] = [
     connectionType: 'credentials',
     checksCount: 6,
     actionsCount: 3,
-    fields: [{ name: 'token', label: 'Personal Access Token', placeholder: 'ghp_...', type: 'password' }],
+    fields: [{ name: 'token', label: 'Personal Access Token', placeholder: 'ghp_...', type: 'password', helpUrl: 'https://github.com/settings/tokens/new?scopes=repo,read:org&description=TinyOps', helpText: 'Create a token with repo and read:org scopes' }],
     scopeHint: 'Requires repo scope',
     requiredScopes: ['repo', 'read:org'],
     capabilities: ['Monitor PR health', 'Enforce deploy safety', 'Run automated rules', 'Track commit status'],

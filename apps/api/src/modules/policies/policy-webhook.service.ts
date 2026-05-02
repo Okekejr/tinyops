@@ -5,6 +5,7 @@ import { eq, sql, desc, and, gte } from 'drizzle-orm';
 import { getDb, organizations, policyWebhookDeliveries } from '@tinyops/db';
 import { encrypt, decrypt } from '../integrations/credential-encryption';
 import { logger as rootLogger } from '../../common/logger';
+import { appConfig } from '../../common/app-config';
 
 const log = rootLogger.child({ service: 'PolicyWebhookService' });
 
@@ -378,7 +379,7 @@ export class PolicyWebhookService {
     const lastDelivery = await this.getLastDelivery(orgId);
     const stats = await this.getDeliveryStats(orgId, 7);
 
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? process.env.API_URL ?? 'https://api.tinyops.cc';
+    const apiUrl = appConfig.apiUrl;
 
     return {
       webhookUrl: `${apiUrl}/api/webhooks/github/${orgId}`,

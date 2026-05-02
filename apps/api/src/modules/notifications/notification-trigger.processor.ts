@@ -3,6 +3,7 @@ import { Job } from 'bullmq';
 import { NotificationsService } from './notifications.service';
 import { RecipientResolver } from './recipient-resolver';
 import { logger } from '../../common/logger';
+import { appConfig } from '../../common/app-config';
 
 interface RuleFailureTrigger {
   type: 'rule_failure';
@@ -21,7 +22,7 @@ interface SystemAlertTrigger {
   orgId: string;
   title: string;
   body: string;
-  severity: 'warning' | 'danger';
+  severity: 'warning' | 'danger' | 'success';
 }
 
 interface PolicyEvaluationFailureTrigger {
@@ -70,7 +71,7 @@ export class NotificationTriggerProcessor extends WorkerHost {
   }
 
   private async handleRuleFailure(data: RuleFailureTrigger): Promise<void> {
-    const frontendUrl = process.env.FRONTEND_URL ?? 'https://tinyops.cc';
+    const frontendUrl = appConfig.frontendUrl;
 
     await this.notificationsService.notify({
       orgId: data.orgId,
@@ -106,7 +107,7 @@ export class NotificationTriggerProcessor extends WorkerHost {
   }
 
   private async handleSystemAlert(data: SystemAlertTrigger): Promise<void> {
-    const frontendUrl = process.env.FRONTEND_URL ?? 'https://tinyops.cc';
+    const frontendUrl = appConfig.frontendUrl;
 
     await this.notificationsService.notify({
       orgId: data.orgId,
@@ -125,7 +126,9 @@ export class NotificationTriggerProcessor extends WorkerHost {
         body: data.body,
         appUrl: frontendUrl,
       },
-      suppressionKey: `system-alert:pr-health:${data.orgId}`,
+      suppressionKey: data.severity === 'success'
+        ? `system-recovery:${data.orgId}`
+        : `system-alert:pr-health:${data.orgId}`,
       suppressionWindowMs: 3_600_000,
     });
 
@@ -135,7 +138,7 @@ export class NotificationTriggerProcessor extends WorkerHost {
   private async handlePolicyEvaluationFailure(
     data: PolicyEvaluationFailureTrigger,
   ): Promise<void> {
-    const frontendUrl = process.env.FRONTEND_URL ?? 'https://tinyops.cc';
+    const frontendUrl = appConfig.frontendUrl;
 
     const severity = data.isCritical ? 'danger' : 'warning';
     const title = data.isCritical
