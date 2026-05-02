@@ -164,12 +164,12 @@ export function OnboardingScanFlow({ onBack, onComplete, onStepChange }: Onboard
 
   const fetchQuota = useCallback(async () => {
     try {
-      const [usage, policies] = await Promise.all([
+      const [usage, policiesRes] = await Promise.all([
         apiClient.getUsage() as Promise<{ limits?: { maxPolicies?: number } }>,
         apiClient.getPolicies(),
       ]);
       const max = usage?.limits?.maxPolicies ?? Infinity;
-      setRemainingQuota(max === -1 ? Infinity : Math.max(0, max - policies.length));
+      setRemainingQuota(max === -1 ? Infinity : Math.max(0, max - policiesRes.total));
     } catch {
       setRemainingQuota(Infinity);
     }

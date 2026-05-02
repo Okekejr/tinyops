@@ -71,16 +71,16 @@ export function QuickStartFlow({ onBack, onComplete, onStepChange }: QuickStartF
 
   const loadReposAndCheckDuplicates = useCallback(async () => {
     try {
-      const [repoData, existingPolicies] = await Promise.all([
+      const [repoData, policiesRes] = await Promise.all([
         apiClient.getGitHubRepos({ perPage: 100 }),
-        apiClient.getPolicies(),
+        apiClient.getPolicies({ pageSize: 100 }),
       ]);
 
       const repoNames = repoData.repos.map(r => r.fullName);
       setRepos(repoNames);
 
       const existingTemplateIds = new Set(
-        existingPolicies.filter(p => p.isActive).map(p => p.templateId)
+        policiesRes.data.filter(p => p.isActive).map(p => p.templateId)
       );
 
       const remaining = quickStartTemplates.filter(

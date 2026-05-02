@@ -1,5 +1,5 @@
 import { getSession } from 'next-auth/react';
-import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, DashboardSummary, PackAnalytics, HeartbeatResponse, AnalyticsPeriod, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate, DryRunResult, BulkAction, BulkActionResult, AuditEvent, TeamMember, OrgScanResult, ScanStatusResponse, SwitchStatusResponse, PrScanStatusResponse, ErrorCode, PolicyWebhookStatus, PolicyWebhookDelivery, PolicyWebhookDeliveryStats } from '@tinyops/shared';
+import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, DashboardSummary, PackAnalytics, HeartbeatResponse, AnalyticsPeriod, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate, PolicySummary, DryRunResult, BulkAction, BulkActionResult, AuditEvent, TeamMember, OrgScanResult, ScanStatusResponse, SwitchStatusResponse, PrScanStatusResponse, ErrorCode, PolicyWebhookStatus, PolicyWebhookDelivery, PolicyWebhookDeliveryStats } from '@tinyops/shared';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -343,7 +343,18 @@ export const apiClient = {
     request<{ frozen: boolean; activeWindow: { id: string; name: string; endsAt: string } | null }>('/api/schedules/freeze-windows/status'),
 
   // Policies
-  getPolicies: () => request<Policy[]>('/api/policies'),
+  getPolicies: (opts?: { page?: number; pageSize?: number; filter?: string; search?: string; repo?: string }) => {
+    const params = new URLSearchParams();
+    if (opts?.page) params.set('page', String(opts.page));
+    if (opts?.pageSize) params.set('pageSize', String(opts.pageSize));
+    if (opts?.filter && opts.filter !== 'all') params.set('filter', opts.filter);
+    if (opts?.search) params.set('search', opts.search);
+    if (opts?.repo) params.set('repo', opts.repo);
+    const qs = params.toString();
+    return request<PaginatedResponse<Policy>>(`/api/policies${qs ? `?${qs}` : ''}`);
+  },
+  getPolicySummary: () =>
+    request<PolicySummary>('/api/policies/summary'),
   getPolicy: (id: string) => request<Policy & { readyToPromote: boolean }>(`/api/policies/${id}`),
   createPolicy: (input: Record<string, unknown>) =>
     request<Policy>('/api/policies', { method: 'POST', body: JSON.stringify(input) }),
