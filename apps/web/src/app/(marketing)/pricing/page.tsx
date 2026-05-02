@@ -37,8 +37,12 @@ const features = [
     { name: 'Email', values: [true, true, true, true] },
   ]},
   { category: 'Team', items: [
-    { name: 'Team members', values: ['1', '1', 'Unlimited', 'Unlimited'] },
+    { name: 'Team members', values: ['1', '3', 'Unlimited', 'Unlimited'] },
     { name: 'SSO / SAML', values: [false, false, false, 'Coming soon'] },
+  ]},
+  { category: 'Policies', items: [
+    { name: 'Protected repos', values: ['1', '10', 'Unlimited', 'Unlimited'] },
+    { name: 'Max policies', values: ['2', '20', 'Unlimited', 'Unlimited'] },
   ]},
   { category: 'Support', items: [
     { name: 'Community support', values: [true, true, true, true] },

@@ -27,9 +27,10 @@ export class RolesGuard implements CanActivate {
     const userRole = request.user?.orgRole as OrgRole;
 
     if (!requiredRoles.includes(userRole)) {
+      const rolesText = requiredRoles.join(' or ');
       throw new AppException({
         code: 'FORBIDDEN',
-        message: 'Insufficient permissions for this action',
+        message: `This action requires the ${rolesText} role. Contact your team owner to request access.`,
         status: HttpStatus.FORBIDDEN,
         recoverable: false,
       });

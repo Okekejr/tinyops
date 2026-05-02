@@ -138,7 +138,7 @@ export function BillingTab() {
 
           {/* Usage meters inside hero */}
           <div className="grid grid-cols-3 gap-6 py-4 px-2 rounded-lg bg-surface-primary/50 border border-edge/30">
-            <UsageMini label="Seats" used={usage.integrations?.used ?? 0} limit={usage.integrations?.limit ?? 'Unlimited'} />
+            <UsageMini label="Team members" used={usage.teamMembers?.used ?? 0} limit={usage.teamMembers?.limit ?? 'Unlimited'} />
             <UsageMini label="Rules" used={usage.rules.used} limit={usage.rules.limit} />
             <UsageMini label="Executions" used={usage.executionsPerDay.used} limit={usage.executionsPerDay.limit} />
           </div>
@@ -148,6 +148,7 @@ export function BillingTab() {
       {/* Detailed usage */}
       <div className="space-y-4">
         <h3 className="text-sm font-medium text-content-primary">Usage Details</h3>
+        <UsageMeter label="Team members" used={usage.teamMembers?.used ?? 0} limit={usage.teamMembers?.limit ?? 'Unlimited'} />
         <UsageMeter label="Rules" used={usage.rules.used} limit={usage.rules.limit} />
         <UsageMeter label="Executions today" used={usage.executionsPerDay.used} limit={usage.executionsPerDay.limit} />
         <UsageMeter label="Integrations" used={usage.integrations.used} limit={usage.integrations.limit} />
@@ -158,7 +159,7 @@ export function BillingTab() {
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-medium text-content-primary">Plans</h3>
           <a
-            href="https://tinyops.cc/pricing"
+            href="https://docs.tinyops.cc/billing/pricing"
             target="_blank"
             rel="noopener noreferrer"
             className="text-2xs text-accent hover:underline inline-flex items-center gap-1"

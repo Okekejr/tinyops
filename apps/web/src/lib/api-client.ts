@@ -239,6 +239,7 @@ export const apiClient = {
         rules: { used: number; limit: number };
         executionsPerDay: { used: number; limit: number };
         integrations: { used: number; limit: number };
+        teamMembers: { used: number; limit: number };
       };
     }>('/api/billing/status'),
 
