@@ -42,8 +42,40 @@ export interface ZoneTrend {
   issuesCaught: number;
 }
 
+export type ScoreFactorId = 'activeRules' | 'repoCoverage' | 'enforcementStrength' | 'passRate' | 'policyDiversity';
+
+export interface ScoreFactor {
+  id: ScoreFactorId;
+  label: string;
+  description: string;
+  earned: number;
+  max: number;
+  detail: string;
+}
+
+export interface ScoreImprovement {
+  id: string;
+  points: number;
+  title: string;
+  description: string;
+  actionHref: string;
+  category: 'policy' | 'coverage' | 'enforcement' | 'diversity';
+  dismissible: boolean;
+}
+
+export type ScoreLabel = 'Getting Started' | 'Building Coverage' | 'Well Protected' | 'Locked Down';
+
+export interface ScoreMeta {
+  totalEvaluations: number;
+  isWarmingUp: boolean;
+  scoreLabel: ScoreLabel;
+}
+
 export interface DashboardSummary {
   protectionScore: number;
+  scoreFactors: ScoreFactor[];
+  improvements: ScoreImprovement[];
+  scoreMeta: ScoreMeta;
   zones: {
     category: PackCategory;
     label: string;

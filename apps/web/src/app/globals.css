@@ -340,3 +340,17 @@ html {
 
   .legal-section [aria-label^="Copy link"] { display: none !important; }
 }
+
+@keyframes score-pulse {
+  0%, 100% { opacity: 0.3; transform: scale(0.97); }
+  50% { opacity: 0.5; transform: scale(1.03); }
+}
+
+.score-pulse {
+  background: radial-gradient(circle, rgb(var(--accent) / 0.08) 0%, transparent 70%);
+  animation: score-pulse 4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .score-pulse { animation: none; opacity: 0; }
+}

@@ -200,6 +200,9 @@ export default function DashboardPage() {
               <WidgetErrorBoundary>
                 <ProtectionScore
                   score={summary?.protectionScore ?? 0}
+                  scoreFactors={summary?.scoreFactors ?? []}
+                  improvements={summary?.improvements ?? []}
+                  scoreMeta={summary?.scoreMeta ?? { totalEvaluations: 0, isWarmingUp: true, scoreLabel: 'Getting Started' }}
                   zones={zones}
                   totalPacks={summary?.totalPacks ?? 0}
                   activePacks={summary?.activePacks ?? 0}
