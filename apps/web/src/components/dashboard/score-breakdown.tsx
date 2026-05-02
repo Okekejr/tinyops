@@ -1,11 +1,14 @@
 'use client';
 
 import { useState, useCallback } from 'react';
-import Link from 'next/link';
-import { motion, AnimatePresence } from 'framer-motion';
-import { X, Copy, Check as CheckIcon } from 'lucide-react';
-import { cn } from '@/lib/utils';
-import type { PackCategory } from '@tinyops/shared';
+import { AnimatePresence } from 'framer-motion';
+import { Copy, Check as CheckIcon } from 'lucide-react';
+import { Sheet } from '@/components/ui/sheet';
+import { HealthScoreGauge } from '@/components/pr-health/health-score-gauge';
+import { ScoreFactorBar } from '@/components/dashboard/score-factor-bar';
+import { ScoreImprovementCard } from '@/components/dashboard/score-improvement-card';
+import { StaggerList, StaggerItem } from '@/components/ui/motion';
+import type { PackCategory, ScoreFactor, ScoreImprovement, ScoreMeta } from '@tinyops/shared';
 
 interface Zone {
   category: PackCategory;
@@ -19,134 +22,129 @@ interface ScoreBreakdownProps {
   open: boolean;
   onClose: () => void;
   score: number;
+  scoreFactors: ScoreFactor[];
+  improvements: ScoreImprovement[];
+  scoreMeta: ScoreMeta;
   zones: Zone[];
   totalPacks: number;
 }
 
-const statusLabels: Record<string, string> = {
-  healthy: 'Healthy',
-  attention: 'Attention',
-  critical: 'Critical',
-  inactive: 'Inactive',
-};
+const DISMISS_KEY = 'tinyops:dismissed-improvements';
 
-const statusColors: Record<string, string> = {
-  healthy: 'text-success',
-  attention: 'text-warning',
-  critical: 'text-danger',
-  inactive: 'text-content-tertiary',
-};
+function getDismissed(): Set<string> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = localStorage.getItem(DISMISS_KEY);
+    return raw ? new Set(JSON.parse(raw)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
 
-const packActivationRoutes: Record<string, string> = {
-  'pr-health': '/onboarding?pack=pr-health',
-  'cost-guard': '/onboarding?pack=cost-guard',
-  'deploy-safety': '/onboarding?pack=deploy-safety',
-};
+function saveDismissed(ids: Set<string>) {
+  localStorage.setItem(DISMISS_KEY, JSON.stringify([...ids]));
+}
 
-export function ScoreBreakdown({ open, onClose, score, zones, totalPacks }: ScoreBreakdownProps) {
+export function ScoreBreakdown({
+  open,
+  onClose,
+  score,
+  scoreFactors,
+  improvements,
+  scoreMeta,
+}: ScoreBreakdownProps) {
   const [copied, setCopied] = useState(false);
+  const [dismissed, setDismissed] = useState<Set<string>>(getDismissed);
+
+  const visibleImprovements = improvements.filter((i) => !dismissed.has(i.id));
+
+  const handleDismiss = useCallback((id: string) => {
+    const next = new Set(dismissed);
+    next.add(id);
+    setDismissed(next);
+    saveDismissed(next);
+  }, [dismissed]);
 
   const handleCopy = useCallback(() => {
-    const statusList = zones
-      .map((z) => `${z.label}: ${statusLabels[z.healthStatus] ?? z.healthStatus}`)
+    const factorList = scoreFactors
+      .map((f) => `${f.label}: ${f.earned}/${f.max}`)
       .join(', ');
-    const text = `TinyOps Protection: ${score}% — ${statusList}`;
+    const text = `TinyOps Protection: ${score}% (${scoreMeta.scoreLabel}) — ${factorList}`;
     navigator.clipboard.writeText(text).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     });
-  }, [score, zones]);
+  }, [score, scoreFactors, scoreMeta]);
 
   return (
-    <AnimatePresence>
-      {open && (
-        <>
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[var(--z-dialog-backdrop)] bg-black/50"
-            onClick={onClose}
-          />
-          <div className="fixed inset-0 z-[var(--z-dialog)] flex items-center justify-center p-4">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-              className="w-full max-w-sm rounded-2xl border border-edge bg-surface-secondary shadow-2xl"
-            >
-              <div className="flex items-center justify-between p-5 border-b border-edge/30">
-                <div>
-                  <h2 className="text-sm font-semibold text-content-primary">
-                    Protection Score Breakdown
-                  </h2>
-                  <span className="text-2xl font-mono font-bold text-accent">{score}%</span>
-                </div>
-                <button
-                  onClick={onClose}
-                  className="text-content-tertiary hover:text-content-secondary transition-colors"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title="Protection Score Breakdown"
+      description={scoreMeta.scoreLabel}
+    >
+      <div className="flex flex-col items-center mb-6">
+        <HealthScoreGauge score={score} size="lg" />
+      </div>
 
-              <div className="p-5">
-                <p className="text-xs text-content-tertiary mb-4">
-                  Your score reflects the breadth of your protection. It measures how many available packs are active and healthy.
-                </p>
-
-                <div className="space-y-2">
-                  {zones.map((zone) => (
-                    <div key={zone.packId}>
-                      {zone.activated ? (
-                        <div className="flex items-center justify-between py-1.5">
-                          <span className="text-xs text-content-primary">{zone.label}</span>
-                          <span className={cn('text-xs font-medium', statusColors[zone.healthStatus])}>
-                            {statusLabels[zone.healthStatus]}
-                          </span>
-                        </div>
-                      ) : (
-                        <Link
-                          href={packActivationRoutes[zone.packId] ?? '/onboarding'}
-                          onClick={onClose}
-                          className="flex items-center justify-between py-1.5 group"
-                        >
-                          <span className="text-xs text-content-tertiary group-hover:text-content-secondary transition-colors">
-                            Enable {zone.label}
-                          </span>
-                          <span className="text-xs text-accent font-medium">
-                            +{Math.round(100 / totalPacks)} pts
-                          </span>
-                        </Link>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end px-5 py-3 border-t border-edge/30">
-                <button
-                  onClick={handleCopy}
-                  className="flex items-center gap-1.5 text-xs text-content-tertiary hover:text-content-secondary transition-colors"
-                >
-                  {copied ? (
-                    <>
-                      <CheckIcon className="h-3.5 w-3.5 text-success" />
-                      Copied!
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" />
-                      Copy summary
-                    </>
-                  )}
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        </>
+      {scoreMeta.isWarmingUp && (
+        <div className="rounded-lg bg-warning/10 border border-warning/20 p-3 mb-6">
+          <p className="text-xs text-warning">
+            Your score is warming up. Some factors need more evaluation data to be accurate.
+          </p>
+        </div>
       )}
-    </AnimatePresence>
+
+      <div className="mb-6">
+        <h3 className="text-xs font-semibold text-content-primary uppercase tracking-wider mb-3">
+          Score Factors
+        </h3>
+        <StaggerList className="space-y-4">
+          {scoreFactors.map((factor) => (
+            <StaggerItem key={factor.id}>
+              <ScoreFactorBar factor={factor} />
+            </StaggerItem>
+          ))}
+        </StaggerList>
+      </div>
+
+      {visibleImprovements.length > 0 && (
+        <div className="mb-6">
+          <h3 className="text-xs font-semibold text-content-primary uppercase tracking-wider mb-3">
+            Improve Your Score
+          </h3>
+          <div className="space-y-3">
+            <AnimatePresence>
+              {visibleImprovements.map((imp) => (
+                <ScoreImprovementCard
+                  key={imp.id}
+                  improvement={imp}
+                  onDismiss={handleDismiss}
+                />
+              ))}
+            </AnimatePresence>
+          </div>
+        </div>
+      )}
+
+      <div className="pt-4 border-t border-edge/30">
+        <button
+          onClick={handleCopy}
+          className="flex items-center gap-1.5 text-xs text-content-tertiary hover:text-content-secondary transition-colors"
+        >
+          {copied ? (
+            <>
+              <CheckIcon className="h-3.5 w-3.5 text-success" />
+              Copied!
+            </>
+          ) : (
+            <>
+              <Copy className="h-3.5 w-3.5" />
+              Copy summary
+            </>
+          )}
+        </button>
+      </div>
+    </Sheet>
   );
 }

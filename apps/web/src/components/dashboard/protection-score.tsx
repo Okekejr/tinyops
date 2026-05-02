@@ -1,16 +1,16 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { HealthScoreGauge } from '@/components/pr-health/health-score-gauge';
-import { GSAPCounter } from '@/components/motion/gsap-animations';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ScoreBreakdown } from '@/components/dashboard/score-breakdown';
 import { ContextualInfo } from '@/components/dashboard/contextual-tooltips';
-import { motion } from 'framer-motion';
+import { TrendDelta } from '@/components/ui/trend-delta';
+import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { formatRelativeTime } from '@/lib/format-relative-time';
-import type { PackCategory } from '@tinyops/shared';
+import type { PackCategory, ScoreFactor, ScoreImprovement, ScoreMeta, ScoreFactorId } from '@tinyops/shared';
 
 interface Zone {
   category: PackCategory;
@@ -22,6 +22,9 @@ interface Zone {
 
 interface ProtectionScoreProps {
   score: number;
+  scoreFactors: ScoreFactor[];
+  improvements: ScoreImprovement[];
+  scoreMeta: ScoreMeta;
   zones: Zone[];
   totalPacks: number;
   activePacks: number;
@@ -29,29 +32,126 @@ interface ProtectionScoreProps {
   lastSuccessAt?: Date | null;
 }
 
-const statusDotColors: Record<string, string> = {
-  healthy: 'bg-success',
-  attention: 'bg-warning',
-  critical: 'bg-danger',
-  inactive: 'bg-content-tertiary',
-};
+const SCORE_KEY = 'tinyops:last-protection-score';
+const FACTORS_KEY = 'tinyops:last-score-factors';
+const INTRO_KEY = 'tinyops:score-intro-seen';
+const FACTOR_SNAPSHOT_VERSION = 1;
 
-const packActivationRoutes: Record<string, string> = {
-  'pr-health': '/onboarding?pack=pr-health',
-  'cost-guard': '/onboarding?pack=cost-guard',
-  'deploy-safety': '/onboarding?pack=deploy-safety',
+interface StoredFactorSnapshot {
+  version: number;
+  factors: Record<string, number>;
+  timestamp: number;
+}
+
+const CHANGE_EXPLANATIONS: Record<ScoreFactorId, { up: string; down: string }> = {
+  activeRules: { up: 'Score increased because you enabled more rules', down: 'Score decreased because rules were disabled' },
+  repoCoverage: { up: 'Score improved with repo coverage', down: 'Score decreased because repo coverage changed' },
+  enforcementStrength: { up: 'Score improved with stronger enforcement levels', down: 'Score decreased due to weaker enforcement' },
+  passRate: { up: 'Your pass rate improved', down: 'Score decreased due to lower pass rate' },
+  policyDiversity: { up: 'Score increased with more policy types', down: 'Score decreased due to fewer policy types' },
 };
 
 export function ProtectionScore({
   score,
+  scoreFactors,
+  improvements,
+  scoreMeta,
   zones,
   totalPacks,
-  activePacks,
   loading,
   lastSuccessAt,
 }: ProtectionScoreProps) {
   const [breakdownOpen, setBreakdownOpen] = useState(false);
   const hasAnimated = useRef(false);
+  const [showDelta, setShowDelta] = useState(false);
+  const [lastScore, setLastScore] = useState<number | null>(null);
+  const [showIntro, setShowIntro] = useState(false);
+  const [changeExplanation, setChangeExplanation] = useState<string | null>(null);
+  const [showExplanation, setShowExplanation] = useState(false);
+
+  // Score delta tracking
+  useEffect(() => {
+    if (loading || score === 0) return;
+    try {
+      const stored = localStorage.getItem(SCORE_KEY);
+      if (stored !== null) {
+        const prev = parseInt(stored, 10);
+        if (!isNaN(prev) && prev !== score) {
+          setLastScore(prev);
+          setShowDelta(true);
+          const timer = setTimeout(() => setShowDelta(false), 5000);
+          return () => clearTimeout(timer);
+        }
+      }
+    } catch { /* localStorage unavailable */ }
+  }, [score, loading]);
+
+  // Persist current score
+  useEffect(() => {
+    if (loading || score === 0) return;
+    try { localStorage.setItem(SCORE_KEY, String(score)); } catch { /* noop */ }
+  }, [score, loading]);
+
+  // First-visit intro banner
+  useEffect(() => {
+    if (loading) return;
+    try {
+      if (!localStorage.getItem(INTRO_KEY)) {
+        setShowIntro(true);
+        const timer = setTimeout(() => {
+          setShowIntro(false);
+          localStorage.setItem(INTRO_KEY, 'true');
+        }, 10000);
+        return () => clearTimeout(timer);
+      }
+    } catch { /* noop */ }
+  }, [loading]);
+
+  // Score change explanation (when delta > 5 points)
+  useEffect(() => {
+    if (loading || scoreFactors.length === 0) return;
+    try {
+      const raw = localStorage.getItem(FACTORS_KEY);
+      if (raw) {
+        const snapshot: StoredFactorSnapshot = JSON.parse(raw);
+        if (snapshot.version === FACTOR_SNAPSHOT_VERSION && lastScore !== null) {
+          const delta = Math.abs(score - lastScore);
+          if (delta > 5) {
+            let biggestChange = 0;
+            let biggestFactorId: ScoreFactorId | null = null;
+            let direction: 'up' | 'down' = 'up';
+            for (const factor of scoreFactors) {
+              const prev = snapshot.factors[factor.id] ?? 0;
+              const diff = factor.earned - prev;
+              if (Math.abs(diff) > biggestChange) {
+                biggestChange = Math.abs(diff);
+                biggestFactorId = factor.id;
+                direction = diff >= 0 ? 'up' : 'down';
+              }
+            }
+            if (biggestFactorId) {
+              setChangeExplanation(CHANGE_EXPLANATIONS[biggestFactorId][direction]);
+              setShowExplanation(true);
+              const timer = setTimeout(() => setShowExplanation(false), 8000);
+              return () => clearTimeout(timer);
+            }
+          }
+        }
+      }
+      // Persist current factors
+      const newSnapshot: StoredFactorSnapshot = {
+        version: FACTOR_SNAPSHOT_VERSION,
+        factors: Object.fromEntries(scoreFactors.map((f) => [f.id, f.earned])),
+        timestamp: Date.now(),
+      };
+      localStorage.setItem(FACTORS_KEY, JSON.stringify(newSnapshot));
+    } catch { /* noop */ }
+  }, [loading, scoreFactors, score, lastScore]);
+
+  const dismissIntro = () => {
+    setShowIntro(false);
+    try { localStorage.setItem(INTRO_KEY, 'true'); } catch { /* noop */ }
+  };
 
   if (loading) {
     return (
@@ -75,25 +175,42 @@ export function ProtectionScore({
   const shouldAnimate = !hasAnimated.current;
   if (shouldAnimate) hasAnimated.current = true;
 
-  const isSinglePack = activePacks === 1;
-  const activePack = isSinglePack ? zones.find((z) => z.activated) : null;
-  const inactivePacks = zones.filter((z) => !z.activated);
-
   return (
     <>
+      <AnimatePresence>
+        {showIntro && (
+          <motion.div
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.2 }}
+            className="rounded-xl border border-accent/20 bg-accent/[0.04] p-3 mb-3 cursor-pointer"
+            onClick={dismissIntro}
+          >
+            <p className="text-xs text-content-secondary">
+              Your Protection Score starts at <span className="font-mono font-semibold text-accent">{score}</span>. Here&apos;s how to improve it.
+            </p>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       <motion.div
         initial={{ opacity: 0, scale: 0.98 }}
         animate={{ opacity: 1, scale: 1 }}
         transition={{ type: 'spring', stiffness: 200, damping: 20 }}
         className={cn(
-          'rounded-xl border border-edge bg-surface-secondary p-5 transition-shadow',
+          'rounded-xl border border-edge bg-surface-secondary p-5 transition-shadow relative overflow-hidden',
           score >= 80 && 'glow-accent',
+          score < 50 && 'bg-danger/[0.02]',
         )}
       >
-        <div className="flex items-center gap-6">
+        {score >= 90 && (
+          <div className="absolute inset-0 pointer-events-none score-pulse rounded-xl" />
+        )}
+        <div className="flex items-center gap-6 relative">
           <button
             onClick={() => setBreakdownOpen(true)}
-            className="shrink-0 cursor-pointer"
+            className={cn('shrink-0 cursor-pointer', scoreMeta.isWarmingUp && 'opacity-80')}
             aria-label="View score breakdown"
           >
             <div
@@ -108,58 +225,69 @@ export function ProtectionScore({
           </button>
 
           <div className="flex-1 min-w-0">
-            {isSinglePack && activePack ? (
-              <>
-                <p className="text-sm font-semibold text-content-primary">
-                  {activePack.label}: <span className="capitalize">{activePack.healthStatus}</span>
-                </p>
-                <p className="text-xs text-content-tertiary mt-0.5">
-                  Protection Score:{' '}
-                  {shouldAnimate ? (
-                    <GSAPCounter target={score} duration={1.5} suffix="%" />
-                  ) : (
-                    `${score}%`
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <p className="text-sm font-semibold text-content-primary">Protection Score</p>
+              {scoreMeta.isWarmingUp && (
+                <span className="inline-flex items-center rounded-md bg-warning/10 px-1.5 py-0.5 text-2xs font-medium text-warning">
+                  Warming up
+                </span>
+              )}
+              <ContextualInfo
+                tooltipKey="score"
+                content="Your score reflects how much of your available protection is active. Enable more packs to increase it."
+              />
+              <div aria-live="polite">
+                <AnimatePresence>
+                  {showDelta && lastScore !== null && (
+                    <motion.span
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: 0.3 }}
+                      className="ml-1"
+                    >
+                      <TrendDelta current={score} previous={lastScore} format="absolute" size="sm" />
+                    </motion.span>
                   )}
-                </p>
-              </>
+                </AnimatePresence>
+              </div>
+            </div>
+
+            {scoreMeta.isWarmingUp ? (
+              <p className="text-xs text-content-tertiary mt-0.5">
+                Your score is warming up. {scoreMeta.totalEvaluations} of 10 evaluations completed. Full scoring unlocks after more activity.
+              </p>
             ) : (
-              <>
-                <div className="flex items-center gap-1.5">
-                  <p className="text-sm font-semibold text-content-primary">Protection Score</p>
-                  <ContextualInfo
-                    tooltipKey="score"
-                    content="Your score reflects how much of your available protection is active. Enable more packs to increase it."
-                  />
-                </div>
-                <div className="flex items-center gap-3 mt-1.5 flex-wrap">
-                  {zones.map((zone) => (
-                    <div key={zone.category} className="flex items-center gap-1.5">
-                      <div
-                        className={cn(
-                          'h-2 w-2 rounded-full',
-                          zone.activated
-                            ? statusDotColors[zone.healthStatus] ?? 'bg-content-tertiary'
-                            : 'bg-content-tertiary',
-                        )}
-                      />
-                      <span className="text-xs text-content-secondary">
-                        {zone.label}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </>
+              <p className="text-xs text-content-tertiary mt-0.5">
+                {scoreMeta.scoreLabel} · {scoreFactors.length} factors measured
+                {improvements.length > 0 && `. ${improvements.length} improvement${improvements.length > 1 ? 's' : ''} available.`}
+              </p>
             )}
 
-            {inactivePacks.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
-                {inactivePacks.map((pack) => (
+            <AnimatePresence>
+              {showExplanation && changeExplanation && (
+                <motion.p
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.3 }}
+                  className="text-2xs text-accent mt-1"
+                >
+                  {changeExplanation}
+                </motion.p>
+              )}
+            </AnimatePresence>
+
+            {improvements.length > 0 && (
+              <div className="mt-2 flex flex-col gap-1">
+                {improvements.slice(0, 2).map((imp) => (
                   <Link
-                    key={pack.packId}
-                    href={packActivationRoutes[pack.packId] ?? '/onboarding'}
-                    className="text-xs text-accent hover:text-accent-muted transition-colors"
+                    key={imp.id}
+                    href={imp.actionHref}
+                    className="flex items-center gap-2 text-xs hover:text-accent-muted transition-colors"
                   >
-                    Enable {pack.label} (+{Math.round(100 / totalPacks)} pts)
+                    <span className="font-mono font-semibold text-accent">+{imp.points} pts</span>
+                    <span className="text-content-secondary">{imp.title}</span>
                   </Link>
                 ))}
               </div>
@@ -196,6 +324,9 @@ export function ProtectionScore({
         open={breakdownOpen}
         onClose={() => setBreakdownOpen(false)}
         score={score}
+        scoreFactors={scoreFactors}
+        improvements={improvements}
+        scoreMeta={scoreMeta}
         zones={zones}
         totalPacks={totalPacks}
       />

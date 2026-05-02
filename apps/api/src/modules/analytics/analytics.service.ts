@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { getDb, executions, rules } from '@tinyops/db';
+import { getDb, executions, rules, policies } from '@tinyops/db';
 import { eq, and, gte, lt, sql, desc, isNotNull, inArray } from 'drizzle-orm';
 import type { AnalyticsPeriod, DashboardAnalytics, DashboardSummary, ExecutionOverview, HeartbeatResponse, PackAnalytics, TrendPoint, ZoneTrend } from '@tinyops/shared';
 import { PACK_REGISTRY, type PackCategory } from '@tinyops/shared';
+import { calculateProtectionScore } from './protection-score';
 import { BillingService } from '../billing/billing.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 
@@ -178,6 +179,8 @@ export class AnalyticsService {
     const now7dAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
     const nowTodayStart = new Date(new Date().setHours(0, 0, 0, 0)).toISOString();
 
+    const orgPolicies = await db.select().from(policies).where(eq(policies.orgId, orgId));
+
     const [allRecentFailures, allLastExecutions, allDailyTrend, allTodayExecs] = allRuleIds.length > 0
       ? await Promise.all([
           db
@@ -334,11 +337,11 @@ export class AnalyticsService {
       };
     });
 
-    const baseScore =
-      totalPacks > 0
-        ? Math.round((activePacks / totalPacks) * 100)
-        : 0;
-    const protectionScore = Math.max(0, Math.min(100, baseScore));
+    const { protectionScore, scoreFactors, improvements, scoreMeta } = calculateProtectionScore(
+      allPackRules,
+      orgPolicies,
+      packs,
+    );
 
     const suggestedPacks: DashboardSummary['suggestedPacks'] = [];
     for (const pack of packs) {
@@ -368,6 +371,9 @@ export class AnalyticsService {
 
     return {
       protectionScore,
+      scoreFactors,
+      improvements,
+      scoreMeta,
       zones,
       activePacks,
       totalPacks,
