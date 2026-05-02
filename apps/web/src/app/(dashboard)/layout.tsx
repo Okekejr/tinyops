@@ -11,12 +11,15 @@ import { CommandPaletteProvider } from '@/hooks/use-command-palette';
 import { RulesDataProvider } from '@/hooks/use-rules-data';
 import { DashboardShortcuts } from '@/components/dashboard/dashboard-shortcuts';
 import { RepoTransitionOverlay } from '@/components/dashboard/repo-transition-overlay';
+import { ConnectionStatusProvider } from '@/components/providers/connection-status-provider';
+import { ConnectionWiring } from '@/components/providers/connection-wiring';
 import { Providers } from './providers';
 import { Toaster } from 'sonner';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
     <Providers>
+      <ConnectionStatusProvider>
       <CommandPaletteProvider>
       <RepoProvider>
       <RulesDataProvider>
@@ -40,6 +43,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       </RulesDataProvider>
       </RepoProvider>
       </CommandPaletteProvider>
+      <ConnectionWiring />
+      </ConnectionStatusProvider>
       <Toaster
         theme="dark"
         position="bottom-right"

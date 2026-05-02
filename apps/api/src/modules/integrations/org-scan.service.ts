@@ -1,67 +1,71 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Inject, OnModuleDestroy } from '@nestjs/common';
+import type IORedis from 'ioredis';
 import type { OrgScanResult, OrgScanFinding, PolicySuggestion, GitHubRepo, ScanPhase, ScanStatusResponse } from '@tinyops/shared';
 import { IntegrationsService } from './integrations.service';
 import { HttpError } from './base.provider';
 import type { GitHubProvider } from './providers/github.provider';
+import { RedisStateStore } from '../../common/redis-state-store';
 
 interface CacheEntry {
   result: OrgScanResult;
   expiresAt: number;
 }
 
+interface OrgScanState {
+  scanId: string;
+  status: 'running' | 'completed' | 'failed';
+  phase: ScanPhase;
+  progress: { total: number; scanned: number; currentRepo: string; recentRepos: string[] } | null;
+  result?: OrgScanResult;
+  error?: string;
+  completedAt?: number;
+}
+
 @Injectable()
-export class OrgScanService {
-  private cache = new Map<string, CacheEntry>();
+export class OrgScanService implements OnModuleDestroy {
+  private static readonly PROGRESS_FLUSH_MS = 1000;
+  private readonly scanResultCache: RedisStateStore<CacheEntry>;
+  private readonly scanState: RedisStateStore<OrgScanState>;
   private inProgress = new Set<string>();
-  // TODO: migrate to Redis alongside cache and inProgress when scaling to multiple API instances.
-  // NOTE: reposScanned++ inside scanRepo() is safe because Node.js is single-threaded.
-  // If migrating to Redis, use INCR for atomic increments instead.
-  private scanStateMap = new Map<string, {
-    scanId: string;
-    status: 'running' | 'completed' | 'failed';
-    phase: ScanPhase;
-    progress: { total: number; scanned: number; currentRepo: string; recentRepos: string[] } | null;
-    result?: OrgScanResult;
-    error?: string;
-    completedAt?: number;
-  }>();
 
-  getScanState(orgId: string): ScanStatusResponse | null {
-    const state = this.scanStateMap.get(orgId);
-    if (!state) {
-      const cached = this.cache.get(orgId);
-      if (cached && Date.now() < cached.expiresAt) {
-        return {
-          scanId: orgId,
-          status: 'completed',
-          phase: 'complete',
-          progress: {
-            total: cached.result.summary.totalRepos,
-            scanned: cached.result.summary.reposScanned,
-            currentRepo: '',
-            recentRepos: [],
-          },
-          result: { ...cached.result, cachedAt: new Date(cached.expiresAt - 5 * 60 * 1000).toISOString() },
-        };
-      }
-      return null;
+  async getScanState(orgId: string): Promise<ScanStatusResponse> {
+    const state = await this.scanState.get(orgId);
+    if (state) {
+      return {
+        scanId: state.scanId,
+        status: state.status,
+        phase: state.phase,
+        progress: state.progress,
+        result: state.result,
+        error: state.error,
+      };
     }
-    return {
-      scanId: state.scanId,
-      status: state.status,
-      phase: state.phase,
-      progress: state.progress,
-      result: state.result,
-      error: state.error,
-    };
+
+    const cached = await this.scanResultCache.get(orgId);
+    if (cached && Date.now() < cached.expiresAt) {
+      return {
+        scanId: orgId,
+        status: 'completed',
+        phase: 'complete',
+        progress: {
+          total: cached.result.summary.totalRepos,
+          scanned: cached.result.summary.reposScanned,
+          currentRepo: '',
+          recentRepos: [],
+        },
+        result: { ...cached.result, cachedAt: new Date(cached.expiresAt - 5 * 60 * 1000).toISOString() },
+      };
+    }
+
+    return { scanId: '', status: 'not_found' as const, phase: 'connecting' as const, progress: null };
   }
 
-  invalidateCache(orgId: string) {
-    this.cache.delete(orgId);
+  async invalidateCache(orgId: string): Promise<void> {
+    await this.scanResultCache.delete(orgId);
   }
 
-  getLastScanTime(orgId: string): { lastScanAt: string | null; repoCount: number } {
-    const cached = this.cache.get(orgId);
+  async getLastScanTime(orgId: string): Promise<{ lastScanAt: string | null; repoCount: number }> {
+    const cached = await this.scanResultCache.get(orgId);
     if (cached) {
       return {
         lastScanAt: new Date(cached.expiresAt - 5 * 60 * 1000).toISOString(),
@@ -71,23 +75,32 @@ export class OrgScanService {
     return { lastScanAt: null, repoCount: 0 };
   }
 
-  constructor(private readonly integrationsService: IntegrationsService) {}
+  constructor(
+    @Inject('REDIS') private readonly redis: IORedis | null,
+    private readonly integrationsService: IntegrationsService,
+  ) {
+    this.scanResultCache = new RedisStateStore<CacheEntry>(redis, 'org-scan-cache', 300);
+    this.scanState = new RedisStateStore<OrgScanState>(redis, 'org-scan-state', 120);
+  }
+
+  onModuleDestroy(): void {
+    this.scanResultCache.clear();
+    this.scanState.clear();
+    this.inProgress.clear();
+  }
 
   async startScan(orgId: string): Promise<{ scanId: string; status: 'running' | 'completed' | 'cached' }> {
-    const cached = this.cache.get(orgId);
+    const cached = await this.scanResultCache.get(orgId);
     if (cached && Date.now() < cached.expiresAt) {
-
       return { scanId: orgId, status: 'cached' };
     }
 
     if (this.inProgress.has(orgId)) {
-
       return { scanId: orgId, status: 'running' };
     }
 
-
     this.inProgress.add(orgId);
-    this.scanStateMap.set(orgId, {
+    await this.scanState.set(orgId, {
       scanId: orgId,
       status: 'running',
       phase: 'connecting',
@@ -95,35 +108,29 @@ export class OrgScanService {
     });
 
     this.executeScan(orgId)
-      .then((result) => {
-
-        this.cache.set(orgId, { result, expiresAt: Date.now() + 5 * 60 * 1000 });
-        const state = this.scanStateMap.get(orgId);
-        if (state) {
-          state.status = 'completed';
-          state.phase = 'complete';
-          state.result = result;
-          state.completedAt = Date.now();
-        }
+      .then(async (result) => {
+        await this.scanResultCache.set(orgId, { result, expiresAt: Date.now() + 5 * 60 * 1000 });
+        await this.scanState.set(orgId, {
+          scanId: orgId,
+          status: 'completed',
+          phase: 'complete',
+          progress: null,
+          result,
+          completedAt: Date.now(),
+        });
       })
-      .catch((err) => {
-
-        const state = this.scanStateMap.get(orgId);
-        if (state) {
-          state.status = 'failed';
-          state.phase = 'failed';
-          state.error = err.message ?? 'Scan failed';
-          state.completedAt = Date.now();
-        }
+      .catch(async (err) => {
+        await this.scanState.set(orgId, {
+          scanId: orgId,
+          status: 'failed',
+          phase: 'failed',
+          progress: null,
+          error: err.message ?? 'Scan failed',
+          completedAt: Date.now(),
+        });
       })
       .finally(() => {
         this.inProgress.delete(orgId);
-        setTimeout(() => {
-          const state = this.scanStateMap.get(orgId);
-          if (state && state.status !== 'running') {
-            this.scanStateMap.delete(orgId);
-          }
-        }, 60_000);
       });
 
     return { scanId: orgId, status: 'running' };
@@ -141,11 +148,12 @@ export class OrgScanService {
       throw new Error('Invalid GitHub credentials — token is missing');
     }
 
-    const discoverState = this.scanStateMap.get(orgId);
-    if (discoverState) {
-      discoverState.phase = 'discovering';
-      discoverState.progress = { total: 0, scanned: 0, currentRepo: '', recentRepos: [] };
-    }
+    await this.scanState.set(orgId, {
+      scanId: orgId,
+      status: 'running',
+      phase: 'discovering',
+      progress: { total: 0, scanned: 0, currentRepo: '', recentRepos: [] },
+    });
 
     let allRepos: GitHubRepo[] = [];
     let page = 1;
@@ -157,11 +165,12 @@ export class OrgScanService {
     }
     allRepos = allRepos.slice(0, 100);
 
-    const scanningState = this.scanStateMap.get(orgId);
-    if (scanningState) {
-      scanningState.phase = 'scanning';
-      scanningState.progress = { total: allRepos.length, scanned: 0, currentRepo: '', recentRepos: [] };
-    }
+    await this.scanState.set(orgId, {
+      scanId: orgId,
+      status: 'running',
+      phase: 'scanning',
+      progress: { total: allRepos.length, scanned: 0, currentRepo: '', recentRepos: [] },
+    });
 
     if (allRepos.length === 0) {
       return {
@@ -175,12 +184,28 @@ export class OrgScanService {
     const scanStart = Date.now();
     const SCAN_TIMEOUT = 60_000;
     let reposScanned = 0;
+    let currentRepo = '';
+    const recentRepos: string[] = [];
+    let lastFlushAt = 0;
     let unprotectedCount = 0;
     let findingCounter = 0;
     const reposWithCodeowners: string[] = [];
     const reposWithoutProtection: string[] = [];
     const reposWithoutReviews: string[] = [];
     const reposWithoutStatusChecks: string[] = [];
+
+    const flushProgress = () => {
+      const now = Date.now();
+      if (now - lastFlushAt >= OrgScanService.PROGRESS_FLUSH_MS) {
+        lastFlushAt = now;
+        this.scanState.set(orgId, {
+          scanId: orgId,
+          status: 'running',
+          phase: 'scanning',
+          progress: { total: allRepos.length, scanned: reposScanned, currentRepo, recentRepos: [...recentRepos] },
+        });
+      }
+    };
 
     let apiCallCount = 0;
     const API_CALL_BUDGET = 400;
@@ -213,12 +238,10 @@ export class OrgScanService {
       }
 
       const repoName = repo.fullName;
-      const repoState = this.scanStateMap.get(orgId);
-      if (repoState && repoState.progress) {
-        repoState.progress.currentRepo = repoName;
-        repoState.progress.recentRepos.push(repoName);
-        if (repoState.progress.recentRepos.length > 20) repoState.progress.recentRepos.shift();
-      }
+      currentRepo = repoName;
+      recentRepos.push(repoName);
+      if (recentRepos.length > 20) recentRepos.shift();
+      flushProgress();
       const branch = repo.defaultBranch ?? 'main';
       const headers = {
         Authorization: `token ${creds.token}`,
@@ -339,10 +362,7 @@ export class OrgScanService {
         }
 
         reposScanned++;
-        const progState = this.scanStateMap.get(orgId);
-        if (progState && progState.progress) {
-          progState.progress.scanned = reposScanned;
-        }
+        flushProgress();
       } finally {
         releaseSlot();
       }
@@ -355,8 +375,12 @@ export class OrgScanService {
       await Promise.allSettled(batch.map(scanRepo));
     }
 
-    const analyzingState = this.scanStateMap.get(orgId);
-    if (analyzingState) analyzingState.phase = 'analyzing';
+    await this.scanState.set(orgId, {
+      scanId: orgId,
+      status: 'running',
+      phase: 'analyzing',
+      progress: { total: allRepos.length, scanned: reposScanned, currentRepo, recentRepos: [...recentRepos] },
+    });
 
     const suggestions = this.generateSuggestions(
       reposWithoutProtection,
