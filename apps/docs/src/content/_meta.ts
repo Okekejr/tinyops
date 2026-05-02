@@ -5,4 +5,7 @@ export default {
   features: 'Features',
   'rule-reference': 'Rule Reference',
   api: 'API Reference',
+  '---': { type: 'separator' },
+  team: 'Team',
+  billing: 'Billing',
 };
