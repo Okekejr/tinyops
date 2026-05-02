@@ -58,6 +58,7 @@ export interface ConditionEvalResult {
   passed: boolean;
   actualValue: unknown;
   message: string;
+  dataUnavailable?: boolean;
 }
 
 export interface DryRunResult {

@@ -521,7 +521,7 @@ export const apiClient = {
       body: JSON.stringify({ ruleId, actionType, notes }),
     }),
   approveRequest: (id: string, comment?: string) =>
-    request<unknown>(`/api/approvals/${id}/approve`, {
+    request<import('@tinyops/shared').ApprovalSummary>(`/api/approvals/${id}/approve`, {
       method: 'POST',
       body: JSON.stringify({ comment }),
     }),
@@ -532,6 +532,10 @@ export const apiClient = {
     }),
   getPendingApprovalForRule: (ruleId: string) =>
     request<unknown>(`/api/approvals/for-rule/${ruleId}`),
+  retryApprovalExecution: (id: string) =>
+    request<import('@tinyops/shared').ApprovalSummary>(`/api/approvals/${id}/retry`, {
+      method: 'POST',
+    }),
   getPendingApprovalCount: () =>
     request<{ count: number }>('/api/approvals/pending-count'),
 

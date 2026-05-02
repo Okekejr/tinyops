@@ -29,6 +29,11 @@ interface EvaluationResult {
   statusPosted: string;
   conditionResults: ConditionEvalResult[];
   violationMessage?: string;
+  dataConfidence?: {
+    total: number;
+    available: number;
+    failed: Array<{ key: string; error: string }>;
+  };
 }
 
 const EVALUATION_TIMEOUT_MS = 5_000;
@@ -69,6 +74,7 @@ export class EnforcementService {
     }
 
     const dataMap = new Map<string, unknown>();
+    const dataFetchErrors: Array<{ key: string; error: string }> = [];
     const fetchPromises = [...uniqueChecks].map(async (key) => {
       const [provider, check] = key.split(':');
       try {
@@ -77,6 +83,7 @@ export class EnforcementService {
       } catch (err) {
         log.warn({ check: key, orgId, err }, 'Failed to fetch data');
         dataMap.set(key, null);
+        dataFetchErrors.push({ key, error: err instanceof Error ? err.message : String(err) });
       }
     });
 
@@ -189,6 +196,9 @@ export class EnforcementService {
           await this.postPrComment(orgId, repo, prNumber, policy, conditionResults);
         }
 
+        const policyChecks = conditions.conditions.map((c) => `${c.provider}:${c.check}`);
+        const failedForPolicy = dataFetchErrors.filter((e) => policyChecks.includes(e.key));
+
         const result: EvaluationResult = {
           policyId: policy.id,
           policySlug: policy.slug,
@@ -197,6 +207,11 @@ export class EnforcementService {
           statusPosted: statusState,
           conditionResults,
           violationMessage,
+          dataConfidence: {
+            total: policyChecks.length,
+            available: policyChecks.length - failedForPolicy.length,
+            failed: failedForPolicy,
+          },
         };
         results.push(result);
 
@@ -230,6 +245,13 @@ export class EnforcementService {
     });
 
     await Promise.allSettled(evaluationPromises);
+
+    if (results.length === 0 && matchingPolicies.length > 0) {
+      log.error(
+        { orgId, repo, prNumber, sha, policyCount: matchingPolicies.length },
+        'All policy evaluations failed, no results returned',
+      );
+    }
 
     return results;
   }
@@ -359,6 +381,19 @@ export class EnforcementService {
     passed: boolean,
     results: ConditionEvalResult[],
   ): string {
+    const unavailableCount = results.filter((r) => r.dataUnavailable).length;
+    const allUnavailable = unavailableCount === results.length && results.length > 0;
+
+    if (allUnavailable) {
+      return this.truncateDescription('Could not evaluate, all data sources unavailable');
+    }
+
+    if (passed && unavailableCount > 0) {
+      return this.truncateDescription(
+        `Passing (${unavailableCount} check${unavailableCount > 1 ? 's' : ''} skipped, data unavailable)`,
+      );
+    }
+
     if (passed) return 'All checks passing';
 
     const failedResult = results.find((r) => !r.passed);
