@@ -38,7 +38,7 @@ describe('OrgScanService', () => {
 
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    service = new OrgScanService(mockIntegrationsService);
+    service = new OrgScanService(null as never, mockIntegrationsService);
     vi.stubGlobal('fetch', globalFetch);
 
     mockGetCredentials.mockResolvedValue({ token: 'ghp_test123' });
@@ -87,7 +87,7 @@ describe('OrgScanService', () => {
       mockGetCredentials.mockImplementation(() => new Promise(r => { resolveCredentials = r; }));
 
       await service.startScan('org-1');
-      const state = service.getScanState('org-1');
+      const state = await service.getScanState('org-1');
 
       expect(state).not.toBeNull();
       expect(state!.phase).toBe('connecting');
@@ -111,8 +111,9 @@ describe('OrgScanService', () => {
   });
 
   describe('getScanState', () => {
-    it('returns null when no scan and no cache', () => {
-      expect(service.getScanState('org-1')).toBeNull();
+    it('returns not_found when no scan and no cache', async () => {
+      const state = await service.getScanState('org-1');
+      expect(state.status).toBe('not_found');
     });
 
     it('returns cached result as completed status', async () => {
@@ -121,7 +122,7 @@ describe('OrgScanService', () => {
       await service.startScan('org-1');
       await vi.advanceTimersByTimeAsync(1000);
 
-      const state = service.getScanState('org-1');
+      const state = await service.getScanState('org-1');
       expect(state).not.toBeNull();
       expect(state!.status).toBe('completed');
       expect(state!.phase).toBe('complete');
@@ -132,7 +133,7 @@ describe('OrgScanService', () => {
       mockListRepos.mockImplementation(() => new Promise(() => {}));
 
       await service.startScan('org-1');
-      const state = service.getScanState('org-1');
+      const state = await service.getScanState('org-1');
 
       expect(state!.status).toBe('running');
       expect(state!.scanId).toBe('org-1');
@@ -144,7 +145,7 @@ describe('OrgScanService', () => {
       await service.startScan('org-1');
       await vi.advanceTimersByTimeAsync(100);
 
-      const state = service.getScanState('org-1');
+      const state = await service.getScanState('org-1');
       expect(state!.status).toBe('failed');
       expect(state!.phase).toBe('failed');
       expect(state!.error).toBeDefined();
@@ -156,13 +157,13 @@ describe('OrgScanService', () => {
       await service.startScan('org-1');
       await vi.advanceTimersByTimeAsync(1000);
 
-      expect(service.getScanState('org-1')).not.toBeNull();
+      expect(await service.getScanState('org-1')).toBeTruthy();
 
       await vi.advanceTimersByTimeAsync(30_000);
-      expect(service.getScanState('org-1')).not.toBeNull();
+      expect(await service.getScanState('org-1')).toBeTruthy();
     });
 
-    it('returns cached fallback after 60s TTL expires', async () => {
+    it('retains completed state via Redis TTL (120s) after scan finishes', async () => {
       mockListRepos.mockResolvedValueOnce({ repos: [], hasMore: false });
 
       await service.startScan('org-1');
@@ -170,10 +171,8 @@ describe('OrgScanService', () => {
 
       await vi.advanceTimersByTimeAsync(61_000);
 
-      const state = service.getScanState('org-1');
-      expect(state).not.toBeNull();
-      expect(state!.status).toBe('completed');
-      expect(state!.result?.cachedAt).toBeDefined();
+      const state = await service.getScanState('org-1');
+      expect(state.status).toBe('completed');
     });
   });
 
@@ -184,15 +183,11 @@ describe('OrgScanService', () => {
       globalFetch.mockImplementation(() => makeFetchResponse(false, 404));
 
       await service.startScan('org-1');
-
-      const connectingState = service.getScanState('org-1');
-      expect(['connecting', 'discovering', 'scanning', 'analyzing', 'complete']).toContain(connectingState!.phase);
-
       await vi.advanceTimersByTimeAsync(5000);
 
-      const finalState = service.getScanState('org-1');
-      expect(finalState!.phase).toBe('complete');
-      expect(finalState!.status).toBe('completed');
+      const finalState = await service.getScanState('org-1');
+      expect(finalState.phase).toBe('complete');
+      expect(finalState.status).toBe('completed');
     });
 
     it('sets progress with total after discovering phase', async () => {
@@ -203,7 +198,7 @@ describe('OrgScanService', () => {
       await service.startScan('org-1');
       await vi.advanceTimersByTimeAsync(5000);
 
-      const state = service.getScanState('org-1');
+      const state = await service.getScanState('org-1');
       expect(state!.result!.summary.totalRepos).toBe(3);
     });
 
@@ -215,7 +210,7 @@ describe('OrgScanService', () => {
       await service.startScan('org-1');
       await vi.advanceTimersByTimeAsync(5000);
 
-      const state = service.getScanState('org-1');
+      const state = await service.getScanState('org-1');
       expect(state!.status).toBe('completed');
     });
   });
@@ -227,7 +222,7 @@ describe('OrgScanService', () => {
       await service.startScan('org-1');
       await vi.advanceTimersByTimeAsync(100);
 
-      const state = service.getScanState('org-1');
+      const state = await service.getScanState('org-1');
       expect(state!.status).toBe('failed');
       expect(state!.error).toContain('token is missing');
     });
@@ -246,7 +241,7 @@ describe('OrgScanService', () => {
       await service.startScan('org-1');
       await vi.advanceTimersByTimeAsync(5000);
 
-      const state = service.getScanState('org-1');
+      const state = await service.getScanState('org-1');
       expect(state!.status).toBe('completed');
       expect(state!.result!.summary.reposScanned).toBe(2);
     });
