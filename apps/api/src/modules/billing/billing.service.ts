@@ -111,11 +111,17 @@ export class BillingService {
       .from(integrations)
       .where(eq(integrations.orgId, orgId));
 
+    const [{ memberCount }] = await db
+      .select({ memberCount: sql<number>`count(*)::int` })
+      .from(orgMembers)
+      .where(eq(orgMembers.orgId, orgId));
+
     return {
       plan,
       rules: { used: ruleCount, limit: limits.maxRules },
       executionsPerDay: { used: execToday, limit: limits.maxExecutionsPerDay },
       integrations: { used: intCount, limit: limits.integrations },
+      teamMembers: { used: memberCount, limit: limits.maxTeamMembers },
     };
   }
 

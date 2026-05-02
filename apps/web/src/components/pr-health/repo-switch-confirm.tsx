@@ -129,14 +129,14 @@ export function RepoSwitchConfirm({
     const poll = async () => {
       if (cancelled) return;
       try {
-        const status = await apiClient.getPrSwitchStatus() as SwitchStatusResponse | Record<string, never>;
-        if (cancelled || !('switchId' in status)) {
-          if (!cancelled) timer = setTimeout(poll, 2000);
+        const s = await apiClient.getPrSwitchStatus();
+        if (cancelled) return;
+        if (s.status === 'not_found') {
+          timer = setTimeout(poll, 2000);
           return;
         }
 
-        updateFromStatus(status as SwitchStatusResponse);
-        const s = status as SwitchStatusResponse;
+        updateFromStatus(s);
 
         if (s.status === 'completed') {
           if (s.result?.partial) {

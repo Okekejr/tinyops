@@ -64,6 +64,16 @@ export class PoliciesController {
     return this.policiesService.getSummary(req.user.orgId);
   }
 
+  @Get('error-trend')
+  async getErrorTrend(@Req() req: AuthenticatedRequest) {
+    return this.policiesService.getRecentErrorTrend(req.user.orgId);
+  }
+
+  @Get('health-status')
+  async getHealthStatus(@Req() req: AuthenticatedRequest) {
+    return this.policiesService.getHealthStatus(req.user.orgId);
+  }
+
   @Get()
   async findAll(
     @Req() req: AuthenticatedRequest,

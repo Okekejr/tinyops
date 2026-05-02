@@ -51,6 +51,8 @@ async function bootstrap() {
     }
   }
 
+  app.enableShutdownHooks();
+
   const port = process.env.PORT ?? 3001;
   await app.listen(port);
   logger.info({ port }, 'API running');

@@ -212,6 +212,7 @@ describe('BillingService', () => {
         [{ ruleCount: 10 }],
         [{ execToday: 50 }],
         [{ intCount: 3 }],
+        [{ memberCount: 2 }],
       ];
 
       const result = await service.getUsage('org-1');
@@ -220,6 +221,7 @@ describe('BillingService', () => {
       expect(result.rules).toEqual({ used: 10, limit: PLAN_LIMITS.pro.maxRules });
       expect(result.executionsPerDay).toEqual({ used: 50, limit: PLAN_LIMITS.pro.maxExecutionsPerDay });
       expect(result.integrations).toEqual({ used: 3, limit: PLAN_LIMITS.pro.integrations });
+      expect(result.teamMembers).toEqual({ used: 2, limit: PLAN_LIMITS.pro.maxTeamMembers });
     });
 
     it('defaults to free plan when org.plan is null', async () => {
@@ -228,6 +230,7 @@ describe('BillingService', () => {
         [{ ruleCount: 0 }],
         [{ execToday: 0 }],
         [{ intCount: 0 }],
+        [{ memberCount: 1 }],
       ];
 
       const result = await service.getUsage('org-1');
@@ -252,6 +255,7 @@ describe('BillingService', () => {
         [{ ruleCount: 0 }],
         [{ execToday: 0 }],
         [{ intCount: 0 }],
+        [{ memberCount: 1 }],
       ];
 
       const result = await service.getBillingStatus('org-1', 'user-1');
@@ -267,6 +271,7 @@ describe('BillingService', () => {
         [{ ruleCount: 0 }],
         [{ execToday: 0 }],
         [{ intCount: 0 }],
+        [{ memberCount: 1 }],
       ];
 
       const result = await service.getBillingStatus('org-1', 'user-1');
@@ -282,6 +287,7 @@ describe('BillingService', () => {
         [{ ruleCount: 0 }],
         [{ execToday: 0 }],
         [{ intCount: 0 }],
+        [{ memberCount: 1 }],
       ];
 
       const result = await service.getBillingStatus('org-1', 'user-1');

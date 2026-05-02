@@ -3,13 +3,14 @@
 import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { CheckCircle, AlertTriangle, Shield, ExternalLink, Lock, WifiOff, Loader2 } from 'lucide-react';
+import { CheckCircle, AlertTriangle, Shield, ExternalLink, Lock, WifiOff, Loader2, HelpCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { LogoMark } from '@/components/brand/logo';
 import { apiClient, ApiError } from '@/lib/api-client';
 import { usePermissions } from '@/hooks/use-permissions';
 import { toast } from 'sonner';
 import { formatErrorForUser } from '@/lib/format-error';
+import { EvaluationConfidenceBanner } from '@/components/policies/evaluation-confidence-banner';
 
 interface ViolationData {
   evaluation: {
@@ -24,6 +25,7 @@ interface ViolationData {
       passed: boolean;
       actualValue: unknown;
       message: string;
+      dataUnavailable?: boolean;
     }>;
     statusPosted: string;
     violationMessage: string | null;
@@ -39,6 +41,11 @@ interface ViolationData {
     enforcementLabel: string;
     message: string | null;
   } | null;
+  batchStats?: {
+    total: number;
+    evaluated: number;
+    errors: number;
+  };
 }
 
 const STATUS_CONFIG = {
@@ -285,6 +292,13 @@ function ViolationDetailContent() {
           </div>
 
           <div className="mt-6 space-y-6">
+            {data.batchStats && data.batchStats.errors > 0 && (
+              <EvaluationConfidenceBanner
+                evaluated={data.batchStats.evaluated}
+                total={data.batchStats.total}
+              />
+            )}
+
             <section aria-labelledby="checked-heading">
               <h2 id="checked-heading" className="text-xs font-medium text-content-tertiary uppercase tracking-wide mb-2">
                 What was checked
@@ -301,22 +315,42 @@ function ViolationDetailContent() {
                 What happened
               </h2>
               <div className="space-y-2">
+                {evaluation.conditionResults.length > 0 &&
+                  evaluation.conditionResults.every((r) => r.dataUnavailable) && (
+                  <div className="rounded-lg border border-dashed border-warning/30 bg-warning/5 p-3">
+                    <p className="text-xs text-warning">
+                      All data sources were unavailable. This check auto-passed to keep your PR unblocked.
+                    </p>
+                  </div>
+                )}
                 {evaluation.conditionResults.map((result, i) => (
                   <div
                     key={i}
                     className={cn(
                       'rounded-lg border p-3',
-                      result.passed
-                        ? 'bg-surface-secondary border-edge'
-                        : 'bg-danger/5 border-danger/20',
+                      result.dataUnavailable
+                        ? 'border-dashed border-edge bg-surface-secondary/50'
+                        : result.passed
+                          ? 'bg-surface-secondary border-edge'
+                          : 'bg-danger/5 border-danger/20',
                     )}
                   >
                     <div className="flex items-center gap-2">
-                      {result.passed
-                        ? <CheckCircle className="h-3.5 w-3.5 text-success shrink-0" />
-                        : <AlertTriangle className="h-3.5 w-3.5 text-danger shrink-0" />
-                      }
-                      <p className="text-sm text-content-primary">{result.message}</p>
+                      {result.dataUnavailable ? (
+                        <HelpCircle className="h-3.5 w-3.5 text-content-tertiary shrink-0" />
+                      ) : result.passed ? (
+                        <CheckCircle className="h-3.5 w-3.5 text-success shrink-0" />
+                      ) : (
+                        <AlertTriangle className="h-3.5 w-3.5 text-danger shrink-0" />
+                      )}
+                      <p className={cn(
+                        'text-sm',
+                        result.dataUnavailable ? 'text-content-tertiary' : 'text-content-primary',
+                      )}>
+                        {result.dataUnavailable
+                          ? `Could not verify: ${result.message}`
+                          : result.message}
+                      </p>
                     </div>
                   </div>
                 ))}

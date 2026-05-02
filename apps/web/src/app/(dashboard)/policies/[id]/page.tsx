@@ -1,12 +1,12 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
 import {
   ArrowLeft, ArrowUpRight, Trash2, Check, X, Clock, AlertCircle,
-  AlertTriangle, PauseCircle, RefreshCw, ShieldOff, Play,
+  AlertTriangle, PauseCircle, RefreshCw, ShieldOff, Play, TrendingUp, TrendingDown,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { showErrorToast } from '@/lib/error-toast';
@@ -34,6 +34,7 @@ import { formatErrorForUser } from '@/lib/format-error';
 import { computeHealth, needsAttention } from '@/lib/policy-health';
 import { SimulationPanel } from '@/components/policies/simulation-panel';
 import { PromotionProgress } from '@/components/policies/promotion-progress';
+import { EvaluationTimeline } from '@/components/policies/evaluation-timeline';
 import type { Policy, PolicyEvaluation, PolicyConditionGroup, PromotionProgress as PromotionProgressType } from '@tinyops/shared';
 
 type PolicyDetail = Policy & { readyToPromote: boolean; promotionProgress: PromotionProgressType | null };
@@ -50,6 +51,7 @@ function getRelativeTime(dateStr: string): string {
 
 function EvaluationRow({ evaluation, isObserveMode }: { evaluation: PolicyEvaluation; isObserveMode: boolean }) {
   const router = useRouter();
+  const [expanded, setExpanded] = useState(false);
   const isError = evaluation.status === 'error' || evaluation.status === 'timeout';
   const isSkipped = evaluation.status === 'circuit_breaker_skip';
   const isNormal = evaluation.status === 'evaluated';
@@ -72,57 +74,100 @@ function EvaluationRow({ evaluation, isObserveMode }: { evaluation: PolicyEvalua
     return 'border-edge';
   })();
 
+  const handleClick = () => {
+    if (isError) {
+      setExpanded(!expanded);
+    } else if (isNormal) {
+      router.push(`/violations/${evaluation.id}`);
+    }
+  };
+
   return (
-    <div
-      role="listitem"
-      onClick={isNormal ? () => router.push(`/violations/${evaluation.id}`) : undefined}
-      className={cn(
-        'flex items-center gap-3 rounded-lg border px-4 py-3 transition-colors',
-        isNormal && 'hover:bg-surface-secondary/50 cursor-pointer',
-        borderClass,
-        isSkipped && 'opacity-60',
-      )}
-    >
-      {statusIcon}
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-medium text-content-primary">{evaluation.repo}</span>
-          <span className="text-2xs text-content-tertiary">#{evaluation.prNumber}</span>
-          {isError && <Badge variant="warning">error</Badge>}
-          {isSkipped && <Badge variant="default">skipped</Badge>}
-          {wouldBlock && (
-            <span className="text-2xs font-medium text-warning bg-warning/10 rounded-full px-1.5 py-0.5">
-              would block
-            </span>
+    <div id={`eval-${evaluation.id}`}>
+      <div
+        role={isError ? 'button' : 'listitem'}
+        onClick={handleClick}
+        className={cn(
+          'flex items-center gap-3 rounded-lg border px-4 py-3 transition-colors',
+          isNormal && 'hover:bg-surface-secondary/50 cursor-pointer',
+          isError && 'cursor-pointer hover:bg-warning/5',
+          borderClass,
+          isSkipped && 'opacity-60',
+        )}
+        aria-expanded={isError ? expanded : undefined}
+        aria-controls={isError ? `eval-detail-${evaluation.id}` : undefined}
+      >
+        {statusIcon}
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-medium text-content-primary">{evaluation.repo}</span>
+            <span className="text-2xs text-content-tertiary">#{evaluation.prNumber}</span>
+            {isError && <Badge variant="warning">error</Badge>}
+            {isSkipped && <Badge variant="default">skipped</Badge>}
+            {wouldBlock && (
+              <span className="text-2xs font-medium text-warning bg-warning/10 rounded-full px-1.5 py-0.5">
+                would block
+              </span>
+            )}
+            {hasUnavailableData && isNormal && (
+              <span
+                className="text-2xs font-medium text-warning bg-warning/10 rounded-full px-1.5 py-0.5 inline-flex items-center gap-1"
+                title={`${unavailableCount} check${unavailableCount > 1 ? 's' : ''} could not verify data and were auto-passed. If this persists, check your connections on the Integrations page.`}
+                aria-label={`${unavailableCount} of ${totalConditions} checks skipped due to unavailable data`}
+              >
+                <AlertTriangle className="h-2.5 w-2.5" aria-hidden="true" />
+                {unavailableCount} of {totalConditions} skipped
+              </span>
+            )}
+          </div>
+          {evaluation.errorMessage && !expanded && (
+            <p className="text-2xs text-warning/80 font-mono truncate mt-0.5">
+              {evaluation.errorMessage}
+            </p>
           )}
-          {hasUnavailableData && isNormal && (
-            <span
-              className="text-2xs font-medium text-warning bg-warning/10 rounded-full px-1.5 py-0.5 inline-flex items-center gap-1"
-              title={`${unavailableCount} check${unavailableCount > 1 ? 's' : ''} could not verify data and were auto-passed. If this persists, check your connections on the Integrations page.`}
-              aria-label={`${unavailableCount} of ${totalConditions} checks skipped due to unavailable data`}
-            >
-              <AlertTriangle className="h-2.5 w-2.5" aria-hidden="true" />
-              {unavailableCount} of {totalConditions} skipped
-            </span>
+          {evaluation.violationMessage && isNormal && (
+            <p className="text-2xs text-content-tertiary truncate mt-0.5">{evaluation.violationMessage}</p>
           )}
         </div>
-        {evaluation.errorMessage && (
-          <p className="text-2xs text-warning/80 font-mono truncate mt-0.5">
-            {evaluation.errorMessage}
-          </p>
+        <code className="text-2xs text-content-tertiary font-mono hidden sm:block">{evaluation.sha.slice(0, 7)}</code>
+        {isNormal && (
+          <Badge variant={evaluation.statusPosted === 'failure' ? 'danger' : 'success'}>
+            {evaluation.statusPosted}
+          </Badge>
         )}
-        {evaluation.violationMessage && isNormal && (
-          <p className="text-2xs text-content-tertiary truncate mt-0.5">{evaluation.violationMessage}</p>
-        )}
+        {isError && <Badge variant="warning">auto-passed</Badge>}
+        <span className="text-2xs text-content-tertiary whitespace-nowrap">{getRelativeTime(evaluation.evaluatedAt)}</span>
       </div>
-      <code className="text-2xs text-content-tertiary font-mono hidden sm:block">{evaluation.sha.slice(0, 7)}</code>
-      {isNormal && (
-        <Badge variant={evaluation.statusPosted === 'failure' ? 'danger' : 'success'}>
-          {evaluation.statusPosted}
-        </Badge>
+
+      {expanded && isError && (
+        <div
+          id={`eval-detail-${evaluation.id}`}
+          role="region"
+          aria-label={`Error details for evaluation`}
+          className="ml-6 mt-1 rounded-lg border border-warning/20 bg-warning/5 p-3 space-y-2"
+        >
+          {evaluation.errorMessage && (
+            <div>
+              <p className="text-2xs text-content-tertiary uppercase tracking-wide">Error</p>
+              <p className="text-xs font-mono text-warning mt-0.5">{evaluation.errorMessage}</p>
+            </div>
+          )}
+          {evaluation.durationMs != null && (
+            <div>
+              <p className="text-2xs text-content-tertiary uppercase tracking-wide">Duration</p>
+              <p className="text-xs text-content-secondary mt-0.5">{evaluation.durationMs}ms</p>
+            </div>
+          )}
+          <div>
+            <p className="text-2xs text-content-tertiary uppercase tracking-wide">Suggested action</p>
+            <p className="text-xs text-content-secondary mt-0.5">
+              {evaluation.status === 'timeout'
+                ? 'This policy took too long. Consider simplifying conditions or check integration response times.'
+                : 'Check your GitHub connection on the Integrations page.'}
+            </p>
+          </div>
+        </div>
       )}
-      {isError && <Badge variant="warning">auto-passed</Badge>}
-      <span className="text-2xs text-content-tertiary whitespace-nowrap">{getRelativeTime(evaluation.evaluatedAt)}</span>
     </div>
   );
 }
@@ -376,7 +421,22 @@ export default function PolicyDetailPage() {
     }
   };
 
-  // Loading skeleton
+  const errorTrending = useMemo(() => {
+    const recentErrors = evaluations.filter(
+      (e) => (e.status === 'error' || e.status === 'timeout') &&
+        new Date(e.evaluatedAt).getTime() > Date.now() - 3_600_000,
+    ).length;
+    const olderErrors = evaluations.filter(
+      (e) => (e.status === 'error' || e.status === 'timeout') &&
+        new Date(e.evaluatedAt).getTime() <= Date.now() - 3_600_000 &&
+        new Date(e.evaluatedAt).getTime() > Date.now() - 7_200_000,
+    ).length;
+    if (recentErrors + olderErrors < 3) return null;
+    if (recentErrors > olderErrors) return 'up' as const;
+    if (recentErrors < olderErrors) return 'down' as const;
+    return null;
+  }, [evaluations]);
+
   if (loading) {
     return (
       <PageTransition>
@@ -510,7 +570,11 @@ export default function PolicyDetailPage() {
                 <p className="text-2xs text-warning uppercase tracking-wide font-medium">Error rate</p>
                 <ArrowUpRight className="h-3 w-3 text-warning/50 group-hover:text-warning transition-colors" />
               </div>
-              <p className="text-xl font-semibold text-warning mt-1">{errorRate}%</p>
+              <div className="flex items-center gap-1.5 mt-1">
+                <p className="text-xl font-semibold text-warning">{errorRate}%</p>
+                {errorTrending === 'up' && <TrendingUp className="h-3.5 w-3.5 text-danger" aria-label="Error rate rising" />}
+                {errorTrending === 'down' && <TrendingDown className="h-3.5 w-3.5 text-success" aria-label="Error rate falling" />}
+              </div>
             </button>
           ) : (
             <StatCard label="Error rate" value="0%" suffix="errors" />
@@ -862,6 +926,20 @@ export default function PolicyDetailPage() {
                   <p className="text-xs text-content-secondary">
                     In observe mode, <span className="font-medium text-warning">{wouldHaveBlockedCount}</span> of {summary.failed} failed checks would have blocked PRs at the Require level.
                   </p>
+                </div>
+              )}
+
+              {evaluations.length >= 5 && (
+                <div className="mb-3">
+                  <EvaluationTimeline
+                    evaluations={evaluations}
+                    onTickClick={(id) => {
+                      const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                      document.getElementById(`eval-${id}`)?.scrollIntoView({
+                        behavior: prefersReduced ? 'instant' : 'smooth',
+                      });
+                    }}
+                  />
                 </div>
               )}
 

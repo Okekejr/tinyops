@@ -31,6 +31,7 @@ import { IntegrationIssue } from './templates/integration-issue';
 import { CostGuardAlert } from './templates/cost-guard-alert';
 import { DeploySafetyAlert } from './templates/deploy-safety-alert';
 import { PolicyViolation } from './templates/policy-violation';
+import { PolicyEvaluationError } from './templates/policy-evaluation-error';
 import { InvitationReminder } from './templates/invitation-reminder';
 import { IntegrationRestored } from './templates/integration-restored';
 import { NotificationTest } from './templates/notification-test';
@@ -42,7 +43,7 @@ import { SystemAlert } from './templates/system-alert';
 export {
   Welcome, TeamInvitation, ApprovalRequest, PaymentFailed, PlanChange, DailyDigest,
   PrHealthDigest, ApprovalResponse, UsageLimit, RuleAlert, IntegrationIssue,
-  CostGuardAlert, DeploySafetyAlert, PolicyViolation, InvitationReminder, IntegrationRestored,
+  CostGuardAlert, DeploySafetyAlert, PolicyViolation, PolicyEvaluationError, InvitationReminder, IntegrationRestored,
   NotificationTest, PasswordReset, OauthLoginHelp, RuleExecution, SystemAlert,
 };
 export type { WelcomeProps } from './templates/welcome';
@@ -59,6 +60,7 @@ export type { IntegrationIssueProps } from './templates/integration-issue';
 export type { CostGuardAlertProps } from './templates/cost-guard-alert';
 export type { DeploySafetyAlertProps } from './templates/deploy-safety-alert';
 export type { PolicyViolationProps } from './templates/policy-violation';
+export type { PolicyEvaluationErrorProps } from './templates/policy-evaluation-error';
 export type { InvitationReminderProps } from './templates/invitation-reminder';
 export type { IntegrationRestoredProps } from './templates/integration-restored';
 export type { NotificationTestProps } from './templates/notification-test';
@@ -87,6 +89,7 @@ export const templates: Record<string, TemplateEntry> = {
   'cost-guard-alert': { component: CostGuardAlert, from: 'transactional' },
   'deploy-safety-alert': { component: DeploySafetyAlert, from: 'transactional' },
   'policy-violation': { component: PolicyViolation, from: 'transactional' },
+  'policy-evaluation-error': { component: PolicyEvaluationError, from: 'transactional' },
   'invitation-reminder': { component: InvitationReminder, from: 'transactional' },
   'integration-restored': { component: IntegrationRestored, from: 'transactional' },
   'notification-test': { component: NotificationTest, from: 'transactional' },

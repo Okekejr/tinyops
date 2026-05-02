@@ -19,12 +19,12 @@ const roleOptions = [
   {
     value: 'admin',
     label: 'Admin',
-    description: 'Create, edit, delete rules. Approve changes. Manage team members.',
+    description: 'Create, edit, and delete all rules. Approve changes. Manage team and organization. Export audit log. Cannot manage billing.',
   },
   {
     value: 'member',
     label: 'Member',
-    description: 'View all rules. Create own rules. Request approvals.',
+    description: 'Create and edit own rules. View audit log. Cannot edit others\' rules, manage the team, or approve requests.',
   },
 ];
 

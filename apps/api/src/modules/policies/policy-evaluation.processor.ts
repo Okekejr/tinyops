@@ -42,12 +42,11 @@ export class PolicyEvaluationProcessor extends WorkerHost {
     }
 
     try {
-      const results = await this.enforcementService.evaluatePoliciesForPR(orgId, repo, prNumber, sha);
+      const batch = await this.enforcementService.evaluatePoliciesForPR(orgId, repo, prNumber, sha);
 
-      const matchingPolicyCount = await this.enforcementService.getMatchingPolicyCount(orgId, repo);
-      if (results.length === 0 && matchingPolicyCount > 0) {
+      if (batch.results.length === 0 && batch.attempted > 0) {
         throw new Error(
-          `All ${matchingPolicyCount} policy evaluations failed (returned 0 results). ` +
+          `All ${batch.attempted} policy evaluations failed (returned 0 results). ` +
           `This indicates a systemic failure (GitHub API down, auth issue, etc).`,
         );
       }
@@ -72,7 +71,7 @@ export class PolicyEvaluationProcessor extends WorkerHost {
       }, attemptRecord);
 
       log.info(
-        { orgId, repo, prNumber, resultCount: results.length, attempt: attemptNumber },
+        { orgId, repo, prNumber, resultCount: batch.results.length, failed: batch.failed, attempt: attemptNumber },
         'Policy evaluation completed',
       );
     } catch (error) {

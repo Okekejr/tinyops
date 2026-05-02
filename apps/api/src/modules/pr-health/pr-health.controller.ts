@@ -23,29 +23,29 @@ export class PrHealthController {
     const parsed = repoSchema.safeParse(body);
     if (!parsed.success) throw new AppException({ code: 'VALIDATION_FAILED', message: 'newRepo must be a valid owner/repo string', status: HttpStatus.BAD_REQUEST });
     const org = await this.organizationsService.findById(req.user.orgId);
-    return this.prHealthService.startSwitch(req.user.orgId, parsed.data.newRepo, (org?.plan ?? 'free') as PlanType, req.user.userId) ?? {};
+    return await this.prHealthService.startSwitch(req.user.orgId, parsed.data.newRepo, (org?.plan ?? 'free') as PlanType, req.user.userId);
   }
 
   @Get('switch-status')
   async switchStatus(@Req() req: AuthenticatedRequest) {
-    return this.prHealthService.getSwitchState(req.user.orgId) ?? {};
+    return await this.prHealthService.getSwitchState(req.user.orgId);
   }
 
   @Get('switch-cooldown')
   async switchCooldown(@Req() req: AuthenticatedRequest) {
-    return this.prHealthService.getCooldownState(req.user.orgId);
+    return await this.prHealthService.getCooldownState(req.user.orgId);
   }
 
   @Post('scan')
   async scan(@Req() req: AuthenticatedRequest, @Body() body: { repo: string }) {
     const parsed = scanSchema.safeParse(body);
     if (!parsed.success) throw new AppException({ code: 'VALIDATION_FAILED', message: 'repo must be a valid owner/repo string', status: HttpStatus.BAD_REQUEST });
-    return this.prHealthService.startScan(req.user.orgId, parsed.data.repo) ?? {};
+    return await this.prHealthService.startScan(req.user.orgId, parsed.data.repo);
   }
 
   @Get('scan-status')
   async scanStatus(@Req() req: AuthenticatedRequest) {
-    return this.prHealthService.getScanState(req.user.orgId) ?? {};
+    return await this.prHealthService.getScanState(req.user.orgId);
   }
 
   @Post('activate')
@@ -63,6 +63,12 @@ export class PrHealthController {
   @Get('status')
   async status(@Req() req: AuthenticatedRequest) {
     return this.prHealthService.getPackStatus(req.user.orgId);
+  }
+
+  @Get('last-check')
+  async lastCheck(@Req() req: AuthenticatedRequest, @Query('repo') repo: string) {
+    if (!repo) throw new AppException({ code: 'VALIDATION_FAILED', message: 'repo query param is required', status: HttpStatus.BAD_REQUEST });
+    return this.prHealthService.getLastCheckTime(req.user.orgId, repo);
   }
 
   @Get('score')

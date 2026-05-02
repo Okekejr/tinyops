@@ -52,7 +52,7 @@ export type ScanPhase = 'connecting' | 'discovering' | 'scanning' | 'analyzing' 
 
 export interface ScanStatusResponse {
   scanId: string;
-  status: 'running' | 'completed' | 'failed';
+  status: 'running' | 'completed' | 'failed' | 'not_found';
   phase: ScanPhase;
   progress: {
     total: number;

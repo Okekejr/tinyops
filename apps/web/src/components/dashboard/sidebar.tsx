@@ -29,6 +29,7 @@ import { motion } from 'framer-motion';
 import { useSession, signOut } from 'next-auth/react';
 import Image from 'next/image';
 import { StaleDot } from '@/components/ui/stale-dot';
+import { StatusPulse } from '@/components/ui/status-pulse';
 import { Badge } from '@/components/ui/badge';
 import { LogoMark } from '@/components/brand/logo';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -108,6 +109,8 @@ export function Sidebar() {
   const [approvalStale, setApprovalStale] = useState(false);
   const [attentionStale, setAttentionStale] = useState(false);
   const [failingRulesCount, setFailingRulesCount] = useState(0);
+  const [healthStatus, setHealthStatus] = useState<{ reliabilityRate: number | null; recentErrorCount: number } | null>(null);
+  const [healthStale, setHealthStale] = useState(false);
   const [failingAcked, setFailingAcked] = useState(() => {
     if (typeof window === 'undefined') return 0;
     return Number(localStorage.getItem('tinyops:rules-badge-ack') ?? '0');
@@ -144,6 +147,10 @@ export function Sidebar() {
       }).catch(() => {
         // endpoint may not exist yet on first deploy; keep last known value
       });
+
+      apiClient.getPolicyHealthStatus()
+        .then((health) => { setHealthStatus(health); setHealthStale(false); })
+        .catch(() => { setHealthStale(true); });
     };
 
     poll();
@@ -291,7 +298,13 @@ export function Sidebar() {
                         {attentionCount > 9 ? '9+' : attentionCount}
                       </span>
                     )}
-                    {!collapsed && item.label === 'Policies' && <StaleDot visible={attentionStale} />}
+                    {!collapsed && item.label === 'Policies' && <StaleDot visible={attentionStale || healthStale} />}
+                    {!collapsed && item.label === 'Policies' && healthStatus !== null && healthStatus.reliabilityRate !== null && healthStatus.reliabilityRate < 95 && (
+                      <StatusPulse
+                        status={healthStatus.reliabilityRate < 50 ? 'critical' : 'warning'}
+                        size="sm"
+                      />
+                    )}
                     {collapsed && item.label === 'Policies' && attentionCount > 0 && (
                       <div className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-warning z-10" />
                     )}
@@ -334,7 +347,20 @@ export function Sidebar() {
                     </Tooltip>
                   );
                 }
-                return navLink;
+
+                const showDegradedText = item.label === 'Policies' &&
+                  healthStatus !== null &&
+                  healthStatus.reliabilityRate !== null &&
+                  healthStatus.reliabilityRate < 50;
+
+                return showDegradedText ? (
+                  <div key={item.href}>
+                    {navLink}
+                    <span className="text-2xs text-warning pl-8 -mt-1 block">
+                      Enforcement degraded
+                    </span>
+                  </div>
+                ) : navLink;
               })}
             </div>
           </div>

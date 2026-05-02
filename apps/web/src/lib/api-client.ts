@@ -3,6 +3,13 @@ import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAna
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
+type ConnectionListener = { onSuccess: () => void; onFailure: () => void };
+let connectionListener: ConnectionListener | null = null;
+
+export function setConnectionListener(listener: ConnectionListener | null) {
+  connectionListener = listener;
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -32,9 +39,17 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     headers['Authorization'] = `Bearer ${session.accessToken}`;
   }
 
-  const res = await fetch(`${API_URL}${path}`, { ...options, headers });
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, { ...options, headers });
+  } catch (err) {
+    connectionListener?.onFailure();
+    throw err;
+  }
 
   if (!res.ok) {
+    if (res.status >= 500) connectionListener?.onFailure();
+    else connectionListener?.onSuccess();
     const data = await res.json().catch(() => ({ message: res.statusText }));
     throw new ApiError(
       data.message ?? `Request failed: ${res.status}`,
@@ -46,6 +61,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     );
   }
 
+  connectionListener?.onSuccess();
   if (res.status === 204) return undefined as T;
   return res.json();
 }
@@ -190,10 +206,8 @@ export const apiClient = {
     request<{ scanId: string; status: 'running' | 'completed' | 'cached' }>('/api/integrations/github/scan-org', { method: 'POST', signal }),
   checkScanPermissions: () =>
     request<{ canScan: boolean; scopeIssue?: string; adminIssue?: boolean }>('/api/integrations/github/scan-permissions'),
-  pollScanState: async (): Promise<ScanStatusResponse | null> => {
-    const res = await request<ScanStatusResponse | Record<string, never>>('/api/integrations/github/scan-progress');
-    if (!res || !('scanId' in res)) return null;
-    return res as ScanStatusResponse;
+  pollScanState: async (): Promise<ScanStatusResponse> => {
+    return request<ScanStatusResponse>('/api/integrations/github/scan-progress');
   },
   invalidateScanCache: () =>
     request<{ invalidated: boolean }>('/api/integrations/github/scan-cache/invalidate', { method: 'POST' }),
@@ -225,6 +239,7 @@ export const apiClient = {
         rules: { used: number; limit: number };
         executionsPerDay: { used: number; limit: number };
         integrations: { used: number; limit: number };
+        teamMembers: { used: number; limit: number };
       };
     }>('/api/billing/status'),
 
@@ -262,7 +277,7 @@ export const apiClient = {
       body: JSON.stringify({ newRepo }),
     }),
   getPrSwitchStatus: () =>
-    request<SwitchStatusResponse | Record<string, never>>('/api/pr-health/switch-status'),
+    request<SwitchStatusResponse>('/api/pr-health/switch-status'),
   getPrSwitchCooldown: () =>
     request<{ active: boolean; remainingMs: number }>('/api/pr-health/switch-cooldown'),
   startPrScan: (repo: string) =>
@@ -271,7 +286,9 @@ export const apiClient = {
       body: JSON.stringify({ repo }),
     }),
   getPrScanStatus: () =>
-    request<PrScanStatusResponse | Record<string, never>>('/api/pr-health/scan-status'),
+    request<PrScanStatusResponse>('/api/pr-health/scan-status'),
+  getPrLastCheck: (repo: string) =>
+    request<{ lastCheckedAt: string | null }>(`/api/pr-health/last-check?repo=${encodeURIComponent(repo)}`),
   activatePrHealthPack: (repo: string) =>
     request<unknown>('/api/pr-health/activate', { method: 'POST', body: JSON.stringify({ repo }) }),
   deactivatePrHealthPack: () =>
@@ -368,6 +385,10 @@ export const apiClient = {
     request<{ reset: boolean }>(`/api/policies/${id}/reset-circuit-breaker`, { method: 'POST' }),
   getPolicyAttentionCount: () =>
     request<{ count: number }>('/api/policies/attention-count'),
+  getPolicyErrorTrend: () =>
+    request<number[]>('/api/policies/error-trend'),
+  getPolicyHealthStatus: () =>
+    request<{ reliabilityRate: number | null; recentErrorCount: number }>('/api/policies/health-status'),
   validatePolicyConditions: (conditions: { logic: string; conditions: Array<{ provider: string; check: string }> }) =>
     request<{ warnings: string[] }>('/api/policies/validate-conditions', {
       method: 'POST',
@@ -548,7 +569,7 @@ export const apiClient = {
         sha: string;
         passed: boolean;
         enforcementLevel: string;
-        conditionResults: Array<{ condition: Record<string, unknown>; passed: boolean; actualValue: unknown; message: string }>;
+        conditionResults: Array<{ condition: Record<string, unknown>; passed: boolean; actualValue: unknown; message: string; dataUnavailable?: boolean }>;
         statusPosted: string;
         violationMessage: string | null;
         durationMs: number | null;
@@ -564,6 +585,11 @@ export const apiClient = {
         enforcementLabel: string;
         message: string | null;
       } | null;
+      batchStats?: {
+        total: number;
+        evaluated: number;
+        errors: number;
+      };
     }>(`/api/violations/${evaluationId}`),
 
   // --- Notifications ---

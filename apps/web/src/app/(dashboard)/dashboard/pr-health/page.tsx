@@ -113,7 +113,7 @@ export default function PrHealthPage() {
       if (status.activated && status.repo) {
         try {
           const scanStatus = await apiClient.getPrScanStatus();
-          if (scanStatus && 'scanId' in scanStatus && (scanStatus as { status: string }).status === 'running') {
+          if (scanStatus.status === 'running') {
             setScanInProgress(true);
           }
         } catch { /* ignore */ }
@@ -150,7 +150,7 @@ export default function PrHealthPage() {
         pollCount++;
         try {
           const status = await apiClient.getPrScanStatus();
-          if ('scanId' in status && (status as { status: string }).status === 'running' && pollCount < MAX_POLLS) {
+          if (status.status === 'running' && pollCount < MAX_POLLS) {
             setTimeout(pollUntilDone, 2000);
             return;
           }

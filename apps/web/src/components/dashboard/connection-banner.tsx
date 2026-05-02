@@ -1,39 +1,87 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { X } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { RefreshCw, X } from 'lucide-react';
+import { toast } from 'sonner';
+import { useConnectionStatus } from '@/components/providers/connection-status-provider';
 
 export function ConnectionBanner() {
-  const [offline, setOffline] = useState(false);
+  const { status, manualRetries, retry } = useConnectionStatus();
+  const shouldReduceMotion = useReducedMotion();
   const [dismissed, setDismissed] = useState(false);
+  const prevStatusRef = useRef(status);
+  const disconnectedAtRef = useRef<number | null>(null);
 
   useEffect(() => {
-    setOffline(!navigator.onLine);
-    const goOffline = () => { setOffline(true); setDismissed(false); };
-    const goOnline = () => setOffline(false);
-    window.addEventListener('offline', goOffline);
-    window.addEventListener('online', goOnline);
-    return () => {
-      window.removeEventListener('offline', goOffline);
-      window.removeEventListener('online', goOnline);
-    };
-  }, []);
+    if (status !== 'connected' && !disconnectedAtRef.current) {
+      disconnectedAtRef.current = Date.now();
+    }
 
-  if (!offline || dismissed) return null;
+    if (prevStatusRef.current !== 'connected' && status === 'connected') {
+      setDismissed(false);
+      const duration = disconnectedAtRef.current ? Date.now() - disconnectedAtRef.current : 0;
+      if (duration > 30_000) {
+        toast.success('Reconnected. Data is current.', { duration: 3000 });
+      }
+      disconnectedAtRef.current = null;
+    }
+
+    if (status !== 'connected') {
+      setDismissed(false);
+    }
+
+    prevStatusRef.current = status;
+  }, [status]);
+
+  const showBanner = status !== 'connected' && !dismissed;
+  const isPersistent = manualRetries >= 3;
 
   return (
-    <div role="status" aria-live="polite" className="flex items-center justify-center gap-2 px-4 py-2 bg-warning/10 border-b border-warning/20">
-      <div className="h-1.5 w-1.5 rounded-full bg-warning" />
-      <span className="text-2xs text-content-secondary">
-        No internet connection — changes won&apos;t save until reconnected
-      </span>
-      <button
-        onClick={() => setDismissed(true)}
-        className="ml-2 text-content-tertiary hover:text-content-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 rounded p-0.5"
-        aria-label="Dismiss"
-      >
-        <X className="h-3 w-3" />
-      </button>
-    </div>
+    <AnimatePresence>
+      {showBanner && (
+        <motion.div
+          initial={shouldReduceMotion ? { opacity: 1 } : { height: 0, opacity: 0 }}
+          animate={{ height: 36, opacity: 1 }}
+          exit={shouldReduceMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
+          transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.2 }}
+          className="flex items-center justify-center gap-2 px-4 border-b border-warning/20 bg-warning/5 overflow-hidden"
+          role="status"
+          aria-live="polite"
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-warning animate-pulse shrink-0" />
+          <span className="text-2xs text-content-secondary">
+            {isPersistent
+              ? 'Persistent connection issue. Your data is safe.'
+              : status === 'degraded'
+                ? 'Reconnecting...'
+                : 'Connection interrupted.'}
+          </span>
+          {isPersistent ? (
+            <button
+              onClick={() => window.location.reload()}
+              className="text-2xs text-accent hover:text-accent/80 font-medium ml-1"
+            >
+              Refresh page
+            </button>
+          ) : (
+            <button
+              onClick={retry}
+              className="text-2xs text-accent hover:text-accent/80 font-medium ml-1 inline-flex items-center gap-1"
+            >
+              <RefreshCw className="h-2.5 w-2.5" />
+              Retry
+            </button>
+          )}
+          <button
+            onClick={() => setDismissed(true)}
+            className="ml-1 text-content-tertiary hover:text-content-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 rounded p-0.5"
+            aria-label="Dismiss"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

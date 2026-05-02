@@ -24,6 +24,22 @@ interface SystemAlertTrigger {
   severity: 'warning' | 'danger';
 }
 
+interface PolicyEvaluationFailureTrigger {
+  type: 'policy_evaluation_failure';
+  orgId: string;
+  policyId: string;
+  policySlug: string;
+  policyName: string;
+  repo: string;
+  prNumber: number;
+  sha: string;
+  errorMessage: string;
+  failedAt: string;
+  batchFailedCount: number;
+  batchAttemptedCount: number;
+  isCritical: boolean;
+}
+
 interface PolicyEvaluationFailedTrigger {
   type: 'policy_evaluation_failed';
   orgId: string;
@@ -34,7 +50,7 @@ interface PolicyEvaluationFailedTrigger {
   retryAttempts: number;
 }
 
-type TriggerData = RuleFailureTrigger | SystemAlertTrigger | PolicyEvaluationFailedTrigger;
+type TriggerData = RuleFailureTrigger | SystemAlertTrigger | PolicyEvaluationFailureTrigger | PolicyEvaluationFailedTrigger;
 
 @Processor('notification-triggers', { concurrency: 5 })
 export class NotificationTriggerProcessor extends WorkerHost {
@@ -55,8 +71,11 @@ export class NotificationTriggerProcessor extends WorkerHost {
       case 'system_alert':
         await this.handleSystemAlert(data as SystemAlertTrigger);
         break;
+      case 'policy_evaluation_failure':
+        await this.handlePolicyEvaluationFailure(data as PolicyEvaluationFailureTrigger);
+        break;
       case 'policy_evaluation_failed':
-        await this.handlePolicyEvaluationFailure(data as PolicyEvaluationFailedTrigger);
+        await this.handlePolicyEvaluationRetryExhausted(data as PolicyEvaluationFailedTrigger);
         break;
       default:
         logger.warn({ type: (data as any).type }, 'Unknown notification trigger type');
@@ -126,7 +145,53 @@ export class NotificationTriggerProcessor extends WorkerHost {
     logger.info({ orgId: data.orgId }, 'System alert notification processed');
   }
 
-  private async handlePolicyEvaluationFailure(data: PolicyEvaluationFailedTrigger): Promise<void> {
+  private async handlePolicyEvaluationFailure(
+    data: PolicyEvaluationFailureTrigger,
+  ): Promise<void> {
+    const frontendUrl = process.env.FRONTEND_URL ?? 'https://tinyops.cc';
+
+    const severity = data.isCritical ? 'danger' : 'warning';
+    const title = data.isCritical
+      ? `Enforcement degraded: ${data.batchFailedCount} of ${data.batchAttemptedCount} policies failed`
+      : `Policy evaluation error: ${data.policySlug}`;
+
+    await this.notificationsService.notify({
+      orgId: data.orgId,
+      category: 'policy_violations',
+      title,
+      body: `${data.policySlug} failed to evaluate on ${data.repo} #${data.prNumber}. ${data.errorMessage.slice(0, 150)}`,
+      actionUrl: `${frontendUrl}/policies/${data.policyId}`,
+      resourceType: 'policy',
+      resourceId: data.policyId,
+      severity,
+      recipients: await this.recipientResolver.resolve(
+        data.orgId,
+        'policy_violations',
+      ),
+      emailTemplateId: 'policy-evaluation-error',
+      emailSubject: title,
+      emailData: {
+        severity,
+        policyName: data.policyName ?? data.policySlug,
+        repoName: data.repo,
+        prNumber: data.prNumber,
+        errorMessage: data.errorMessage,
+        failedCount: data.batchFailedCount,
+        attemptedCount: data.batchAttemptedCount,
+        isCritical: data.isCritical,
+        appUrl: frontendUrl,
+      },
+      suppressionKey: `policy-eval-failure:${data.policyId}`,
+      suppressionWindowMs: 3_600_000,
+    });
+
+    logger.info(
+      { policyId: data.policyId, orgId: data.orgId, isCritical: data.isCritical },
+      'Policy evaluation failure notification processed',
+    );
+  }
+
+  private async handlePolicyEvaluationRetryExhausted(data: PolicyEvaluationFailedTrigger): Promise<void> {
     const frontendUrl = process.env.FRONTEND_URL ?? 'https://tinyops.cc';
 
     await this.notificationsService.notify({
@@ -155,7 +220,7 @@ export class NotificationTriggerProcessor extends WorkerHost {
 
     logger.info(
       { orgId: data.orgId, repo: data.repo, prNumber: data.prNumber },
-      'Policy evaluation failure notification processed',
+      'Policy evaluation retry exhaustion notification processed',
     );
   }
 }

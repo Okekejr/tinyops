@@ -2,12 +2,14 @@
 
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { apiClient } from '@/lib/api-client';
+import { saveScanSnapshot, getScanSnapshot, clearScanSnapshot, type ScanSnapshot } from '@/lib/scan-snapshot';
 import type { PrScanPhase, PrScanProgress, ScanResult, PrScanStatusResponse } from '@tinyops/shared';
 
 interface UsePrScanPollingOptions {
   onComplete?: (result: ScanResult) => void;
   onError?: (error: string) => void;
   hardTimeoutMs?: number;
+  orgId?: string;
 }
 
 interface UsePrScanPollingReturn {
@@ -21,6 +23,8 @@ interface UsePrScanPollingReturn {
   partialReason: string | null;
   stalled: boolean;
   running: boolean;
+  interrupted: boolean;
+  lastSnapshot: ScanSnapshot | null;
 }
 
 function getPollInterval(elapsedMs: number): number {
@@ -38,17 +42,22 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
   const [partialReason, setPartialReason] = useState<string | null>(null);
   const [stalled, setStalled] = useState(false);
   const [running, setRunning] = useState(false);
+  const [interrupted, setInterrupted] = useState(false);
+  const [lastSnapshot, setLastSnapshot] = useState<ScanSnapshot | null>(null);
 
   const onCompleteRef = useRef(options.onComplete);
   onCompleteRef.current = options.onComplete;
   const onErrorRef = useRef(options.onError);
   onErrorRef.current = options.onError;
+  const orgIdRef = useRef(options.orgId);
+  orgIdRef.current = options.orgId;
 
   const cancelledRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout>>();
   const startTimeRef = useRef(0);
   const lastProgressRef = useRef({ scanned: 0, at: Date.now() });
   const pollFailCountRef = useRef(0);
+  const notFoundCountRef = useRef(0);
   const phaseRef = useRef<PrScanPhase | null>(null);
   const setPhase = useCallback((p: PrScanPhase | null) => { phaseRef.current = p; _setPhase(p); }, []);
 
@@ -59,7 +68,6 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
 
   useEffect(() => cleanup, [cleanup]);
 
-  // Visibility change: reset stall timer and re-poll
   useEffect(() => {
     if (!running) return;
     const handler = () => {
@@ -67,10 +75,9 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
         lastProgressRef.current.at = Date.now();
         setStalled(false);
         apiClient.getPrScanStatus().then((s) => {
-          if (s && 'scanId' in s) {
-            const status = s as PrScanStatusResponse;
-            setPhase(status.phase);
-            if (status.progress) setProgress(status.progress);
+          if (s.status !== 'not_found') {
+            setPhase(s.phase);
+            if (s.progress) setProgress(s.progress);
           }
         }).catch((e) => { console.error(e); });
       }
@@ -84,18 +91,37 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
       if (cancelledRef.current) return;
 
       try {
-        const status = await apiClient.getPrScanStatus() as PrScanStatusResponse | Record<string, never>;
+        const s = await apiClient.getPrScanStatus();
         if (cancelledRef.current) return;
 
-        if (!('scanId' in status)) {
+        if (s.status === 'not_found') {
+          const snapshot = getScanSnapshot('prScan', orgIdRef.current ?? '');
+          if (snapshot) {
+            setInterrupted(true);
+            setLastSnapshot(snapshot);
+            setRunning(false);
+            return;
+          }
+          notFoundCountRef.current++;
+          if (notFoundCountRef.current >= 3) {
+            setRunning(false);
+            setError('No active scan. Start a new scan to check your repositories.');
+            return;
+          }
           timerRef.current = setTimeout(poll, 2000);
           return;
         }
+        notFoundCountRef.current = 0;
 
-        const s = status as PrScanStatusResponse;
         setPhase(s.phase);
         if (s.progress) {
           setProgress(s.progress);
+          saveScanSnapshot('prScan', orgIdRef.current ?? '', {
+            phase: s.phase,
+            scanned: s.progress.scanned,
+            total: s.progress.total,
+            timestamp: Date.now(),
+          });
           if (s.progress.scanned !== lastProgressRef.current.scanned) {
             lastProgressRef.current = { scanned: s.progress.scanned, at: Date.now() };
             setStalled(false);
@@ -107,6 +133,7 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
         pollFailCountRef.current = 0;
 
         if (s.status === 'completed' && s.result) {
+          clearScanSnapshot('prScan', orgIdRef.current ?? '');
           setResult(s.result);
           setRunning(false);
           if (s.partial) {
@@ -118,6 +145,7 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
         }
 
         if (s.status === 'failed') {
+          clearScanSnapshot('prScan', orgIdRef.current ?? '');
           const msg = s.error ?? 'Scan failed';
           setError(msg);
           setRunning(false);
@@ -134,7 +162,6 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
         }
       }
 
-      // Hard timeout
       const elapsed = Date.now() - startTimeRef.current;
       const isAnalyzing = phaseRef.current === 'analyzing';
       const timeout = options.hardTimeoutMs ?? (isAnalyzing ? 90_000 : 45_000);
@@ -155,6 +182,7 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
   const start = useCallback((repo: string) => {
     cancelledRef.current = false;
     pollFailCountRef.current = 0;
+    notFoundCountRef.current = 0;
     startTimeRef.current = Date.now();
     lastProgressRef.current = { scanned: 0, at: Date.now() };
     setPhase('connecting');
@@ -165,6 +193,8 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
     setPartialReason(null);
     setStalled(false);
     setRunning(true);
+    setInterrupted(false);
+    setLastSnapshot(null);
 
     apiClient.startPrScan(repo).then(() => {
       startPolling();
@@ -179,7 +209,10 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
   const cancel = useCallback(() => {
     cleanup();
     setRunning(false);
+    setInterrupted(false);
+    setLastSnapshot(null);
+    notFoundCountRef.current = 0;
   }, [cleanup]);
 
-  return { start, cancel, phase, progress, result, error, partial, partialReason, stalled, running };
+  return { start, cancel, phase, progress, result, error, partial, partialReason, stalled, running, interrupted, lastSnapshot };
 }
