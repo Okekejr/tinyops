@@ -77,7 +77,7 @@ export function MonitoringDegradedBanner({
             )}
             {!exhaustedRecovery && recoveryAttempts === 0 && (
               <p className="text-xs text-content-tertiary mt-0.5">
-                We'll attempt automatic recovery shortly.
+                We&apos;ll attempt automatic recovery shortly.
               </p>
             )}
           </div>
