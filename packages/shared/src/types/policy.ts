@@ -74,6 +74,14 @@ export interface DryRunResult {
   timeout?: boolean;
 }
 
+export interface PromotionProgress {
+  daysSinceAdvisory: number;
+  daysRequired: number;
+  evaluationCount: number;
+  evaluationsRequired: number;
+  readyToPromote: boolean;
+}
+
 export type BulkAction = 'activate' | 'deactivate' | 'delete';
 
 export interface BulkActionResult {
