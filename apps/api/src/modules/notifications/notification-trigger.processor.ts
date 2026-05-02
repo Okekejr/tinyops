@@ -16,7 +16,15 @@ interface RuleFailureTrigger {
   ruleCreatorId?: string;
 }
 
-type TriggerData = RuleFailureTrigger;
+interface SystemAlertTrigger {
+  type: 'system_alert';
+  orgId: string;
+  title: string;
+  body: string;
+  severity: 'warning' | 'danger';
+}
+
+type TriggerData = RuleFailureTrigger | SystemAlertTrigger;
 
 @Processor('notification-triggers', { concurrency: 5 })
 export class NotificationTriggerProcessor extends WorkerHost {
@@ -33,6 +41,9 @@ export class NotificationTriggerProcessor extends WorkerHost {
     switch (data.type) {
       case 'rule_failure':
         await this.handleRuleFailure(data);
+        break;
+      case 'system_alert':
+        await this.handleSystemAlert(data as SystemAlertTrigger);
         break;
       default:
         logger.warn({ type: (data as any).type }, 'Unknown notification trigger type');
@@ -73,5 +84,32 @@ export class NotificationTriggerProcessor extends WorkerHost {
       { ruleId: data.ruleId, orgId: data.orgId },
       'Rule failure notification processed',
     );
+  }
+
+  private async handleSystemAlert(data: SystemAlertTrigger): Promise<void> {
+    const frontendUrl = process.env.FRONTEND_URL ?? 'https://tinyops.cc';
+
+    await this.notificationsService.notify({
+      orgId: data.orgId,
+      category: 'system_alerts',
+      title: data.title,
+      body: data.body,
+      actionUrl: `${frontendUrl}/dashboard/pr-health`,
+      resourceType: 'system',
+      resourceId: 'pr-health-monitoring',
+      severity: data.severity,
+      recipients: await this.recipientResolver.resolve(data.orgId, 'system_alerts'),
+      emailTemplateId: 'system-alert',
+      emailSubject: data.title,
+      emailData: {
+        title: data.title,
+        body: data.body,
+        appUrl: frontendUrl,
+      },
+      suppressionKey: `system-alert:pr-health:${data.orgId}`,
+      suppressionWindowMs: 3_600_000,
+    });
+
+    logger.info({ orgId: data.orgId }, 'System alert notification processed');
   }
 }

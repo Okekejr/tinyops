@@ -95,6 +95,7 @@ export class RecipientResolver {
       }
 
       case 'team_updates':
+      case 'system_alerts':
         return [ownerRecipient, ...(await adminsWithReason())];
 
       default:

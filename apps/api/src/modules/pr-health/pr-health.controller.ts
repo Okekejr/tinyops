@@ -23,7 +23,7 @@ export class PrHealthController {
     const parsed = repoSchema.safeParse(body);
     if (!parsed.success) throw new AppException({ code: 'VALIDATION_FAILED', message: 'newRepo must be a valid owner/repo string', status: HttpStatus.BAD_REQUEST });
     const org = await this.organizationsService.findById(req.user.orgId);
-    return this.prHealthService.startSwitch(req.user.orgId, parsed.data.newRepo, (org?.plan ?? 'free') as PlanType) ?? {};
+    return this.prHealthService.startSwitch(req.user.orgId, parsed.data.newRepo, (org?.plan ?? 'free') as PlanType, req.user.userId) ?? {};
   }
 
   @Get('switch-status')

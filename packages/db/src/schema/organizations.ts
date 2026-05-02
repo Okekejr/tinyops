@@ -25,6 +25,10 @@ export const organizations = pgTable('organizations', {
   previousPolicySecretExpiresAt: timestamp('previous_policy_secret_expires_at', { withTimezone: true }),
   policySecretConfiguredAt: timestamp('policy_secret_configured_at', { withTimezone: true }),
   policySignatureEnforcedAt: timestamp('policy_signature_enforced_at', { withTimezone: true }),
+  prHealthDegradedAt: timestamp('pr_health_degraded_at', { withTimezone: true }),
+  prHealthDegradedReason: text('pr_health_degraded_reason'),
+  prHealthDegradedTargetRepo: varchar('pr_health_degraded_target_repo', { length: 255 }),
+  prHealthRecoveryAttempts: integer('pr_health_recovery_attempts').default(0).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 });

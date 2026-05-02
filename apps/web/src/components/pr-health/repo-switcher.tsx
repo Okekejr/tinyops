@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronDown } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { RepoPickerCombobox } from '@/components/rule-builder/repo-picker';
 import { RepoSwitchConfirm } from './repo-switch-confirm';
 import { cn } from '@/lib/utils';
@@ -12,8 +13,10 @@ import type { SwitchStatusResponse } from '@tinyops/shared';
 interface RepoSwitcherProps {
   currentRepo: string;
   healthScore: number | null;
+  monitoringBroken?: boolean;
   onSwitchComplete: () => void;
   onUpgradeClick?: () => void;
+  onNavigateToRecovery?: () => void;
 }
 
 const prefersReducedMotion =
@@ -27,11 +30,14 @@ const transition = prefersReducedMotion
 export function RepoSwitcher({
   currentRepo,
   healthScore,
+  monitoringBroken,
   onSwitchComplete,
   onUpgradeClick,
+  onNavigateToRecovery,
 }: RepoSwitcherProps) {
   const [open, setOpen] = useState(false);
   const [selectedRepo, setSelectedRepo] = useState<string | null>(null);
+  const [showRepoPickerOverride, setShowRepoPickerOverride] = useState(false);
   const [isSwitching, setIsSwitching] = useState(false);
   const [dotState, setDotState] = useState<'normal' | 'transitioning'>('normal');
   const [cooldownMs, setCooldownMs] = useState(0);
@@ -83,6 +89,7 @@ export function RepoSwitcher({
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpen(false);
         setSelectedRepo(null);
+        setShowRepoPickerOverride(false);
       }
     };
     document.addEventListener('mousedown', handler);
@@ -102,6 +109,7 @@ export function RepoSwitcher({
       }
       setOpen(false);
       setSelectedRepo(null);
+      setShowRepoPickerOverride(false);
       triggerRef.current?.focus();
     };
     document.addEventListener('keydown', handler);
@@ -180,9 +188,10 @@ export function RepoSwitcher({
   const handleRepoSelect = useCallback(
     (repo: string) => {
       if (repo === currentRepo) return;
+      if (cooldownMs > 0) return;
       setSelectedRepo(repo);
     },
-    [currentRepo],
+    [currentRepo, cooldownMs],
   );
 
   const handleSwitchComplete = useCallback(() => {
@@ -206,23 +215,35 @@ export function RepoSwitcher({
 
   const handleCancel = useCallback(() => {
     setSelectedRepo(null);
+    setShowRepoPickerOverride(false);
   }, []);
 
   const healthDotColor =
-    dotState === 'transitioning' || healthScore === null
-      ? 'bg-content-tertiary'
-      : healthScore >= 80
-        ? 'bg-success'
-        : healthScore >= 50
-          ? 'bg-warning'
-          : 'bg-danger';
+    monitoringBroken
+      ? 'bg-danger'
+      : dotState === 'transitioning' || healthScore === null
+        ? 'bg-content-tertiary'
+        : healthScore >= 80
+          ? 'bg-success'
+          : healthScore >= 50
+            ? 'bg-warning'
+            : 'bg-danger';
 
-  const healthDotPulse =
-    dotState === 'transitioning'
-      ? 'animate-pulse'
-      : healthScore !== null && healthScore < 80
+  const healthDotPulse = prefersReducedMotion
+    ? ''
+    : monitoringBroken
+      ? 'animate-danger-pulse'
+      : dotState === 'transitioning'
         ? 'animate-pulse'
-        : '';
+        : healthScore !== null && healthScore < 80
+          ? 'animate-pulse'
+          : '';
+
+  const healthDotLabel = monitoringBroken
+    ? 'Monitoring broken — click to fix'
+    : healthScore === null
+      ? 'Loading health score'
+      : `Health: ${healthScore}/100`;
 
   return (
     <div ref={containerRef} className="relative">
@@ -244,7 +265,8 @@ export function RepoSwitcher({
       >
         <span
           className={cn('h-2 w-2 rounded-full shrink-0 transition-colors duration-300', healthDotColor, healthDotPulse)}
-          aria-label={healthScore !== null ? `Health: ${healthScore}/100` : 'Loading health score'}
+          aria-label={healthDotLabel}
+          title={healthDotLabel}
         />
         <span className="text-xs text-content-secondary group-hover:text-content-primary transition-colors truncate max-w-[200px]">
           {currentRepo}
@@ -270,7 +292,38 @@ export function RepoSwitcher({
             className="absolute top-full left-0 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-edge bg-surface-secondary shadow-xl z-50 overflow-hidden"
           >
             <AnimatePresence mode="wait">
-              {selectedRepo ? (
+              {monitoringBroken && !showRepoPickerOverride && !selectedRepo ? (
+                <motion.div
+                  key="recovery"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0, x: -20 }}
+                  transition={transition}
+                  className="p-4 space-y-3"
+                >
+                  <div className="flex items-start gap-3">
+                    <span className="relative flex h-2 w-2 shrink-0 mt-1.5">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-danger opacity-75" />
+                      <span className="relative inline-flex h-2 w-2 rounded-full bg-danger" />
+                    </span>
+                    <div className="space-y-1">
+                      <p className="text-sm font-medium text-content-primary">Monitoring interrupted</p>
+                      <p className="text-xs text-content-tertiary">
+                        The last repo switch failed and monitoring could not be restored.
+                      </p>
+                    </div>
+                  </div>
+                  <Button size="sm" className="w-full" onClick={() => { setOpen(false); onNavigateToRecovery?.(); }}>
+                    Re-activate monitoring
+                  </Button>
+                  <button
+                    onClick={() => setShowRepoPickerOverride(true)}
+                    className="w-full text-center text-2xs text-content-tertiary hover:text-content-secondary transition-colors"
+                  >
+                    Or pick a different repo
+                  </button>
+                </motion.div>
+              ) : selectedRepo ? (
                 <RepoSwitchConfirm
                   key="confirm"
                   currentRepo={currentRepo}
@@ -278,6 +331,7 @@ export function RepoSwitcher({
                   onConfirm={handleSwitchComplete}
                   onCancel={handleCancel}
                   onSwitchingChange={setIsSwitching}
+                  onNavigateToRecovery={() => { setOpen(false); onNavigateToRecovery?.(); }}
                 />
               ) : (
                 <motion.div
@@ -296,11 +350,13 @@ export function RepoSwitcher({
                     <span className="text-2xs text-accent ml-auto">Active</span>
                   </div>
 
-                  <RepoPickerCombobox
-                    value=""
-                    onChange={handleRepoSelect}
-                    embedded
-                  />
+                  <div className={cooldownMs > 0 ? 'opacity-50 pointer-events-none' : ''}>
+                    <RepoPickerCombobox
+                      value=""
+                      onChange={handleRepoSelect}
+                      embedded
+                    />
+                  </div>
 
                   <div className="border-t border-edge mt-3 pt-3 flex items-center gap-2 px-1">
                     {cooldownMs > 0 && (

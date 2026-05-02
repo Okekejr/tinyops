@@ -15,6 +15,7 @@ interface RepoSwitchConfirmProps {
   onConfirm: () => void;
   onCancel: () => void;
   onSwitchingChange: (switching: boolean) => void;
+  onNavigateToRecovery?: () => void;
 }
 
 const STEP_PHASES: readonly SwitchPhase[] = ['validating', 'deactivating', 'activating', 'scanning'];
@@ -53,10 +54,12 @@ export function RepoSwitchConfirm({
   onConfirm,
   onCancel,
   onSwitchingChange,
+  onNavigateToRecovery,
 }: RepoSwitchConfirmProps) {
   const [uiPhase, setUiPhase] = useState<UIPhase>('confirm');
   const [serverPhase, setServerPhase] = useState<SwitchPhase>('validating');
   const [error, setError] = useState<string | null>(null);
+  const [rollbackFailure, setRollbackFailure] = useState(false);
   const [scanPartial, setScanPartial] = useState(false);
   const [scanPartialReason, setScanPartialReason] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
@@ -148,6 +151,7 @@ export function RepoSwitchConfirm({
 
         if (s.status === 'failed') {
           setError(s.error ?? 'Switch failed');
+          setRollbackFailure(s.details?.rollbackFailed === true);
           setUiPhase('error');
           return;
         }
@@ -251,11 +255,21 @@ export function RepoSwitchConfirm({
               <Button size="sm" variant="secondary" onClick={handleClose}>
                 Close
               </Button>
-              {!isScanFailure && (
+              {rollbackFailure ? (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    handleClose();
+                    onNavigateToRecovery?.();
+                  }}
+                >
+                  Re-activate monitoring
+                </Button>
+              ) : !isScanFailure ? (
                 <Button size="sm" onClick={handleSwitch}>
                   Retry
                 </Button>
-              )}
+              ) : null}
             </div>
           </div>
         </div>

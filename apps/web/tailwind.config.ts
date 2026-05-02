@@ -123,6 +123,7 @@ const config: Config = {
         shimmer: 'shimmer 1.5s linear infinite',
         spin: 'spin 1000ms linear infinite',
         'pulse-subtle': 'pulseSubtle 2s var(--ease-in-out) infinite',
+        'danger-pulse': 'dangerPulse 2s ease-in-out infinite',
       },
       keyframes: {
         fadeIn: { from: { opacity: '0' }, to: { opacity: '1' } },
@@ -134,6 +135,10 @@ const config: Config = {
         shimmer: { from: { backgroundPosition: '200% 0' }, to: { backgroundPosition: '-200% 0' } },
         spin: { to: { transform: 'rotate(360deg)' } },
         pulseSubtle: { '0%, 100%': { opacity: '1' }, '50%': { opacity: '0.7' } },
+        dangerPulse: {
+          '0%, 100%': { opacity: '0.7', boxShadow: '0 0 0 0 rgb(var(--status-danger) / 0.4)' },
+          '50%': { opacity: '1', boxShadow: '0 0 0 3px rgb(var(--status-danger) / 0)' },
+        },
       },
     },
   },

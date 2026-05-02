@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertTriangle, ArrowDown } from 'lucide-react';
+import { AlertTriangle, AlertCircle, ArrowDown } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { PackCategory } from '@tinyops/shared';
 
@@ -43,8 +43,15 @@ export function AttentionBanner({ zones }: AttentionBannerProps) {
           exit={{ opacity: 0, height: 0 }}
           className="col-span-full"
         >
-          <div className="flex items-center gap-3 rounded-xl border border-warning/30 bg-warning/5 px-4 py-3">
-            <AlertTriangle className="h-4 w-4 text-warning shrink-0" />
+          <div className={`flex items-center gap-3 rounded-xl px-4 py-3 ${
+            attentionZones.some((z) => z.healthStatus === 'critical')
+              ? 'border border-danger/30 bg-danger/5'
+              : 'border border-warning/30 bg-warning/5'
+          }`}>
+            {attentionZones.some((z) => z.healthStatus === 'critical')
+              ? <AlertCircle className="h-4 w-4 text-danger shrink-0" />
+              : <AlertTriangle className="h-4 w-4 text-warning shrink-0" />
+            }
             <span className="text-sm text-content-primary">
               {totalItems} {totalItems === 1 ? 'item needs' : 'items need'} your attention
             </span>
