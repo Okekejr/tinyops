@@ -108,17 +108,7 @@ export function RepoSwitcher({
     return () => document.removeEventListener('keydown', handler);
   }, [open, isSwitching]);
 
-  // Keyboard shortcut: Cmd+Shift+R / Ctrl+Shift+R
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === 'r') {
-        e.preventDefault();
-        setOpen(true);
-      }
-    };
-    document.addEventListener('keydown', handler);
-    return () => document.removeEventListener('keydown', handler);
-  }, []);
+  // Cmd+Shift+R shortcut now handled by GlobalRepoSwitcher (global-repo-switcher.tsx)
 
   // Focus management: auto-focus search input when popover opens
   useEffect(() => {

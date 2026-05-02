@@ -6,9 +6,11 @@ import { ConnectionBanner } from '@/components/dashboard/connection-banner';
 import { DashboardContent } from '@/components/dashboard/dashboard-content';
 import { LoadingBar } from '@/components/dashboard/loading-bar';
 import { SidebarProvider } from '@/contexts/sidebar-context';
+import { RepoProvider } from '@/contexts/repo-context';
 import { CommandPaletteProvider } from '@/hooks/use-command-palette';
 import { RulesDataProvider } from '@/hooks/use-rules-data';
 import { DashboardShortcuts } from '@/components/dashboard/dashboard-shortcuts';
+import { RepoTransitionOverlay } from '@/components/dashboard/repo-transition-overlay';
 import { Providers } from './providers';
 import { Toaster } from 'sonner';
 
@@ -16,6 +18,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   return (
     <Providers>
       <CommandPaletteProvider>
+      <RepoProvider>
       <RulesDataProvider>
       <SidebarProvider>
         <div className="min-h-screen bg-surface-primary">
@@ -26,12 +29,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <ConnectionBanner />
             <PaymentBannerSlot />
             <DowngradeModal />
-            <main className="px-8 py-8">{children}</main>
+            <main className="px-8 py-8 relative">
+              <RepoTransitionOverlay />
+              {children}
+            </main>
           </DashboardContent>
         </div>
         <DashboardShortcuts />
       </SidebarProvider>
       </RulesDataProvider>
+      </RepoProvider>
       </CommandPaletteProvider>
       <Toaster
         theme="dark"

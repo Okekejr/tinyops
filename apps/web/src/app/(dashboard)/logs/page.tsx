@@ -7,6 +7,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { apiClient } from '@/lib/api-client';
 import { formatErrorForUser } from '@/lib/format-error';
+import { useRepoContext } from '@/contexts/repo-context';
+import { ScopeBadge } from '@/components/dashboard/scope-badge';
 import { sanitizeExecutionError } from '@/lib/sanitize-execution-error';
 import { usePoll } from '@/hooks/use-poll';
 import { useRulesData } from '@/hooks/use-rules-data';
@@ -163,6 +165,7 @@ function LogsPageContent() {
   const searchParams = useSearchParams();
   const initialStatus = searchParams.get('status') ?? 'all';
   const initialRuleId = searchParams.get('ruleId') ?? '';
+  const { activeRepo } = useRepoContext();
 
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>(initialStatus);
@@ -171,13 +174,15 @@ function LogsPageContent() {
   const [search, setSearch] = useState('');
   const { getName, loading: namesLoading } = useRulesData();
   const isInitialMount = useRef(true);
+  const prevRepoRef = useRef(activeRepo);
 
   const fetchExecutions = useCallback(
     () => apiClient.getExecutions({
       status: statusFilter === 'all' ? undefined : statusFilter as 'success',
+      repo: activeRepo ?? undefined,
       pageSize: 50,
     }),
-    [statusFilter],
+    [statusFilter, activeRepo],
   );
 
   const { data: rawData, loading, error, refresh, isStale, lastSuccessAt } = usePoll(fetchExecutions, 30_000);
@@ -186,6 +191,13 @@ function LogsPageContent() {
     if (isInitialMount.current) { isInitialMount.current = false; return; }
     refresh();
   }, [statusFilter, refresh]);
+
+  useEffect(() => {
+    if (prevRepoRef.current !== activeRepo) {
+      prevRepoRef.current = activeRepo;
+      refresh();
+    }
+  }, [activeRepo, refresh]);
 
   const logs: LogEntry[] = useMemo(() => {
     if (!rawData?.data) return [];
@@ -262,6 +274,7 @@ function LogsPageContent() {
 
   return (
     <PageTransition>
+      <ScopeBadge />
       <PageHeader
         title="Activity"
         subtitle={

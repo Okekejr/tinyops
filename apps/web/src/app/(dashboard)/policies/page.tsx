@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { Plus, AlertTriangle, RefreshCw, Search, X, CheckSquare, Shield } from 'lucide-react';
+import { useRepoContext } from '@/contexts/repo-context';
+import { ScopeBadge } from '@/components/dashboard/scope-badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import { PageTransition } from '@/components/ui/motion';
@@ -182,9 +184,14 @@ export default function PoliciesPage() {
     return dates.sort().reverse()[0];
   }, [policies]);
 
+  const { activeRepo } = useRepoContext();
+
   // Filter + Search
   const filtered = useMemo(() => {
     let result = policies;
+    if (activeRepo) {
+      result = result.filter((p) => p.repos.length === 0 || p.repos.includes(activeRepo));
+    }
     if (filter === 'attention') result = result.filter((p) => needsAttention(healthMap.get(p.id)!));
     if (filter === 'active') result = result.filter((p) => p.isActive);
     if (debouncedQuery) {
@@ -196,7 +203,7 @@ export default function PoliciesPage() {
       );
     }
     return result;
-  }, [policies, filter, debouncedQuery, healthMap]);
+  }, [policies, activeRepo, filter, debouncedQuery, healthMap]);
 
   // Pagination
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -364,6 +371,7 @@ export default function PoliciesPage() {
 
   return (
     <PageTransition>
+      <ScopeBadge />
       <div className="w-full">
 
         {/* Connection Banner */}

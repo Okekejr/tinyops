@@ -5,6 +5,8 @@ import { AlertTriangle, RefreshCw, ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
 import { apiClient } from '@/lib/api-client';
 import { formatErrorForUser } from '@/lib/format-error';
+import { useRepoContext } from '@/contexts/repo-context';
+import { ScopeBadge } from '@/components/dashboard/scope-badge';
 import type { DashboardAnalytics } from '@tinyops/shared';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
 import { Button } from '@/components/ui/button';
@@ -21,6 +23,7 @@ function formatDuration(ms: number): string {
 }
 
 export default function AnalyticsPage() {
+  const { activeRepo } = useRepoContext();
   const [period, setPeriod] = useState<'7d' | '30d'>('7d');
   const [data, setData] = useState<DashboardAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
@@ -35,7 +38,7 @@ export default function AnalyticsPage() {
     setRefreshing(true);
     setError(null);
 
-    apiClient.getDashboardAnalytics(period)
+    apiClient.getDashboardAnalytics(period, activeRepo ?? undefined)
       .then((res) => {
         setData(res);
         setError(null);
@@ -48,7 +51,7 @@ export default function AnalyticsPage() {
         setRefreshing(false);
         fetchingRef.current = false;
       });
-  }, [period]);
+  }, [period, activeRepo]);
 
   useEffect(() => {
     fetchData(true);
@@ -80,6 +83,7 @@ export default function AnalyticsPage() {
 
   return (
     <PageTransition>
+      <ScopeBadge />
       <div className="flex items-center justify-between mb-8">
         <div>
           <div className="flex items-center gap-2 mb-1">

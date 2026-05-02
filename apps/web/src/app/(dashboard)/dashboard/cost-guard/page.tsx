@@ -2,6 +2,8 @@
 
 import { useEffect, useState, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { useRepoContext } from '@/contexts/repo-context';
+import { ScopeBadge } from '@/components/dashboard/scope-badge';
 import { motion } from 'framer-motion';
 import { TrendingUp, ArrowRight, AlertCircle, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -59,7 +61,9 @@ export default function CostGuardPage() {
   const setPeriod = (p: Period) => {
     setPeriodState(p);
     localStorage.setItem(STORAGE_KEY, p);
-    router.replace(`?period=${p}`, { scroll: false });
+    const params = new URLSearchParams(window.location.search);
+    params.set('period', p);
+    router.replace(`?${params}`, { scroll: false });
   };
 
   const loadPackStatus = () => {
@@ -74,8 +78,11 @@ export default function CostGuardPage() {
 
   useEffect(() => { loadPackStatus(); }, []);
 
+  const { activeRepo } = useRepoContext();
+  const repoArg = activeRepo ?? undefined;
+
   const { data: analytics, loading: analyticsLoading, refresh } = usePoll<PackAnalytics>(
-    () => apiClient.getPackAnalytics(COST_GUARD_PACK_ID, period),
+    () => apiClient.getPackAnalytics(COST_GUARD_PACK_ID, period, repoArg),
     60_000,
     packStatus?.activated ?? false,
   );
@@ -86,7 +93,7 @@ export default function CostGuardPage() {
     clearTimeout(refreshTimerRef.current);
     refreshTimerRef.current = setTimeout(() => refresh(), 300);
     return () => clearTimeout(refreshTimerRef.current);
-  }, [period, packStatus?.activated, refresh]);
+  }, [period, activeRepo, packStatus?.activated, refresh]);
 
   if (loading) {
     return (
@@ -208,6 +215,7 @@ export default function CostGuardPage() {
 
   return (
     <PageTransition className="space-y-6">
+      <ScopeBadge />
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>

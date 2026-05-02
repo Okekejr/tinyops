@@ -14,12 +14,14 @@ export class ExecutionsController {
     @Req() req: AuthenticatedRequest,
     @Query('ruleId') ruleId?: string,
     @Query('status') status?: string,
+    @Query('repo') repo?: string,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ) {
     return this.executionsService.findByOrgId(req.user.orgId, {
       ruleId,
       status,
+      repo,
       page: page ? parseInt(page, 10) : undefined,
       pageSize: pageSize ? parseInt(pageSize, 10) : undefined,
     });

@@ -30,9 +30,11 @@ import {
   Key,
   Users,
   AlertTriangle,
+  FolderGit2,
 } from 'lucide-react';
 import { useCommandPalette } from '@/hooks/use-command-palette';
 import { useSidebar } from '@/contexts/sidebar-context';
+import { useRepoContext } from '@/contexts/repo-context';
 import { apiClient } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
 import { toast } from 'sonner';
@@ -41,12 +43,13 @@ interface Command {
   id: string;
   label: string;
   icon: typeof LayoutDashboard;
-  group: 'Navigation' | 'Actions' | 'Quick Access' | 'Settings';
+  group: 'Navigation' | 'Repository' | 'Actions' | 'Quick Access' | 'Settings';
   action: () => void;
 }
 
 export function CommandPalette() {
   const { isOpen, close } = useCommandPalette();
+  const { activeRepo, setRepo, repos, recentRepos } = useRepoContext();
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [confirmAction, setConfirmAction] = useState<{ label: string; onConfirm: () => void } | null>(null);
@@ -193,13 +196,37 @@ export function CommandPalette() {
     { id: 'settings-generate-key', label: 'Generate API Key', icon: Key, group: 'Settings', action: () => router.push('/settings?tab=api') },
   ];
 
+  const isRepoQuery = query.includes('/') || query.toLowerCase().startsWith('switch');
+  const displayRepos = isRepoQuery ? repos : recentRepos.slice(0, 5);
+
+  const repoCommands: Command[] = [
+    {
+      id: 'repo-all',
+      label: activeRepo ? 'Switch to: All repositories' : 'All repositories (active)',
+      icon: FolderGit2,
+      group: 'Repository',
+      action: () => { setRepo(null); close(); },
+    },
+    ...displayRepos.map((repo) => ({
+      id: `repo-${repo.fullName}`,
+      label: repo.fullName === activeRepo
+        ? `${repo.fullName} (active)`
+        : `Switch to: ${repo.fullName}`,
+      icon: FolderGit2,
+      group: 'Repository' as const,
+      action: () => { setRepo(repo.fullName); close(); },
+    })),
+  ];
+
+  const allCommands = [...commands, ...repoCommands];
+
   const filtered = query
-    ? commands.filter((cmd) =>
+    ? allCommands.filter((cmd) =>
         cmd.label.toLowerCase().includes(query.toLowerCase()),
       )
-    : commands;
+    : allCommands;
 
-  const groups = ['Navigation', 'Actions', 'Quick Access', 'Settings'] as const;
+  const groups = ['Navigation', 'Repository', 'Actions', 'Quick Access', 'Settings'] as const;
   const groupedResults = groups
     .map((group) => ({
       group,
