@@ -85,7 +85,7 @@ function EvaluationRow({ evaluation, isObserveMode }: { evaluation: PolicyEvalua
   return (
     <div id={`eval-${evaluation.id}`}>
       <div
-        role="listitem"
+        role={isError ? 'button' : 'listitem'}
         onClick={handleClick}
         className={cn(
           'flex items-center gap-3 rounded-lg border px-4 py-3 transition-colors',
@@ -421,7 +421,22 @@ export default function PolicyDetailPage() {
     }
   };
 
-  // Loading skeleton
+  const errorTrending = useMemo(() => {
+    const recentErrors = evaluations.filter(
+      (e) => (e.status === 'error' || e.status === 'timeout') &&
+        new Date(e.evaluatedAt).getTime() > Date.now() - 3_600_000,
+    ).length;
+    const olderErrors = evaluations.filter(
+      (e) => (e.status === 'error' || e.status === 'timeout') &&
+        new Date(e.evaluatedAt).getTime() <= Date.now() - 3_600_000 &&
+        new Date(e.evaluatedAt).getTime() > Date.now() - 7_200_000,
+    ).length;
+    if (recentErrors + olderErrors < 3) return null;
+    if (recentErrors > olderErrors) return 'up' as const;
+    if (recentErrors < olderErrors) return 'down' as const;
+    return null;
+  }, [evaluations]);
+
   if (loading) {
     return (
       <PageTransition>
@@ -470,22 +485,6 @@ export default function PolicyDetailPage() {
   const errorRate = (policy.evaluationCount + (policy.errorCount ?? 0)) > 0
     ? ((policy.errorCount ?? 0) / (policy.evaluationCount + (policy.errorCount ?? 0)) * 100).toFixed(1)
     : '0';
-
-  const errorTrending = useMemo(() => {
-    const recentErrors = evaluations.filter(
-      (e) => (e.status === 'error' || e.status === 'timeout') &&
-        new Date(e.evaluatedAt).getTime() > Date.now() - 3_600_000,
-    ).length;
-    const olderErrors = evaluations.filter(
-      (e) => (e.status === 'error' || e.status === 'timeout') &&
-        new Date(e.evaluatedAt).getTime() <= Date.now() - 3_600_000 &&
-        new Date(e.evaluatedAt).getTime() > Date.now() - 7_200_000,
-    ).length;
-    if (recentErrors + olderErrors < 3) return null;
-    if (recentErrors > olderErrors) return 'up' as const;
-    if (recentErrors < olderErrors) return 'down' as const;
-    return null;
-  }, [evaluations]);
   const conditions = policy.conditions as unknown as PolicyConditionGroup;
   const repos = policy.repos as string[];
   const repoSummary = repos.length === 0 ? 'All repos' : `${repos.length} repo${repos.length === 1 ? '' : 's'}`;
