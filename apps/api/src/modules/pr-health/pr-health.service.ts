@@ -1,6 +1,6 @@
 import { Injectable, HttpStatus } from '@nestjs/common';
-import { getDb, findings, rules } from '@tinyops/db';
-import { eq, and, lt } from 'drizzle-orm';
+import { getDb, findings, rules, organizations } from '@tinyops/db';
+import { eq, and, lt, isNotNull } from 'drizzle-orm';
 import {
   PR_HEALTH_PACK_ID,
   PR_HEALTH_RULES,
@@ -15,10 +15,13 @@ import {
   type PrScanProgress,
   type PrScanStatusResponse,
 } from '@tinyops/shared';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { RuleParserService } from '../rules/rule-parser.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { RulesService } from '../rules/rules.service';
 import { AppException } from '../../common/app-exception';
+import { AuditWriterService } from '../../common/services/audit-writer.service';
+import { logger } from '../../common/logger';
 
 @Injectable()
 export class PrHealthService {
@@ -36,6 +39,8 @@ export class PrHealthService {
     result?: ScanResult;
     error?: string;
     completedAt?: number;
+    actorId?: string;
+    details?: Record<string, unknown>;
   }>();
   private switchInProgress = new Set<string>();
   private switchCleanupTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -60,6 +65,8 @@ export class PrHealthService {
     private readonly integrationsService: IntegrationsService,
     private readonly rulesService: RulesService,
     private readonly parser: RuleParserService,
+    private readonly eventEmitter: EventEmitter2,
+    private readonly auditWriter: AuditWriterService,
   ) {}
 
   // ── Switch-repo: cooldown ──────────────────────────────────────────
@@ -101,7 +108,7 @@ export class PrHealthService {
 
   // ── Switch-repo: fire-and-forget ───────────────────────────────────
 
-  startSwitch(orgId: string, newRepo: string, plan: PlanType): { switchId: string; status: 'running' } {
+  startSwitch(orgId: string, newRepo: string, plan: PlanType, actorId: string): { switchId: string; status: 'running' } {
     if (this.switchInProgress.has(orgId)) {
       return { switchId: orgId, status: 'running' };
     }
@@ -118,11 +125,12 @@ export class PrHealthService {
       status: 'running',
       phase: 'validating',
       progress: null,
+      actorId,
     });
     this.switchInProgress.add(orgId);
     clearTimeout(this.switchCleanupTimers.get(orgId));
 
-    this.executeSwitch(orgId, newRepo, plan)
+    this.executeSwitch(orgId, newRepo, plan, actorId)
       .then((result) => {
         const state = this.switchStateMap.get(orgId);
         if (state) {
@@ -138,6 +146,7 @@ export class PrHealthService {
           state.status = 'failed';
           state.phase = 'failed';
           state.error = err.message ?? 'Switch failed';
+          state.details = err.errorDetails ?? undefined;
           state.completedAt = Date.now();
         }
         this.switchCooldowns.delete(orgId);
@@ -168,10 +177,11 @@ export class PrHealthService {
       progress: state.progress,
       result: state.result,
       error: state.error,
+      details: state.details,
     };
   }
 
-  private async executeSwitch(orgId: string, newRepo: string, plan: PlanType): Promise<ScanResult> {
+  private async executeSwitch(orgId: string, newRepo: string, plan: PlanType, actorId: string): Promise<ScanResult> {
     const updatePhase = (phase: SwitchPhase) => {
       const state = this.switchStateMap.get(orgId);
       if (state) state.phase = phase;
@@ -198,22 +208,61 @@ export class PrHealthService {
     let rollbackSucceeded = false;
     try {
       await this.activatePack(orgId, newRepo, plan);
-    } catch {
+    } catch (activationError) {
+      logger.error(
+        { orgId, newRepo, err: String(activationError) },
+        'Pack activation failed for new repo',
+      );
+
       if (previousRepo) {
         try {
           await this.activatePack(orgId, previousRepo, plan);
           rollbackSucceeded = true;
-        } catch {
-          // Rollback also failed
+        } catch (rollbackError) {
+          logger.error(
+            { orgId, previousRepo, newRepo, err: String(rollbackError) },
+            'CRITICAL: Rollback failed — org left without active monitoring',
+          );
+
+          this.eventEmitter.emit('system.degraded', {
+            orgId,
+            type: 'pr-health-rollback-failed',
+            message: `PR Health monitoring is broken. Rollback to ${previousRepo} failed after switch attempt to ${newRepo}.`,
+          });
+
+          await this.markMonitoringDegraded(
+            orgId,
+            `Rollback to ${previousRepo} failed after switch attempt to ${newRepo}`,
+            previousRepo,
+          ).catch((dbErr) => {
+            logger.error({ orgId, err: String(dbErr) }, 'Failed to persist degraded state to DB');
+          });
+
+          await this.auditWriter.write({
+            orgId,
+            actorId,
+            action: 'monitoring.degraded',
+            resourceType: 'pr-health',
+            resourceId: orgId,
+            resourceName: `${previousRepo} → ${newRepo}`,
+            metadata: { previousRepo, newRepo, reason: 'rollback_failed' },
+          }).catch((err) => {
+            logger.warn({ orgId, err: String(err) }, 'Failed to write audit entry for degraded monitoring');
+          });
         }
       }
+
       this.switchCooldowns.delete(orgId);
+
       throw new AppException({
         code: 'SERVICE_UNAVAILABLE',
         message: rollbackSucceeded
-          ? 'Something went wrong switching repos. Your previous monitoring has been restored.'
-          : 'Something went wrong and we couldn\'t restore your previous monitoring. Please set up monitoring again for your preferred repo.',
+          ? `Something went wrong switching repos. Your previous monitoring for ${previousRepo} has been restored.`
+          : `Monitoring is currently inactive for both ${previousRepo ?? 'your previous repo'} and ${newRepo}. Please set up monitoring again.`,
         status: HttpStatus.INTERNAL_SERVER_ERROR,
+        details: rollbackSucceeded
+          ? undefined
+          : { previousRepo, newRepo, rollbackFailed: true },
       });
     }
 
@@ -588,26 +637,165 @@ export class PrHealthService {
       .filter((r) => r.status === 'live')
       .map((r) => r.yaml(repoFullName));
 
-    return this.rulesService.activatePack(orgId, PR_HEALTH_PACK_ID, liveRules, orgPlan);
+    const result = await this.rulesService.activatePack(orgId, PR_HEALTH_PACK_ID, liveRules, orgPlan);
+
+    await this.clearMonitoringDegraded(orgId).catch((err) => {
+      logger.warn({ orgId, err: String(err) }, 'Failed to clear degraded state after activation');
+    });
+
+    return result;
   }
 
   async deactivatePack(orgId: string) {
     return this.rulesService.deactivatePack(orgId, PR_HEALTH_PACK_ID);
   }
 
+  private async markMonitoringDegraded(
+    orgId: string,
+    reason: string,
+    targetRepo: string,
+  ): Promise<void> {
+    const db = getDb();
+    await db
+      .update(organizations)
+      .set({
+        prHealthDegradedAt: new Date(),
+        prHealthDegradedReason: reason,
+        prHealthDegradedTargetRepo: targetRepo,
+        prHealthRecoveryAttempts: 0,
+      })
+      .where(eq(organizations.id, orgId));
+  }
+
+  private async clearMonitoringDegraded(orgId: string): Promise<void> {
+    const db = getDb();
+    await db
+      .update(organizations)
+      .set({
+        prHealthDegradedAt: null,
+        prHealthDegradedReason: null,
+        prHealthDegradedTargetRepo: null,
+        prHealthRecoveryAttempts: 0,
+      })
+      .where(eq(organizations.id, orgId));
+  }
+
   async getPackStatus(orgId: string) {
     const db = getDb();
-    const packRules = await db
-      .select()
-      .from(rules)
-      .where(and(eq(rules.orgId, orgId), eq(rules.packId, PR_HEALTH_PACK_ID)));
+
+    const [packRules, [org]] = await Promise.all([
+      db.select()
+        .from(rules)
+        .where(and(eq(rules.orgId, orgId), eq(rules.packId, PR_HEALTH_PACK_ID))),
+      db.select({
+        prHealthDegradedAt: organizations.prHealthDegradedAt,
+        prHealthDegradedReason: organizations.prHealthDegradedReason,
+        prHealthRecoveryAttempts: organizations.prHealthRecoveryAttempts,
+      })
+        .from(organizations)
+        .where(eq(organizations.id, orgId)),
+    ]);
+
+    const activated = packRules.length > 0;
+    const degraded = !!org?.prHealthDegradedAt;
+
+    let monitoringStatus: 'active' | 'broken' | 'inactive';
+    if (degraded) {
+      monitoringStatus = 'broken';
+    } else if (activated) {
+      monitoringStatus = 'active';
+    } else {
+      monitoringStatus = 'inactive';
+    }
 
     return {
-      activated: packRules.length > 0,
+      activated,
       rules: packRules,
       repo: (packRules[0]?.conditionConfig as Record<string, unknown>)?.repo ?? null,
       activatedAt: packRules[0]?.createdAt ?? null,
+      monitoringStatus,
+      degradedAt: org?.prHealthDegradedAt ?? null,
+      degradedReason: org?.prHealthDegradedReason ?? null,
+      recoveryAttempts: org?.prHealthRecoveryAttempts ?? 0,
     };
+  }
+
+  private static readonly MAX_RECOVERY_ATTEMPTS = 3;
+
+  async attemptAutoRecovery(orgId: string): Promise<{ recovered: boolean; reason?: string }> {
+    const db = getDb();
+
+    const [org] = await db.select({
+      prHealthDegradedAt: organizations.prHealthDegradedAt,
+      prHealthDegradedTargetRepo: organizations.prHealthDegradedTargetRepo,
+      prHealthRecoveryAttempts: organizations.prHealthRecoveryAttempts,
+      plan: organizations.plan,
+    }).from(organizations).where(eq(organizations.id, orgId));
+
+    if (!org?.prHealthDegradedAt) {
+      return { recovered: false, reason: 'not_degraded' };
+    }
+
+    const packStatus = await this.getPackStatus(orgId);
+    if (packStatus.activated) {
+      await this.clearMonitoringDegraded(orgId).catch(() => {});
+      return { recovered: false, reason: 'already_recovered' };
+    }
+
+    if (org.prHealthRecoveryAttempts >= PrHealthService.MAX_RECOVERY_ATTEMPTS) {
+      return { recovered: false, reason: 'max_attempts_reached' };
+    }
+
+    const targetRepo = org.prHealthDegradedTargetRepo;
+
+    if (!targetRepo) {
+      return { recovered: false, reason: 'no_target_repo' };
+    }
+
+    await db.update(organizations).set({
+      prHealthRecoveryAttempts: org.prHealthRecoveryAttempts + 1,
+    }).where(eq(organizations.id, orgId));
+
+    try {
+      await this.activatePack(orgId, targetRepo, org.plan as PlanType);
+      logger.info({ orgId, targetRepo }, 'Auto-recovery succeeded — monitoring restored');
+
+      this.eventEmitter.emit('system.recovered', { orgId });
+
+      return { recovered: true };
+    } catch (err) {
+      logger.warn(
+        { orgId, targetRepo, err: String(err), attempt: org.prHealthRecoveryAttempts + 1 },
+        'Auto-recovery attempt failed',
+      );
+
+      if (org.prHealthRecoveryAttempts + 1 >= PrHealthService.MAX_RECOVERY_ATTEMPTS) {
+        this.eventEmitter.emit('system.degraded', {
+          orgId,
+          type: 'pr-health-recovery-exhausted',
+          message: `Auto-recovery exhausted after ${PrHealthService.MAX_RECOVERY_ATTEMPTS} attempts. Manual intervention required for repo ${targetRepo}.`,
+        });
+      }
+
+      return { recovered: false, reason: `activation_failed: ${(err as Error).message}` };
+    }
+  }
+
+  async getDegradedOrgs() {
+    const db = getDb();
+    return db
+      .select({
+        id: organizations.id,
+        name: organizations.name,
+        slug: organizations.slug,
+        plan: organizations.plan,
+        degradedAt: organizations.prHealthDegradedAt,
+        degradedReason: organizations.prHealthDegradedReason,
+        targetRepo: organizations.prHealthDegradedTargetRepo,
+        recoveryAttempts: organizations.prHealthRecoveryAttempts,
+      })
+      .from(organizations)
+      .where(isNotNull(organizations.prHealthDegradedAt));
   }
 
   async getHealthScore(orgId: string, repoFullName: string) {

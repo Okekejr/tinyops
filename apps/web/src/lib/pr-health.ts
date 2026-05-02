@@ -13,6 +13,10 @@ export interface PackStatus {
   rules: unknown[];
   repo: string | null;
   activatedAt: string | null;
+  monitoringStatus: 'active' | 'broken' | 'inactive';
+  degradedAt: string | null;
+  degradedReason: string | null;
+  recoveryAttempts: number;
 }
 
 export type ScoreLabel = 'Good' | 'Fair' | 'Poor';

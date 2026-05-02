@@ -12,6 +12,15 @@ export class SystemAlertListener {
 
   @OnEvent('system.degraded')
   async handleDegraded(payload: { orgId: string; type: string; message: string }): Promise<void> {
+    const severity = payload.type === 'pr-health-rollback-failed' || payload.type === 'pr-health-recovery-exhausted'
+      ? 'danger' as const
+      : 'warning' as const;
+
+    const titleMap: Record<string, string> = {
+      'pr-health-rollback-failed': 'PR Health monitoring broken',
+      'pr-health-recovery-exhausted': 'PR Health auto-recovery failed — manual action required',
+    };
+
     logger.warn(
       { orgId: payload.orgId, type: payload.type },
       'System degradation detected — notifying admins',
@@ -20,9 +29,9 @@ export class SystemAlertListener {
     await this.triggerQueue.add('system-alert', {
       type: 'system_alert',
       orgId: payload.orgId,
-      title: 'Notification system degraded',
+      title: titleMap[payload.type] ?? 'Notification system degraded',
       body: payload.message,
-      severity: 'warning',
+      severity,
     }, {
       attempts: 1,
       removeOnComplete: { count: 10 },
