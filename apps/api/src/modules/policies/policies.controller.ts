@@ -11,6 +11,7 @@ import {
   Req,
   HttpCode,
 } from '@nestjs/common';
+import { z } from 'zod';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
 import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
@@ -85,7 +86,7 @@ export class PoliciesController {
   async update(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: Record<string, unknown>) {
     await this.policiesService.findById(id, req.user.orgId);
     const input = validate(updatePolicySchema, body);
-    return this.policiesService.update(id, input);
+    return this.policiesService.update(id, req.user.orgId, input);
   }
 
   @Delete(':id')
@@ -115,7 +116,7 @@ export class PoliciesController {
   @Roles('owner', 'admin')
   async promote(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     await this.policiesService.findById(id, req.user.orgId);
-    return this.policiesService.promote(id);
+    return this.policiesService.promote(id, req.user.orgId);
   }
 
   @Post(':id/reset-circuit-breaker')
@@ -147,10 +148,13 @@ export class PoliciesController {
   async testEvaluate(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
-    @Body() body: { limit?: number },
+    @Body() body: Record<string, unknown>,
   ) {
+    const { limit } = validate(z.object({
+      limit: z.number().int().min(1).max(20).optional().default(10),
+    }), body);
     await this.policiesService.findById(id, req.user.orgId);
-    return this.enforcementService.dryRunPolicy(req.user.orgId, id, body.limit ?? 5);
+    return this.enforcementService.dryRunPolicy(req.user.orgId, id, limit);
   }
 
   @Post(':id/duplicate')

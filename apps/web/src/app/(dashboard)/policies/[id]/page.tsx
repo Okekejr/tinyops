@@ -32,9 +32,11 @@ import { OverrideList } from '@/components/policies/override-list';
 import { cn } from '@/lib/utils';
 import { formatErrorForUser } from '@/lib/format-error';
 import { computeHealth, needsAttention } from '@/lib/policy-health';
-import type { Policy, PolicyEvaluation, PolicyConditionGroup } from '@tinyops/shared';
+import { SimulationPanel } from '@/components/policies/simulation-panel';
+import { PromotionProgress } from '@/components/policies/promotion-progress';
+import type { Policy, PolicyEvaluation, PolicyConditionGroup, PromotionProgress as PromotionProgressType } from '@tinyops/shared';
 
-type PolicyDetail = Policy & { readyToPromote: boolean };
+type PolicyDetail = Policy & { readyToPromote: boolean; promotionProgress: PromotionProgressType | null };
 
 function getRelativeTime(dateStr: string): string {
   const diff = Date.now() - new Date(dateStr).getTime();
@@ -132,7 +134,9 @@ export default function PolicyDetailPage() {
   const [lastModified, setLastModified] = useState<string | null>(null);
   const [dryRunning, setDryRunning] = useState(false);
   const [dryRunResults, setDryRunResults] = useState<Awaited<ReturnType<typeof apiClient.testEvaluatePolicy>> | null>(null);
+  const [showSimulation, setShowSimulation] = useState(false);
   const [knownRepos, setKnownRepos] = useState<string[]>([]);
+  const [reposFetchFailed, setReposFetchFailed] = useState(false);
 
   // Edit mode state (6.2b)
   const [editing, setEditing] = useState(false);
@@ -156,7 +160,10 @@ export default function PolicyDetailPage() {
 
       if (e.key === 'E' && e.shiftKey) { e.preventDefault(); startEditing(); }
       if (e.key === 'D' && e.shiftKey) { e.preventDefault(); handleToggle(); }
-      if (e.key === 't' && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); handleDryRun(); }
+      if (e.key === 't' && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+        e.preventDefault();
+        if (showSimulation && !dryRunning) { setShowSimulation(false); } else { handleDryRun(); }
+      }
       if (e.key >= '1' && e.key <= '4' && !e.metaKey && !e.ctrlKey) {
         e.preventDefault();
         const tabs = ['overview', 'evaluations', 'overrides', 'settings'];
@@ -165,7 +172,7 @@ export default function PolicyDetailPage() {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [policy]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [policy, showSimulation, dryRunning]); // eslint-disable-line react-hooks/exhaustive-deps
   const [recentFailures, setRecentFailures] = useState<PolicyEvaluation[]>([]);
 
   const health = useMemo(() => policy ? computeHealth(policy) : null, [policy]);
@@ -191,7 +198,7 @@ export default function PolicyDetailPage() {
       apiClient.getPolicy(id),
       apiClient.getPolicyEvaluations(id),
     ]).then(([p, e]) => {
-      setPolicy(p);
+      setPolicy(p as PolicyDetail);
       setEvaluations(e);
       setLastModified(p.updatedAt);
       setLoading(false);
@@ -202,7 +209,7 @@ export default function PolicyDetailPage() {
 
     apiClient.getGitHubRepos({ perPage: 100 })
       .then((res) => setKnownRepos(res.repos.map((r) => r.fullName)))
-      .catch(() => {});
+      .catch(() => setReposFetchFailed(true));
   }, [id]);
 
   const checkStaleness = async (): Promise<boolean> => {
@@ -239,9 +246,10 @@ export default function PolicyDetailPage() {
     if (!await checkStaleness()) return;
     setPromoting(true);
     try {
-      const updated = await apiClient.promotePolicy(id);
-      setPolicy({ ...updated, readyToPromote: false } as PolicyDetail);
-      setLastModified(updated.updatedAt);
+      await apiClient.promotePolicy(id);
+      const fresh = await apiClient.getPolicy(id);
+      setPolicy(fresh as PolicyDetail);
+      setLastModified(fresh.updatedAt);
     } catch (e) {
       showErrorToast(e);
     } finally {
@@ -255,11 +263,12 @@ export default function PolicyDetailPage() {
     const wasActive = policy.isActive;
     setPolicy((prev) => prev ? { ...prev, isActive: !prev.isActive } as PolicyDetail : prev);
     try {
-      const updated = wasActive
+      wasActive
         ? await apiClient.deactivatePolicy(id)
         : await apiClient.activatePolicy(id);
-      setPolicy({ ...updated, readyToPromote: policy.readyToPromote } as PolicyDetail);
-      setLastModified(updated.updatedAt);
+      const fresh = await apiClient.getPolicy(id);
+      setPolicy(fresh as PolicyDetail);
+      setLastModified(fresh.updatedAt);
     } catch (e) {
       setPolicy((prev) => prev ? { ...prev, isActive: wasActive } as PolicyDetail : prev);
       showErrorToast(e);
@@ -316,11 +325,16 @@ export default function PolicyDetailPage() {
         repos: editRepos,
         message: editMessage || undefined,
       });
-      setPolicy({ ...updated, readyToPromote: policy.readyToPromote } as PolicyDetail);
-      setLastModified(updated.updatedAt);
+      const fresh = await apiClient.getPolicy(id);
+      setPolicy(fresh as PolicyDetail);
+      setLastModified(fresh.updatedAt);
       setEditing(false);
       setShowDiff(false);
-      toast.success('Policy updated');
+      setDryRunResults(null);
+      toast.success('Policy updated. Simulate again to verify your changes.', {
+        duration: 8000,
+        action: { label: 'Simulate', onClick: () => handleDryRun() },
+      });
     } catch (e) {
       showErrorToast(e);
     } finally {
@@ -335,12 +349,15 @@ export default function PolicyDetailPage() {
   };
 
   const handleDryRun = async () => {
+    if (dryRunning) return;
+    setShowSimulation(true);
     setDryRunning(true);
+    setDryRunResults(null);
     try {
       const result = await apiClient.testEvaluatePolicy(id);
       setDryRunResults(result);
-    } catch (e) {
-      toast.error('Could not test this policy. Check your GitHub connection.');
+    } catch {
+      // Panel shows inline error state with retry + integrations link
     } finally {
       setDryRunning(false);
     }
@@ -421,17 +438,25 @@ export default function PolicyDetailPage() {
                 {policy.type === 'pr' ? 'PR' : policy.type} policy · {repoSummary} · Created {getRelativeTime(policy.createdAt)}
               </p>
             </div>
-            <button
-              onClick={handleToggle}
-              className={cn(
-                'rounded-full px-3 py-1 text-xs font-medium transition-colors shrink-0',
-                policy.isActive
-                  ? 'bg-success/10 text-success hover:bg-success/20'
-                  : 'bg-surface-tertiary text-content-tertiary hover:bg-surface-secondary',
-              )}
-            >
-              {policy.isActive ? 'Active' : 'Paused'}
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <Tooltip content="Test this policy against recent PRs (t)">
+                <Button variant="secondary" size="sm" onClick={handleDryRun} disabled={dryRunning} loading={dryRunning}>
+                  <Play className="h-3.5 w-3.5" />
+                  Simulate
+                </Button>
+              </Tooltip>
+              <button
+                onClick={handleToggle}
+                className={cn(
+                  'rounded-full px-3 py-1 text-xs font-medium transition-colors',
+                  policy.isActive
+                    ? 'bg-success/10 text-success hover:bg-success/20'
+                    : 'bg-surface-tertiary text-content-tertiary hover:bg-surface-secondary',
+                )}
+              >
+                {policy.isActive ? 'Active' : 'Paused'}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -467,6 +492,17 @@ export default function PolicyDetailPage() {
             <StatCard label="Error rate" value="0%" suffix="errors" />
           )}
         </div>
+
+        {/* Advisory/Warn Progress Indicator */}
+        {policy.enforcementLevel !== 'block' && policy.isActive && !policy.readyToPromote && policy.promotionProgress && (
+          <PromotionProgress
+            daysSinceAdvisory={policy.promotionProgress.daysSinceAdvisory}
+            daysRequired={policy.promotionProgress.daysRequired}
+            evaluationCount={policy.promotionProgress.evaluationCount}
+            evaluationsRequired={policy.promotionProgress.evaluationsRequired}
+            onSimulate={handleDryRun}
+          />
+        )}
 
         {/* Health Banners */}
         {health && (() => {
@@ -718,6 +754,11 @@ export default function PolicyDetailPage() {
                         {repos.filter((r) => !knownRepos.includes(r)).length} repo{repos.filter((r) => !knownRepos.includes(r)).length === 1 ? '' : 's'} no longer accessible.
                       </p>
                     )}
+                    {reposFetchFailed && repos.length > 0 && (
+                      <p className="text-2xs text-content-tertiary mt-2">
+                        Could not verify repo access. Accessibility warnings may be missing.
+                      </p>
+                    )}
                   </div>
                 </>
               ) : (
@@ -828,44 +869,10 @@ export default function PolicyDetailPage() {
                   <p className="text-xs text-content-tertiary mt-1 mb-4">
                     This policy will evaluate the next time a PR is pushed to {repoSummary}.
                   </p>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={handleDryRun}
-                    disabled={dryRunning}
-                    loading={dryRunning}
-                  >
+                  <Button variant="secondary" size="sm" onClick={handleDryRun} disabled={dryRunning} loading={dryRunning}>
                     <Play className="h-3.5 w-3.5" />
-                    {dryRunning ? 'Testing...' : 'Test against recent PRs'}
+                    Simulate against recent PRs
                   </Button>
-                  {dryRunResults && (
-                    <div className="mt-4 text-left">
-                      <p className="text-xs text-content-secondary mb-2">
-                        {dryRunResults.summary.passed} of {dryRunResults.summary.total} recent PRs would pass this policy
-                      </p>
-                      {dryRunResults.timeout && (
-                        <p className="text-2xs text-warning mb-2">Test timed out. Showing partial results.</p>
-                      )}
-                      <div className="space-y-1">
-                        {dryRunResults.results.map((r, i) => (
-                          <div key={i} className={cn(
-                            'flex items-center gap-2 rounded-lg border px-3 py-2 text-xs',
-                            r.passed ? 'border-edge' : 'border-danger/30',
-                          )}>
-                            {r.passed ? <Check className="h-3 w-3 text-success" /> : <X className="h-3 w-3 text-danger" />}
-                            <span className="text-content-primary">{r.repo}</span>
-                            <span className="text-content-tertiary">#{r.prNumber}</span>
-                            {r.wouldHaveBlocked && (
-                              <span className="text-2xs text-warning bg-warning/10 rounded-full px-1.5 py-0.5">would block</span>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                      {dryRunResults.results.length === 0 && (
-                        <p className="text-xs text-content-tertiary">No recent PRs found. Push a PR to one of your targeted repos, then come back and test.</p>
-                      )}
-                    </div>
-                  )}
                 </div>
               ) : (
                 evaluations.map((e) => (
@@ -917,9 +924,26 @@ export default function PolicyDetailPage() {
           )}
         </Tabs>
 
+        <SimulationPanel
+          open={showSimulation}
+          onClose={() => setShowSimulation(false)}
+          policyId={id}
+          policyName={policy.name}
+          enforcementLevel={policy.enforcementLevel}
+          repos={repos}
+          results={dryRunResults}
+          isRunning={dryRunning}
+          onRerun={handleDryRun}
+          onEditConditions={() => {
+            setShowSimulation(false);
+            startEditing();
+            setActiveTab('overview');
+          }}
+        />
+
         {/* Screen reader announcements */}
         <div className="sr-only" aria-live="polite">
-          {dryRunResults && `Test complete: ${dryRunResults.summary.passed} of ${dryRunResults.summary.total} passed`}
+          {showSimulation && dryRunResults && `Simulation complete: ${dryRunResults.summary.passed} of ${dryRunResults.summary.total} passed`}
         </div>
       </div>
     </PageTransition>

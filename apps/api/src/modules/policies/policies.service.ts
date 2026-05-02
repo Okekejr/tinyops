@@ -79,11 +79,9 @@ export class PoliciesService {
       .orderBy(desc(policies.createdAt));
   }
 
-  async findById(id: string, orgId?: string) {
+  async findById(id: string, orgId: string) {
     const db = getDb();
-    const conditions = orgId
-      ? and(eq(policies.id, id), eq(policies.orgId, orgId))
-      : eq(policies.id, id);
+    const conditions = and(eq(policies.id, id), eq(policies.orgId, orgId));
 
     const [policy] = await db
       .select()
@@ -94,7 +92,8 @@ export class PoliciesService {
     if (!policy) throw new AppException({ code: 'NOT_FOUND', message: 'Policy not found', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     const readyToPromote = this.checkReadyToPromote(policy);
-    return { ...policy, readyToPromote };
+    const promotionProgress = this.getPromotionProgress(policy);
+    return { ...policy, readyToPromote, promotionProgress };
   }
 
   async findByOrgAndRepo(orgId: string, repo: string) {
@@ -115,9 +114,9 @@ export class PoliciesService {
     });
   }
 
-  async update(id: string, input: UpdatePolicyInput) {
+  async update(id: string, orgId: string, input: UpdatePolicyInput) {
     const db = getDb();
-    const existing = await this.findById(id);
+    const existing = await this.findById(id, orgId);
 
     const resetAdvisory =
       input.enforcementLevel &&
@@ -171,8 +170,8 @@ export class PoliciesService {
     return updated;
   }
 
-  async promote(id: string) {
-    const existing = await this.findById(id);
+  async promote(id: string, orgId: string) {
+    const existing = await this.findById(id, orgId);
     const nextLevel =
       existing.enforcementLevel === 'advisory'
         ? 'warn'
@@ -325,6 +324,30 @@ export class PoliciesService {
     const hasEnoughEvaluations = (policy.evaluationCount ?? 0) >= 10;
 
     return daysSinceAdvisory >= 7 && hasEnoughEvaluations;
+  }
+
+  private getPromotionProgress(policy: typeof policies.$inferSelect): {
+    daysSinceAdvisory: number;
+    daysRequired: number;
+    evaluationCount: number;
+    evaluationsRequired: number;
+    readyToPromote: boolean;
+  } | null {
+    if (policy.enforcementLevel === 'block') return null;
+    if (!policy.advisoryStartedAt) return null;
+
+    const daysSinceAdvisory =
+      (Date.now() - new Date(policy.advisoryStartedAt).getTime()) /
+      (1000 * 60 * 60 * 24);
+    const evaluationCount = policy.evaluationCount ?? 0;
+
+    return {
+      daysSinceAdvisory: Math.floor(daysSinceAdvisory * 10) / 10,
+      daysRequired: 7,
+      evaluationCount,
+      evaluationsRequired: 10,
+      readyToPromote: daysSinceAdvisory >= 7 && evaluationCount >= 10,
+    };
   }
 
   private async generateSlug(orgId: string, name: string): Promise<string> {

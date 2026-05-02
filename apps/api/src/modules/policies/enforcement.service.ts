@@ -9,6 +9,18 @@ import { logger as rootLogger } from '../../common/logger';
 
 const log = rootLogger.child({ service: 'EnforcementService' });
 
+const FETCH_TIMEOUT_MS = 3_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([
+    promise.finally(() => clearTimeout(timer)),
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Fetch timeout')), ms);
+    }),
+  ]);
+}
+
 interface EvaluationResult {
   policyId: string;
   policySlug: string;
@@ -94,7 +106,7 @@ export class EnforcementService {
             passed: true,
             status: 'timeout',
             enforcementLevel: policy.enforcementLevel as EnforcementLevel,
-            conditionResults: [] as unknown as Record<string, unknown>,
+            conditionResults: [] as unknown as ConditionEvalResult[],
             statusPosted: 'success',
             errorMessage: `Evaluation timed out after ${EVALUATION_TIMEOUT_MS}ms`,
             durationMs: Date.now() - evalStart,
@@ -120,7 +132,7 @@ export class EnforcementService {
               passed: true,
               status: 'circuit_breaker_skip',
               enforcementLevel: policy.enforcementLevel as EnforcementLevel,
-              conditionResults: [] as unknown as Record<string, unknown>,
+              conditionResults: [] as unknown as ConditionEvalResult[],
               statusPosted: 'success',
               errorMessage: 'Skipped — circuit breaker is active',
             });
@@ -153,7 +165,7 @@ export class EnforcementService {
             sha,
             passed,
             enforcementLevel,
-            conditionResults: conditionResults as unknown as Record<string, unknown>,
+            conditionResults: conditionResults as unknown as ConditionEvalResult[],
             statusPosted: statusState,
             violationMessage,
             durationMs: Date.now() - startTime,
@@ -204,7 +216,7 @@ export class EnforcementService {
             passed: true,
             status: 'error',
             enforcementLevel: policy.enforcementLevel as EnforcementLevel,
-            conditionResults: [] as unknown as Record<string, unknown>,
+            conditionResults: [] as unknown as ConditionEvalResult[],
             statusPosted: 'success',
             errorMessage: err instanceof Error ? err.message : String(err),
             durationMs: Date.now() - evalStart,
@@ -246,7 +258,7 @@ export class EnforcementService {
       : await this.getOrgRepos(orgId);
 
     const deadline = Date.now() + 10_000;
-    const clampedLimit = Math.min(Math.max(limit, 1), 10);
+    const clampedLimit = Math.min(Math.max(limit, 1), 20);
     const allPrs: Array<{ repo: string; number: number; title: string; sha: string }> = [];
 
     for (const repo of repos) {
@@ -283,7 +295,10 @@ export class EnforcementService {
         await Promise.allSettled([...uniqueChecks].map(async (key) => {
           const [provider, check] = key.split(':');
           try {
-            const data = await this.integrationsService.fetchData(orgId, provider, check, { repo: pr.repo, prNumber: pr.number });
+            const data = await withTimeout(
+              this.integrationsService.fetchData(orgId, provider, check, { repo: pr.repo, prNumber: pr.number }),
+              FETCH_TIMEOUT_MS,
+            );
             dataMap.set(key, data);
           } catch {
             dataMap.set(key, null);
@@ -298,7 +313,7 @@ export class EnforcementService {
           sha: pr.sha,
           passed,
           conditionResults,
-          wouldHaveBlocked: !passed && policy.enforcementLevel === 'block',
+          wouldHaveBlocked: !passed && policy.enforcementLevel !== 'block',
         });
       } catch (err) {
         log.warn({ repo: pr.repo, pr: pr.number, err }, 'Dry-run: evaluation failed for PR');
@@ -317,7 +332,7 @@ export class EnforcementService {
 
   private async getOrgRepos(orgId: string): Promise<string[]> {
     try {
-      const result = await this.integrationsService.listRepos(orgId, 'github', { perPage: 30 }) as unknown as { repos: Array<{ fullName: string }> };
+      const result = await this.integrationsService.listRepos(orgId, 'github', { perPage: 100 }) as unknown as { repos: Array<{ fullName: string }> };
       return result.repos.map((r) => r.fullName);
     } catch {
       return [];

@@ -339,11 +339,11 @@ describe('PoliciesService', () => {
         .rejects.toThrow(AppException);
     });
 
-    it('queries without orgId when not provided', async () => {
+    it('requires orgId and returns policy when found', async () => {
       const policy = createPolicy({ enforcementLevel: 'advisory' });
       queryResults = [[policy]];
 
-      const result = await service.findById('pol-1');
+      const result = await service.findById('pol-1', 'org-1');
 
       expect(result.id).toBe('pol-1');
     });
@@ -419,7 +419,7 @@ describe('PoliciesService', () => {
         [updated], // update returning
       ];
 
-      const result = await service.update('pol-1', { name: 'Updated Name' } as never);
+      const result = await service.update('pol-1', 'org-1', { name: 'Updated Name' } as never);
 
       expect(result.name).toBe('Updated Name');
     });
@@ -432,7 +432,7 @@ describe('PoliciesService', () => {
         [updated],
       ];
 
-      const result = await service.update('pol-1', { enforcementLevel: 'warn' } as never);
+      const result = await service.update('pol-1', 'org-1', { enforcementLevel: 'warn' } as never);
 
       expect(result.enforcementLevel).toBe('warn');
       expect(result.evaluationCount).toBe(0);
@@ -446,7 +446,7 @@ describe('PoliciesService', () => {
         [updated],
       ];
 
-      const result = await service.update('pol-1', { name: 'Renamed', enforcementLevel: 'advisory' } as never);
+      const result = await service.update('pol-1', 'org-1', { name: 'Renamed', enforcementLevel: 'advisory' } as never);
 
       expect(result.evaluationCount).toBe(10);
     });
@@ -461,7 +461,7 @@ describe('PoliciesService', () => {
         [promoted], // update returning
       ];
 
-      const result = await service.promote('pol-1');
+      const result = await service.promote('pol-1', 'org-1');
 
       expect(result.enforcementLevel).toBe('warn');
     });
@@ -474,7 +474,7 @@ describe('PoliciesService', () => {
         [promoted],
       ];
 
-      const result = await service.promote('pol-1');
+      const result = await service.promote('pol-1', 'org-1');
 
       expect(result.enforcementLevel).toBe('block');
     });
@@ -483,7 +483,7 @@ describe('PoliciesService', () => {
       const existing = createPolicy({ enforcementLevel: 'block' });
       queryResults = [[existing]];
 
-      await expect(service.promote('pol-1'))
+      await expect(service.promote('pol-1', 'org-1'))
         .rejects.toThrow(AppException);
     });
 
@@ -495,7 +495,7 @@ describe('PoliciesService', () => {
         [promoted],
       ];
 
-      const result = await service.promote('pol-1');
+      const result = await service.promote('pol-1', 'org-1');
 
       expect(result.evaluationCount).toBe(0);
       expect(result.passCount).toBe(0);
