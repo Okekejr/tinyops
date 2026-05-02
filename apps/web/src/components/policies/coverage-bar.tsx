@@ -25,11 +25,11 @@ export function CoverageBar({ covered, total, className }: CoverageBarProps) {
         aria-label={`Enforcement coverage: ${covered} of ${total} repos covered. ${Math.round(pct * 100)}%.`}
         className={cn('w-full', className)}
       >
-        <div className="flex items-center justify-between mb-1">
-          <span className="text-2xs text-content-tertiary">
+        <div className="flex items-center justify-between gap-3 mb-1">
+          <span className="text-2xs text-content-tertiary truncate">
             Enforcement coverage: {covered} of {total} repos covered by active policies
           </span>
-          <span className="text-2xs font-mono text-content-secondary">
+          <span className="text-2xs font-mono text-content-secondary shrink-0">
             {Math.round(Math.min(pct, 1) * 100)}%
           </span>
         </div>

@@ -90,6 +90,23 @@ export interface BulkActionResult {
   errors?: Array<{ policyId: string; error: string }>;
 }
 
+export interface PolicySummary {
+  total: number;
+  active: number;
+  attentionCount: number;
+  complianceRate: number | null;
+  totalEvaluations: number;
+  totalPasses: number;
+  lastEvaluatedAt: string | null;
+  coveredRepoCount: number;
+  hasAllReposPolicy: boolean;
+  healthDistribution: {
+    healthy: number;
+    attention: number;
+    paused: number;
+  };
+}
+
 export interface PolicyTemplate {
   id: string;
   name: string;

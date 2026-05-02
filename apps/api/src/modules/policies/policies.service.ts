@@ -1,7 +1,7 @@
 import { Injectable, HttpStatus } from '@nestjs/common';
 import { getDb, policies, policyEvaluations, organizations } from '@tinyops/db';
 import { eq, and, sql, desc } from 'drizzle-orm';
-import { PLAN_LIMITS, type PlanType, type CreatePolicyInput, type UpdatePolicyInput } from '@tinyops/shared';
+import { PLAN_LIMITS, type PlanType, type CreatePolicyInput, type UpdatePolicyInput, type PolicySummary } from '@tinyops/shared';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { AppException } from '../../common/app-exception';
 
@@ -70,13 +70,61 @@ export class PoliciesService {
     return policy;
   }
 
-  async findAll(orgId: string) {
+  async findAll(
+    orgId: string,
+    options: {
+      page?: number;
+      pageSize?: number;
+      filter?: string;
+      search?: string;
+      repo?: string;
+    } = {},
+  ) {
     const db = getDb();
-    return db
+    const page = options.page ?? 1;
+    const pageSize = Math.min(options.pageSize ?? 20, 100);
+    const offset = (page - 1) * pageSize;
+
+    const conditions = [eq(policies.orgId, orgId)];
+
+    if (options.filter === 'active') {
+      conditions.push(eq(policies.isActive, true));
+    }
+
+    if (options.filter === 'attention') {
+      conditions.push(eq(policies.isActive, true));
+      conditions.push(this.attentionCondition());
+    }
+
+    if (options.repo) {
+      conditions.push(
+        sql`(${policies.repos} = '[]'::jsonb OR ${policies.repos} @> ${JSON.stringify([options.repo])}::jsonb)`,
+      );
+    }
+
+    if (options.search) {
+      const searchTerm = `%${options.search}%`;
+      conditions.push(
+        sql`(${policies.name} ILIKE ${searchTerm} OR ${policies.description} ILIKE ${searchTerm} OR ${policies.repos}::text ILIKE ${searchTerm})`,
+      );
+    }
+
+    const where = conditions.length === 1 ? conditions[0] : and(...conditions)!;
+
+    const data = await db
       .select()
       .from(policies)
-      .where(eq(policies.orgId, orgId))
-      .orderBy(desc(policies.createdAt));
+      .where(where)
+      .orderBy(desc(policies.createdAt))
+      .limit(pageSize)
+      .offset(offset);
+
+    const [{ count }] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(policies)
+      .where(where);
+
+    return { data, total: count, page, pageSize, totalPages: Math.max(1, Math.ceil(count / pageSize)) };
   }
 
   async findById(id: string, orgId: string) {
@@ -98,20 +146,16 @@ export class PoliciesService {
 
   async findByOrgAndRepo(orgId: string, repo: string) {
     const db = getDb();
-    const allPolicies = await db
+    return db
       .select()
       .from(policies)
       .where(
         and(
           eq(policies.orgId, orgId),
           eq(policies.isActive, true),
+          sql`(${policies.repos} = '[]'::jsonb OR ${policies.repos} @> ${JSON.stringify([repo])}::jsonb)`,
         ),
       );
-
-    return allPolicies.filter((p) => {
-      const repos = p.repos as string[];
-      return repos.length === 0 || repos.includes(repo);
-    });
   }
 
   async update(id: string, orgId: string, input: UpdatePolicyInput) {
@@ -288,6 +332,59 @@ export class PoliciesService {
     return rows;
   }
 
+  async getSummary(orgId: string): Promise<PolicySummary> {
+    const db = getDb();
+
+    const [stats] = await db
+      .select({
+        total: sql<number>`count(*)::int`,
+        active: sql<number>`count(*) filter (where ${policies.isActive} = true)::int`,
+        totalEvaluations: sql<number>`coalesce(sum(${policies.evaluationCount}), 0)::int`,
+        totalPasses: sql<number>`coalesce(sum(${policies.passCount}), 0)::int`,
+        lastEvaluatedAt: sql<string | null>`max(${policies.lastEvaluatedAt})`,
+      })
+      .from(policies)
+      .where(eq(policies.orgId, orgId));
+
+    const coverageRows = await db
+      .select({ repos: policies.repos })
+      .from(policies)
+      .where(and(eq(policies.orgId, orgId), eq(policies.isActive, true)));
+
+    const hasAllReposPolicy = coverageRows.some((r) => (r.repos as string[]).length === 0);
+    const coveredRepos = new Set(coverageRows.flatMap((r) => r.repos as string[]));
+
+    const [health] = await db
+      .select({
+        healthy: sql<number>`count(*) filter (where ${policies.isActive} = true AND NOT (${this.attentionCondition()}))::int`,
+        attention: sql<number>`count(*) filter (where ${policies.isActive} = true AND (${this.attentionCondition()}))::int`,
+        paused: sql<number>`count(*) filter (where ${policies.isActive} = false)::int`,
+      })
+      .from(policies)
+      .where(eq(policies.orgId, orgId));
+
+    const complianceRate = stats.totalEvaluations > 0
+      ? Math.round((stats.totalPasses / stats.totalEvaluations) * 100)
+      : null;
+
+    return {
+      total: stats.total,
+      active: stats.active,
+      attentionCount: health.attention,
+      complianceRate,
+      totalEvaluations: stats.totalEvaluations,
+      totalPasses: stats.totalPasses,
+      lastEvaluatedAt: stats.lastEvaluatedAt,
+      coveredRepoCount: coveredRepos.size,
+      hasAllReposPolicy,
+      healthDistribution: {
+        healthy: health.healthy,
+        attention: health.attention,
+        paused: health.paused,
+      },
+    };
+  }
+
   async validateConditionProviders(orgId: string, conditions: { logic: string; conditions: Array<{ provider: string; check: string }> }) {
     const warnings: string[] = [];
 
@@ -420,6 +517,33 @@ export class PoliciesService {
     return { succeeded, failed: errors.length, ...(errors.length > 0 ? { errors } : {}) };
   }
 
+  async getAttentionCount(orgId: string): Promise<number> {
+    const db = getDb();
+    const [{ count }] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(policies)
+      .where(
+        and(
+          eq(policies.orgId, orgId),
+          eq(policies.isActive, true),
+          this.attentionCondition(),
+        ),
+      );
+    return count;
+  }
+
+  private attentionCondition() {
+    return sql`(
+      (${policies.circuitBreakerTrippedAt} IS NOT NULL
+       AND ${policies.circuitBreakerTrippedAt} > NOW() - INTERVAL '30 minutes')
+      OR (COALESCE(${policies.errorCount}, 0) > 0
+          AND (COALESCE(${policies.evaluationCount}, 0) + COALESCE(${policies.errorCount}, 0)) >= 5
+          AND COALESCE(${policies.errorCount}, 0)::float / (COALESCE(${policies.evaluationCount}, 0) + COALESCE(${policies.errorCount}, 0))::float > 0.05)
+      OR (COALESCE(${policies.evaluationCount}, 0) >= 5
+          AND COALESCE(${policies.failCount}, 0)::float / GREATEST(COALESCE(${policies.evaluationCount}, 0), 1)::float > 0.2)
+    )`;
+  }
+
   private async enforcePolicyLimit(orgId: string) {
     const db = getDb();
     const [org] = await db
@@ -432,12 +556,12 @@ export class PoliciesService {
     const limit = PLAN_LIMITS[plan].maxPolicies;
     if (limit === -1) return;
 
-    const existing = await db
-      .select()
+    const [{ count }] = await db
+      .select({ count: sql<number>`count(*)::int` })
       .from(policies)
       .where(eq(policies.orgId, orgId));
 
-    if (existing.length >= limit) {
+    if (count >= limit) {
       throw new AppException({
         code: 'PLAN_LIMIT_EXCEEDED',
         message: `You've reached the ${limit}-policy limit on the ${plan} plan. Upgrade to add more.`,
