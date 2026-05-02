@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
+import { useRepoContext } from '@/contexts/repo-context';
+import { ScopeBadge } from '@/components/dashboard/scope-badge';
 import { ShieldCheck } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
 import { formatErrorForUser } from '@/lib/format-error';
@@ -56,21 +58,26 @@ export default function DashboardPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
 
+  const { activeRepo } = useRepoContext();
   const [period, setPeriodState] = useState<Period>(() => getInitialPeriod(searchParams));
   const [updating, setUpdating] = useState(false);
 
   const setPeriod = useCallback((p: Period) => {
     setPeriodState(p);
     localStorage.setItem(STORAGE_KEY, p);
-    router.replace(`?period=${p}`, { scroll: false });
+    const params = new URLSearchParams(window.location.search);
+    params.set('period', p);
+    router.replace(`?${params}`, { scroll: false });
   }, [router]);
+
+  const repoArg = activeRepo ?? undefined;
 
   const { data, loading, error, refresh, isStale, lastSuccessAt } = usePoll<DashboardData>(
     async () => {
       const [summary, analytics, heartbeat] = await Promise.all([
-        apiClient.getDashboardSummary(),
-        apiClient.getDashboardAnalytics(period),
-        apiClient.getHeartbeat(50),
+        apiClient.getDashboardSummary(repoArg),
+        apiClient.getDashboardAnalytics(period, repoArg),
+        apiClient.getHeartbeat(50, repoArg),
       ]);
       return { summary, analytics, heartbeat };
     },
@@ -85,7 +92,7 @@ export default function DashboardPage() {
       refresh().finally(() => setUpdating(false));
     }, 300);
     return () => clearTimeout(refreshTimerRef.current);
-  }, [period, refresh]);
+  }, [period, activeRepo, refresh]);
 
   const { billingStatus } = useBillingStatus();
 
@@ -164,6 +171,8 @@ export default function DashboardPage() {
             )}
           </div>
         </div>
+
+        <ScopeBadge />
 
         <StaleDataBanner
           visible={isStale}

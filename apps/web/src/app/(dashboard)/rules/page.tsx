@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import { apiClient } from '@/lib/api-client';
+import { useRepoContext } from '@/contexts/repo-context';
+import { ScopeBadge } from '@/components/dashboard/scope-badge';
 import {
   Plus,
   Clock,
@@ -235,7 +237,7 @@ function RulesPageContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<RuleRow | null>(null);
-  const [repoFilter, setRepoFilter] = useState<string | null>(searchParams.get('repo'));
+  const { activeRepo: repoFilter, setRepo: updateRepoFilter } = useRepoContext();
 
   const [sortKey, setSortKey] = useState<'name' | 'lastRunAt' | 'lastStatus' | 'runCount'>(
     (searchParams.get('sort') as 'name' | 'lastRunAt' | 'lastStatus' | 'runCount') ?? 'name',
@@ -250,18 +252,6 @@ function RulesPageContent() {
   const chipBarRef = useRef<HTMLDivElement>(null);
   const [showRightFade, setShowRightFade] = useState(false);
   const [showLeftFade, setShowLeftFade] = useState(false);
-
-  const updateRepoFilter = useCallback((repo: string | null) => {
-    setRepoFilter(repo);
-    const params = new URLSearchParams(window.location.search);
-    if (repo) {
-      params.set('repo', repo);
-    } else {
-      params.delete('repo');
-    }
-    const newUrl = params.toString() ? `?${params}` : window.location.pathname;
-    window.history.replaceState({}, '', newUrl);
-  }, []);
 
   const updateScrollFades = useCallback(() => {
     const el = chipBarRef.current;
@@ -547,6 +537,7 @@ function RulesPageContent() {
 
   return (
     <PageTransition>
+      <ScopeBadge />
       <PageHeader
         title="Your rules"
         subtitle={

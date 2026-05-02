@@ -158,10 +158,11 @@ export const apiClient = {
   getShadowLog: (id: string, page = 1, pageSize = 20) =>
     request<{ data: Execution[]; total: number }>(`/api/rules/${id}/shadow-log?page=${page}&pageSize=${pageSize}`),
   getExecution: (id: string) => request<Execution>(`/api/executions/${id}`),
-  getExecutions: (filters?: ExecutionFilters) => {
+  getExecutions: (filters?: ExecutionFilters & { repo?: string }) => {
     const params = new URLSearchParams();
     if (filters?.ruleId) params.set('ruleId', filters.ruleId);
     if (filters?.status) params.set('status', filters.status);
+    if (filters?.repo) params.set('repo', filters.repo);
     if (filters?.page) params.set('page', String(filters.page));
     if (filters?.pageSize) params.set('pageSize', String(filters.pageSize));
     return request<PaginatedResponse<Execution>>(`/api/executions?${params}`);
@@ -238,12 +239,21 @@ export const apiClient = {
 
   markDowngradeNotified: () =>
     request<void>('/api/billing/downgrade-notified', { method: 'POST' }),
-  getDashboardAnalytics: (period: AnalyticsPeriod = '7d') =>
-    request<DashboardAnalytics>(`/api/analytics/dashboard?period=${period}`),
-  getPackAnalytics: (packId: string, period: AnalyticsPeriod = '7d') =>
-    request<PackAnalytics>(`/api/analytics/pack/${packId}?period=${period}`),
-  getHeartbeat: (limit = 50) =>
-    request<HeartbeatResponse>(`/api/analytics/heartbeat?limit=${limit}`),
+  getDashboardAnalytics: (period: AnalyticsPeriod = '7d', repo?: string) => {
+    const params = new URLSearchParams({ period });
+    if (repo) params.set('repo', repo);
+    return request<DashboardAnalytics>(`/api/analytics/dashboard?${params}`);
+  },
+  getPackAnalytics: (packId: string, period: AnalyticsPeriod = '7d', repo?: string) => {
+    const params = new URLSearchParams({ period });
+    if (repo) params.set('repo', repo);
+    return request<PackAnalytics>(`/api/analytics/pack/${packId}?${params}`);
+  },
+  getHeartbeat: (limit = 50, repo?: string) => {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (repo) params.set('repo', repo);
+    return request<HeartbeatResponse>(`/api/analytics/heartbeat?${params}`);
+  },
 
   // PR Health Pack — async fire-and-poll
   startPrSwitch: (newRepo: string) =>
@@ -293,7 +303,10 @@ export const apiClient = {
     }),
   deactivatePack: (packId: string) =>
     request<{ deleted: number }>(`/api/packs/${packId}/deactivate`, { method: 'POST' }),
-  getDashboardSummary: () => request<DashboardSummary>('/api/analytics/dashboard-summary'),
+  getDashboardSummary: (repo?: string) => {
+    const params = repo ? `?repo=${encodeURIComponent(repo)}` : '';
+    return request<DashboardSummary>(`/api/analytics/dashboard-summary${params}`);
+  },
   getPackNotificationPreferences: (packId: string) =>
     request<Record<string, unknown>>(`/api/packs/${packId}/notification-preferences`),
   updatePackNotificationPreferences: (packId: string, prefs: Record<string, unknown>) =>

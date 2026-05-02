@@ -23,6 +23,8 @@ import { UpgradeModal } from '@/components/pr-health/upgrade-modal';
 import { TeamInvitePrompt } from '@/components/pr-health/team-invite-prompt';
 import { apiClient } from '@/lib/api-client';
 import { usePoll } from '@/hooks/use-poll';
+import { useRepoContext } from '@/contexts/repo-context';
+import { ScopeBadge } from '@/components/dashboard/scope-badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { PackStatus, HealthScore, Finding } from '@/lib/pr-health';
 import type { PackAnalytics } from '@tinyops/shared';
@@ -58,11 +60,16 @@ export default function PrHealthPage() {
   const setPeriod = (p: Period) => {
     setPeriodState(p);
     localStorage.setItem(STORAGE_KEY, p);
-    router.replace(`?period=${p}`, { scroll: false });
+    const params = new URLSearchParams(window.location.search);
+    params.set('period', p);
+    router.replace(`?${params}`, { scroll: false });
   };
 
+  const { activeRepo } = useRepoContext();
+  const repoArg = activeRepo ?? undefined;
+
   const { data: packAnalytics, refresh: refreshAnalytics } = usePoll<PackAnalytics>(
-    () => apiClient.getPackAnalytics(PR_HEALTH_PACK_ID, period),
+    () => apiClient.getPackAnalytics(PR_HEALTH_PACK_ID, period, repoArg),
     60_000,
     packStatus?.activated ?? false,
   );
@@ -73,7 +80,7 @@ export default function PrHealthPage() {
     clearTimeout(analyticsTimerRef.current);
     analyticsTimerRef.current = setTimeout(() => refreshAnalytics(), 300);
     return () => clearTimeout(analyticsTimerRef.current);
-  }, [period, packStatus?.activated, refreshAnalytics]);
+  }, [period, activeRepo, packStatus?.activated, refreshAnalytics]);
 
   useEffect(() => {
     loadData();
@@ -234,9 +241,24 @@ export default function PrHealthPage() {
     );
   }
 
+  const monitoringRepo = packStatus?.repo;
+  const isMismatch = activeRepo && monitoringRepo && activeRepo !== monitoringRepo;
+
   // Activated → show dashboard
   return (
     <PageTransition className="space-y-6">
+      <ScopeBadge />
+
+      {isMismatch && (
+        <div className="flex items-center gap-3 px-4 py-3 rounded-xl bg-warning/5 border border-warning/20">
+          <AlertCircle className="h-4 w-4 text-warning shrink-0" />
+          <p className="text-sm text-content-secondary flex-1">
+            PR Health is monitoring <span className="font-medium text-content-primary">{monitoringRepo}</span>.
+            Your filter is set to <span className="font-medium text-content-primary">{activeRepo}</span>.
+          </p>
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>

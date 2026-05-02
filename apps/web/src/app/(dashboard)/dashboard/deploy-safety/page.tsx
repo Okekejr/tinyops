@@ -2,6 +2,8 @@
 
 import { useEffect, useState, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { useRepoContext } from '@/contexts/repo-context';
+import { ScopeBadge } from '@/components/dashboard/scope-badge';
 import { motion } from 'framer-motion';
 import { Rocket, ArrowRight, Settings, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
@@ -155,7 +157,9 @@ export default function DeploySafetyPage() {
   const setPeriod = (p: Period) => {
     setPeriodState(p);
     localStorage.setItem(STORAGE_KEY, p);
-    router.replace(`?period=${p}`, { scroll: false });
+    const params = new URLSearchParams(window.location.search);
+    params.set('period', p);
+    router.replace(`?${params}`, { scroll: false });
   };
 
   const loadPackStatus = () => {
@@ -170,6 +174,9 @@ export default function DeploySafetyPage() {
 
   useEffect(() => { loadPackStatus(); }, []);
 
+  const { activeRepo } = useRepoContext();
+  const repoArg = activeRepo ?? undefined;
+
   const { data: pollData, loading: analyticsLoading, refresh } = usePoll<{
     analytics: PackAnalytics;
     businessHours: boolean;
@@ -178,7 +185,7 @@ export default function DeploySafetyPage() {
   }>(
     async () => {
       const [analytics, bhStatus, freezeStatus, tzData] = await Promise.all([
-        apiClient.getPackAnalytics(DEPLOY_SAFETY_PACK_ID, period),
+        apiClient.getPackAnalytics(DEPLOY_SAFETY_PACK_ID, period, repoArg),
         apiClient.getBusinessHoursStatus().catch(() => ({ isBusinessHours: true })),
         apiClient.getFreezeStatus().catch(() => ({ frozen: false, activeWindow: null })),
         apiClient.getTimezone().catch(() => ({ timezone: 'UTC' })),
@@ -200,7 +207,7 @@ export default function DeploySafetyPage() {
     clearTimeout(refreshTimerRef.current);
     refreshTimerRef.current = setTimeout(() => refresh(), 300);
     return () => clearTimeout(refreshTimerRef.current);
-  }, [period, packStatus?.activated, refresh]);
+  }, [period, activeRepo, packStatus?.activated, refresh]);
 
   const analytics = pollData?.analytics ?? null;
   const safetyStatus = pollData
@@ -330,6 +337,7 @@ export default function DeploySafetyPage() {
 
   return (
     <PageTransition className="space-y-6">
+      <ScopeBadge />
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>

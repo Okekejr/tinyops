@@ -21,17 +21,29 @@ export class AnalyticsService {
     private readonly integrationsService: IntegrationsService,
   ) {}
 
-  async getDashboard(orgId: string, period: AnalyticsPeriod): Promise<DashboardAnalytics> {
+  async getDashboard(orgId: string, period: AnalyticsPeriod, repo?: string): Promise<DashboardAnalytics> {
     const days = period === '24h' ? 1 : period === '7d' ? 7 : 30;
     const now = new Date();
     const periodStart = new Date(now.getTime() - days * 86_400_000);
     const previousStart = new Date(now.getTime() - days * 2 * 86_400_000);
 
+    const repoRuleIds = repo ? await this.findRuleIdsByRepo(orgId, repo) : undefined;
+
+    if (repoRuleIds && repoRuleIds.length === 0) {
+      const usage = await this.billingService.getUsage(orgId);
+      return {
+        period,
+        overview: { totalExecutions: 0, previousTotal: 0, successRate: 0, previousSuccessRate: 0, avgDurationMs: 0, previousAvgDurationMs: 0, estimatedTimeSavedMin: 0, previousTimeSavedMin: 0 },
+        trend: [],
+        usage: { plan: usage.plan, rules: usage.rules, executionsToday: usage.executionsPerDay, integrations: usage.integrations },
+      };
+    }
+
     const granularity = period === '24h' ? 'hour' as const : 'day' as const;
     const [currentStats, previousStats, trend, usage] = await Promise.all([
-      this.getOverviewStats(orgId, periodStart),
-      this.getOverviewStats(orgId, previousStart, periodStart),
-      this.getTrend(orgId, periodStart, granularity),
+      this.getOverviewStats(orgId, periodStart, undefined, repoRuleIds),
+      this.getOverviewStats(orgId, previousStart, periodStart, repoRuleIds),
+      this.getTrend(orgId, periodStart, granularity, repoRuleIds),
       this.billingService.getUsage(orgId),
     ]);
 
@@ -63,7 +75,7 @@ export class AnalyticsService {
     };
   }
 
-  private async getOverviewStats(orgId: string, from: Date, to?: Date): Promise<PeriodStats> {
+  private async getOverviewStats(orgId: string, from: Date, to?: Date, ruleIds?: string[]): Promise<PeriodStats> {
     const db = getDb();
     const fromStr = from.toISOString();
 
@@ -74,6 +86,9 @@ export class AnalyticsService {
     if (to) {
       const toStr = to.toISOString();
       conditions.push(lt(executions.startedAt, sql`${toStr}::timestamptz`));
+    }
+    if (ruleIds && ruleIds.length > 0) {
+      conditions.push(inArray(executions.ruleId, ruleIds));
     }
 
     const [row] = await db
@@ -128,13 +143,21 @@ export class AnalyticsService {
     }));
   }
 
-  async getDashboardSummary(orgId: string): Promise<DashboardSummary> {
+  async getDashboardSummary(orgId: string, repo?: string): Promise<DashboardSummary> {
     const db = getDb();
 
-    const allPackRules = await db
+    let allPackRules = await db
       .select()
       .from(rules)
       .where(and(eq(rules.orgId, orgId), isNotNull(rules.packId)));
+
+    if (repo) {
+      allPackRules = allPackRules.filter((r) => {
+        const cc = r.conditionConfig as Record<string, unknown> | null;
+        const ac = r.actionConfig as Record<string, unknown>;
+        return (cc && cc.repo === repo) || ac.repo === repo;
+      });
+    }
 
     const rulesByPack = new Map<string, typeof allPackRules>();
     for (const rule of allPackRules) {
@@ -352,7 +375,7 @@ export class AnalyticsService {
     };
   }
 
-  async getPackAnalytics(orgId: string, packId: string, period: AnalyticsPeriod = '7d'): Promise<PackAnalytics> {
+  async getPackAnalytics(orgId: string, packId: string, period: AnalyticsPeriod = '7d', repo?: string): Promise<PackAnalytics> {
     const db = getDb();
     const days = period === '24h' ? 1 : period === '7d' ? 7 : 30;
     const granularity = period === '24h' ? 'hour' as const : 'day' as const;
@@ -360,9 +383,17 @@ export class AnalyticsService {
     const periodStart = new Date(now.getTime() - days * 86_400_000);
     const previousStart = new Date(now.getTime() - days * 2 * 86_400_000);
 
-    const packRules = await db.select({ id: rules.id, name: rules.name })
+    let packRules = await db.select({ id: rules.id, name: rules.name, conditionConfig: rules.conditionConfig, actionConfig: rules.actionConfig })
       .from(rules)
       .where(and(eq(rules.orgId, orgId), eq(rules.packId, packId)));
+
+    if (repo) {
+      packRules = packRules.filter((r) => {
+        const cc = r.conditionConfig as Record<string, unknown> | null;
+        const ac = r.actionConfig as Record<string, unknown>;
+        return (cc && cc.repo === repo) || ac.repo === repo;
+      });
+    }
 
     const ruleIds = packRules.map((r) => r.id);
     if (ruleIds.length === 0) {
@@ -434,12 +465,20 @@ export class AnalyticsService {
     };
   }
 
-  async getHeartbeat(orgId: string, limit = 50): Promise<HeartbeatResponse> {
+  async getHeartbeat(orgId: string, limit = 50, repo?: string): Promise<HeartbeatResponse> {
     const db = getDb();
 
-    const allPackRules = await db.select({ id: rules.id, packId: rules.packId })
+    let allPackRules = await db.select({ id: rules.id, packId: rules.packId, conditionConfig: rules.conditionConfig, actionConfig: rules.actionConfig })
       .from(rules)
       .where(and(eq(rules.orgId, orgId), isNotNull(rules.packId)));
+
+    if (repo) {
+      allPackRules = allPackRules.filter((r) => {
+        const cc = r.conditionConfig as Record<string, unknown> | null;
+        const ac = r.actionConfig as Record<string, unknown>;
+        return (cc && cc.repo === repo) || ac.repo === repo;
+      });
+    }
 
     const ruleIds = allPackRules.map((r) => r.id);
     if (ruleIds.length === 0) return { events: [] };
@@ -465,6 +504,20 @@ export class AnalyticsService {
         packId: rulePackMap.get(r.ruleId) ?? '',
       })),
     };
+  }
+
+  private async findRuleIdsByRepo(orgId: string, repo: string): Promise<string[]> {
+    const db = getDb();
+    const matched = await db
+      .select({ id: rules.id })
+      .from(rules)
+      .where(
+        and(
+          eq(rules.orgId, orgId),
+          sql`(${rules.conditionConfig}->>'repo' = ${repo} OR ${rules.actionConfig}->>'repo' = ${repo})`,
+        ),
+      );
+    return matched.map((r) => r.id);
   }
 
   private async getConnectedProviders(orgId: string): Promise<Set<string>> {

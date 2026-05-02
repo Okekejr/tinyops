@@ -24,17 +24,21 @@ export class AnalyticsController {
   async getDashboard(
     @Req() req: AuthenticatedRequest,
     @Query('period') period: string = '7d',
+    @Query('repo') repo?: string,
   ) {
     if (!VALID_PERIODS.includes(period as Period)) {
       throw new AppException({ code: 'VALIDATION_FAILED', message: `Invalid period: ${period}. Must be one of: ${VALID_PERIODS.join(', ')}`, status: HttpStatus.BAD_REQUEST });
     }
-    return this.analyticsService.getDashboard(req.user.orgId, period as Period);
+    return this.analyticsService.getDashboard(req.user.orgId, period as Period, repo);
   }
 
   @Get('dashboard-summary')
   @UseGuards(JwtGuard, OrgGuard)
-  async getDashboardSummary(@Req() req: AuthenticatedRequest) {
-    return this.analyticsService.getDashboardSummary(req.user.orgId);
+  async getDashboardSummary(
+    @Req() req: AuthenticatedRequest,
+    @Query('repo') repo?: string,
+  ) {
+    return this.analyticsService.getDashboardSummary(req.user.orgId, repo);
   }
 
   @Get('pack/:packId')
@@ -43,11 +47,12 @@ export class AnalyticsController {
     @Req() req: AuthenticatedRequest,
     @Param('packId') packId: string,
     @Query('period') period: string = '7d',
+    @Query('repo') repo?: string,
   ) {
     if (!VALID_PERIODS.includes(period as Period)) {
       throw new AppException({ code: 'VALIDATION_FAILED', message: `Invalid period: ${period}. Must be one of: ${VALID_PERIODS.join(', ')}`, status: HttpStatus.BAD_REQUEST });
     }
-    return this.analyticsService.getPackAnalytics(req.user.orgId, packId, period as Period);
+    return this.analyticsService.getPackAnalytics(req.user.orgId, packId, period as Period, repo);
   }
 
   @Get('heartbeat')
@@ -55,8 +60,9 @@ export class AnalyticsController {
   async getHeartbeat(
     @Req() req: AuthenticatedRequest,
     @Query('limit') limitStr?: string,
+    @Query('repo') repo?: string,
   ) {
     const limit = limitStr ? Math.min(parseInt(limitStr, 10) || 50, 100) : 50;
-    return this.analyticsService.getHeartbeat(req.user.orgId, limit);
+    return this.analyticsService.getHeartbeat(req.user.orgId, limit, repo);
   }
 }

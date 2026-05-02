@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { getDb, executions } from '@tinyops/db';
-import { eq, and, isNull, lt, desc, sql } from 'drizzle-orm';
+import { getDb, executions, rules } from '@tinyops/db';
+import { eq, and, isNull, lt, desc, sql, inArray } from 'drizzle-orm';
 import type { ExecutionStatus } from '@tinyops/shared';
 
 export interface CreateExecutionParams {
@@ -73,7 +73,7 @@ export class ExecutionsService {
 
   async findByOrgId(
     orgId: string,
-    options: { ruleId?: string; status?: string; mode?: string; page?: number; pageSize?: number } = {},
+    options: { ruleId?: string; status?: string; mode?: string; repo?: string; page?: number; pageSize?: number } = {},
   ) {
     const db = getDb();
     const page = options.page ?? 1;
@@ -81,6 +81,15 @@ export class ExecutionsService {
     const offset = (page - 1) * pageSize;
 
     const conditions = [eq(executions.orgId, orgId)];
+
+    if (options.repo && !options.ruleId) {
+      const ruleIds = await this.findRuleIdsByRepo(orgId, options.repo);
+      if (ruleIds.length === 0) {
+        return { data: [], total: 0, page, pageSize, totalPages: 0 };
+      }
+      conditions.push(inArray(executions.ruleId, ruleIds));
+    }
+
     if (options.ruleId) conditions.push(eq(executions.ruleId, options.ruleId));
     if (options.status) conditions.push(eq(executions.status, options.status));
     if (options.mode) conditions.push(eq(executions.mode, options.mode));
@@ -144,6 +153,20 @@ export class ExecutionsService {
         ),
       );
     return (result as unknown as { rowCount: number }).rowCount ?? 0;
+  }
+
+  private async findRuleIdsByRepo(orgId: string, repo: string): Promise<string[]> {
+    const db = getDb();
+    const matched = await db
+      .select({ id: rules.id })
+      .from(rules)
+      .where(
+        and(
+          eq(rules.orgId, orgId),
+          sql`(${rules.conditionConfig}->>'repo' = ${repo} OR ${rules.actionConfig}->>'repo' = ${repo})`,
+        ),
+      );
+    return matched.map((r) => r.id);
   }
 
   private async getStartedAt(id: string): Promise<Date | null> {

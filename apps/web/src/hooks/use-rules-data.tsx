@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
 import { apiClient } from '@/lib/api-client';
+import { getRuleRepo } from '@/lib/rule-utils';
 
 export interface RuleData {
   name: string;
@@ -9,6 +10,7 @@ export interface RuleData {
   scheduleGuard: unknown;
   mode: string;
   lastStatus: string | null;
+  repo: string | null;
 }
 
 interface RulesDataContextValue {
@@ -42,6 +44,7 @@ export function RulesDataProvider({ children }: { children: ReactNode }) {
             scheduleGuard: (r as unknown as { scheduleGuard: unknown }).scheduleGuard ?? null,
             mode: (r as unknown as { mode: string }).mode ?? 'live',
             lastStatus: (r as unknown as { lastStatus: string | null }).lastStatus ?? null,
+            repo: getRuleRepo(r as unknown as { conditionConfig?: unknown; actionConfig?: unknown }),
           });
         }
         setRuleMap(map);
