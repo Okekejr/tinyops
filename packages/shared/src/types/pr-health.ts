@@ -51,6 +51,7 @@ export interface SwitchStatusResponse {
   progress: SwitchProgress | null;
   result?: ScanResult;
   error?: string;
+  details?: Record<string, unknown>;
 }
 
 export interface PrScanStatusResponse {
