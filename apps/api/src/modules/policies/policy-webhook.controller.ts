@@ -1,67 +1,254 @@
-import { Controller, Post, Param, Req, Headers, HttpCode, HttpStatus } from '@nestjs/common';
-import { createHmac, timingSafeEqual } from 'crypto';
-import type { Request } from 'express';
+import {
+  Controller,
+  Post,
+  Param,
+  Req,
+  Res,
+  Headers,
+  HttpCode,
+  HttpStatus,
+  ParseUUIDPipe,
+} from '@nestjs/common';
+import type { RawBodyRequest } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { EnforcementService } from './enforcement.service';
 import { PoliciesService } from './policies.service';
 import { IntegrationsService } from '../integrations/integrations.service';
+import { PolicyWebhookService } from './policy-webhook.service';
 import { getDb, organizations } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
 import { logger as rootLogger } from '../../common/logger';
 import { AppException } from '../../common/app-exception';
 
 const log = rootLogger.child({ service: 'PolicyWebhookController' });
+const MAX_PAYLOAD_BYTES = 256 * 1024;
 
 @Controller('api/webhooks/github')
 export class PolicyWebhookController {
-
-  private readonly processedDeliveries = new Map<string, number>();
-
   constructor(
     private readonly enforcementService: EnforcementService,
     private readonly policiesService: PoliciesService,
     private readonly integrationsService: IntegrationsService,
+    private readonly webhookService: PolicyWebhookService,
   ) {}
 
   @Post(':orgId')
   @HttpCode(200)
   async receiveGitHubWebhook(
-    @Param('orgId') orgId: string,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
     @Headers() headers: Record<string, string>,
-    @Req() req: Request,
+    @Req() req: RawBodyRequest<Request>,
+    @Res({ passthrough: true }) res: Response,
   ) {
+    const rawBody = req.rawBody ?? Buffer.from(JSON.stringify(req.body ?? {}));
+    const bodySize = rawBody.length;
+    const rawIp = (headers['x-forwarded-for'] ?? req.ip)?.split(',')[0]?.trim() ?? null;
+    const sourceIp = rawIp ? rawIp.slice(0, 45) : null;
+
+    if (bodySize > MAX_PAYLOAD_BYTES) {
+      await this.webhookService.logDelivery({
+        orgId,
+        status: 'rejected',
+        statusCode: 413,
+        rejectReason: 'payload_too_large',
+        requestBodySize: bodySize,
+        sourceIp,
+      });
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'Payload exceeds 256KB limit',
+        status: HttpStatus.PAYLOAD_TOO_LARGE,
+      });
+    }
+
+    const contentType = headers['content-type'] ?? '';
+    if (!contentType.includes('application/json')) {
+      await this.webhookService.logDelivery({
+        orgId,
+        status: 'rejected',
+        statusCode: 415,
+        rejectReason: 'unsupported_content_type',
+        requestBodySize: bodySize,
+        sourceIp,
+      });
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'Content-Type must be application/json',
+        status: HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+      });
+    }
+
+    const db = getDb();
+    const [org] = await db
+      .select({
+        id: organizations.id,
+        policyWebhookSecret: organizations.policyWebhookSecret,
+        policySignatureEnforcedAt: organizations.policySignatureEnforcedAt,
+      })
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1);
+
+    if (!org) {
+      throw new AppException({
+        code: 'NOT_FOUND',
+        message: 'Organization not found',
+        status: HttpStatus.NOT_FOUND,
+        recoverable: false,
+      });
+    }
+
+    const rateCheck = await this.webhookService.checkRateLimit(orgId);
+    if (!rateCheck.allowed) {
+      await this.webhookService.logDelivery({
+        orgId,
+        status: 'rate_limited',
+        statusCode: 429,
+        rejectReason: 'rate_limited',
+        requestBodySize: bodySize,
+        sourceIp,
+      });
+      res.setHeader('Retry-After', String(rateCheck.retryAfterSeconds));
+      throw new AppException({
+        code: 'RATE_LIMITED',
+        message: 'Too many webhook requests',
+        status: HttpStatus.TOO_MANY_REQUESTS,
+      });
+    }
+
     const event = headers['x-github-event'];
     const deliveryId = headers['x-github-delivery'];
     const signature = headers['x-hub-signature-256'];
 
-    if (event === 'ping') {
-      return { ok: true, event: 'ping' };
+    let signatureValid: string = 'unconfigured';
+    let secrets: { current: string | null; previous: string | null; previousExpiresAt: Date | null };
+
+    try {
+      secrets = await this.webhookService.getDecryptedSecret(orgId);
+    } catch {
+      await this.webhookService.logDelivery({
+        orgId,
+        status: 'rejected',
+        statusCode: 500,
+        event,
+        deliveryId,
+        signatureValid: 'decryption_error',
+        rejectReason: 'decryption_error',
+        requestBodySize: bodySize,
+        sourceIp,
+      });
+      throw new AppException({
+        code: 'INTERNAL_ERROR',
+        message: 'Signature verification unavailable',
+        status: HttpStatus.INTERNAL_SERVER_ERROR,
+        recoverable: false,
+      });
     }
 
-    const secret = await this.getWebhookSecret(orgId);
-    if (secret) {
+    if (secrets.current) {
       if (!signature) {
-        throw new AppException({ code: 'SESSION_EXPIRED', message: 'Missing X-Hub-Signature-256 header', status: HttpStatus.UNAUTHORIZED, recoverable: false });
+        await this.webhookService.logDelivery({
+          orgId,
+          status: 'rejected',
+          statusCode: 401,
+          event,
+          deliveryId,
+          signatureValid: 'missing',
+          rejectReason: 'signature_missing',
+          requestBodySize: bodySize,
+          sourceIp,
+        });
+        throw new AppException({
+          code: 'WEBHOOK_SIGNATURE_MISSING',
+          message: 'Missing X-Hub-Signature-256 header',
+          status: HttpStatus.UNAUTHORIZED,
+          recoverable: false,
+        });
       }
-      const rawBody = JSON.stringify(req.body);
-      const expected = 'sha256=' + createHmac('sha256', secret).update(rawBody).digest('hex');
-      const sigBuf = Buffer.from(signature);
-      const expBuf = Buffer.from(expected);
-      if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) {
-        throw new AppException({ code: 'SESSION_EXPIRED', message: 'Invalid webhook signature', status: HttpStatus.UNAUTHORIZED, recoverable: false });
+
+      let verified = this.webhookService.verifySignature(rawBody, signature, secrets.current);
+      if (!verified && secrets.previous) {
+        verified = this.webhookService.verifySignature(rawBody, signature, secrets.previous);
       }
+
+      if (!verified) {
+        await this.webhookService.logDelivery({
+          orgId,
+          status: 'rejected',
+          statusCode: 401,
+          event,
+          deliveryId,
+          signatureValid: 'invalid',
+          rejectReason: 'signature_invalid',
+          requestBodySize: bodySize,
+          sourceIp,
+        });
+        throw new AppException({
+          code: 'WEBHOOK_SIGNATURE_INVALID',
+          message: 'Invalid webhook signature',
+          status: HttpStatus.UNAUTHORIZED,
+          recoverable: false,
+        });
+      }
+
+      signatureValid = 'valid';
+    } else if (org.policySignatureEnforcedAt) {
+      await this.webhookService.logDelivery({
+        orgId,
+        status: 'rejected',
+        statusCode: 401,
+        event,
+        deliveryId,
+        signatureValid: 'missing',
+        rejectReason: 'signature_missing',
+        requestBodySize: bodySize,
+        sourceIp,
+      });
+      throw new AppException({
+        code: 'WEBHOOK_SIGNATURE_MISSING',
+        message: 'Webhook signature verification is required',
+        status: HttpStatus.UNAUTHORIZED,
+        recoverable: false,
+      });
+    } else {
+      signatureValid = 'unconfigured';
+      res.setHeader('X-TinyOps-Signature-Warning', 'unsigned-accepted');
+    }
+
+    if (deliveryId) {
+      const isDup = await this.webhookService.isDuplicate(orgId, deliveryId);
+      if (isDup) {
+        await this.webhookService.logDelivery({
+          orgId,
+          status: 'duplicate',
+          statusCode: 200,
+          event,
+          deliveryId,
+          signatureValid,
+          requestBodySize: bodySize,
+          sourceIp,
+        });
+        return { ok: true, processed: false, reason: 'Duplicate delivery' };
+      }
+      await this.webhookService.markProcessed(orgId, deliveryId);
+    }
+
+    if (event === 'ping') {
+      await this.webhookService.logDelivery({
+        orgId,
+        status: 'accepted',
+        statusCode: 200,
+        event: 'ping',
+        deliveryId,
+        signatureValid,
+        requestBodySize: bodySize,
+        sourceIp,
+      });
+      return { ok: true, event: 'ping' };
     }
 
     if (event !== 'pull_request') {
       return { ok: true, processed: false, reason: `Ignored event: ${event}` };
-    }
-
-    if (deliveryId) {
-      const dedupKey = `policy:${orgId}:${deliveryId}`;
-      if (this.processedDeliveries.has(dedupKey)) {
-        return { ok: true, processed: false, reason: 'Duplicate delivery' };
-      }
-      this.processedDeliveries.set(dedupKey, Date.now());
-      this.cleanupDeliveryCache();
     }
 
     const body = req.body as Record<string, unknown>;
@@ -95,6 +282,20 @@ export class PolicyWebhookController {
 
     log.info({ repo, prNumber, action, sha: sha.slice(0, 7) }, 'Policy evaluation triggered');
 
+    await this.webhookService.logDelivery({
+      orgId,
+      status: 'accepted',
+      statusCode: 200,
+      event,
+      action,
+      repo,
+      prNumber,
+      deliveryId,
+      signatureValid,
+      requestBodySize: bodySize,
+      sourceIp,
+    });
+
     if (action === 'synchronize') {
       this.postPendingStatuses(orgId, repo, sha)
         .catch((error) => log.warn({ error: String(error), orgId, repo, sha }, 'Failed to post pending statuses'));
@@ -109,19 +310,6 @@ export class PolicyWebhookController {
     return { ok: true, processed: true };
   }
 
-  private async getWebhookSecret(orgId: string): Promise<string | null> {
-    const db = getDb();
-    const [org] = await db
-      .select()
-      .from(organizations)
-      .where(eq(organizations.id, orgId))
-      .limit(1);
-    // policyWebhookSecret column does not exist yet — always returns null.
-    const record = org as Record<string, unknown> | undefined;
-    const secret = record?.policyWebhookSecret;
-    return typeof secret === 'string' ? secret : null;
-  }
-
   private async postPendingStatuses(orgId: string, repo: string, sha: string) {
     const matchingPolicies = await this.policiesService.findByOrgAndRepo(orgId, repo);
     for (const policy of matchingPolicies) {
@@ -134,15 +322,6 @@ export class PolicyWebhookController {
         }, { repo });
       } catch {
         // best-effort
-      }
-    }
-  }
-
-  private cleanupDeliveryCache() {
-    const fiveMinutesAgo = Date.now() - 5 * 60 * 1000;
-    for (const [key, timestamp] of this.processedDeliveries) {
-      if (timestamp < fiveMinutesAgo) {
-        this.processedDeliveries.delete(key);
       }
     }
   }

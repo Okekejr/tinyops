@@ -18,3 +18,4 @@ export { passwordResetTokens } from './password-reset-tokens';
 export { notificationPreferences } from './notification-preferences';
 export { notifications } from './notifications';
 export { unsubscribeTokens } from './unsubscribe-tokens';
+export { policyWebhookDeliveries } from './policy-webhook-deliveries';

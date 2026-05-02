@@ -14,6 +14,8 @@ describe('ErrorCode', () => {
     expect(ErrorCode.RATE_LIMITED).toBe('RATE_LIMITED');
     expect(ErrorCode.INTERNAL_ERROR).toBe('INTERNAL_ERROR');
     expect(ErrorCode.SERVICE_UNAVAILABLE).toBe('SERVICE_UNAVAILABLE');
+    expect(ErrorCode.WEBHOOK_SIGNATURE_MISSING).toBe('WEBHOOK_SIGNATURE_MISSING');
+    expect(ErrorCode.WEBHOOK_SIGNATURE_INVALID).toBe('WEBHOOK_SIGNATURE_INVALID');
   });
 
   it('has unique values with no duplicates', () => {
@@ -21,7 +23,7 @@ describe('ErrorCode', () => {
     expect(new Set(values).size).toBe(values.length);
   });
 
-  it('contains exactly 11 codes', () => {
-    expect(Object.keys(ErrorCode)).toHaveLength(11);
+  it('contains exactly 13 codes', () => {
+    expect(Object.keys(ErrorCode)).toHaveLength(13);
   });
 });

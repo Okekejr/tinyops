@@ -24,8 +24,17 @@ export function ProtectionHeartbeat({ events, loading }: ProtectionHeartbeatProp
   const canvasRef = useRef<SVGSVGElement>(null);
   const reducedMotion = useReducedMotion();
 
-  if (reducedMotion || loading) {
-    return <StatusPulse status="active" label={loading ? 'Loading...' : 'Monitoring active'} />;
+  if (loading) {
+    return (
+      <div className="flex items-center gap-2">
+        <div className="h-2 w-2 rounded-full bg-content-tertiary/30 animate-pulse" />
+        <div className="h-3 w-24 rounded bg-content-tertiary/10 animate-shimmer" />
+      </div>
+    );
+  }
+
+  if (reducedMotion) {
+    return <StatusPulse status="active" label="Monitoring active" />;
   }
 
   if (events.length === 0) {

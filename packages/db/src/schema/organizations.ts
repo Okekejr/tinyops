@@ -20,6 +20,11 @@ export const organizations = pgTable('organizations', {
   notificationPreferences: jsonb('notification_preferences').default({}),
   githubAvatarUrl: text('github_avatar_url'),
   avatarUrl: text('avatar_url'),
+  policyWebhookSecret: text('policy_webhook_secret'),
+  previousPolicyWebhookSecret: text('previous_policy_webhook_secret'),
+  previousPolicySecretExpiresAt: timestamp('previous_policy_secret_expires_at', { withTimezone: true }),
+  policySecretConfiguredAt: timestamp('policy_secret_configured_at', { withTimezone: true }),
+  policySignatureEnforcedAt: timestamp('policy_signature_enforced_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 });

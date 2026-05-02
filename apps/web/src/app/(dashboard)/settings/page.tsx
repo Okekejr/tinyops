@@ -9,6 +9,7 @@ import {
   Key,
   AlertTriangle,
   Bell,
+  Shield,
 } from 'lucide-react';
 import { PageTransition } from '@/components/ui/motion';
 import { cn } from '@/lib/utils';
@@ -19,12 +20,14 @@ import { BillingTab } from '@/components/settings/billing-tab';
 import { NotificationsTab } from '@/components/settings/notifications-tab';
 import { ApiTab } from '@/components/settings/api-tab';
 import { DangerTab } from '@/components/settings/danger-tab';
+import { SecurityTab } from '@/components/settings/security-tab';
 
 const tabs = [
   { id: 'profile', label: 'Profile', icon: User },
   { id: 'organization', label: 'Organization', icon: Building2 },
   { id: 'billing', label: 'Billing', icon: CreditCard },
   { id: 'notifications', label: 'Notifications', icon: Bell },
+  { id: 'security', label: 'Security', icon: Shield },
   { id: 'api', label: 'API', icon: Key },
   { id: 'danger', label: 'Danger Zone', icon: AlertTriangle },
 ] as const;
@@ -170,6 +173,7 @@ function SettingsContent() {
             {activeTab === 'organization' && <OrganizationTab onDirtyChange={(d) => handleDirtyChange('organization', d)} />}
             {activeTab === 'billing' && <BillingTab />}
             {activeTab === 'notifications' && <NotificationsTab />}
+            {activeTab === 'security' && <SecurityTab />}
             {activeTab === 'api' && <ApiTab />}
             {activeTab === 'danger' && <DangerTab />}
           </motion.div>

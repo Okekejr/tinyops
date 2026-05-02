@@ -1,0 +1,135 @@
+import {
+  Controller,
+  Get,
+  Post,
+  Delete,
+  Query,
+  Body,
+  UseGuards,
+  Req,
+  HttpCode,
+  HttpStatus,
+} from '@nestjs/common';
+import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
+import { OrgGuard } from '../auth/guards/org.guard';
+import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { Audit } from '../../common/interceptors/audit.interceptor';
+import { AppException } from '../../common/app-exception';
+import { PolicyWebhookService } from './policy-webhook.service';
+
+@Controller('api/policy-webhooks')
+@UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
+export class PolicyWebhookSettingsController {
+  constructor(private readonly webhookService: PolicyWebhookService) {}
+
+  @Get('status')
+  @Roles('owner', 'admin', 'member')
+  async getStatus(@Req() req: AuthenticatedRequest) {
+    return this.webhookService.getWebhookStatus(req.user.orgId);
+  }
+
+  @Post('generate-secret')
+  @Roles('owner', 'admin')
+  @HttpCode(200)
+  @Audit({ action: 'policy_webhook.secret_generated', resourceType: 'organization' })
+  async generateSecret(@Req() req: AuthenticatedRequest) {
+    const plaintext = await this.webhookService.generateSecret(req.user.orgId);
+    if (!plaintext) {
+      throw new AppException({
+        code: 'CONFLICT',
+        message: 'A webhook secret already exists. Use rotate-secret instead.',
+        status: HttpStatus.CONFLICT,
+      });
+    }
+
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? process.env.API_URL ?? 'https://api.tinyops.cc';
+    return {
+      secret: plaintext,
+      webhookUrl: `${apiUrl}/api/webhooks/github/${req.user.orgId}`,
+    };
+  }
+
+  @Post('rotate-secret')
+  @Roles('owner', 'admin')
+  @HttpCode(200)
+  @Audit({ action: 'policy_webhook.secret_rotated', resourceType: 'organization' })
+  async rotateSecret(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { gracePeriodHours?: number },
+  ) {
+    const raw = Number(body.gracePeriodHours);
+    const hours = Number.isFinite(raw) && raw >= 1 && raw <= 168 ? raw : 24;
+    const result = await this.webhookService.rotateSecret(req.user.orgId, hours);
+    return {
+      newSecret: result.newSecret,
+      previousSecretExpiresAt: result.oldSecretExpiresAt.toISOString(),
+      gracePeriodHours: hours,
+    };
+  }
+
+  @Get('deliveries')
+  @Roles('owner', 'admin')
+  async getDeliveries(
+    @Req() req: AuthenticatedRequest,
+    @Query('limit') limitStr?: string,
+    @Query('offset') offsetStr?: string,
+  ) {
+    const limit = Math.min(parseInt(limitStr ?? '20', 10) || 20, 100);
+    const offset = parseInt(offsetStr ?? '0', 10) || 0;
+    return this.webhookService.getDeliveries(req.user.orgId, limit, offset);
+  }
+
+  @Get('deliveries/stats')
+  @Roles('owner', 'admin')
+  async getDeliveryStats(@Req() req: AuthenticatedRequest) {
+    return this.webhookService.getDeliveryStats(req.user.orgId, 7);
+  }
+
+  @Get('deliveries/last')
+  @Roles('owner', 'admin', 'member')
+  async getLastDelivery(@Req() req: AuthenticatedRequest) {
+    const result = await this.webhookService.getLastDelivery(req.user.orgId);
+    return result ?? { receivedAt: null };
+  }
+
+  @Post('test-ping')
+  @Roles('owner', 'admin')
+  @HttpCode(200)
+  async testPing(@Req() req: AuthenticatedRequest) {
+    await this.webhookService.logDelivery({
+      orgId: req.user.orgId,
+      status: 'accepted',
+      statusCode: 200,
+      event: 'ping',
+      signatureValid: 'synthetic',
+      rejectReason: null,
+    });
+    return { delivered: true };
+  }
+
+  @Get('secret')
+  @Roles('owner', 'admin')
+  @Audit({ action: 'policy_webhook.secret_viewed', resourceType: 'organization' })
+  async getSecret(@Req() req: AuthenticatedRequest) {
+    const secrets = await this.webhookService.getDecryptedSecret(req.user.orgId);
+    if (!secrets.current) {
+      throw new AppException({
+        code: 'NOT_FOUND',
+        message: 'No webhook secret configured',
+        status: HttpStatus.NOT_FOUND,
+      });
+    }
+    return { secret: secrets.current };
+  }
+
+  @Delete('secret')
+  @Roles('owner')
+  @HttpCode(200)
+  @Audit({ action: 'policy_webhook.verification_disabled', resourceType: 'organization' })
+  async deleteSecret(@Req() req: AuthenticatedRequest) {
+    await this.webhookService.deleteSecret(req.user.orgId);
+    return { disabled: true };
+  }
+}

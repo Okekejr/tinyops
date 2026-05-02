@@ -21,4 +21,6 @@ export const ERROR_ACTION_MAP: Record<ErrorCode, ErrorAction> = {
   RATE_LIMITED: 'auto_retry',
   INTERNAL_ERROR: 'retry',
   SERVICE_UNAVAILABLE: 'retry',
+  WEBHOOK_SIGNATURE_MISSING: 'show_message',
+  WEBHOOK_SIGNATURE_INVALID: 'show_message',
 };

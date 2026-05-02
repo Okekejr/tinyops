@@ -1,5 +1,5 @@
 import { getSession } from 'next-auth/react';
-import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, DashboardSummary, PackAnalytics, HeartbeatResponse, AnalyticsPeriod, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate, DryRunResult, BulkAction, BulkActionResult, AuditEvent, TeamMember, OrgScanResult, ScanStatusResponse, SwitchStatusResponse, PrScanStatusResponse, ErrorCode } from '@tinyops/shared';
+import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, DashboardSummary, PackAnalytics, HeartbeatResponse, AnalyticsPeriod, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate, DryRunResult, BulkAction, BulkActionResult, AuditEvent, TeamMember, OrgScanResult, ScanStatusResponse, SwitchStatusResponse, PrScanStatusResponse, ErrorCode, PolicyWebhookStatus, PolicyWebhookDelivery, PolicyWebhookDeliveryStats } from '@tinyops/shared';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -619,4 +619,37 @@ export const apiClient = {
     request<{ success: boolean }>('/api/notifications/test', {
       method: 'POST',
     }),
+
+  // Policy Webhook
+  getPolicyWebhookStatus: () =>
+    request<PolicyWebhookStatus>('/api/policy-webhooks/status'),
+
+  generatePolicyWebhookSecret: () =>
+    request<{ secret: string; webhookUrl: string }>('/api/policy-webhooks/generate-secret', { method: 'POST' }),
+
+  rotatePolicyWebhookSecret: (gracePeriodHours = 24) =>
+    request<{ newSecret: string; previousSecretExpiresAt: string; gracePeriodHours: number }>(
+      '/api/policy-webhooks/rotate-secret',
+      { method: 'POST', body: JSON.stringify({ gracePeriodHours }) },
+    ),
+
+  getPolicyWebhookDeliveries: (limit = 20, offset = 0) =>
+    request<{ data: PolicyWebhookDelivery[]; total: number }>(
+      `/api/policy-webhooks/deliveries?limit=${limit}&offset=${offset}`,
+    ),
+
+  getPolicyWebhookDeliveryStats: () =>
+    request<PolicyWebhookDeliveryStats>('/api/policy-webhooks/deliveries/stats'),
+
+  getPolicyWebhookLastDelivery: () =>
+    request<{ receivedAt: string | null }>('/api/policy-webhooks/deliveries/last'),
+
+  sendPolicyWebhookTestPing: () =>
+    request<{ delivered: boolean }>('/api/policy-webhooks/test-ping', { method: 'POST' }),
+
+  getPolicyWebhookSecret: () =>
+    request<{ secret: string }>('/api/policy-webhooks/secret'),
+
+  deletePolicyWebhookSecret: () =>
+    request<{ disabled: boolean }>('/api/policy-webhooks/secret', { method: 'DELETE' }),
 };

@@ -169,6 +169,13 @@
       "when": 1777671959384,
       "tag": "0023_strong_the_twelve",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1777712631193,
+      "tag": "0024_youthful_norman_osborn",
+      "breakpoints": true
     }
   ]
 }

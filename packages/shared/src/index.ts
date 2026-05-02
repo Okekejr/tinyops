@@ -31,3 +31,4 @@ export * from './utils/generate-policy-name';
 export * from './types/api-error';
 export * from './constants/error-codes';
 export * from './constants/error-actions';
+export * from './types/policy-webhook';
