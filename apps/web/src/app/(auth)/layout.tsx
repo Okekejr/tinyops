@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
+import { SessionProvider } from 'next-auth/react';
 import { motion } from 'framer-motion';
 import { Logo } from '@/components/brand/logo';
 
-export default function AuthLayout({ children }: { children: React.ReactNode }) {
+function AuthLayoutInner({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-surface-primary flex items-center justify-center px-6">
       <motion.div
@@ -22,5 +23,13 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         {children}
       </motion.div>
     </div>
+  );
+}
+
+export default function AuthLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <SessionProvider>
+      <AuthLayoutInner>{children}</AuthLayoutInner>
+    </SessionProvider>
   );
 }

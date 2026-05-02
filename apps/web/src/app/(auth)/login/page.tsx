@@ -3,9 +3,10 @@
 import { Suspense, useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { motion } from 'framer-motion';
-import { Github, ArrowRight, Eye, EyeOff, AlertCircle, Loader2 } from 'lucide-react';
+import { signIn } from 'next-auth/react';
+import { Github, ArrowRight, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { AuthErrorAlert } from '../_components/auth-error-alert';
 
 export default function LoginPage() {
   return (
@@ -59,7 +60,6 @@ function LoginForm() {
     setError('');
 
     try {
-      const { signIn } = await import('next-auth/react');
       const result = await signIn('credentials', {
         email,
         password,
@@ -89,7 +89,6 @@ function LoginForm() {
 
   const handleGitHubLogin = async () => {
     setGithubLoading(true);
-    const { signIn } = await import('next-auth/react');
     signIn('github', { callbackUrl });
   };
 
@@ -130,7 +129,7 @@ function LoginForm() {
             onBlur={() => setEmailTouched(true)}
             placeholder="you@example.com"
             required
-            className={`w-full h-10 px-3 rounded-lg bg-surface-secondary border text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 transition-all ${
+            className={`w-full h-11 px-3 rounded-lg bg-surface-secondary border text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 transition-all ${
               emailTouched && email.length > 0 && !emailValid
                 ? 'border-danger focus:ring-danger/30 focus:border-danger/40'
                 : 'border-edge focus:ring-accent/30 focus:border-accent/40'
@@ -156,7 +155,7 @@ function LoginForm() {
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Enter your password"
               required
-              className="w-full h-10 px-3 pr-10 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
+              className="w-full h-11 px-3 pr-10 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
             />
             <button
               type="button"
@@ -170,51 +169,41 @@ function LoginForm() {
         </div>
 
         {error && (
-          <motion.div
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="flex items-start gap-2 rounded-md border-l-4 border-danger bg-danger/5 px-3 py-2.5"
-            role="alert"
-            aria-live="polite"
-          >
-            <AlertCircle className="h-3.5 w-3.5 text-danger mt-0.5 shrink-0" />
-            <div className="flex-1">
-              <p className="text-xs text-danger">{error}</p>
-              {error === 'This account uses GitHub to sign in.' && (
+          <AuthErrorAlert>
+            <p className="text-xs text-danger">{error}</p>
+            {error === 'This account uses GitHub to sign in.' && (
+              <button
+                type="button"
+                onClick={handleGitHubLogin}
+                className="text-xs text-accent hover:underline mt-1 inline-block"
+              >
+                Continue with GitHub
+              </button>
+            )}
+            {error === 'Invalid email or password' && (
+              <div className="flex gap-3 mt-1">
+                <Link href="/forgot-password" className="text-xs text-accent hover:underline">
+                  Forgot password?
+                </Link>
                 <button
                   type="button"
                   onClick={handleGitHubLogin}
-                  className="text-2xs text-accent hover:underline mt-1 inline-block"
+                  className="text-xs text-accent hover:underline"
                 >
-                  Continue with GitHub
+                  Try GitHub login
                 </button>
-              )}
-              {error === 'Invalid email or password' && (
-                <div className="flex gap-3 mt-1">
-                  <Link href="/forgot-password" className="text-2xs text-accent hover:underline">
-                    Forgot password?
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={handleGitHubLogin}
-                    className="text-2xs text-accent hover:underline"
-                  >
-                    Try GitHub login
-                  </button>
-                </div>
-              )}
-              {error.includes('Connection failed') && (
-                <button type="button" onClick={() => setError('')} className="text-2xs text-accent hover:underline mt-1 inline-block">
-                  Dismiss and retry
-                </button>
-              )}
-            </div>
-          </motion.div>
+              </div>
+            )}
+            {error.includes('Connection failed') && (
+              <button type="button" onClick={() => setError('')} className="text-xs text-accent hover:underline mt-1 inline-block">
+                Dismiss and retry
+              </button>
+            )}
+          </AuthErrorAlert>
         )}
 
-        <Button type="submit" size="lg" className="w-full" disabled={loading || !formValid}>
-          {loading ? 'Signing in...' : 'Sign in'}
-          {!loading && <ArrowRight className="h-4 w-4" />}
+        <Button type="submit" size="lg" className="w-full" disabled={!formValid} loading={loading} rightIcon={<ArrowRight className="h-4 w-4" />}>
+          Sign in
         </Button>
       </form>
 

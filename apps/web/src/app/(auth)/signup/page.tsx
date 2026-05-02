@@ -4,8 +4,10 @@ import { Suspense, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { motion } from 'framer-motion';
-import { Github, ArrowRight, Eye, EyeOff, Check, AlertCircle, Loader2 } from 'lucide-react';
+import { signIn } from 'next-auth/react';
+import { Github, ArrowRight, Eye, EyeOff, Check, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { AuthErrorAlert } from '../_components/auth-error-alert';
 import { PASSWORD_MIN_LENGTH } from '@/lib/auth-constants';
 import { cn } from '@/lib/utils';
 
@@ -58,7 +60,6 @@ function SignupForm() {
       if (planParam) {
         localStorage.setItem('tinyops_selected_plan', planParam);
       }
-      const { signIn } = await import('next-auth/react');
       const result = await signIn('credentials', {
         email,
         password,
@@ -89,7 +90,6 @@ function SignupForm() {
     if (planParam) {
       localStorage.setItem('tinyops_selected_plan', planParam);
     }
-    const { signIn } = await import('next-auth/react');
     signIn('github', { callbackUrl: '/onboarding' });
   };
 
@@ -139,7 +139,7 @@ function SignupForm() {
             onBlur={() => setEmailTouched(true)}
             placeholder="you@example.com"
             required
-            className={`w-full h-10 px-3 rounded-lg bg-surface-secondary border text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 transition-all ${
+            className={`w-full h-11 px-3 rounded-lg bg-surface-secondary border text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 transition-all ${
               emailTouched && email.length > 0 && !emailValid
                 ? 'border-danger focus:ring-danger/30 focus:border-danger/40'
                 : 'border-edge focus:ring-accent/30 focus:border-accent/40'
@@ -160,7 +160,7 @@ function SignupForm() {
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Create a password"
               required
-              className="w-full h-10 px-3 pr-10 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
+              className="w-full h-11 px-3 pr-10 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
             />
             <button
               type="button"
@@ -207,33 +207,23 @@ function SignupForm() {
         </div>
 
         {error && (
-          <motion.div
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="flex items-start gap-2 rounded-md border-l-4 border-danger bg-danger/5 px-3 py-2.5"
-            role="alert"
-            aria-live="polite"
-          >
-            <AlertCircle className="h-3.5 w-3.5 text-danger mt-0.5 shrink-0" />
-            <div className="flex-1">
-              <p className="text-xs text-danger">{error}</p>
-              {error.includes('already registered') && (
-                <Link href="/login" className="text-2xs text-accent hover:underline mt-1 inline-block">
-                  Log in instead?
-                </Link>
-              )}
-              {error.includes('Connection failed') && (
-                <button type="button" onClick={() => setError('')} className="text-2xs text-accent hover:underline mt-1 inline-block">
-                  Dismiss and retry
-                </button>
-              )}
-            </div>
-          </motion.div>
+          <AuthErrorAlert>
+            <p className="text-xs text-danger">{error}</p>
+            {error.includes('already registered') && (
+              <Link href="/login" className="text-xs text-accent hover:underline mt-1 inline-block">
+                Log in instead?
+              </Link>
+            )}
+            {error.includes('Connection failed') && (
+              <button type="button" onClick={() => setError('')} className="text-xs text-accent hover:underline mt-1 inline-block">
+                Dismiss and retry
+              </button>
+            )}
+          </AuthErrorAlert>
         )}
 
-        <Button type="submit" size="lg" className="w-full" disabled={loading || !formValid}>
-          {loading ? 'Creating account...' : 'Create account'}
-          {!loading && <ArrowRight className="h-4 w-4" />}
+        <Button type="submit" size="lg" className="w-full" disabled={!formValid} loading={loading} rightIcon={<ArrowRight className="h-4 w-4" />}>
+          Create account
         </Button>
       </form>
 
