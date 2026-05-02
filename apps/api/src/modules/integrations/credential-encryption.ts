@@ -48,3 +48,7 @@ export function encryptCredentials(credentials: Record<string, unknown>): string
 export function decryptCredentials(encrypted: string): Record<string, unknown> {
   return JSON.parse(decrypt(encrypted));
 }
+
+export function validateEncryptionKey(): void {
+  getKey();
+}

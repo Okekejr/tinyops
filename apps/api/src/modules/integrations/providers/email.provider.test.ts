@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.cc');
 import { EmailProvider } from './email.provider';
 
 const provider = new EmailProvider();
@@ -7,6 +8,7 @@ describe('EmailProvider', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
+    vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.cc');
   });
 
   it('has correct name', () => {

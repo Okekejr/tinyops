@@ -18,6 +18,7 @@ describe('ERROR_ACTION_MAP', () => {
       'show_field_errors',
       'show_message',
       'auto_retry',
+      'force_logout',
     ]);
     for (const action of Object.values(ERROR_ACTION_MAP)) {
       expect(validActions.has(action)).toBe(true);

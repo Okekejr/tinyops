@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { showErrorToast } from '@/lib/error-toast';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import { Skeleton } from '@/components/ui/skeleton';
 import { apiClient } from '@/lib/api-client';
 import { MemberRow } from '@/components/team/member-row';
@@ -75,6 +76,8 @@ export function TeamTab() {
   const [invitations, setInvitations] = useState<{ id: string; email: string; role: string; createdAt: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<{ type: 'role' | 'remove' | 'transfer'; member: { id: string; name?: string | null }; newRole?: string } | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const currentUserId = session?.user?.id;
   const currentUserRole = (session as { user?: { orgRole?: string } })?.user?.orgRole ?? 'member';
   const canManage = currentUserRole === 'owner' || currentUserRole === 'admin';
@@ -94,45 +97,42 @@ export function TeamTab() {
 
   useEffect(() => { fetchTeam(); }, [fetchTeam]);
 
-  const handleChangeRole = async (memberId: string, newRole: string) => {
+  const handleChangeRoleClick = (memberId: string, newRole: string) => {
     const member = members.find((m) => m.id === memberId);
-    if (!window.confirm(
-      `Change ${member?.name ?? 'this member'}'s role to ${newRole}?${newRole === 'member' ? ' They will no longer be able to: approve requests, delete rules, manage team members.' : ''}`
-    )) return;
-    try {
-      await apiClient.changeMemberRole(memberId, newRole);
-      toast.success(`${member?.name ?? 'Member'} is now ${newRole === 'admin' ? 'an Admin' : 'a Member'}`);
-      fetchTeam();
-    } catch (e) {
-      showErrorToast(e);
-    }
+    setConfirmAction({ type: 'role', member: { id: memberId, name: member?.name }, newRole });
   };
 
-  const handleRemove = async (memberId: string) => {
+  const handleRemoveClick = (memberId: string) => {
     const member = members.find((m) => m.id === memberId);
-    if (!window.confirm(
-      `Remove ${member?.name ?? 'this member'} from the team? They will lose access to all rules and configurations.`
-    )) return;
-    try {
-      await apiClient.removeMember(memberId);
-      toast.success('Member removed');
-      fetchTeam();
-    } catch (e) {
-      showErrorToast(e);
-    }
+    setConfirmAction({ type: 'remove', member: { id: memberId, name: member?.name } });
   };
 
-  const handleTransferOwnership = async (memberId: string) => {
+  const handleTransferClick = (memberId: string) => {
     const member = members.find((m) => m.id === memberId);
-    if (!window.confirm(
-      `Transfer ownership to ${member?.name ?? 'this member'}? You will become an admin.`
-    )) return;
+    setConfirmAction({ type: 'transfer', member: { id: memberId, name: member?.name } });
+  };
+
+  const handleConfirmAction = async () => {
+    if (!confirmAction) return;
+    setConfirming(true);
     try {
-      await apiClient.transferOwnership(member?.userId ?? memberId);
-      toast.success('Ownership transferred');
+      if (confirmAction.type === 'role') {
+        await apiClient.changeMemberRole(confirmAction.member.id, confirmAction.newRole!);
+        toast.success(`${confirmAction.member.name ?? 'Member'} is now ${confirmAction.newRole === 'admin' ? 'an Admin' : 'a Member'}`);
+      } else if (confirmAction.type === 'remove') {
+        await apiClient.removeMember(confirmAction.member.id);
+        toast.success('Member removed');
+      } else {
+        const member = members.find((m) => m.id === confirmAction.member.id);
+        await apiClient.transferOwnership(member?.userId ?? confirmAction.member.id);
+        toast.success('Ownership transferred');
+      }
       fetchTeam();
     } catch (e) {
       showErrorToast(e);
+    } finally {
+      setConfirming(false);
+      setConfirmAction(null);
     }
   };
 
@@ -204,9 +204,9 @@ export function TeamTab() {
             avatarUrl={m.avatarUrl}
             isCurrentUser={m.userId === currentUserId}
             currentUserRole={currentUserRole}
-            onChangeRole={handleChangeRole}
-            onRemove={handleRemove}
-            onTransferOwnership={handleTransferOwnership}
+            onChangeRole={handleChangeRoleClick}
+            onRemove={handleRemoveClick}
+            onTransferOwnership={handleTransferClick}
           />
         ))}
       </div>
@@ -252,6 +252,41 @@ export function TeamTab() {
         open={inviteOpen}
         onClose={() => setInviteOpen(false)}
         onInvited={fetchTeam}
+      />
+
+      <ConfirmationModal
+        open={!!confirmAction}
+        onConfirm={handleConfirmAction}
+        onCancel={() => setConfirmAction(null)}
+        title={
+          confirmAction?.type === 'role'
+            ? 'Change role?'
+            : confirmAction?.type === 'remove'
+              ? 'Remove member?'
+              : 'Transfer ownership?'
+        }
+        description={
+          confirmAction?.type === 'role'
+            ? `Change ${confirmAction.member.name ?? 'this member'}'s role to ${confirmAction.newRole}.${confirmAction.newRole === 'member' ? ' They will no longer be able to approve requests, delete rules, or manage team members.' : ''}`
+            : confirmAction?.type === 'remove'
+              ? `${confirmAction?.member.name ?? 'This member'} will lose access to all rules and configurations.`
+              : `${confirmAction?.member.name ?? 'This member'} will become the owner and you will become an admin.`
+        }
+        confirmLabel={
+          confirmAction?.type === 'role'
+            ? 'Change role'
+            : confirmAction?.type === 'remove'
+              ? 'Remove'
+              : 'Transfer'
+        }
+        confirmingLabel={
+          confirmAction?.type === 'role'
+            ? 'Changing...'
+            : confirmAction?.type === 'remove'
+              ? 'Removing...'
+              : 'Transferring...'
+        }
+        confirming={confirming}
       />
     </div>
   );

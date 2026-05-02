@@ -242,6 +242,69 @@ export class IntegrationsService implements IntegrationBridge {
     return this.getProvider(providerName).actions;
   }
 
+  async verifyConnection(orgId: string, providerName: string): Promise<{ verified: boolean; provider: string }> {
+    const db = getDb();
+    const [integration] = await db
+      .select()
+      .from(integrations)
+      .where(and(eq(integrations.orgId, orgId), eq(integrations.provider, providerName)))
+      .limit(1);
+
+    if (!integration) {
+      throw new AppException({ code: 'NOT_FOUND', message: `Integration ${providerName} not connected`, status: HttpStatus.NOT_FOUND, recoverable: false });
+    }
+
+    const creds = decryptCredentials(integration.credentials as string);
+
+    const verifyUrls: Record<string, string> = {
+      github: 'https://api.github.com/user',
+      vercel: 'https://api.vercel.com/v2/user',
+    };
+
+    const verifyUrl = verifyUrls[providerName];
+    if (verifyUrl) {
+      const token = creds.token as string;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 10_000);
+      try {
+        const res = await fetch(verifyUrl, {
+          headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'TinyOps' },
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new AppException({ code: 'VALIDATION_FAILED', message: `${providerName} token is no longer valid`, status: HttpStatus.UNAUTHORIZED });
+      } catch (e) {
+        if (e instanceof AppException) throw e;
+        throw new AppException({ code: 'SERVICE_UNAVAILABLE', message: `Could not reach ${providerName} to verify credentials`, status: HttpStatus.SERVICE_UNAVAILABLE });
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    return { verified: true, provider: providerName };
+  }
+
+  async getDependencyCount(orgId: string, providerId: string): Promise<{ rules: number; schedules: number }> {
+    const db = getDb();
+
+    const dependentRules = await db
+      .select({ id: rules.id, scheduleGuard: rules.scheduleGuard })
+      .from(rules)
+      .where(
+        and(
+          eq(rules.orgId, orgId),
+          or(
+            sql`${rules.conditionConfig}->>'provider' = ${providerId}`,
+            sql`${rules.actionConfig}->>'provider' = ${providerId}`,
+          ),
+        ),
+      );
+
+    const rulesCount = dependentRules.length;
+    const schedulesCount = dependentRules.filter((r) => r.scheduleGuard != null).length;
+
+    return { rules: rulesCount, schedules: schedulesCount };
+  }
+
   private async enforceIntegrationLimit(orgId: string) {
     const db = getDb();
     const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);

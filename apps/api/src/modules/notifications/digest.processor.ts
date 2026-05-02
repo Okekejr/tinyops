@@ -15,6 +15,7 @@ import { EmailQueueService } from './email-queue.service';
 import { NotificationsService } from './notifications.service';
 import { DEFAULT_PREFERENCES } from './constants';
 import { logger } from '../../common/logger';
+import { appConfig } from '../../common/app-config';
 
 const DIGEST_CATEGORIES = [
   'pr_health',
@@ -233,7 +234,7 @@ export class DigestProcessor extends WorkerHost {
     if (sections.length === 0) return false;
 
     const now = new Date();
-    const frontendUrl = process.env.FRONTEND_URL ?? 'http://localhost:3000';
+    const frontendUrl = appConfig.frontendUrl;
 
     await this.emailQueue.queueEmail({
       to: member.email,

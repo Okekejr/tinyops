@@ -16,7 +16,8 @@ describe('NotificationTriggerProcessor', () => {
   ];
 
   beforeEach(() => {
-    mockNotifications = { notify: vi.fn().mockResolvedValue(undefined) };
+    vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.cc');
+    mockNotifications = { notify: vi.fn().mockResolvedValue({ sent: 1, failed: 0, failedRecipients: [] }) };
     mockResolver = { resolve: vi.fn().mockResolvedValue(recipients) };
     processor = new NotificationTriggerProcessor(
       mockNotifications as never,

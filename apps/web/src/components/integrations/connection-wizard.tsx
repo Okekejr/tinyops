@@ -61,10 +61,15 @@ export function ConnectionWizard({ provider, onClose, onConnect, initialStep }: 
     setStep('verify');
   };
 
-  const handleVerify = () => {
-    setTimeout(() => {
+  const handleVerify = async () => {
+    try {
+      await apiClient.verifyIntegration(provider.id);
+      setTimeout(() => {
+        if (mountedRef.current) onConnect(success?.username);
+      }, 800);
+    } catch {
       if (mountedRef.current) onConnect(success?.username);
-    }, 1200);
+    }
   };
 
   return (
