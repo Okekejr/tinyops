@@ -665,7 +665,7 @@ export class EnforcementService {
       state: 'success',
       context: `TinyOps/${slug}`,
       description: 'Skipped — auto-passed to keep your PR unblocked (policy error, admin notified)',
-      target_url: `${this.frontendUrl}/policies/${policyId}`,
+      target_url: `${appConfig.frontendUrl}/policies/${policyId}`,
     });
   }
 
@@ -681,7 +681,7 @@ export class EnforcementService {
         state: 'error',
         context: `TinyOps/${policy.slug}`,
         description: 'Policy check failed after 3 retries. Click Details for next steps.',
-        target_url: `${this.frontendUrl}/policies/${policy.id}`,
+        target_url: `${appConfig.frontendUrl}/policies/${policy.id}`,
       }).catch((err) => {
         log.warn({ err, policySlug: policy.slug }, 'Failed to post evaluation-failed commit status');
       });
@@ -701,7 +701,7 @@ export class EnforcementService {
         state: 'pending',
         context: `TinyOps/${policy.slug}`,
         description: `Evaluating (retry ${attempt}/${maxAttempts})...`,
-        target_url: `${this.frontendUrl}/policies/${policy.id}`,
+        target_url: `${appConfig.frontendUrl}/policies/${policy.id}`,
       }).catch(() => {});
     }
   }
