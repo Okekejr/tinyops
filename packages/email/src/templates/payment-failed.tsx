@@ -142,7 +142,7 @@ export function PaymentFailed({
       {severity === 'final' && (
         <Text style={{ ...text.bodySmall, textAlign: 'center' as const, margin: '16px 0 0 0' }}>
           <Link
-            href="mailto:support@tinyops.cc?subject=Payment%20Issue%20-%20TinyOps&body=Hi%20TinyOps%20team%2C%0A%0AI%20need%20help%20with%20my%20payment%3A%0A%0A"
+            href="mailto:hello@tinyops.cc?subject=Payment%20Issue%20-%20TinyOps&body=Hi%20TinyOps%20team%2C%0A%0AI%20need%20help%20with%20my%20payment%3A%0A%0A"
             style={{ color: colors.accentText, textDecoration: 'underline' }}
           >
             Contact support

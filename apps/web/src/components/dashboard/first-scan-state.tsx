@@ -53,7 +53,7 @@ export function FirstScanState({ zones, onRetry }: FirstScanStateProps) {
           </Link>
           <span className="text-edge">&middot;</span>
           <a
-            href="mailto:support@tinyops.cc?subject=TinyOps%20Support%20Request"
+            href="mailto:hello@tinyops.cc?subject=TinyOps%20Support%20Request"
             className="text-xs text-accent hover:text-accent-muted transition-colors"
           >
             Contact support

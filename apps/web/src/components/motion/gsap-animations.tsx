@@ -18,6 +18,10 @@ interface GSAPRevealProps {
   from?: gsap.TweenVars;
   to?: gsap.TweenVars;
   delay?: number;
+  duration?: number;
+  ease?: string;
+  scrollStart?: string;
+  once?: boolean;
 }
 
 export function GSAPReveal({
@@ -26,6 +30,10 @@ export function GSAPReveal({
   from = { opacity: 0, y: 60 },
   to = { opacity: 1, y: 0 },
   delay = 0,
+  duration = 0.8,
+  ease = 'power3.out',
+  scrollStart = 'top 85%',
+  once = false,
 }: GSAPRevealProps) {
   const ref = useRef<HTMLDivElement>(null);
 
@@ -39,13 +47,14 @@ export function GSAPReveal({
 
     const tween = gsap.fromTo(el, from, {
       ...to,
-      duration: 0.8,
+      duration,
       delay,
-      ease: 'power3.out',
+      ease,
       scrollTrigger: {
         trigger: el,
-        start: 'top 85%',
+        start: scrollStart,
         toggleActions: 'play none none none',
+        once,
       },
     });
 

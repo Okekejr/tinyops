@@ -320,3 +320,23 @@ html {
 ::-webkit-scrollbar-thumb:hover {
   background: rgb(var(--text-tertiary));
 }
+
+@media print {
+  .legal-sidebar,
+  .reading-progress,
+  .back-to-top,
+  .legal-nav,
+  nav,
+  footer { display: none !important; }
+
+  .legal-content { max-width: 100% !important; margin: 0 !important; }
+
+  body { background: white !important; color: black !important; }
+  h1, h2, h3 { color: black !important; }
+
+  a[href]::after { content: ' (' attr(href) ')'; font-size: 0.8em; }
+  a[href^="mailto:"]::after { content: none; }
+  a[href^="#"]::after { content: none; }
+
+  .legal-section [aria-label^="Copy link"] { display: none !important; }
+}
