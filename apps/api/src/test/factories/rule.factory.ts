@@ -1,0 +1,27 @@
+export function buildRule(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'rule-1',
+    orgId: 'org-1',
+    name: 'Test Rule',
+    description: null,
+    yamlSource: 'name: Test Rule',
+    parsedRule: {},
+    enabled: true,
+    mode: 'live',
+    triggerType: 'webhook',
+    triggerConfig: {},
+    conditionConfig: null,
+    actionConfig: {},
+    webhookSecret: null,
+    hmacSecret: null,
+    previousWebhookSecret: null,
+    previousSecretExpiresAt: null,
+    packId: null,
+    lastRunAt: null,
+    lastStatus: null,
+    runCount: 0,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    ...overrides,
+  };
+}
