@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, Suspense } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -22,6 +22,14 @@ import { getScoreLabel, getScoreColor } from '@/lib/pr-health';
 import type { ScanResult } from '@/lib/pr-health';
 
 export default function PrHealthOnboardingPage() {
+  return (
+    <Suspense>
+      <PrHealthOnboardingContent />
+    </Suspense>
+  );
+}
+
+function PrHealthOnboardingContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const isRecovery = searchParams.get('recover') === 'true';
