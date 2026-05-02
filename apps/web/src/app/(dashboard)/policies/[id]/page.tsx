@@ -452,6 +452,17 @@ export default function PolicyDetailPage() {
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
+              <Tooltip content="Re-run policy checks on open PRs">
+                <Button variant="secondary" size="sm" onClick={async () => {
+                  try {
+                    const res = await apiClient.reEvaluatePolicies();
+                    toast.success(`Re-check queued for ${res.queued} PR${res.queued !== 1 ? 's' : ''}.`);
+                  } catch { toast.error('Failed to queue re-check.'); }
+                }}>
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Re-check
+                </Button>
+              </Tooltip>
               <Tooltip content="Test this policy against recent PRs (t)">
                 <Button variant="secondary" size="sm" onClick={handleDryRun} disabled={dryRunning} loading={dryRunning}>
                   <Play className="h-3.5 w-3.5" />

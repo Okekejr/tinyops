@@ -6,7 +6,7 @@ import { StatusPulse } from '@/components/ui/status-pulse';
 
 export interface HeartbeatEvent {
   timestamp: string;
-  type: 'success' | 'warning' | 'failure';
+  type: 'success' | 'warning' | 'failure' | 'eval_failure';
 }
 
 interface ProtectionHeartbeatProps {
@@ -18,6 +18,7 @@ const TYPE_COLORS = {
   success: 'rgb(var(--emerald-3))',
   warning: 'rgb(var(--amber-3))',
   failure: 'rgb(var(--red-3))',
+  eval_failure: 'rgb(var(--purple-3, 147 51 234))',
 } as const;
 
 export function ProtectionHeartbeat({ events, loading }: ProtectionHeartbeatProps) {

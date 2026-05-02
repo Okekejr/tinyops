@@ -2,12 +2,15 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronDown, ChevronRight, ArrowUp, ArrowDown, RefreshCw } from 'lucide-react';
+import { ChevronDown, ChevronRight, ArrowUp, ArrowDown, RefreshCw, Check, X, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Tooltip } from '@/components/ui/tooltip';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { apiClient } from '@/lib/api-client';
-import type { PolicyWebhookDelivery, PolicyWebhookDeliveryStats } from '@tinyops/shared';
+import { toast } from 'sonner';
+import type { PolicyWebhookDelivery, PolicyWebhookDeliveryStats, EvaluationAttempt } from '@tinyops/shared';
 
 const STATUS_COLORS: Record<number, string> = {
   200: 'bg-success',
@@ -25,6 +28,28 @@ const REJECT_HELP: Record<string, string> = {
   rate_limited: 'Too many requests. GitHub will automatically retry this delivery.',
   payload_too_large: 'The webhook payload exceeded the 256KB limit.',
   decryption_error: 'Internal configuration error. Contact your TinyOps administrator.',
+  evaluation_failed: 'Policy check failed after 3 retries. This usually means your GitHub integration needs attention. Check your GitHub connection and verify repository permissions.',
+  queue_failed: 'Could not queue the policy check. This usually means Redis is temporarily unavailable. The check will be attempted on the next webhook.',
+};
+
+type BadgeVariant = 'default' | 'accent' | 'success' | 'warning' | 'danger';
+
+const EVAL_STATUS_CONFIG: Record<string, { label: string; variant: BadgeVariant; active?: boolean }> = {
+  pending: { label: 'Queued', variant: 'default' },
+  evaluating: { label: 'Checking', variant: 'accent', active: true },
+  retrying: { label: 'Retrying', variant: 'warning', active: true },
+  evaluated: { label: 'Checked', variant: 'success' },
+  evaluation_failed: { label: 'Check Failed', variant: 'danger' },
+  queue_failed: { label: 'Queue Failed', variant: 'danger' },
+};
+
+const EVAL_COLOR_MAP: Record<string, string> = {
+  pending: 'bg-content-tertiary',
+  evaluating: 'bg-accent',
+  retrying: 'bg-warning',
+  evaluated: 'bg-success',
+  evaluation_failed: 'bg-danger',
+  queue_failed: 'bg-danger',
 };
 
 function relativeTime(iso: string) {
@@ -52,6 +77,30 @@ function KpiCard({ label, value, trend }: { label: string; value: string | numbe
       </div>
       <p className="text-2xs text-content-tertiary mt-0.5">vs last week</p>
     </div>
+  );
+}
+
+function ReCheckButton({ repo, prNumber }: { repo: string; prNumber: number }) {
+  const [state, setState] = useState<'idle' | 'retrying' | 'done'>('idle');
+
+  const handleRetry = async () => {
+    setState('retrying');
+    try {
+      await apiClient.reEvaluatePolicies(repo, prNumber);
+      toast.success("Re-check queued. You'll see status updates in a few seconds.");
+      setState('done');
+      setTimeout(() => setState('idle'), 3000);
+    } catch {
+      toast.error('Failed to queue re-check.');
+      setState('idle');
+    }
+  };
+
+  return (
+    <Button variant="secondary" size="sm" onClick={handleRetry} disabled={state !== 'idle'}>
+      {state === 'retrying' && <Loader2 className="h-3 w-3 animate-spin mr-1" />}
+      {state === 'retrying' ? 'Retrying...' : state === 'done' ? 'Queued' : 'Re-check'}
+    </Button>
   );
 }
 
@@ -93,8 +142,8 @@ export function PolicyWebhookActivity() {
     return () => clearInterval(interval);
   }, []);
 
-  const refresh = async () => {
-    const d = await apiClient.getPolicyWebhookDeliveries(20, 0);
+  const fetchDeliveries = async (evalStatusParam?: string) => {
+    const d = await apiClient.getPolicyWebhookDeliveries(20, 0, evalStatusParam);
     setDeliveries(d.data);
     setTotal(d.total);
     setOffset(0);
@@ -102,11 +151,23 @@ export function PolicyWebhookActivity() {
     if (d.data[0]) latestRef.current = d.data[0].receivedAt;
   };
 
+  const refresh = () => fetchDeliveries(statusFilter === 'evaluation_failed' ? 'evaluation_failed' : undefined);
+
   const loadMore = async () => {
     const newOffset = offset + 20;
-    const d = await apiClient.getPolicyWebhookDeliveries(20, newOffset);
+    const evalStatusParam = statusFilter === 'evaluation_failed' ? 'evaluation_failed' : undefined;
+    const d = await apiClient.getPolicyWebhookDeliveries(20, newOffset, evalStatusParam);
     setDeliveries((prev) => [...prev, ...d.data]);
     setOffset(newOffset);
+  };
+
+  const handleFilterChange = (value: string) => {
+    setStatusFilter(value);
+    if (value === 'evaluation_failed') {
+      fetchDeliveries('evaluation_failed');
+    } else {
+      fetchDeliveries();
+    }
   };
 
   if (loading) {
@@ -128,7 +189,9 @@ export function PolicyWebhookActivity() {
 
   const filtered = statusFilter === 'all'
     ? deliveries
-    : deliveries.filter((d) => d.status === statusFilter);
+    : statusFilter === 'evaluation_failed'
+      ? deliveries.filter((d) => d.evalStatus === 'evaluation_failed')
+      : deliveries.filter((d) => d.status === statusFilter);
 
   const isEmpty = total === 0;
 
@@ -141,7 +204,11 @@ export function PolicyWebhookActivity() {
           value={stats && stats.total > 0 ? `${Math.round((stats.successful / stats.total) * 100)}%` : '0%'}
         />
         <KpiCard label="Failed" value={stats?.failed ?? 0} />
-        <KpiCard label="Avg Time" value={stats?.avgResponseMs ? `${stats.avgResponseMs}ms` : '-'} />
+        {stats && stats.evalFailedCount > 0 ? (
+          <KpiCard label="Check Health" value={`${stats.evalSuccessRate}%`} />
+        ) : (
+          <KpiCard label="Avg Time" value={stats?.avgResponseMs ? `${stats.avgResponseMs}ms` : '-'} />
+        )}
       </div>
 
       {isEmpty ? (
@@ -157,14 +224,19 @@ export function PolicyWebhookActivity() {
           <div className="flex items-center gap-3">
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => handleFilterChange(e.target.value)}
               className="h-8 px-2 rounded-lg bg-surface-secondary border border-edge text-xs text-content-secondary focus:outline-none focus:ring-2 focus:ring-accent/30"
             >
               <option value="all">All</option>
-              <option value="accepted">Accepted</option>
-              <option value="rejected">Rejected</option>
-              <option value="rate_limited">Rate Limited</option>
-              <option value="duplicate">Duplicate</option>
+              <optgroup label="Receipt">
+                <option value="accepted">Accepted</option>
+                <option value="rejected">Rejected</option>
+                <option value="rate_limited">Rate Limited</option>
+                <option value="duplicate">Duplicate</option>
+              </optgroup>
+              <optgroup label="Check">
+                <option value="evaluation_failed">Check Failed</option>
+              </optgroup>
             </select>
           </div>
 
@@ -185,11 +257,26 @@ export function PolicyWebhookActivity() {
                   onClick={() => setExpandedId(expandedId === d.id ? null : d.id)}
                   className="w-full flex items-center gap-3 px-4 py-2.5 text-xs hover:bg-surface-secondary/30 transition-colors text-left"
                 >
-                  <span className={cn('h-2 w-2 rounded-full shrink-0', STATUS_COLORS[d.statusCode] ?? 'bg-content-tertiary')} />
+                  <Tooltip content={`Receipt: ${d.status}${d.evalStatus ? ` · Check: ${EVAL_STATUS_CONFIG[d.evalStatus]?.label ?? d.evalStatus}` : ''}`}>
+                    <span className="inline-flex items-center gap-1 shrink-0 cursor-help" aria-label={`Receipt: ${d.status}, Check: ${d.evalStatus ?? 'n/a'}`}>
+                      <span className={cn('h-2 w-2 rounded-full', STATUS_COLORS[d.statusCode] ?? 'bg-content-tertiary')} />
+                      <span className="h-px w-2 bg-edge" />
+                      <span className={cn(
+                        'h-2 w-2 rounded-full',
+                        d.evalStatus ? EVAL_COLOR_MAP[d.evalStatus] ?? 'bg-content-tertiary' : 'bg-surface-tertiary',
+                        d.evalStatus && EVAL_STATUS_CONFIG[d.evalStatus]?.active && 'motion-safe:animate-pulse',
+                      )} />
+                    </span>
+                  </Tooltip>
                   <span className="text-content-secondary font-mono w-8">{d.statusCode}</span>
                   <span className="text-content-primary truncate">{d.event}{d.action ? `.${d.action}` : ''}</span>
                   {d.repo && <span className="text-content-tertiary truncate hidden md:inline">{d.repo}</span>}
                   {d.prNumber && <span className="text-content-tertiary hidden md:inline">#{d.prNumber}</span>}
+                  {d.evalStatus && EVAL_STATUS_CONFIG[d.evalStatus] && (
+                    <Badge variant={EVAL_STATUS_CONFIG[d.evalStatus].variant} size="sm" className="shrink-0 hidden sm:inline-flex">
+                      {EVAL_STATUS_CONFIG[d.evalStatus].label}
+                    </Badge>
+                  )}
                   <span className="text-content-tertiary ml-auto shrink-0">{relativeTime(d.receivedAt)}</span>
                   {expandedId === d.id ? <ChevronDown className="h-3.5 w-3.5 text-content-tertiary shrink-0" /> : <ChevronRight className="h-3.5 w-3.5 text-content-tertiary shrink-0" />}
                 </button>
@@ -223,6 +310,51 @@ export function PolicyWebhookActivity() {
                           <div className="rounded-lg bg-warning/5 border border-warning/20 p-2.5">
                             <p className="text-xs text-content-secondary">{REJECT_HELP[d.rejectReason]}</p>
                           </div>
+                        )}
+                        {d.evalStatus && REJECT_HELP[d.evalStatus] && (
+                          <div className="rounded-lg bg-danger/5 border border-danger/20 p-2.5">
+                            <p className="text-xs text-content-secondary">{REJECT_HELP[d.evalStatus]}</p>
+                          </div>
+                        )}
+                        {d.evalRetryHistory && d.evalRetryHistory.length > 0 && (
+                          <div className="pt-2 border-t border-edge/30">
+                            <p className="text-2xs text-content-tertiary mb-2">Check Timeline</p>
+                            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-0" role="list" aria-label="Check attempt timeline">
+                              {d.evalRetryHistory.map((attempt: EvaluationAttempt, i: number) => (
+                                <div key={i} className="flex items-center gap-2 sm:gap-0" role="listitem">
+                                  <div className="flex flex-col items-center">
+                                    <div className={cn(
+                                      'h-6 w-6 rounded-full flex items-center justify-center',
+                                      attempt.status === 'failed' ? 'bg-danger/10 text-danger' : 'bg-success/10 text-success',
+                                    )}>
+                                      {attempt.status === 'failed' ? <X className="h-3 w-3" /> : <Check className="h-3 w-3" />}
+                                    </div>
+                                    <span className="text-2xs text-content-tertiary mt-1">
+                                      {attempt.durationMs ? `${attempt.durationMs}ms` : '...'}
+                                    </span>
+                                  </div>
+                                  <span className="text-2xs text-content-tertiary sm:hidden">
+                                    Attempt {attempt.attempt}: {attempt.status}{attempt.error ? ` - ${attempt.error}` : ''}
+                                  </span>
+                                  {i < d.evalRetryHistory!.length - 1 && (
+                                    <div className="hidden sm:block h-px w-8 bg-edge mx-1 relative">
+                                      <span className="absolute -top-4 left-1/2 -translate-x-1/2 text-2xs text-content-tertiary whitespace-nowrap">
+                                        {attempt.backoffMs ? `${(attempt.backoffMs / 1000).toFixed(0)}s` : ''}
+                                      </span>
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                            {d.evalLastError && (
+                              <div className="mt-2 rounded-lg bg-danger/5 border border-danger/20 px-3 py-2">
+                                <p className="text-2xs text-danger">{d.evalLastError}</p>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        {d.evalStatus === 'evaluation_failed' && d.repo && d.prNumber && (
+                          <ReCheckButton repo={d.repo} prNumber={d.prNumber} />
                         )}
                       </div>
                     </motion.div>

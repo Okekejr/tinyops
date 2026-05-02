@@ -24,7 +24,17 @@ interface SystemAlertTrigger {
   severity: 'warning' | 'danger';
 }
 
-type TriggerData = RuleFailureTrigger | SystemAlertTrigger;
+interface PolicyEvaluationFailedTrigger {
+  type: 'policy_evaluation_failed';
+  orgId: string;
+  repo: string;
+  prNumber: number;
+  sha: string;
+  errorMessage: string;
+  retryAttempts: number;
+}
+
+type TriggerData = RuleFailureTrigger | SystemAlertTrigger | PolicyEvaluationFailedTrigger;
 
 @Processor('notification-triggers', { concurrency: 5 })
 export class NotificationTriggerProcessor extends WorkerHost {
@@ -44,6 +54,9 @@ export class NotificationTriggerProcessor extends WorkerHost {
         break;
       case 'system_alert':
         await this.handleSystemAlert(data as SystemAlertTrigger);
+        break;
+      case 'policy_evaluation_failed':
+        await this.handlePolicyEvaluationFailure(data as PolicyEvaluationFailedTrigger);
         break;
       default:
         logger.warn({ type: (data as any).type }, 'Unknown notification trigger type');
@@ -111,5 +124,38 @@ export class NotificationTriggerProcessor extends WorkerHost {
     });
 
     logger.info({ orgId: data.orgId }, 'System alert notification processed');
+  }
+
+  private async handlePolicyEvaluationFailure(data: PolicyEvaluationFailedTrigger): Promise<void> {
+    const frontendUrl = process.env.FRONTEND_URL ?? 'https://tinyops.cc';
+
+    await this.notificationsService.notify({
+      orgId: data.orgId,
+      category: 'integration_issues',
+      title: `Policy check failed: ${data.repo}#${data.prNumber}`,
+      body: `Policy check failed after ${data.retryAttempts} retries. Error: ${data.errorMessage.slice(0, 200)}. This PR may merge without enforcement.`,
+      actionUrl: `${frontendUrl}/settings?tab=webhooks&filter=evaluation_failed`,
+      resourceType: 'policy_evaluation',
+      resourceId: `${data.repo}#${data.prNumber}`,
+      severity: 'danger',
+      recipients: await this.recipientResolver.resolve(data.orgId, 'integration_issues'),
+      emailTemplateId: 'policy-evaluation-failed',
+      emailSubject: `Policy check failed: ${data.repo}#${data.prNumber}`,
+      emailData: {
+        repo: data.repo,
+        prNumber: data.prNumber,
+        sha: data.sha.slice(0, 7),
+        errorMessage: data.errorMessage,
+        retryAttempts: data.retryAttempts,
+        appUrl: frontendUrl,
+      },
+      suppressionKey: `eval-failure:${data.orgId}:${data.repo}:${data.prNumber}`,
+      suppressionWindowMs: 3_600_000,
+    });
+
+    logger.info(
+      { orgId: data.orgId, repo: data.repo, prNumber: data.prNumber },
+      'Policy evaluation failure notification processed',
+    );
   }
 }

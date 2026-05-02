@@ -8,6 +8,7 @@ import {
   HttpCode,
   HttpStatus,
   ParseUUIDPipe,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import type { RawBodyRequest } from '@nestjs/common';
 import type { Request, Response } from 'express';
@@ -15,6 +16,7 @@ import { EnforcementService } from './enforcement.service';
 import { PoliciesService } from './policies.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { PolicyWebhookService } from './policy-webhook.service';
+import { PolicyEvaluationQueueService } from './policy-evaluation-queue.service';
 import { getDb, organizations } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
 import { logger as rootLogger } from '../../common/logger';
@@ -30,6 +32,7 @@ export class PolicyWebhookController {
     private readonly policiesService: PoliciesService,
     private readonly integrationsService: IntegrationsService,
     private readonly webhookService: PolicyWebhookService,
+    private readonly evalQueueService: PolicyEvaluationQueueService,
   ) {}
 
   @Post(':orgId')
@@ -282,7 +285,7 @@ export class PolicyWebhookController {
 
     log.info({ repo, prNumber, action, sha: sha.slice(0, 7) }, 'Policy evaluation triggered');
 
-    await this.webhookService.logDelivery({
+    const deliveryRow = await this.webhookService.logDelivery({
       orgId,
       status: 'accepted',
       statusCode: 200,
@@ -294,18 +297,35 @@ export class PolicyWebhookController {
       signatureValid,
       requestBodySize: bodySize,
       sourceIp,
+      evalStatus: 'pending',
+      evalMaxAttempts: 3,
     });
+
+    if (!deliveryRow) {
+      log.warn({ orgId, repo, prNumber }, 'Delivery log failed — evaluation will proceed without tracking');
+    }
 
     if (action === 'synchronize') {
       this.postPendingStatuses(orgId, repo, sha)
         .catch((error) => log.warn({ error: String(error), orgId, repo, sha }, 'Failed to post pending statuses'));
     }
 
-    this.enforcementService
-      .evaluatePoliciesForPR(orgId, repo, prNumber, sha)
-      .catch((err) => {
-        log.error({ err }, 'Background evaluation failed');
-      });
+    const queued = await this.evalQueueService.queueEvaluation({
+      orgId,
+      repo,
+      prNumber,
+      sha,
+      deliveryId: deliveryId ?? '',
+      webhookDeliveryDbId: deliveryRow?.id ?? '',
+    });
+
+    if (!queued) {
+      if (deliveryRow) {
+        await this.webhookService.updateDeliveryEvalStatus(deliveryRow.id, { evalStatus: 'queue_failed' });
+      }
+      log.error({ orgId, repo, prNumber }, 'Failed to queue policy evaluation');
+      throw new ServiceUnavailableException('Evaluation queue unavailable');
+    }
 
     return { ok: true, processed: true };
   }

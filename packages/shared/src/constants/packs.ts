@@ -2,7 +2,7 @@ import { PR_HEALTH_PACK_ID, PR_HEALTH_RULES } from './pr-health-pack';
 import { COST_GUARD_PACK_ID, COST_GUARD_RULES } from './cost-guard-pack';
 import { DEPLOY_SAFETY_PACK_ID, DEPLOY_SAFETY_RULES } from './deploy-safety-pack';
 
-export type PackCategory = 'pr-quality' | 'cost' | 'deploy-safety';
+export type PackCategory = 'pr-quality' | 'cost' | 'deploy-safety' | 'policy-checks';
 
 export interface PackDefinition {
   id: string;

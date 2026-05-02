@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Post,
+  Put,
   Delete,
   Query,
   Body,
@@ -18,11 +19,15 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { Audit } from '../../common/interceptors/audit.interceptor';
 import { AppException } from '../../common/app-exception';
 import { PolicyWebhookService } from './policy-webhook.service';
+import { PolicyEvaluationQueueService } from './policy-evaluation-queue.service';
 
 @Controller('api/policy-webhooks')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
 export class PolicyWebhookSettingsController {
-  constructor(private readonly webhookService: PolicyWebhookService) {}
+  constructor(
+    private readonly webhookService: PolicyWebhookService,
+    private readonly evalQueueService: PolicyEvaluationQueueService,
+  ) {}
 
   @Get('status')
   @Roles('owner', 'admin', 'member')
@@ -75,10 +80,11 @@ export class PolicyWebhookSettingsController {
     @Req() req: AuthenticatedRequest,
     @Query('limit') limitStr?: string,
     @Query('offset') offsetStr?: string,
+    @Query('evalStatus') evalStatus?: string,
   ) {
     const limit = Math.min(parseInt(limitStr ?? '20', 10) || 20, 100);
     const offset = parseInt(offsetStr ?? '0', 10) || 0;
-    return this.webhookService.getDeliveries(req.user.orgId, limit, offset);
+    return this.webhookService.getDeliveries(req.user.orgId, limit, offset, evalStatus);
   }
 
   @Get('deliveries/stats')
@@ -131,5 +137,48 @@ export class PolicyWebhookSettingsController {
   async deleteSecret(@Req() req: AuthenticatedRequest) {
     await this.webhookService.deleteSecret(req.user.orgId);
     return { disabled: true };
+  }
+
+  @Post('re-evaluate')
+  @Roles('owner', 'admin')
+  @HttpCode(200)
+  @Audit({ action: 'policy_webhook.re_evaluate', resourceType: 'organization' })
+  async reEvaluate(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { repo?: string; prNumber?: number },
+  ) {
+    const count = await this.evalQueueService.queueReEvaluation(
+      req.user.orgId,
+      body.repo,
+      body.prNumber,
+    );
+    return { ok: true, queued: count };
+  }
+
+  @Get('enforcement-gaps')
+  @Roles('owner', 'admin')
+  async getEnforcementGaps(@Req() req: AuthenticatedRequest) {
+    return this.webhookService.getEnforcementGaps(req.user.orgId);
+  }
+
+  @Get('alert-config')
+  @Roles('owner', 'admin')
+  async getAlertConfig(@Req() req: AuthenticatedRequest) {
+    return this.webhookService.getAlertConfig(req.user.orgId);
+  }
+
+  @Put('alert-config')
+  @Roles('owner', 'admin')
+  @HttpCode(200)
+  async updateAlertConfig(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: {
+      failureThreshold?: number;
+      commitStatusOnFailure?: boolean;
+      escalationThreshold?: number;
+    },
+  ) {
+    await this.webhookService.updateAlertConfig(req.user.orgId, body);
+    return { ok: true };
   }
 }

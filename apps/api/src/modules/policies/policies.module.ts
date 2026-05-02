@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { BullModule } from '@nestjs/bullmq';
 import { PoliciesController } from './policies.controller';
 import { PolicyWebhookController } from './policy-webhook.controller';
 import { PolicyWebhookSettingsController } from './policy-webhook-settings.controller';
@@ -8,13 +9,29 @@ import { PoliciesService } from './policies.service';
 import { EnforcementService } from './enforcement.service';
 import { OverridesService } from './overrides.service';
 import { PolicyWebhookService } from './policy-webhook.service';
+import { PolicyEvaluationQueueService } from './policy-evaluation-queue.service';
+import { PolicyEvaluationProcessor } from './policy-evaluation.processor';
 import { IntegrationsModule } from '../integrations/integrations.module';
 import { EngineModule } from '../engine/engine.module';
 
 @Module({
-  imports: [IntegrationsModule, EngineModule],
+  imports: [
+    IntegrationsModule,
+    EngineModule,
+    BullModule.registerQueue(
+      { name: 'policy-evaluations' },
+      { name: 'notification-triggers' },
+    ),
+  ],
   controllers: [PoliciesController, PolicyWebhookController, PolicyWebhookSettingsController, ViolationsController, OverridesController],
-  providers: [PoliciesService, EnforcementService, OverridesService, PolicyWebhookService],
-  exports: [PoliciesService, EnforcementService, OverridesService, PolicyWebhookService],
+  providers: [
+    PoliciesService,
+    EnforcementService,
+    OverridesService,
+    PolicyWebhookService,
+    PolicyEvaluationQueueService,
+    PolicyEvaluationProcessor,
+  ],
+  exports: [PoliciesService, EnforcementService, OverridesService, PolicyWebhookService, PolicyEvaluationQueueService],
 })
 export class PoliciesModule {}
