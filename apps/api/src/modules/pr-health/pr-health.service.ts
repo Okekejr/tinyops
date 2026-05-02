@@ -1,6 +1,7 @@
-import { Injectable, HttpStatus } from '@nestjs/common';
+import { Injectable, Inject, HttpStatus, OnModuleDestroy } from '@nestjs/common';
 import { getDb, findings, rules } from '@tinyops/db';
-import { eq, and, lt } from 'drizzle-orm';
+import { eq, and, lt, max } from 'drizzle-orm';
+import type IORedis from 'ioredis';
 import {
   PR_HEALTH_PACK_ID,
   PR_HEALTH_RULES,
@@ -19,64 +20,77 @@ import { RuleParserService } from '../rules/rule-parser.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { RulesService } from '../rules/rules.service';
 import { AppException } from '../../common/app-exception';
+import { RedisStateStore } from '../../common/redis-state-store';
+
+interface SwitchState {
+  switchId: string;
+  targetRepo: string;
+  status: 'running' | 'completed' | 'failed';
+  phase: SwitchPhase;
+  progress: SwitchProgress | null;
+  result?: ScanResult;
+  error?: string;
+  completedAt?: number;
+}
+
+interface ScanState {
+  scanId: string;
+  status: 'running' | 'completed' | 'failed';
+  phase: PrScanPhase;
+  progress: PrScanProgress | null;
+  result?: ScanResult;
+  error?: string;
+  partial?: boolean;
+  partialReason?: string;
+  completedAt?: number;
+}
+
+interface CooldownEntry {
+  at: number;
+  previousRepo: string;
+}
 
 @Injectable()
-export class PrHealthService {
-  private switchCooldowns = new Map<string, { at: number; previousRepo: string }>();
+export class PrHealthService implements OnModuleDestroy {
   private readonly SWITCH_COOLDOWN_MS = 5 * 60 * 1000;
   private readonly UNDO_WINDOW_MS = 30 * 1000;
-
-  // Async switch-repo state
-  private switchStateMap = new Map<string, {
-    switchId: string;
-    targetRepo: string;
-    status: 'running' | 'completed' | 'failed';
-    phase: SwitchPhase;
-    progress: SwitchProgress | null;
-    result?: ScanResult;
-    error?: string;
-    completedAt?: number;
-  }>();
-  private switchInProgress = new Set<string>();
-  private switchCleanupTimers = new Map<string, ReturnType<typeof setTimeout>>();
-
-  // Async scan state
-  private scanStateMap = new Map<string, {
-    scanId: string;
-    status: 'running' | 'completed' | 'failed';
-    phase: PrScanPhase;
-    progress: PrScanProgress | null;
-    result?: ScanResult;
-    error?: string;
-    partial?: boolean;
-    partialReason?: string;
-    completedAt?: number;
-  }>();
-  private scanInProgress = new Set<string>();
-  private scanCleanupTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly SCAN_TIMEOUT_MS = 90_000;
+  private static readonly PROGRESS_FLUSH_MS = 1000;
+
+  private readonly switchState: RedisStateStore<SwitchState>;
+  private readonly scanState: RedisStateStore<ScanState>;
+  private readonly cooldowns: RedisStateStore<CooldownEntry>;
+
+  private switchInProgress = new Set<string>();
+  private scanInProgress = new Set<string>();
 
   constructor(
+    @Inject('REDIS') private readonly redis: IORedis | null,
     private readonly integrationsService: IntegrationsService,
     private readonly rulesService: RulesService,
     private readonly parser: RuleParserService,
-  ) {}
+  ) {
+    this.switchState = new RedisStateStore<SwitchState>(redis, 'switch-state', 120);
+    this.scanState = new RedisStateStore<ScanState>(redis, 'scan-state', 120);
+    this.cooldowns = new RedisStateStore<CooldownEntry>(redis, 'cooldown', 300);
+  }
+
+  onModuleDestroy(): void {
+    this.switchState.clear();
+    this.scanState.clear();
+    this.cooldowns.clear();
+    this.switchInProgress.clear();
+    this.scanInProgress.clear();
+  }
 
   // ── Switch-repo: cooldown ──────────────────────────────────────────
 
-  private enforceSwitchCooldown(orgId: string, targetRepo: string): void {
-    const now = Date.now();
-    if (this.switchCooldowns.size > 100) {
-      for (const [key, entry] of this.switchCooldowns) {
-        if (now - entry.at > this.SWITCH_COOLDOWN_MS) this.switchCooldowns.delete(key);
-      }
-    }
-
-    const last = this.switchCooldowns.get(orgId);
+  private async enforceSwitchCooldown(orgId: string, targetRepo: string): Promise<void> {
+    const last = await this.cooldowns.get(orgId);
     if (!last) return;
-    const elapsed = now - last.at;
+    const elapsed = Date.now() - last.at;
     if (elapsed >= this.SWITCH_COOLDOWN_MS) {
-      this.switchCooldowns.delete(orgId);
+      await this.cooldowns.delete(orgId);
       return;
     }
     if (targetRepo === last.previousRepo && elapsed < this.UNDO_WINDOW_MS) return;
@@ -88,12 +102,12 @@ export class PrHealthService {
     });
   }
 
-  getCooldownState(orgId: string): { active: boolean; remainingMs: number } {
-    const entry = this.switchCooldowns.get(orgId);
+  async getCooldownState(orgId: string): Promise<{ active: boolean; remainingMs: number }> {
+    const entry = await this.cooldowns.get(orgId);
     if (!entry) return { active: false, remainingMs: 0 };
     const elapsed = Date.now() - entry.at;
     if (elapsed >= this.SWITCH_COOLDOWN_MS) {
-      this.switchCooldowns.delete(orgId);
+      await this.cooldowns.delete(orgId);
       return { active: false, remainingMs: 0 };
     }
     return { active: true, remainingMs: this.SWITCH_COOLDOWN_MS - elapsed };
@@ -101,18 +115,18 @@ export class PrHealthService {
 
   // ── Switch-repo: fire-and-forget ───────────────────────────────────
 
-  startSwitch(orgId: string, newRepo: string, plan: PlanType): { switchId: string; status: 'running' } {
+  async startSwitch(orgId: string, newRepo: string, plan: PlanType): Promise<{ switchId: string; status: 'running' }> {
     if (this.switchInProgress.has(orgId)) {
       return { switchId: orgId, status: 'running' };
     }
 
-    this.enforceSwitchCooldown(orgId, newRepo);
+    await this.enforceSwitchCooldown(orgId, newRepo);
 
     if (!/^[\w.-]+\/[\w.-]+$/.test(newRepo)) {
       throw new AppException({ code: 'VALIDATION_FAILED', message: 'Invalid repository format. Expected owner/repo.', status: HttpStatus.BAD_REQUEST });
     }
 
-    this.switchStateMap.set(orgId, {
+    await this.switchState.set(orgId, {
       switchId: orgId,
       targetRepo: newRepo,
       status: 'running',
@@ -120,46 +134,43 @@ export class PrHealthService {
       progress: null,
     });
     this.switchInProgress.add(orgId);
-    clearTimeout(this.switchCleanupTimers.get(orgId));
 
     this.executeSwitch(orgId, newRepo, plan)
-      .then((result) => {
-        const state = this.switchStateMap.get(orgId);
-        if (state) {
-          state.status = 'completed';
-          state.phase = 'complete';
-          state.result = result;
-          state.completedAt = Date.now();
-        }
+      .then(async (result) => {
+        await this.switchState.set(orgId, {
+          switchId: orgId,
+          targetRepo: newRepo,
+          status: 'completed',
+          phase: 'complete',
+          progress: null,
+          result,
+          completedAt: Date.now(),
+        });
       })
-      .catch((err) => {
-        const state = this.switchStateMap.get(orgId);
-        if (state) {
-          state.status = 'failed';
-          state.phase = 'failed';
-          state.error = err.message ?? 'Switch failed';
-          state.completedAt = Date.now();
-        }
-        this.switchCooldowns.delete(orgId);
+      .catch(async (err) => {
+        await this.switchState.set(orgId, {
+          switchId: orgId,
+          targetRepo: newRepo,
+          status: 'failed',
+          phase: 'failed',
+          progress: null,
+          error: err.message ?? 'Switch failed',
+          completedAt: Date.now(),
+        });
+        await this.cooldowns.delete(orgId);
       })
       .finally(() => {
         this.switchInProgress.delete(orgId);
-        const timer = setTimeout(() => {
-          const state = this.switchStateMap.get(orgId);
-          if (state && state.status !== 'running') {
-            this.switchStateMap.delete(orgId);
-          }
-          this.switchCleanupTimers.delete(orgId);
-        }, 60_000);
-        this.switchCleanupTimers.set(orgId, timer);
       });
 
     return { switchId: orgId, status: 'running' };
   }
 
-  getSwitchState(orgId: string): SwitchStatusResponse | null {
-    const state = this.switchStateMap.get(orgId);
-    if (!state) return null;
+  async getSwitchState(orgId: string): Promise<SwitchStatusResponse> {
+    const state = await this.switchState.get(orgId);
+    if (!state) {
+      return { switchId: '', targetRepo: '', status: 'not_found', phase: 'validating', progress: null };
+    }
     return {
       switchId: state.switchId,
       targetRepo: state.targetRepo,
@@ -172,29 +183,29 @@ export class PrHealthService {
   }
 
   private async executeSwitch(orgId: string, newRepo: string, plan: PlanType): Promise<ScanResult> {
-    const updatePhase = (phase: SwitchPhase) => {
-      const state = this.switchStateMap.get(orgId);
-      if (state) state.phase = phase;
+    const updatePhase = async (phase: SwitchPhase) => {
+      const state = await this.switchState.get(orgId);
+      if (state) {
+        state.phase = phase;
+        await this.switchState.set(orgId, state);
+      }
     };
 
-    // Phase: validating
     const currentStatus = await this.getPackStatus(orgId);
     const previousRepo = currentStatus.repo as string | null;
-    this.switchCooldowns.set(orgId, { at: Date.now(), previousRepo: previousRepo ?? newRepo });
+    await this.cooldowns.set(orgId, { at: Date.now(), previousRepo: previousRepo ?? newRepo });
 
     try {
       await this.integrationsService.fetchData(orgId, 'github', 'repo.open_issues', { repo: newRepo });
     } catch {
-      this.switchCooldowns.delete(orgId);
+      await this.cooldowns.delete(orgId);
       throw new AppException({ code: 'NOT_FOUND', message: `Repository "${newRepo}" not found or not accessible.`, status: HttpStatus.NOT_FOUND, recoverable: false });
     }
 
-    // Phase: deactivating
-    updatePhase('deactivating');
+    await updatePhase('deactivating');
     await this.deactivatePack(orgId);
 
-    // Phase: activating
-    updatePhase('activating');
+    await updatePhase('activating');
     let rollbackSucceeded = false;
     try {
       await this.activatePack(orgId, newRepo, plan);
@@ -207,7 +218,7 @@ export class PrHealthService {
           // Rollback also failed
         }
       }
-      this.switchCooldowns.delete(orgId);
+      await this.cooldowns.delete(orgId);
       throw new AppException({
         code: 'SERVICE_UNAVAILABLE',
         message: rollbackSucceeded
@@ -217,7 +228,6 @@ export class PrHealthService {
       });
     }
 
-    // Phase: scanning — wait for any in-progress standalone scan to finish first
     if (this.scanInProgress.has(orgId)) {
       try {
         await new Promise<void>((resolve) => {
@@ -230,16 +240,24 @@ export class PrHealthService {
       } catch { /* proceed with our own scan */ }
     }
 
-    updatePhase('scanning');
-    const state = this.switchStateMap.get(orgId);
+    await updatePhase('scanning');
+    const state = await this.switchState.get(orgId);
     if (state) {
       state.progress = { phase: 'scanning', scanProgress: { scanned: 0, total: 0 } };
+      await this.switchState.set(orgId, state);
     }
 
+    let lastSwitchFlush = 0;
     const onProgress = (scanned: number, total: number) => {
-      const s = this.switchStateMap.get(orgId);
-      if (s?.progress) {
-        s.progress.scanProgress = { scanned, total };
+      const now = Date.now();
+      if (now - lastSwitchFlush >= PrHealthService.PROGRESS_FLUSH_MS) {
+        lastSwitchFlush = now;
+        this.switchState.get(orgId).then((s) => {
+          if (s?.progress) {
+            s.progress.scanProgress = { scanned, total };
+            this.switchState.set(orgId, s);
+          }
+        });
       }
     };
 
@@ -261,66 +279,71 @@ export class PrHealthService {
 
   // ── Scan: fire-and-forget ──────────────────────────────────────────
 
-  startScan(orgId: string, repo: string): { scanId: string; status: 'running' } {
+  async startScan(orgId: string, repo: string): Promise<{ scanId: string; status: 'running' }> {
     if (this.scanInProgress.has(orgId)) {
       return { scanId: orgId, status: 'running' };
     }
 
-    this.scanStateMap.set(orgId, {
+    await this.scanState.set(orgId, {
       scanId: orgId,
       status: 'running',
       phase: 'connecting',
       progress: null,
     });
     this.scanInProgress.add(orgId);
-    clearTimeout(this.scanCleanupTimers.get(orgId));
+
+    let pendingProgress: PrScanProgress | null = null;
+    let lastFlushAt = 0;
 
     const onProgress = (scanned: number, total: number, currentPr?: { number: number; title: string }) => {
-      const state = this.scanStateMap.get(orgId);
-      if (state) state.progress = { scanned, total, currentPr };
+      pendingProgress = { scanned, total, currentPr };
+      const now = Date.now();
+      if (now - lastFlushAt >= PrHealthService.PROGRESS_FLUSH_MS) {
+        lastFlushAt = now;
+        this.scanState.set(orgId, {
+          scanId: orgId,
+          status: 'running',
+          phase: 'analyzing',
+          progress: pendingProgress,
+        });
+      }
     };
 
     this.executeScan(orgId, repo, onProgress)
-      .then((result) => {
-        const state = this.scanStateMap.get(orgId);
-        if (state) {
-          state.status = 'completed';
-          state.phase = 'complete';
-          state.result = result;
-          if (result.partial) {
-            state.partial = true;
-            state.partialReason = result.partialReason;
-          }
-          state.completedAt = Date.now();
-        }
+      .then(async (result) => {
+        await this.scanState.set(orgId, {
+          scanId: orgId,
+          status: 'completed',
+          phase: 'complete',
+          progress: pendingProgress,
+          result,
+          partial: result.partial || undefined,
+          partialReason: result.partialReason,
+          completedAt: Date.now(),
+        });
       })
-      .catch((err) => {
-        const state = this.scanStateMap.get(orgId);
-        if (state) {
-          state.status = 'failed';
-          state.phase = 'failed';
-          state.error = err.message ?? 'Scan failed';
-          state.completedAt = Date.now();
-        }
+      .catch(async (err) => {
+        await this.scanState.set(orgId, {
+          scanId: orgId,
+          status: 'failed',
+          phase: 'failed',
+          progress: pendingProgress,
+          error: err.message ?? 'Scan failed',
+          completedAt: Date.now(),
+        });
       })
       .finally(() => {
         this.scanInProgress.delete(orgId);
-        const timer = setTimeout(() => {
-          const state = this.scanStateMap.get(orgId);
-          if (state && state.status !== 'running') {
-            this.scanStateMap.delete(orgId);
-          }
-          this.scanCleanupTimers.delete(orgId);
-        }, 60_000);
-        this.scanCleanupTimers.set(orgId, timer);
       });
 
     return { scanId: orgId, status: 'running' };
   }
 
-  getScanState(orgId: string): PrScanStatusResponse | null {
-    const state = this.scanStateMap.get(orgId);
-    if (!state) return null;
+  async getScanState(orgId: string): Promise<PrScanStatusResponse> {
+    const state = await this.scanState.get(orgId);
+    if (!state) {
+      return { scanId: '', status: 'not_found', phase: 'connecting', progress: null };
+    }
     return {
       scanId: state.scanId,
       status: state.status,
@@ -334,26 +357,24 @@ export class PrHealthService {
   }
 
   async scanRepository(orgId: string, repo: string): Promise<ScanResult> {
-    const { status } = this.startScan(orgId, repo);
+    const { status } = await this.startScan(orgId, repo);
     if (status === 'running') {
       const start = Date.now();
-      const TIMEOUT = this.SCAN_TIMEOUT_MS + 30_000; // backend timeout + buffer
-      return new Promise((resolve, reject) => {
-        const check = () => {
-          if (Date.now() - start > TIMEOUT) {
-            reject(new Error('Scan timed out'));
-            return;
-          }
-          const state = this.scanStateMap.get(orgId);
-          if (!state || state.status === 'running') {
-            setTimeout(check, 500);
-            return;
-          }
-          if (state.status === 'completed' && state.result) resolve(state.result);
-          else reject(new Error(state?.error ?? 'Scan failed'));
-        };
-        check();
-      });
+      const TIMEOUT = this.SCAN_TIMEOUT_MS + 30_000;
+      let nullRetries = 0;
+      while (true) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        if (Date.now() - start > TIMEOUT) throw new Error('Scan timed out');
+        const state = await this.scanState.get(orgId);
+        if (!state) {
+          nullRetries++;
+          if (nullRetries >= 3) throw new Error('Scan state lost');
+          continue;
+        }
+        nullRetries = 0;
+        if (state.status === 'completed' && state.result) return state.result;
+        if (state.status === 'failed') throw new Error(state.error ?? 'Scan failed');
+      }
     }
     throw new Error('Unexpected scan state');
   }
@@ -368,8 +389,11 @@ export class PrHealthService {
     onProgress?.(0, 0);
 
     // Phase: fetching_prs
-    const scanState = this.scanStateMap.get(orgId);
-    if (scanState) scanState.phase = 'fetching_prs';
+    const currentScanState = await this.scanState.get(orgId);
+    if (currentScanState) {
+      currentScanState.phase = 'fetching_prs';
+      await this.scanState.set(orgId, currentScanState);
+    }
 
     let prs: Array<Record<string, unknown>>;
     try {
@@ -398,7 +422,11 @@ export class PrHealthService {
     }
 
     // Phase: analyzing
-    if (scanState) scanState.phase = 'analyzing';
+    const analyzingState = await this.scanState.get(orgId);
+    if (analyzingState) {
+      analyzingState.phase = 'analyzing';
+      await this.scanState.set(orgId, analyzingState);
+    }
     onProgress?.(0, prs.length);
 
     const allFindings: Finding[] = [];
@@ -562,6 +590,15 @@ export class PrHealthService {
       .update(findings)
       .set({ status: 'resolved', resolvedAt: now })
       .where(and(eq(findings.orgId, orgId), eq(findings.repo, repo), eq(findings.status, 'active'), lt(findings.lastSeenAt, now)));
+  }
+
+  async getLastCheckTime(orgId: string, repo: string): Promise<{ lastCheckedAt: string | null }> {
+    const db = getDb();
+    const [row] = await db
+      .select({ lastCheckedAt: max(findings.lastSeenAt) })
+      .from(findings)
+      .where(and(eq(findings.orgId, orgId), eq(findings.repo, repo)));
+    return { lastCheckedAt: row?.lastCheckedAt?.toISOString() ?? null };
   }
 
   // ── Unchanged methods ──────────────────────────────────────────────

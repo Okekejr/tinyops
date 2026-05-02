@@ -1,4 +1,4 @@
-import { Module, Global } from '@nestjs/common';
+import { Module, Global, Inject, OnModuleDestroy } from '@nestjs/common';
 import IORedis from 'ioredis';
 
 @Global()
@@ -14,4 +14,10 @@ import IORedis from 'ioredis';
   ],
   exports: ['REDIS'],
 })
-export class RedisModule {}
+export class RedisModule implements OnModuleDestroy {
+  constructor(@Inject('REDIS') private readonly redis: IORedis | null) {}
+
+  onModuleDestroy(): void {
+    this.redis?.disconnect();
+  }
+}

@@ -46,7 +46,7 @@ export interface PrScanProgress {
 export interface SwitchStatusResponse {
   switchId: string;
   targetRepo: string;
-  status: 'running' | 'completed' | 'failed';
+  status: 'running' | 'completed' | 'failed' | 'not_found';
   phase: SwitchPhase;
   progress: SwitchProgress | null;
   result?: ScanResult;
@@ -55,7 +55,7 @@ export interface SwitchStatusResponse {
 
 export interface PrScanStatusResponse {
   scanId: string;
-  status: 'running' | 'completed' | 'failed';
+  status: 'running' | 'completed' | 'failed' | 'not_found';
   phase: PrScanPhase;
   progress: PrScanProgress | null;
   result?: ScanResult;

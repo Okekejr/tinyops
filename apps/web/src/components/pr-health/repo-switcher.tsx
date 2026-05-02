@@ -41,15 +41,12 @@ export function RepoSwitcher({
 
   // Check for in-progress switch on mount (resume-on-return)
   useEffect(() => {
-    apiClient.getPrSwitchStatus().then((status) => {
-      if (status && 'switchId' in status) {
-        const s = status as SwitchStatusResponse;
-        if (s.status === 'running' && s.targetRepo) {
-          setSelectedRepo(s.targetRepo);
-          setIsSwitching(true);
-          setDotState('transitioning');
-          setOpen(true);
-        }
+    apiClient.getPrSwitchStatus().then((s) => {
+      if (s.status === 'running' && s.targetRepo) {
+        setSelectedRepo(s.targetRepo);
+        setIsSwitching(true);
+        setDotState('transitioning');
+        setOpen(true);
       }
     }).catch((e) => { console.error(e); });
   }, []);

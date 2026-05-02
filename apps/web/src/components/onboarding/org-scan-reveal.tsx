@@ -123,21 +123,19 @@ export function OrgScanReveal({ onComplete, onCancel }: OrgScanRevealProps) {
 
     try {
       const existingStatus = await apiClient.pollScanState();
-      if (existingStatus) {
-        if (existingStatus.status === 'completed' && existingStatus.result) {
-          handleScanComplete(existingStatus.result);
-          return;
-        }
-        if (existingStatus.status === 'running') {
-          if (existingStatus.phase) setPhase(existingStatus.phase);
-          return;
-        }
+      if (existingStatus.status === 'completed' && existingStatus.result) {
+        handleScanComplete(existingStatus.result);
+        return;
+      }
+      if (existingStatus.status === 'running') {
+        if (existingStatus.phase) setPhase(existingStatus.phase);
+        return;
       }
 
       const response = await apiClient.startScan();
       if (response.status === 'cached') {
         const status = await apiClient.pollScanState();
-        if (status?.result) {
+        if (status.result) {
           handleScanComplete(status.result);
         }
       }
@@ -159,7 +157,7 @@ export function OrgScanReveal({ onComplete, onCancel }: OrgScanRevealProps) {
         const status = await apiClient.pollScanState();
         if (cancelled) return;
 
-        if (status) {
+        if (status.status !== 'not_found') {
           setScanProgress(status.progress);
           setPhase(status.phase);
 
@@ -233,8 +231,10 @@ export function OrgScanReveal({ onComplete, onCancel }: OrgScanRevealProps) {
     const handler = () => {
       if (document.visibilityState === 'visible' && !scanResult) {
         apiClient.pollScanState().then(s => {
-          if (s?.progress) setScanProgress(s.progress);
-          if (s?.phase) setPhase(s.phase);
+          if (s.status !== 'not_found') {
+            if (s.progress) setScanProgress(s.progress);
+            if (s.phase) setPhase(s.phase);
+          }
         }).catch((e) => { console.error(e); });
       }
     };
