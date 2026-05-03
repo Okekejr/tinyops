@@ -32,5 +32,8 @@ export function setCachedDeliveries(
       CACHE_KEY,
       JSON.stringify({ version: CACHE_VERSION, data, timestamp: Date.now() }),
     );
-  } catch { /* intentional: sessionStorage may be unavailable */ }
+  } catch {
+    // intentional: sessionStorage may be unavailable
+    void 0;
+  }
 }

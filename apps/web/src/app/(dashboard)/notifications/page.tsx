@@ -73,7 +73,10 @@ export default function NotificationsPage() {
   } | null>(null);
 
   useEffect(() => {
-    apiClient.getDigestStatus().then(setDigestStatus).catch(() => {});
+    apiClient.getDigestStatus().then(setDigestStatus).catch(() => {
+      // intentional: digest status is non-critical, silently degrade
+      void 0;
+    });
     setShortcutsSeen(!!localStorage.getItem('tinyops:notification-shortcuts-seen'));
   }, []);
 

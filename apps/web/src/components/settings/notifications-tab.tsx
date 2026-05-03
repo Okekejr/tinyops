@@ -124,7 +124,10 @@ export function NotificationsTab() {
     apiClient
       .getDigestStatus()
       .then(setDigestStatus)
-      .catch(() => { /* intentional: digest status is non-critical */ })
+      .catch(() => {
+        // intentional: digest status is non-critical
+        void 0;
+      })
       .finally(() => setDigestStatusLoading(false));
   }, [fetchPreferences]);
 
