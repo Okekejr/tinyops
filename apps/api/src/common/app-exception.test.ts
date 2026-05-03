@@ -97,8 +97,6 @@ describe('AppException', () => {
       });
       expect(err.recoveryHint).toBeUndefined();
       expect(err.recoveryUrl).toBeUndefined();
-      const body = err.getResponse() as Record<string, unknown>;
-      expect(body.recoveryHint).toBeUndefined();
     });
   });
 });

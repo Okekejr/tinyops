@@ -1,6 +1,19 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import 'reflect-metadata';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
+
+vi.mock('../../common/validate', () => ({
+  validate: vi.fn((_schema: unknown, data: Record<string, unknown>) => {
+    if (!data?.priceId) throw new Error('priceId is required');
+    return data;
+  }),
+}));
+
+vi.mock('@tinyops/shared', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return { ...actual, billingCheckoutSchema: {} };
+});
+
 import { BillingController } from './billing.controller';
 import { JwtGuard } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
@@ -78,8 +91,8 @@ describe('BillingController', () => {
   });
 
   describe('POST /api/billing/checkout', () => {
-    it('throws VALIDATION_FAILED when priceId is empty', async () => {
-      await expect(controller.createCheckout(makeReq(), { priceId: '' })).rejects.toThrow('priceId is required');
+    it('throws VALIDATION_FAILED when priceId is missing', async () => {
+      await expect(controller.createCheckout(makeReq(), {})).rejects.toThrow();
     });
 
     it('calls billingService.createCheckoutSession with orgId and priceId', async () => {

@@ -19,8 +19,6 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { Audit } from '../../common/interceptors/audit.interceptor';
 import { AppException } from '../../common/app-exception';
 import { appConfig } from '../../common/app-config';
-import { validate } from '../../common/validate';
-import { rotateSecretSchema, reEvaluateSchema, alertConfigSchema, limitOffsetSchema } from '@tinyops/shared';
 import { PolicyWebhookService } from './policy-webhook.service';
 import { PolicyEvaluationQueueService } from './policy-evaluation-queue.service';
 
@@ -65,14 +63,15 @@ export class PolicyWebhookSettingsController {
   @Audit({ action: 'policy_webhook.secret_rotated', resourceType: 'organization' })
   async rotateSecret(
     @Req() req: AuthenticatedRequest,
-    @Body() body: Record<string, unknown>,
+    @Body() body: { gracePeriodHours?: number },
   ) {
-    const { gracePeriodHours } = validate(rotateSecretSchema, body);
-    const result = await this.webhookService.rotateSecret(req.user.orgId, gracePeriodHours);
+    const raw = Number(body.gracePeriodHours);
+    const hours = Number.isFinite(raw) && raw >= 1 && raw <= 168 ? raw : 24;
+    const result = await this.webhookService.rotateSecret(req.user.orgId, hours);
     return {
       newSecret: result.newSecret,
       previousSecretExpiresAt: result.oldSecretExpiresAt.toISOString(),
-      gracePeriodHours,
+      gracePeriodHours: hours,
     };
   }
 
@@ -84,7 +83,8 @@ export class PolicyWebhookSettingsController {
     @Query('offset') offsetStr?: string,
     @Query('evalStatus') evalStatus?: string,
   ) {
-    const { limit, offset } = validate(limitOffsetSchema, { limit: limitStr, offset: offsetStr });
+    const limit = Math.min(parseInt(limitStr ?? '20', 10) || 20, 100);
+    const offset = parseInt(offsetStr ?? '0', 10) || 0;
     return this.webhookService.getDeliveries(req.user.orgId, limit, offset, evalStatus);
   }
 
@@ -146,13 +146,12 @@ export class PolicyWebhookSettingsController {
   @Audit({ action: 'policy_webhook.re_evaluate', resourceType: 'organization' })
   async reEvaluate(
     @Req() req: AuthenticatedRequest,
-    @Body() body: Record<string, unknown>,
+    @Body() body: { repo?: string; prNumber?: number },
   ) {
-    const { repo, prNumber } = validate(reEvaluateSchema, body);
     const count = await this.evalQueueService.queueReEvaluation(
       req.user.orgId,
-      repo,
-      prNumber,
+      body.repo,
+      body.prNumber,
     );
     return { ok: true, queued: count };
   }
@@ -174,10 +173,13 @@ export class PolicyWebhookSettingsController {
   @HttpCode(200)
   async updateAlertConfig(
     @Req() req: AuthenticatedRequest,
-    @Body() body: Record<string, unknown>,
+    @Body() body: {
+      failureThreshold?: number;
+      commitStatusOnFailure?: boolean;
+      escalationThreshold?: number;
+    },
   ) {
-    const config = validate(alertConfigSchema, body);
-    await this.webhookService.updateAlertConfig(req.user.orgId, config);
+    await this.webhookService.updateAlertConfig(req.user.orgId, body);
     return { ok: true };
   }
 }

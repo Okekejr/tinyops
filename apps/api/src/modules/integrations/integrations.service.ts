@@ -181,7 +181,7 @@ export class IntegrationsService implements IntegrationBridge {
       .where(and(eq(integrations.orgId, orgId), eq(integrations.provider, providerName)))
       .limit(1);
 
-    if (!integration) throw new AppException({ code: 'NOT_FOUND', message: `Integration ${providerName} not connected`, status: HttpStatus.NOT_FOUND, recoverable: false, recoveryHint: `Deploy safety checks require a ${providerName} connection. Connect it in Integrations.`, recoveryUrl: '/integrations' });
+    if (!integration) throw new AppException({ code: 'NOT_FOUND', message: `Integration ${providerName} not connected`, status: HttpStatus.NOT_FOUND, recoverable: false });
     return decryptCredentials(integration.credentials as string);
   }
 
@@ -349,7 +349,7 @@ export class IntegrationsService implements IntegrationBridge {
           headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'TinyOps' },
           signal: controller.signal,
         });
-        if (!res.ok) throw new AppException({ code: 'VALIDATION_FAILED', message: `${providerName} token is no longer valid`, status: HttpStatus.UNAUTHORIZED, recoveryHint: `Your ${providerName} access token has expired. Reconnect with a fresh token.`, recoveryUrl: '/integrations' });
+        if (!res.ok) throw new AppException({ code: 'VALIDATION_FAILED', message: `${providerName} token is no longer valid`, status: HttpStatus.UNAUTHORIZED });
       } catch (e) {
         if (e instanceof AppException) throw e;
         throw new AppException({ code: 'SERVICE_UNAVAILABLE', message: `Could not reach ${providerName} to verify credentials`, status: HttpStatus.SERVICE_UNAVAILABLE });
@@ -440,8 +440,6 @@ export class IntegrationsService implements IntegrationBridge {
         message: `You've reached the ${limit}-integration limit on the ${plan} plan. Upgrade to connect more services.`,
         status: HttpStatus.FORBIDDEN,
         details: { resource: 'integration' },
-        recoveryHint: 'Upgrade your plan to connect more integrations.',
-        recoveryUrl: '/settings?tab=billing',
       });
     }
   }

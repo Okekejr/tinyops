@@ -1,13 +1,10 @@
 import { Controller, Get, Post, Param, Body, Query, UseGuards, Req } from '@nestjs/common';
-import { z } from 'zod';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
 import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { Audit } from '../../common/interceptors/audit.interceptor';
-import { validate } from '../../common/validate';
-import { connectIntegrationSchema, listReposQuerySchema, providerEnum } from '@tinyops/shared';
 import { IntegrationsService } from './integrations.service';
 import { OrgScanService } from './org-scan.service';
 
@@ -64,9 +61,7 @@ export class IntegrationsController {
     @Param('provider') provider: string,
     @Body() body: Record<string, unknown>,
   ) {
-    validate(z.object({ provider: providerEnum }), { provider });
-    const credentials = validate(connectIntegrationSchema, body);
-    return this.integrationsService.connect(req.user.orgId, provider, credentials);
+    return this.integrationsService.connect(req.user.orgId, provider, body);
   }
 
   @Post(':provider/disconnect')
@@ -94,8 +89,11 @@ export class IntegrationsController {
     @Query('per_page') perPage?: string,
     @Query('search') search?: string,
   ) {
-    const query = validate(listReposQuerySchema, { page, perPage, search });
-    return this.integrationsService.listRepos(req.user.orgId, provider, query);
+    return this.integrationsService.listRepos(req.user.orgId, provider, {
+      page: page ? parseInt(page, 10) : 1,
+      perPage: perPage ? parseInt(perPage, 10) : 30,
+      search,
+    });
   }
 
   @Get(':provider/health')

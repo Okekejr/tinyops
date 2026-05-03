@@ -25,7 +25,6 @@ import { updateOrgSchema } from './dto/update-org.dto';
 import { SlugCheckThrottleGuard } from '../../common/guards/simple-throttle.guard';
 import { AppException } from '../../common/app-exception';
 import { validate } from '../../common/validate';
-import { avatarPresignSchema, confirmAvatarSchema } from '@tinyops/shared';
 
 const SLUG_REGEX = /^[a-z0-9][a-z0-9-]*[a-z0-9]$/;
 const AVATAR_KEY_REGEX = /^avatars\/[a-f0-9-]+\/\d+\.(webp|jpg|png)$/;
@@ -86,13 +85,20 @@ export class OrganizationsController {
   @Roles('owner', 'admin')
   async getAvatarUploadUrl(
     @Req() req: AuthenticatedRequest,
-    @Body() body: Record<string, unknown>,
+    @Body() body: { contentType?: string },
   ) {
     if (!this.storage.isConfigured()) {
       throw new AppException({ code: 'SERVICE_UNAVAILABLE', message: 'Storage is not configured', status: HttpStatus.SERVICE_UNAVAILABLE });
     }
 
-    const { contentType } = validate(avatarPresignSchema, body);
+    const contentType = body.contentType;
+    if (!contentType || !ALLOWED_CONTENT_TYPES.includes(contentType)) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'Content type must be image/png, image/jpeg, or image/webp',
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+      });
+    }
 
     const ext = contentType === 'image/jpeg' ? 'jpg' : contentType === 'image/png' ? 'png' : 'webp';
     const key = `avatars/${req.user.orgId}/${Date.now()}.${ext}`;
@@ -109,12 +115,15 @@ export class OrganizationsController {
     action: 'org.avatar_updated',
     resourceType: 'organization',
   })
-  async confirmAvatar(@Req() req: AuthenticatedRequest, @Body() body: Record<string, unknown>) {
+  async confirmAvatar(@Req() req: AuthenticatedRequest, @Body() body: { key?: string }) {
     if (!this.storage.isConfigured()) {
       throw new AppException({ code: 'SERVICE_UNAVAILABLE', message: 'Storage is not configured', status: HttpStatus.SERVICE_UNAVAILABLE });
     }
 
-    const { key } = validate(confirmAvatarSchema, body);
+    const key = body.key;
+    if (!key || !AVATAR_KEY_REGEX.test(key)) {
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'Invalid avatar key', status: HttpStatus.BAD_REQUEST });
+    }
 
     if (!key.startsWith(`avatars/${req.user.orgId}/`)) {
       throw new AppException({ code: 'FORBIDDEN', message: 'Insufficient permissions for this action', status: HttpStatus.FORBIDDEN, recoverable: false });

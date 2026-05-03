@@ -103,9 +103,6 @@ export class DeploySafetyService {
             code: 'VALIDATION_FAILED',
             message: `${key} contains invalid characters (newlines, quotes, or YAML special characters are not allowed)`,
             status: HttpStatus.BAD_REQUEST,
-            recoveryHint: key === 'slackChannel' && value.startsWith('#')
-              ? 'Slack channels should not include the # prefix. Use "deploys" instead of "#deploys".'
-              : `Remove special characters from ${key}. Newlines, quotes, # and ": " are not allowed.`,
           });
         }
       }
@@ -140,12 +137,7 @@ export class DeploySafetyService {
     });
 
     if (!result.success) {
-      throw new AppException({
-        code: 'SERVICE_UNAVAILABLE',
-        message: result.error ?? 'Rollback action failed. Try again, or rollback manually in Vercel.',
-        status: HttpStatus.BAD_GATEWAY,
-        recoverable: true,
-      });
+      return { success: false, error: result.error ?? 'Rollback failed' };
     }
 
     try {

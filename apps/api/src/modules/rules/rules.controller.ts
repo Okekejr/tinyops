@@ -28,7 +28,6 @@ import { WebhookDeliveriesService } from '../webhooks/webhook-deliveries.service
 import { WebhookService } from '../webhooks/webhook.service';
 import { z } from 'zod';
 import type { PlanType, ConditionConfig, RuleMode } from '@tinyops/shared';
-import { paginationSchema, limitOffsetSchema } from '@tinyops/shared';
 import { validate } from '../../common/validate';
 
 const setModeSchema = z.object({
@@ -53,10 +52,9 @@ export class RulesController {
 
   @Post()
   @Audit({ action: 'rule.created', resourceType: 'rule' })
-  async create(@Req() req: AuthenticatedRequest, @Body() body: Record<string, unknown>) {
-    const { yaml } = validate(z.object({ yaml: z.string().min(1, 'Rule YAML is required') }), body);
+  async create(@Req() req: AuthenticatedRequest, @Body() body: { yaml: string }) {
     const org = await this.organizationsService.findById(req.user.orgId);
-    return this.rulesService.create(req.user.orgId, yaml, (org?.plan ?? 'free') as PlanType, req.user.userId);
+    return this.rulesService.create(req.user.orgId, body.yaml, (org?.plan ?? 'free') as PlanType, req.user.userId);
   }
 
   @Get('health-counts')
@@ -70,50 +68,11 @@ export class RulesController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ) {
-    const pagination = validate(paginationSchema, { page, pageSize });
     return this.rulesService.findByOrg(
       req.user.orgId,
-      pagination.page,
-      pagination.pageSize,
+      page ? parseInt(page, 10) : undefined,
+      pageSize ? parseInt(pageSize, 10) : undefined,
     );
-  }
-
-  @Post('deliveries/batch')
-  async getDeliveriesBatch(
-    @Req() req: AuthenticatedRequest,
-    @Body() body: { ruleIds: string[] },
-  ) {
-    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-    if (!Array.isArray(body.ruleIds) || body.ruleIds.length === 0 || body.ruleIds.length > 100) {
-      throw new AppException({
-        code: 'VALIDATION_FAILED',
-        message: 'ruleIds must be an array of 1-100 IDs',
-        status: HttpStatus.BAD_REQUEST,
-        recoverable: true,
-      });
-    }
-
-    if (!body.ruleIds.every((id) => UUID_REGEX.test(id))) {
-      throw new AppException({
-        code: 'VALIDATION_FAILED',
-        message: 'All ruleIds must be valid UUIDs',
-        status: HttpStatus.BAD_REQUEST,
-        recoverable: true,
-      });
-    }
-
-    const orgRuleIds = new Set(await this.rulesService.findAllIdsByOrg(req.user.orgId));
-    const validIds = body.ruleIds.filter((id) => orgRuleIds.has(id));
-
-    const results = await this.deliveriesService.getLastReceivedAtBatch(validIds);
-
-    const response: Record<string, string | null> = {};
-    for (const id of validIds) {
-      const date = results.get(id);
-      response[id] = date?.toISOString() ?? null;
-    }
-    return response;
   }
 
   @Get(':id/confidence')
@@ -146,12 +105,11 @@ export class RulesController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ) {
-    const pagination = validate(paginationSchema, { page, pageSize });
     return this.executionsService.findByOrgId(req.user.orgId, {
       ruleId: id,
       mode: 'shadow',
-      page: pagination.page,
-      pageSize: pagination.pageSize,
+      page: page ? parseInt(page, 10) : 1,
+      pageSize: pageSize ? parseInt(pageSize, 10) : 20,
     });
   }
 
@@ -216,10 +174,9 @@ export class RulesController {
   ) {
     const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);
     if (!rule) throw new AppException({ code: 'NOT_FOUND', message: 'Rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });
-    const pagination = validate(limitOffsetSchema, { limit, offset });
     return this.deliveriesService.findByRuleId(id, {
-      limit: pagination.limit,
-      offset: pagination.offset,
+      limit: limit ? parseInt(limit, 10) : 50,
+      offset: offset ? parseInt(offset, 10) : 0,
     });
   }
 
