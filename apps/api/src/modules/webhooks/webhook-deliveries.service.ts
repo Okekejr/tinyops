@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { getDb, webhookDeliveries } from '@tinyops/db';
-import { eq, desc, lt, sql } from 'drizzle-orm';
+import { eq, desc, lt, sql, inArray } from 'drizzle-orm';
 import type { WebhookDeliveryStatus } from '@tinyops/shared';
 
 export interface CreateDeliveryParams {
@@ -53,6 +53,21 @@ export class WebhookDeliveriesService {
       .orderBy(desc(webhookDeliveries.receivedAt))
       .limit(limit)
       .offset(offset);
+  }
+
+  async getLastReceivedAtBatch(ruleIds: string[]): Promise<Map<string, Date>> {
+    if (ruleIds.length === 0) return new Map();
+    const db = getDb();
+    const rows = await db
+      .selectDistinctOn([webhookDeliveries.ruleId], {
+        ruleId: webhookDeliveries.ruleId,
+        receivedAt: webhookDeliveries.receivedAt,
+      })
+      .from(webhookDeliveries)
+      .where(inArray(webhookDeliveries.ruleId, ruleIds))
+      .orderBy(webhookDeliveries.ruleId, desc(webhookDeliveries.receivedAt));
+
+    return new Map(rows.map((r) => [r.ruleId, r.receivedAt]));
   }
 
   async getLastReceivedAt(ruleId: string): Promise<Date | null> {

@@ -38,5 +38,10 @@ export const executions = pgTable(
     index('idx_executions_org_id').on(table.orgId),
     index('idx_executions_rule_id').on(table.ruleId),
     index('idx_executions_org_started').on(table.orgId, table.startedAt),
+    index('idx_executions_org_status_started').on(
+      table.orgId,
+      table.status,
+      table.startedAt,
+    ),
   ],
 );

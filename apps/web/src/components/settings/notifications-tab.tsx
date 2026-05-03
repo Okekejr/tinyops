@@ -2,12 +2,14 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import { Check, Loader2, Lock, Send, AlertTriangle, ChevronDown, ChevronRight, Moon } from 'lucide-react';
+import { Check, Loader2, Lock, Send, AlertTriangle, ChevronDown, ChevronRight, Moon, Clock } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
 import { cn } from '@/lib/utils';
 import { Toggle } from '@/components/ui/toggle';
 import { InlineError } from '@/components/ui/inline-error';
+import { Skeleton } from '@/components/ui/skeleton';
+import { formatRelativeTime } from '@/lib/format-relative-time';
 
 interface Preference {
   category: string;
@@ -87,6 +89,12 @@ export function NotificationsTab() {
   const [expandedMobile, setExpandedMobile] = useState<string | null>(null);
   const prefersReducedMotion = useReducedMotion();
 
+  const [digestStatus, setDigestStatus] = useState<{
+    lastSentAt: string | null;
+    hasDigestPreference: boolean;
+  } | null>(null);
+  const [digestStatusLoading, setDigestStatusLoading] = useState(true);
+
   const [quietHours, setQuietHours] = useState<QuietHoursValue>({
     enabled: false,
     start: '21',
@@ -111,7 +119,14 @@ export function NotificationsTab() {
     }
   }, []);
 
-  useEffect(() => { fetchPreferences(); }, [fetchPreferences]);
+  useEffect(() => {
+    fetchPreferences();
+    apiClient
+      .getDigestStatus()
+      .then(setDigestStatus)
+      .catch(() => {})
+      .finally(() => setDigestStatusLoading(false));
+  }, [fetchPreferences]);
 
   useEffect(() => {
     return () => {
@@ -260,6 +275,22 @@ export function NotificationsTab() {
           <span className="text-xs text-content-secondary">
             Do Not Disturb active — emails held until {formatHourLabel(quietHours.end)} ({quietHours.timezone.split('/').pop()?.replace(/_/g, ' ') ?? quietHours.timezone})
           </span>
+        </div>
+      )}
+
+      {/* Digest status */}
+      {digestStatusLoading ? (
+        <Skeleton className="h-4 w-64 mb-4" />
+      ) : digestStatus && (
+        <div className="flex items-center gap-2 text-xs text-content-tertiary mb-4">
+          <Clock className="h-3.5 w-3.5" />
+          {digestStatus.lastSentAt ? (
+            <span>Last digest delivered: {formatRelativeTime(digestStatus.lastSentAt)}</span>
+          ) : digestStatus.hasDigestPreference ? (
+            <span>Your first digest is scheduled for 9 AM in your org timezone. Check back after that.</span>
+          ) : (
+            <span>No categories set to daily digest. Change a category&apos;s email frequency above to enable.</span>
+          )}
         </div>
       )}
 
