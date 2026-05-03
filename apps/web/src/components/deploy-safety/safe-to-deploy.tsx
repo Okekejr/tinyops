@@ -1,9 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ShieldCheck, AlertTriangle, XCircle, ChevronDown } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { formatRelativeTime } from '@/lib/format-relative-time';
+import { StatusPulse } from '@/components/ui/status-pulse';
 
 interface SafeToDeployProps {
   safetyStatus: 'safe' | 'caution' | 'warning';
@@ -13,6 +15,10 @@ interface SafeToDeployProps {
   timezone?: string;
   verifiedAt?: string | null;
   degraded?: boolean;
+  ciStatus?: 'success' | 'failure' | 'pending' | 'unknown';
+  latestDeployUrl?: string | null;
+  vercelConnected?: boolean;
+  children?: ReactNode;
 }
 
 const statusConfig = {
@@ -45,6 +51,12 @@ const statusConfig = {
   },
 } as const;
 
+const ciStatusConfig = {
+  success: { pulseStatus: 'active' as const, label: 'CI passing' },
+  failure: { pulseStatus: 'critical' as const, label: 'CI failing' },
+  pending: { pulseStatus: 'warning' as const, label: 'CI running' },
+} as const;
+
 export function SafeToDeployBanner({
   safetyStatus,
   reasons,
@@ -53,8 +65,13 @@ export function SafeToDeployBanner({
   timezone,
   verifiedAt,
   degraded,
+  ciStatus,
+  latestDeployUrl,
+  vercelConnected,
+  children,
 }: SafeToDeployProps) {
   const [showWhy, setShowWhy] = useState(false);
+  const shouldReduceMotion = useReducedMotion();
   const config = statusConfig[safetyStatus];
   const Icon = config.icon;
 
@@ -62,6 +79,8 @@ export function SafeToDeployBanner({
     lastDeployAt ? `Last deploy: ${formatRelativeTime(lastDeployAt)}${lastDeployStatus ? `, ${lastDeployStatus}` : ''}.` : null,
     verifiedAt ? `Verified ${formatRelativeTime(verifiedAt)}.` : null,
   ].filter(Boolean).join(' ');
+
+  const ciConfig = ciStatus && ciStatus !== 'unknown' ? ciStatusConfig[ciStatus] : null;
 
   return (
     <div
@@ -82,16 +101,41 @@ export function SafeToDeployBanner({
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-lg font-semibold text-content-primary">{config.title}</p>
-            {subtitle && (
-              <p className="text-sm text-content-secondary mt-0.5">{subtitle}</p>
+            <div className="flex items-center gap-3 mt-0.5 flex-wrap">
+              {subtitle && (
+                <p className="text-sm text-content-secondary">{subtitle}</p>
+              )}
+              <AnimatePresence mode="wait">
+                {ciConfig && (
+                  <motion.div
+                    key={ciConfig.label}
+                    initial={shouldReduceMotion ? false : { opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.15 }}
+                  >
+                    <StatusPulse status={ciConfig.pulseStatus} label={ciConfig.label} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+            {vercelConnected && latestDeployUrl && (
+              <a
+                href={`https://${latestDeployUrl}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs text-accent hover:text-accent-hover transition-colors mt-0.5 inline-block"
+              >
+                {latestDeployUrl}
+              </a>
             )}
             {degraded && (
               <p className="text-xs text-warning mt-1">Some safety checks unavailable.</p>
             )}
           </div>
+          {children}
         </div>
 
-        {/* Reasons */}
         {reasons.length > 0 && (
           <div className="mt-3 ml-16 space-y-1">
             {reasons.map((reason, i) => (
@@ -100,7 +144,6 @@ export function SafeToDeployBanner({
           </div>
         )}
 
-        {/* Why? toggle */}
         <button
           onClick={() => setShowWhy(!showWhy)}
           className="mt-3 ml-16 flex items-center gap-1 text-xs text-content-tertiary hover:text-content-secondary transition-colors"

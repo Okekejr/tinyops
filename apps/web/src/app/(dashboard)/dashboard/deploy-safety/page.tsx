@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { useSession } from 'next-auth/react';
 import { useRepoContext } from '@/contexts/repo-context';
 import { ScopeBadge } from '@/components/dashboard/scope-badge';
 import { motion } from 'framer-motion';
@@ -21,6 +22,8 @@ import { SafeToDeployBanner } from '@/components/deploy-safety/safe-to-deploy';
 import { DeployTimeline, type DeployEvent } from '@/components/deploy-safety/deploy-timeline';
 import { RiskHeatmap, type HeatmapCell } from '@/components/deploy-safety/risk-heatmap';
 import { SafetyChecks, type SafetyCheck } from '@/components/deploy-safety/safety-checks';
+import { RollbackButton } from '@/components/deploy-safety/rollback-button';
+import { ShadowGateReport } from '@/components/deploy-safety/shadow-gate-report';
 import { apiClient } from '@/lib/api-client';
 import { usePoll } from '@/hooks/use-poll';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -45,14 +48,21 @@ function computeSafetyStatus(
   businessHours: boolean,
   frozen: boolean,
   timezone: string,
-): DeploySafetyStatus {
+  ciStatus: string = 'unknown',
+  ciFetchFailed: boolean = false,
+): DeploySafetyStatus & { degraded?: boolean; ciStatus?: string } {
   const recentFailures = analytics?.recentEvents.filter((e) => e.status === 'failure').length ?? 0;
   const lastEvent = analytics?.recentEvents[0];
   const reasons: string[] = [];
   let status: DeploySafetyStatus['status'] = 'safe';
+  let degraded = false;
 
   if (frozen) {
     reasons.push('Deploy freeze is currently active');
+    status = 'warning';
+  }
+  if (ciStatus === 'failure') {
+    reasons.push('CI checks are failing on latest commit');
     status = 'warning';
   }
   if (recentFailures >= 3) {
@@ -62,9 +72,16 @@ function computeSafetyStatus(
     reasons.push(`${recentFailures} failed check${recentFailures > 1 ? 's' : ''} recently`);
     if (status === 'safe') status = 'caution';
   }
+  if (ciStatus === 'pending') {
+    reasons.push('CI checks still running');
+    if (status === 'safe') status = 'caution';
+  }
   if (!businessHours) {
     reasons.push('Outside configured business hours');
     if (status === 'safe') status = 'caution';
+  }
+  if (ciStatus === 'unknown' && ciFetchFailed) {
+    degraded = true;
   }
   if (reasons.length === 0) {
     reasons.push('All checks passing. Within business hours. No freeze active.');
@@ -79,6 +96,8 @@ function computeSafetyStatus(
     recentFailureCount: recentFailures,
     lastDeployAt: lastEvent?.triggeredAt ?? null,
     lastDeployStatus: lastEvent?.status ?? null,
+    degraded,
+    ciStatus,
   };
 }
 
@@ -139,6 +158,9 @@ function buildTimelineEvents(analytics: PackAnalytics | null): DeployEvent[] {
 export default function DeploySafetyPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { data: session } = useSession();
+  const userRole = (session as { user?: { orgRole?: string } })?.user?.orgRole ?? 'member';
+  const canManage = userRole === 'owner' || userRole === 'admin';
 
   const [loading, setLoading] = useState(true);
   const [packStatus, setPackStatus] = useState<PackStatusResponse | null>(null);
@@ -182,19 +204,39 @@ export default function DeploySafetyPage() {
     businessHours: boolean;
     frozen: boolean;
     timezone: string;
+    ciStatus: string;
+    ciFetchFailed: boolean;
+    deployStatus: { latestDeploy: Record<string, unknown> | null; vercelConnected: boolean };
+    packConfig: { healthUrl?: string; vercelProject?: string };
   }>(
     async () => {
-      const [analytics, bhStatus, freezeStatus, tzData] = await Promise.all([
+      const results = await Promise.allSettled([
         apiClient.getPackAnalytics(DEPLOY_SAFETY_PACK_ID, period, repoArg),
-        apiClient.getBusinessHoursStatus().catch(() => ({ isBusinessHours: true })),
-        apiClient.getFreezeStatus().catch(() => ({ frozen: false, activeWindow: null })),
-        apiClient.getTimezone().catch(() => ({ timezone: 'UTC' })),
+        apiClient.getBusinessHoursStatus(),
+        apiClient.getFreezeStatus(),
+        apiClient.getTimezone(),
+        apiClient.getCiStatus(repoArg),
+        apiClient.getDeployStatus(),
+        apiClient.getDeploySafetyConfig(),
       ]);
+
+      const analytics = results[0].status === 'fulfilled' ? results[0].value : null;
+      const bhStatus = results[1].status === 'fulfilled' ? results[1].value : { isBusinessHours: true };
+      const freezeStatus = results[2].status === 'fulfilled' ? results[2].value : { frozen: false, activeWindow: null };
+      const tzData = results[3].status === 'fulfilled' ? results[3].value : { timezone: 'UTC' };
+      const ciData = results[4].status === 'fulfilled' ? results[4].value : { ciStatus: 'unknown', lastRunAt: null, workflowName: null };
+      const deployData = results[5].status === 'fulfilled' ? results[5].value : { latestDeploy: null, vercelConnected: false };
+      const configData = results[6].status === 'fulfilled' ? results[6].value : {};
+
       return {
-        analytics,
+        analytics: analytics as PackAnalytics,
         businessHours: bhStatus.isBusinessHours,
         frozen: freezeStatus.frozen,
         timezone: tzData.timezone,
+        ciStatus: ciData.ciStatus,
+        ciFetchFailed: results[4].status === 'rejected',
+        deployStatus: deployData,
+        packConfig: configData as { healthUrl?: string; vercelProject?: string },
       };
     },
     60_000,
@@ -211,8 +253,12 @@ export default function DeploySafetyPage() {
 
   const analytics = pollData?.analytics ?? null;
   const safetyStatus = pollData
-    ? computeSafetyStatus(analytics, pollData.businessHours, pollData.frozen, pollData.timezone)
+    ? computeSafetyStatus(analytics, pollData.businessHours, pollData.frozen, pollData.timezone, pollData.ciStatus, pollData.ciFetchFailed)
     : null;
+  const deployStatus = pollData?.deployStatus ?? null;
+  const latestDeploy = deployStatus?.latestDeploy as { uid: string; url: string; state: string; createdAt: string; commitSha?: string; commitMessage?: string; commitAuthor?: string } | null;
+  const packConfig = pollData?.packConfig ?? {};
+  const hasHealthUrl = !!packConfig.healthUrl;
 
   if (loading) {
     return (
@@ -368,8 +414,61 @@ export default function DeploySafetyPage() {
             lastDeployStatus={safetyStatus.lastDeployStatus}
             timezone={safetyStatus.timezone}
             verifiedAt={new Date().toISOString()}
-          />
+            degraded={safetyStatus.degraded}
+            ciStatus={safetyStatus.ciStatus as 'success' | 'failure' | 'pending' | 'unknown' | undefined}
+            latestDeployUrl={latestDeploy?.url}
+            vercelConnected={deployStatus?.vercelConnected}
+          >
+            <div className="flex items-center gap-2 ml-auto shrink-0">
+              <RollbackButton
+                project={packConfig.vercelProject ?? null}
+                vercelConnected={deployStatus?.vercelConnected ?? false}
+                canManage={canManage}
+                latestDeploy={latestDeploy}
+                onRollbackComplete={() => refresh()}
+              />
+            </div>
+          </SafeToDeployBanner>
         </WidgetErrorBoundary>
+      )}
+
+      {/* Onboarding nudges */}
+      {!hasHealthUrl && (
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="rounded-xl border border-accent/20 bg-accent/5 p-4 flex items-center justify-between"
+        >
+          <p className="text-sm text-content-secondary">
+            Add a health endpoint to get post-deploy monitoring
+          </p>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => router.push('/dashboard/deploy-safety/settings')}
+          >
+            Configure
+          </Button>
+        </motion.div>
+      )}
+
+      {!deployStatus?.vercelConnected && (
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="rounded-xl border border-edge/50 bg-surface-secondary/50 p-4 flex items-center justify-between"
+        >
+          <p className="text-sm text-content-secondary">
+            Connect Vercel to unlock one-click rollback and deployment health monitoring.
+          </p>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => router.push('/integrations')}
+          >
+            Connect Vercel
+          </Button>
+        </motion.div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -481,6 +580,13 @@ export default function DeploySafetyPage() {
                 ))}
             </div>
           </div>
+        </div>
+
+        {/* Shadow Gate Report */}
+        <div className="lg:col-span-full">
+          <WidgetErrorBoundary>
+            <ShadowGateReport summary={null} loading={analyticsLoading} />
+          </WidgetErrorBoundary>
         </div>
 
         {/* Row 4: Freeze Window / Business Hours link */}

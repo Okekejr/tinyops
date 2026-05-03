@@ -9,6 +9,8 @@ export class VercelProvider extends BaseProvider {
     { name: 'billing.projected', description: 'Projected monthly spend', returnType: 'number' },
     { name: 'deployment.status', description: 'Latest deployment status', returnType: 'string' },
     { name: 'deployment.domain', description: 'Latest deployment URL', returnType: 'string' },
+    { name: 'deployment.latest', description: 'Latest deployment metadata', returnType: 'object' },
+    { name: 'deployment.list', description: 'Recent deployments (up to 5)', returnType: 'array' },
     { name: 'usage.bandwidth', description: 'Bandwidth usage in GB', returnType: 'number' },
     { name: 'usage.serverless_invocations', description: 'Serverless function invocations', returnType: 'number' },
   ];
@@ -51,6 +53,38 @@ export class VercelProvider extends BaseProvider {
         const data = await this.httpGet(url, h) as { deployments: { url: string }[] };
         return data.deployments?.[0]?.url ?? '';
       }
+      case 'deployment.latest': {
+        const url = this.buildUrl('https://api.vercel.com/v6/deployments', creds, { limit: '1' });
+        const data = await this.httpGet(url, h) as { deployments: Record<string, unknown>[] };
+        const d = data.deployments?.[0];
+        if (!d) return null;
+        const meta = d.meta as Record<string, unknown> | undefined;
+        return {
+          uid: d.uid,
+          url: d.url,
+          state: d.state,
+          createdAt: d.createdAt ?? d.created,
+          commitSha: meta?.githubCommitSha ?? null,
+          commitMessage: meta?.githubCommitMessage ?? 'Manual deployment',
+          commitAuthor: meta?.githubCommitAuthorName ?? 'Unknown',
+        };
+      }
+      case 'deployment.list': {
+        const url = this.buildUrl('https://api.vercel.com/v6/deployments', creds, { limit: '5' });
+        const data = await this.httpGet(url, h) as { deployments: Record<string, unknown>[] };
+        return (data.deployments ?? []).map((d) => {
+          const meta = d.meta as Record<string, unknown> | undefined;
+          return {
+            uid: d.uid,
+            url: d.url,
+            state: d.state,
+            createdAt: d.createdAt ?? d.created,
+            commitSha: meta?.githubCommitSha ?? null,
+            commitMessage: meta?.githubCommitMessage ?? 'Manual deployment',
+            commitAuthor: meta?.githubCommitAuthorName ?? 'Unknown',
+          };
+        });
+      }
       case 'usage.bandwidth': {
         const url = this.buildUrl('https://api.vercel.com/v1/usage', creds);
         const data = await this.httpGet(url, h) as { bandwidth: { total: number } };
@@ -87,17 +121,35 @@ export class VercelProvider extends BaseProvider {
         if (!project) {
           return { success: false, error: 'Project name is required for rollback' };
         }
-        const rollbackExtra: Record<string, string> = { limit: '2', project };
-        const rollbackListUrl = this.buildUrl('https://api.vercel.com/v6/deployments', creds, rollbackExtra);
-        const rollbackData = await this.httpGet(rollbackListUrl, h) as { deployments: { uid: string }[] };
-        if (!rollbackData.deployments?.[1]) {
-          return { success: false, error: 'No previous deployment found to rollback to' };
+        try {
+          const rollbackExtra: Record<string, string> = { limit: '2', project };
+          const rollbackListUrl = this.buildUrl('https://api.vercel.com/v6/deployments', creds, rollbackExtra);
+          const rollbackData = await this.httpGet(rollbackListUrl, h) as { deployments: { uid: string; url?: string }[] };
+          if (!rollbackData.deployments?.[1]) {
+            return { success: false, error: 'Only one deployment exists — nothing to roll back to' };
+          }
+          const rollbackUrl = this.buildUrl('https://api.vercel.com/v13/deployments', creds);
+          const rollbackResult = await this.httpPost(rollbackUrl, {
+            deploymentId: rollbackData.deployments[1].uid,
+          }, h) as Record<string, unknown>;
+          return {
+            success: true,
+            data: {
+              deploymentId: rollbackData.deployments[1].uid,
+              url: rollbackResult.url ?? rollbackData.deployments[1].url,
+              note: 'This triggers a rebuild of the previous deployment (~2-3 minutes)',
+            },
+          };
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          if (message.includes('HTTP 403')) {
+            return { success: false, error: 'Vercel token may have expired or lacks deployment permissions' };
+          }
+          if (message.includes('HTTP 404')) {
+            return { success: false, error: 'Project not found — verify the project name matches your Vercel dashboard' };
+          }
+          return { success: false, error: `Rollback failed: ${message}` };
         }
-        const rollbackUrl = this.buildUrl('https://api.vercel.com/v13/deployments', creds);
-        const rollbackResult = await this.httpPost(rollbackUrl, {
-          deploymentId: rollbackData.deployments[1].uid,
-        }, h);
-        return { success: true, data: rollbackResult };
       }
       default:
         return { success: false, error: `Unknown action: ${method}` };

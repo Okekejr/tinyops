@@ -16,6 +16,7 @@ export class GitHubProvider extends BaseProvider {
     { name: 'pr.age', description: 'Days since PR was opened', returnType: 'number' },
     { name: 'pr.lines_changed', description: 'Total lines added + deleted in PR', returnType: 'number' },
     { name: 'repo.pull_requests', description: 'List of open PRs with metadata', returnType: 'array' },
+    { name: 'actions.latest_run', description: 'Latest workflow run with metadata', returnType: 'object' },
   ];
 
   readonly actions: ProviderAction[] = [
@@ -196,6 +197,20 @@ export class GitHubProvider extends BaseProvider {
           const repo = this.resolveRepo(creds, context);
           const data = await this.httpGet(`https://api.github.com/repos/${repo}/actions/runs?per_page=1`, h) as { workflow_runs: { conclusion: string }[] };
           return data.workflow_runs?.[0]?.conclusion ?? 'unknown';
+        }
+        case 'actions.latest_run': {
+          const repo = this.resolveRepo(creds, context);
+          const data = await this.httpGet(`https://api.github.com/repos/${repo}/actions/runs?per_page=1`, h) as {
+            workflow_runs: Array<{ conclusion: string | null; name: string; created_at: string; html_url: string }>;
+          };
+          const run = data.workflow_runs?.[0];
+          if (!run) return null;
+          return {
+            conclusion: run.conclusion ?? 'pending',
+            name: run.name,
+            createdAt: run.created_at,
+            htmlUrl: run.html_url,
+          };
         }
         case 'pr.files': {
           const repo = this.resolveRepo(creds, context);

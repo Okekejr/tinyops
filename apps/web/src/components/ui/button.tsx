@@ -18,6 +18,7 @@ const buttonVariants = cva(
         secondary: 'bg-bg-raised text-text-default border border-line-subtle hover:border-line-default hover:bg-bg-elevated',
         ghost: 'text-text-secondary hover:text-text-primary hover:bg-interactive-hover',
         danger: 'bg-status-danger-subtle text-status-danger border border-status-danger/20 hover:bg-status-danger-muted',
+        warning: 'bg-status-warning-subtle text-status-warning border border-status-warning/20 hover:bg-status-warning-muted',
         'danger-solid': 'bg-status-danger text-white hover:bg-status-danger-hover',
         inverse: 'bg-white text-bg-base hover:bg-gray-200 shadow-sm font-semibold',
         link: 'text-accent-text hover:text-accent-hover underline-offset-4 hover:underline p-0 h-auto',

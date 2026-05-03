@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ConditionService } from './condition.service';
 import { ActionService, type TemplateContext } from './action.service';
 import { ExecutionGuardService, TimeoutError } from './execution-guard.service';
@@ -25,6 +26,7 @@ export interface StoredRule {
   conditionConfig: Record<string, unknown> | null;
   actionConfig: Record<string, unknown>;
   scheduleGuard?: ScheduleGuard | null;
+  packId?: string | null;
 }
 
 @Injectable()
@@ -40,6 +42,7 @@ export class ExecutorService {
     private readonly organizationsService: OrganizationsService,
     private readonly notificationsService: NotificationsService,
     private readonly recipientResolver: RecipientResolver,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   setIntegrationBridge(bridge: IntegrationBridge) {
@@ -185,6 +188,19 @@ export class ExecutorService {
           error: String(error),
         });
       }
+      return;
+    }
+
+    try {
+      this.eventEmitter.emit('rule.execution.completed', {
+        ruleId: actualRule.id,
+        orgId: actualRule.orgId,
+        packId: actualRule.packId ?? null,
+        mode: actualRule.mode,
+        triggerData,
+      });
+    } catch (emitErr) {
+      log.warn({ err: emitErr, ruleId: actualRule.id }, 'Event emission failed');
     }
   }
 

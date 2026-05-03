@@ -20,7 +20,7 @@ export interface IntegrationCredentials {
 export interface ProviderCheck {
   name: string;
   description: string;
-  returnType: 'number' | 'string' | 'boolean' | 'array';
+  returnType: 'number' | 'string' | 'boolean' | 'array' | 'object';
   status?: 'live' | 'coming_soon' | 'deprecated';
 }
 

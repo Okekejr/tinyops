@@ -333,6 +333,30 @@ export const apiClient = {
   updatePackNotificationPreferences: (packId: string, prefs: Record<string, unknown>) =>
     request<Record<string, unknown>>(`/api/packs/${packId}/notification-preferences`, { method: 'PUT', body: JSON.stringify(prefs) }),
 
+  // Deploy Safety
+  getDeploySafetyConfig: () =>
+    request<Record<string, unknown>>('/api/deploy-safety/config'),
+  updateDeploySafetyConfig: (config: Record<string, unknown>) =>
+    request<{ success: boolean }>('/api/deploy-safety/config', { method: 'PUT', body: JSON.stringify(config) }),
+  testHealthEndpoint: (url: string) =>
+    request<{ healthy: boolean; statusCode: number | null; responseTimeMs: number; error?: string; bodyPreview?: string }>(
+      '/api/deploy-safety/test-health',
+      { method: 'POST', body: JSON.stringify({ url }) },
+    ),
+  getCiStatus: (repo?: string) =>
+    request<{ ciStatus: string; lastRunAt: string | null; workflowName: string | null }>(
+      `/api/deploy-safety/ci-status${repo ? `?repo=${encodeURIComponent(repo)}` : ''}`,
+    ),
+  getDeployStatus: () =>
+    request<{ latestDeploy: { uid: string; url: string; state: string; createdAt: string; commitSha: string | null; commitMessage: string; commitAuthor: string } | null; vercelConnected: boolean }>(
+      '/api/deploy-safety/deploy-status',
+    ),
+  triggerRollback: (project: string) =>
+    request<{ success: boolean; data?: { deploymentId: string; url: string; note: string }; error?: string }>(
+      '/api/deploy-safety/rollback',
+      { method: 'POST', body: JSON.stringify({ project }) },
+    ),
+
   // Schedules
   getBusinessHours: () =>
     request<{ schedule: BusinessHoursSchedule | null; isEnabled: boolean }>('/api/schedules/business-hours'),

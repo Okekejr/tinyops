@@ -38,13 +38,30 @@ action:
   },
   postDeployHealthCheck: {
     name: 'Post-Deploy Health Check',
-    description: 'Check service health 5 minutes after deploy',
-    status: 'coming_soon' as const,
-    optional: false,
-    requiresIntegration: 'github' as const,
+    description: 'Ping a health endpoint after deploy and alert if unhealthy',
+    status: 'live' as const,
+    optional: true,
+    requiresIntegration: null,
     defaultThreshold: null as number | null,
     unit: null as string | null,
-    yaml: () => '',
+    yaml: (config: { repo: string; channel: string; healthUrl?: string; delayMinutes?: number; deployBranch?: string }) =>
+      config.healthUrl
+        ? `name: Post-Deploy Health Check
+trigger:
+  type: webhook
+  event: push
+condition:
+  provider: github
+  check: ref
+  operator: eq
+  value: "refs/heads/${config.deployBranch ?? 'main'}"
+action:
+  provider: slack
+  method: send_message
+  params:
+    channel: "${config.channel}"
+    message: "Health check scheduled for ${config.repo} (checking in ${config.delayMinutes ?? 5} min)"`
+        : '',
   },
 } as const;
 
