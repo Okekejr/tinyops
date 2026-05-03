@@ -356,6 +356,19 @@ export class RulesService {
       throw new AppException({ code: 'CONFLICT', message: 'Pack already activated', status: HttpStatus.CONFLICT });
     }
 
+    const limit = PLAN_LIMITS[orgPlan].maxRules;
+    if (limit !== -1) {
+      const currentCount = await this.countByOrg(orgId);
+      if (currentCount + rulesYaml.length > limit) {
+        throw new AppException({
+          code: 'PLAN_LIMIT_EXCEEDED',
+          message: `Not enough rule slots for this pack. You have ${limit - currentCount} remaining, pack needs ${rulesYaml.length}.`,
+          status: HttpStatus.FORBIDDEN,
+          details: { resource: 'rules' },
+        });
+      }
+    }
+
     const created = [];
     for (const yaml of rulesYaml) {
       const parsed = this.parser.parseOne(yaml);

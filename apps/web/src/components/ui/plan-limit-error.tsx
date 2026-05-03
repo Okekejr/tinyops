@@ -14,6 +14,9 @@ interface PlanLimitErrorProps {
   manageLabel?: string;
   isMaxPlan?: boolean;
   compact?: boolean;
+  nextTierName?: string;
+  nextTierLimit?: number | string;
+  alternativeAction?: { label: string; href: string };
 }
 
 export function PlanLimitError({
@@ -25,6 +28,9 @@ export function PlanLimitError({
   manageLabel,
   isMaxPlan = false,
   compact = false,
+  nextTierName,
+  nextTierLimit,
+  alternativeAction,
 }: PlanLimitErrorProps) {
   const pct = Math.min((current / limit) * 100, 100);
   const label = capitalize(resource);
@@ -51,6 +57,9 @@ export function PlanLimitError({
             </p>
             <p className="text-xs text-content-tertiary mt-0.5">
               Your plan allows {limit} {resource}. You&apos;re using {current}/{limit}.
+              {nextTierName && nextTierLimit != null && (
+                <> {capitalize(nextTierName)} gives you {nextTierLimit === -1 ? 'unlimited' : nextTierLimit} {resource}.</>
+              )}
             </p>
           </div>
           <div
@@ -76,6 +85,11 @@ export function PlanLimitError({
             {manageHref && (
               <Link href={manageHref}>
                 <Button variant="ghost" size="sm">{manageLabel ?? `Manage ${resource}`}</Button>
+              </Link>
+            )}
+            {alternativeAction && (
+              <Link href={alternativeAction.href}>
+                <Button variant="ghost" size="sm">{alternativeAction.label}</Button>
               </Link>
             )}
           </div>

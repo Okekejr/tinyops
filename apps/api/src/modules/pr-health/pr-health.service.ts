@@ -1,11 +1,12 @@
 import { Injectable, Inject, HttpStatus, OnModuleDestroy } from '@nestjs/common';
 import { getDb, findings, rules, organizations } from '@tinyops/db';
-import { eq, and, lt, max, isNotNull } from 'drizzle-orm';
+import { eq, and, lt, max, isNotNull, sql } from 'drizzle-orm';
 import type IORedis from 'ioredis';
 import {
   PR_HEALTH_PACK_ID,
   PR_HEALTH_RULES,
   SCORE_WEIGHTS,
+  PLAN_LIMITS,
   type PlanType,
   type Finding,
   type ScanResult,
@@ -653,6 +654,26 @@ export class PrHealthService implements OnModuleDestroy {
     return { lastCheckedAt: row?.lastCheckedAt?.toISOString() ?? null };
   }
 
+  private async enforceProtectedRepoLimit(orgId: string, orgPlan: PlanType) {
+    const limit = PLAN_LIMITS[orgPlan].maxProtectedRepos;
+    if (limit === -1) return;
+
+    const db = getDb();
+    const [{ count }] = await db
+      .select({ count: sql<number>`count(distinct ${rules.conditionConfig}->>'repo')::int` })
+      .from(rules)
+      .where(and(eq(rules.orgId, orgId), eq(rules.packId, PR_HEALTH_PACK_ID)));
+
+    if (count >= limit) {
+      throw new AppException({
+        code: 'PLAN_LIMIT_EXCEEDED',
+        message: `Your plan allows ${limit} protected repo${limit === 1 ? '' : 's'}. Upgrade for more.`,
+        status: HttpStatus.FORBIDDEN,
+        details: { resource: 'protectedRepos' },
+      });
+    }
+  }
+
   // ── Monitoring degradation ─────────────────────────────────────────
 
   private async markMonitoringDegraded(
@@ -781,6 +802,8 @@ export class PrHealthService implements OnModuleDestroy {
   }
 
   async activatePack(orgId: string, repoFullName: string, orgPlan: PlanType) {
+    await this.enforceProtectedRepoLimit(orgId, orgPlan);
+
     const liveRules = Object.values(PR_HEALTH_RULES)
       .filter((r) => r.status === 'live')
       .map((r) => r.yaml(repoFullName));

@@ -53,6 +53,24 @@ export function BillingStatusProvider({ children }: { children: React.ReactNode 
   );
 }
 
+export function OptionalBillingProvider({ children }: { children: React.ReactNode }) {
+  const [billingStatus, setBillingStatus] = useState<BillingStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    apiClient.getBillingStatus()
+      .then(setBillingStatus)
+      .catch(() => setBillingStatus(null))
+      .finally(() => setLoading(false));
+  }, []);
+
+  return (
+    <BillingStatusContext.Provider value={{ billingStatus, loading, refresh: async () => {}, isStale: false }}>
+      {children}
+    </BillingStatusContext.Provider>
+  );
+}
+
 export function useBillingStatus() {
   return useContext(BillingStatusContext);
 }
