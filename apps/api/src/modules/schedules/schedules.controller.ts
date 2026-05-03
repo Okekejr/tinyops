@@ -15,7 +15,9 @@ import { OrgGuard } from '../auth/guards/org.guard';
 import { BusinessHoursService } from './business-hours.service';
 import { FreezeWindowService } from './freeze-window.service';
 import type { BusinessHoursSchedule } from '@tinyops/shared';
+import { updateFreezeWindowSchema, createFreezeWindowSchema, setTimezoneSchema, quickFreezeSchema, businessHoursSchema } from '@tinyops/shared';
 import { AppException } from '../../common/app-exception';
+import { validate } from '../../common/validate';
 
 @Controller('api/schedules')
 @UseGuards(JwtGuard, OrgGuard)
@@ -34,10 +36,10 @@ export class SchedulesController {
   @Put('business-hours')
   async upsertBusinessHours(
     @Req() req: AuthenticatedRequest,
-    @Body() body: { schedule: BusinessHoursSchedule },
+    @Body() body: Record<string, unknown>,
   ) {
-    if (!body.schedule) throw new AppException({ code: 'VALIDATION_FAILED', message: 'schedule is required', status: HttpStatus.BAD_REQUEST });
-    return this.businessHoursService.upsert(req.user.orgId, body.schedule);
+    const { schedule } = validate(businessHoursSchema, body);
+    return this.businessHoursService.upsert(req.user.orgId, schedule as BusinessHoursSchedule);
   }
 
   @Get('business-hours/status')
@@ -55,15 +57,10 @@ export class SchedulesController {
   @Put('timezone')
   async setTimezone(
     @Req() req: AuthenticatedRequest,
-    @Body() body: { timezone: string },
+    @Body() body: Record<string, unknown>,
   ) {
-    if (!body.timezone) throw new AppException({ code: 'VALIDATION_FAILED', message: 'timezone is required', status: HttpStatus.BAD_REQUEST });
-    try {
-      Intl.DateTimeFormat(undefined, { timeZone: body.timezone });
-    } catch {
-      throw new AppException({ code: 'VALIDATION_FAILED', message: `Invalid timezone: ${body.timezone}`, status: HttpStatus.BAD_REQUEST });
-    }
-    return this.businessHoursService.setOrgTimezone(req.user.orgId, body.timezone);
+    const { timezone } = validate(setTimezoneSchema, body);
+    return this.businessHoursService.setOrgTimezone(req.user.orgId, timezone);
   }
 
   @Get('freeze-windows')
@@ -74,11 +71,10 @@ export class SchedulesController {
   @Post('freeze-windows')
   async createFreezeWindow(
     @Req() req: AuthenticatedRequest,
-    @Body() body: { name: string; description?: string; startsAt: string; endsAt: string; isRecurring?: boolean; recurrenceRule?: unknown },
+    @Body() body: Record<string, unknown>,
   ) {
-    if (!body.name) throw new AppException({ code: 'VALIDATION_FAILED', message: 'name is required', status: HttpStatus.BAD_REQUEST });
-    if (!body.startsAt || !body.endsAt) throw new AppException({ code: 'VALIDATION_FAILED', message: 'startsAt and endsAt are required', status: HttpStatus.BAD_REQUEST });
-    return this.freezeWindowService.create(req.user.orgId, body as Parameters<FreezeWindowService['create']>[1], req.user.userId);
+    const data = validate(createFreezeWindowSchema, body);
+    return this.freezeWindowService.create(req.user.orgId, data as Parameters<FreezeWindowService['create']>[1], req.user.userId);
   }
 
   @Get('freeze-windows/status')
@@ -99,7 +95,8 @@ export class SchedulesController {
     @Param('id') id: string,
     @Body() body: Record<string, unknown>,
   ) {
-    return this.freezeWindowService.update(id, req.user.orgId, body as Parameters<FreezeWindowService['update']>[2]);
+    const data = validate(updateFreezeWindowSchema, body);
+    return this.freezeWindowService.update(id, req.user.orgId, data as Parameters<FreezeWindowService['update']>[2]);
   }
 
   @Delete('freeze-windows/:id')
@@ -116,15 +113,13 @@ export class SchedulesController {
   @Post('freeze-windows/quick')
   async quickFreeze(
     @Req() req: AuthenticatedRequest,
-    @Body() body: { durationMinutes: number; reason?: string },
+    @Body() body: Record<string, unknown>,
   ) {
-    if (!body.durationMinutes || body.durationMinutes <= 0) {
-      throw new AppException({ code: 'VALIDATION_FAILED', message: 'durationMinutes must be a positive number', status: HttpStatus.BAD_REQUEST });
-    }
+    const { durationMinutes, reason } = validate(quickFreezeSchema, body);
     return this.freezeWindowService.quickFreeze(
       req.user.orgId,
-      body.durationMinutes,
-      body.reason,
+      durationMinutes,
+      reason,
       req.user.userId,
     );
   }

@@ -27,6 +27,7 @@ import {
   acceptInvitationSchema,
   transferOwnershipSchema,
   updateApprovalSettingsSchema,
+  paginationSchema,
 } from '@tinyops/shared';
 import { validate } from '../../common/validate';
 import { AppException } from '../../common/app-exception';
@@ -203,12 +204,12 @@ export class TeamController {
     @Query('pageSize') pageSize?: string,
     @Query('filter') filter?: string,
   ) {
-    const ps = pageSize ? Math.min(parseInt(pageSize, 10) || 20, 100) : 20;
+    const pagination = validate(paginationSchema, { page: '1', pageSize });
     const sinceDate = since ? new Date(since) : undefined;
     const validSince = sinceDate && !isNaN(sinceDate.getTime()) ? sinceDate : undefined;
     return this.teamService.getActivity(req.user.orgId, {
       since: validSince,
-      pageSize: ps,
+      pageSize: pagination.pageSize,
       filter: filter || undefined,
     });
   }
@@ -242,11 +243,12 @@ export class AuditLogController {
     @Query('to') to?: string,
     @Query('search') search?: string,
   ) {
+    const pagination = validate(paginationSchema, { page, pageSize });
     const parsedFrom = from ? new Date(from) : undefined;
     const parsedTo = to ? new Date(to) : undefined;
     return this.teamService.searchAuditLog(req.user.orgId, {
-      page: Math.max(1, parseInt(page ?? '1', 10) || 1),
-      pageSize: Math.min(parseInt(pageSize ?? '20', 10) || 20, 100),
+      page: pagination.page,
+      pageSize: pagination.pageSize,
       action,
       actorId,
       resourceType,

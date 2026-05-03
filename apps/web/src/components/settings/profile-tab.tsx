@@ -9,7 +9,7 @@ import { toast } from 'sonner';
 import { showErrorToast } from '@/lib/error-toast';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, ApiError } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 
 export const inputClass =
@@ -33,6 +33,7 @@ export function ProfileTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean)
 
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saved'>('idle');
+  const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
 
   const loadProfile = useCallback(() => {
     setLoading(true);
@@ -119,7 +120,15 @@ export function ProfileTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean)
         updateSession({ name: result.name }).catch((e) => { console.error(e); });
       }
     } catch (e) {
-      showErrorToast(e);
+      if (e instanceof ApiError && e.code === 'VALIDATION_FAILED' && e.details?.fields) {
+        const fields = e.details.fields as Record<string, string>;
+        setServerErrors(fields);
+        if (fields.currentPassword || fields.newPassword) {
+          setShowPasswordSection(true);
+        }
+      } else {
+        showErrorToast(e);
+      }
     } finally {
       setSaving(false);
     }
@@ -197,12 +206,15 @@ export function ProfileTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean)
             id="profile-name"
             type="text"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => {
+              setName(e.target.value);
+              setServerErrors((prev) => { const next = { ...prev }; delete next.name; return next; });
+            }}
             className={inputClass}
             placeholder="Your name"
             autoComplete="name"
           />
-          {nameError && <p className="text-2xs text-danger" role="alert">{nameError}</p>}
+          {(nameError || serverErrors.name) && <p className="text-2xs text-danger" role="alert">{nameError || serverErrors.name}</p>}
         </div>
 
         <div className="space-y-1.5">
@@ -259,11 +271,15 @@ export function ProfileTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean)
                       id="profile-current-password"
                       type="password"
                       value={currentPassword}
-                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      onChange={(e) => {
+                        setCurrentPassword(e.target.value);
+                        setServerErrors((prev) => { const next = { ...prev }; delete next.currentPassword; return next; });
+                      }}
                       className={inputClass}
                       placeholder="Enter current password"
                       autoComplete="current-password"
                     />
+                    {serverErrors.currentPassword && <p className="text-2xs text-danger" role="alert">{serverErrors.currentPassword}</p>}
                   </div>
                   <div className="space-y-1.5">
                     <label htmlFor="profile-new-password" className="text-xs font-medium text-content-secondary">New Password</label>
@@ -271,7 +287,10 @@ export function ProfileTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean)
                       id="profile-new-password"
                       type="password"
                       value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
+                      onChange={(e) => {
+                        setNewPassword(e.target.value);
+                        setServerErrors((prev) => { const next = { ...prev }; delete next.newPassword; return next; });
+                      }}
                       className={inputClass}
                       placeholder="At least 8 characters"
                       autoComplete="new-password"
