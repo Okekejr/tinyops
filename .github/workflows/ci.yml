@@ -91,6 +91,8 @@ jobs:
           node-version: 20
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Build workspace packages
+        run: pnpm turbo build --filter=@tinyops/shared --filter=@tinyops/db --filter=@tinyops/email
       - name: Run Critical Service Tests
         run: |
           cd apps/api && pnpm vitest run \
