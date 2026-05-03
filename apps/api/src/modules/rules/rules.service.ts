@@ -204,6 +204,15 @@ export class RulesService {
     return { data, total: count, page, pageSize, totalPages: Math.ceil(count / pageSize) };
   }
 
+  async findAllIdsByOrg(orgId: string): Promise<string[]> {
+    const db = getDb();
+    const rows = await db
+      .select({ id: rules.id })
+      .from(rules)
+      .where(eq(rules.orgId, orgId));
+    return rows.map((r) => r.id);
+  }
+
   async delete(id: string, orgId: string) {
     const existing = await this.findByIdAndOrg(id, orgId);
     if (!existing) throw new AppException({ code: 'NOT_FOUND', message: 'Rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });

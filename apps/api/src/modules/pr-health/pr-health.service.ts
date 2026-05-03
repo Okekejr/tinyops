@@ -723,7 +723,12 @@ export class PrHealthService implements OnModuleDestroy {
 
     const packStatus = await this.getPackStatus(orgId);
     if (packStatus.activated) {
-      await this.clearMonitoringDegraded(orgId).catch(() => {});
+      try {
+        await this.clearMonitoringDegraded(orgId);
+      } catch (err) {
+        logger.error({ orgId, err: String(err) },
+          'Failed to clear degraded state after confirmed recovery — org may remain stuck as degraded');
+      }
       return { recovered: false, reason: 'already_recovered' };
     }
 

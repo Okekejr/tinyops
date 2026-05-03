@@ -43,6 +43,8 @@ import { cn } from '@/lib/utils';
 import { formatRelative } from '@/lib/format-time';
 import { formatErrorForUser } from '@/lib/format-error';
 import { showErrorToast } from '@/lib/error-toast';
+import { Skeleton } from '@/components/ui/skeleton';
+import { getCachedDeliveries, setCachedDeliveries } from '@/lib/webhook-delivery-cache';
 import type { TeamMember } from '@tinyops/shared';
 
 import { describeScheduleGuard, getScheduleLabel } from '@/lib/schedule-utils';
@@ -243,6 +245,9 @@ function RulesPageContent() {
   const [bulkDeleteTarget, setBulkDeleteTarget] = useState<RuleRow[] | null>(null);
   const [members, setMembers] = useState<Map<string, TeamMember>>(new Map());
   const [showIntro, setShowIntro] = useState(false);
+  const [deliveriesLoading, setDeliveriesLoading] = useState(false);
+  const [deliveriesFailed, setDeliveriesFailed] = useState(false);
+  const deliveryAbortRef = useRef<AbortController | null>(null);
   const chipBarRef = useRef<HTMLDivElement>(null);
   const [showRightFade, setShowRightFade] = useState(false);
   const [showLeftFade, setShowLeftFade] = useState(false);
@@ -276,6 +281,41 @@ function RulesPageContent() {
     }
   }, []);
 
+  useEffect(() => {
+    return () => { deliveryAbortRef.current?.abort(); };
+  }, []);
+
+  const fetchDeliveries = useCallback((webhookIds: string[]) => {
+    deliveryAbortRef.current?.abort();
+    const controller = new AbortController();
+    deliveryAbortRef.current = controller;
+
+    const cached = getCachedDeliveries();
+    if (cached) {
+      setRules((prev) =>
+        prev.map((r) => (r.id in cached ? { ...r, lastWebhookReceivedAt: cached[r.id] } : r)),
+      );
+    }
+
+    setDeliveriesLoading(true);
+    setDeliveriesFailed(false);
+    apiClient
+      .getRuleDeliveriesBatch(webhookIds, controller.signal)
+      .then((results) => {
+        setCachedDeliveries(results);
+        setRules((prev) =>
+          prev.map((r) => (r.id in results ? { ...r, lastWebhookReceivedAt: results[r.id] } : r)),
+        );
+      })
+      .catch((e) => {
+        if (e.name === 'AbortError') return;
+        setDeliveriesFailed(true);
+      })
+      .finally(() => {
+        setDeliveriesLoading(false);
+      });
+  }, []);
+
   const fetchRules = useCallback(() => {
     apiClient.getRules()
       .then((res) => {
@@ -298,25 +338,12 @@ function RulesPageContent() {
 
         const webhookRules = mapped.filter((r) => r.triggerType === 'webhook' && r.triggerConfig?.source === 'generic');
         if (webhookRules.length > 0) {
-          Promise.all(
-            webhookRules.map((r) =>
-              apiClient.getRuleLastDelivery(r.id)
-                .then((res) => ({ id: r.id, lastReceivedAt: res.lastReceivedAt }))
-                .catch(() => ({ id: r.id, lastReceivedAt: null }))
-            ),
-          ).then((results) => {
-            setRules((prev) =>
-              prev.map((r) => {
-                const match = results.find((res) => res.id === r.id);
-                return match ? { ...r, lastWebhookReceivedAt: match.lastReceivedAt } : r;
-              }),
-            );
-          });
+          fetchDeliveries(webhookRules.map((r) => r.id));
         }
       })
       .catch((e) => { setRules([]); setError(formatErrorForUser(e)); })
       .finally(() => setLoading(false));
-  }, []);
+  }, [fetchDeliveries]);
 
   useEffect(() => { fetchRules(); }, [fetchRules]);
 
@@ -327,7 +354,7 @@ function RulesPageContent() {
         m.forEach((member) => map.set(member.userId, member));
         setMembers(map);
       })
-      .catch(() => {});
+      .catch(() => void 0); // intentional: team member avatars are cosmetic
   }, []);
 
   useEffect(() => {
@@ -666,6 +693,24 @@ function RulesPageContent() {
           <span role="columnheader" />
         </div>
 
+        {deliveriesFailed && (
+          <div className="flex items-center gap-2 px-5 py-2 text-xs text-warning bg-warning/5 border-b border-edge">
+            <AlertTriangle className="h-3.5 w-3.5 text-warning shrink-0" />
+            <span className="text-content-secondary">Couldn&apos;t load webhook delivery data</span>
+            <button
+              className="text-accent hover:underline ml-auto"
+              onClick={() => {
+                const webhookIds = rules
+                  .filter((r) => r.triggerType === 'webhook' && r.triggerConfig?.source === 'generic')
+                  .map((r) => r.id);
+                if (webhookIds.length > 0) fetchDeliveries(webhookIds);
+              }}
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
         {loading && (
           <div className="space-y-1" role="rowgroup">
             {Array.from({ length: 3 }).map((_, i) => (
@@ -681,7 +726,11 @@ function RulesPageContent() {
           </div>
         )}
 
-        <div role="rowgroup" aria-label={`Rules list, ${sorted.length} rules`}>
+        <div className="sr-only" aria-live="polite" aria-atomic="true">
+          {!deliveriesLoading && !deliveriesFailed && 'Webhook delivery data loaded'}
+        </div>
+
+        <div role="rowgroup" aria-busy={loading || deliveriesLoading} aria-label={`Rules list, ${sorted.length} rules`}>
           <AnimatePresence mode="popLayout">
             {sorted.map((rule, index) => {
               const TriggerIcon = triggerIcons[rule.triggerType as keyof typeof triggerIcons];
@@ -760,8 +809,22 @@ function RulesPageContent() {
                         {rule.triggerType}
                       </Badge>
                       {rule.triggerType === 'webhook' && rule.triggerConfig?.source === 'generic' && (() => {
+                        if (deliveriesLoading && rule.lastWebhookReceivedAt === undefined) {
+                          return <Skeleton className="h-2 w-2 rounded-full" />;
+                        }
+                        if (deliveriesFailed && rule.lastWebhookReceivedAt === undefined) {
+                          return (
+                            <span
+                              className="h-2 w-2 rounded-full border border-dashed border-content-tertiary/40 shrink-0"
+                              title="Delivery data unavailable"
+                            />
+                          );
+                        }
                         const lastReceived = rule.lastWebhookReceivedAt;
-                        if (!lastReceived) return <span className="h-2 w-2 rounded-full bg-content-tertiary/40 shrink-0" title="No webhooks received" />;
+                        if (lastReceived === null) {
+                          return <span className="h-2 w-2 rounded-full border border-content-tertiary/40 shrink-0" title="No webhooks received" />;
+                        }
+                        if (!lastReceived) return null;
                         const ago = Date.now() - new Date(lastReceived).getTime();
                         const color = ago < 3_600_000 ? 'bg-success' : ago < 86_400_000 ? 'bg-warning' : 'bg-content-tertiary/40';
                         return <span className={cn('h-2 w-2 rounded-full shrink-0', color)} title={`Last: ${formatRelative(lastReceived)}`} />;

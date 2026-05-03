@@ -4,7 +4,7 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Check, ArrowLeft, ArrowRight, Loader2, Info, ExternalLink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, ApiError } from '@/lib/api-client';
 import { formatErrorForUser } from '@/lib/format-error';
 import { cn } from '@/lib/utils';
 import type { ProviderInfo } from '@/lib/integration-providers';
@@ -24,6 +24,7 @@ export function ConnectionWizard({ provider, onClose, onConnect, initialStep }: 
   const [values, setValues] = useState<Record<string, string>>({});
   const [validating, setValidating] = useState(false);
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [success, setSuccess] = useState<{ username?: string } | null>(null);
   const [showAbandonConfirm, setShowAbandonConfirm] = useState(false);
   const mountedRef = useRef(true);
@@ -46,12 +47,26 @@ export function ConnectionWizard({ provider, onClose, onConnect, initialStep }: 
   const handleAuthorize = async () => {
     setValidating(true);
     setError('');
+    setFieldErrors({});
     try {
       const result = await apiClient.connectIntegration(provider.id, values) as { _username?: string };
       setSuccess({ username: result._username });
       setStep('configure');
     } catch (e) {
-      setError(formatErrorForUser(e));
+      if (e instanceof ApiError && e.code === 'VALIDATION_FAILED' && e.details?.fields) {
+        const fields = e.details.fields as Record<string, string>;
+        const { _root, ...fieldOnly } = fields;
+        if (_root) setError(_root);
+        setFieldErrors(fieldOnly);
+        const firstKey = Object.keys(fieldOnly)[0];
+        if (firstKey) {
+          requestAnimationFrame(() => {
+            document.getElementById(`wizard-${firstKey}`)?.focus();
+          });
+        }
+      } else {
+        setError(formatErrorForUser(e));
+      }
     } finally {
       setValidating(false);
     }
@@ -128,14 +143,26 @@ export function ConnectionWizard({ provider, onClose, onConnect, initialStep }: 
 
               {provider.fields?.map((field) => (
                 <div key={field.name} className="space-y-1.5">
-                  <label className="text-xs font-medium text-content-secondary">{field.label}</label>
+                  <label htmlFor={`wizard-${field.name}`} className="text-xs font-medium text-content-secondary">{field.label}</label>
                   <input
+                    id={`wizard-${field.name}`}
                     type={field.type ?? 'text'}
                     placeholder={field.placeholder}
                     value={values[field.name] ?? ''}
-                    onChange={(e) => setValues({ ...values, [field.name]: e.target.value })}
+                    onChange={(e) => {
+                      setValues({ ...values, [field.name]: e.target.value });
+                      setFieldErrors((prev) => { const next = { ...prev }; delete next[field.name]; return next; });
+                      setError('');
+                    }}
+                    aria-invalid={!!fieldErrors[field.name]}
+                    aria-describedby={fieldErrors[field.name] ? `wizard-${field.name}-error` : undefined}
                     className="w-full h-9 px-3 rounded-lg bg-surface-primary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
                   />
+                  {fieldErrors[field.name] && (
+                    <p id={`wizard-${field.name}-error`} className="text-2xs text-danger" aria-live="polite">
+                      {fieldErrors[field.name]}
+                    </p>
+                  )}
                   {field.helpUrl ? (
                     <a href={field.helpUrl} target="_blank" rel="noopener noreferrer" className="text-2xs text-accent hover:underline inline-flex items-center gap-1">
                       {field.helpText ?? 'Where to find this'} <ExternalLink className="h-2.5 w-2.5" />

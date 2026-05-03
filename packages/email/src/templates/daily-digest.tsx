@@ -17,6 +17,7 @@ export interface DailyDigestProps {
   sections: DigestSection[];
   appUrl: string;
   unsubscribeUrl?: string | null;
+  overflowTotal?: number;
 }
 
 const SEVERITY_DOTS: Record<string, string> = {
@@ -39,6 +40,7 @@ export function DailyDigest({
   sections,
   appUrl,
   unsubscribeUrl,
+  overflowTotal,
 }: DailyDigestProps) {
   const totalItems = sections.reduce(
     (sum, s) => sum + s.items.length + (s.overflowCount ?? 0),
@@ -133,6 +135,18 @@ export function DailyDigest({
           )}
         </div>
       ))}
+
+      {overflowTotal != null && (
+        <Section style={{ padding: '12px 0', borderTop: `1px solid ${colors.borderSubtle}` }}>
+          <Text style={{ ...text.caption, margin: 0, color: colors.textSecondary }}>
+            Showing your {totalItems} most recent alerts.
+            You have {overflowTotal} total pending notifications.{' '}
+            <Link href={`${appUrl}/notifications`} style={{ color: colors.accentText }}>
+              View all in TinyOps
+            </Link>
+          </Text>
+        </Section>
+      )}
 
       <CtaButton href={`${appUrl}/dashboard`}>
         View all in dashboard

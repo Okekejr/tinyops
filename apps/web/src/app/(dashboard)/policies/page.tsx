@@ -48,7 +48,7 @@ export default function PoliciesPage() {
   const [summaryError, setSummaryError] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [githubConnected, setGithubConnected] = useState<boolean | null>(null);
-  const [totalRepoCount, setTotalRepoCount] = useState(0);
+  const [totalRepoCount, setTotalRepoCount] = useState<number | null>(null);
 
   const [filter, setFilter] = useState<FilterType>(
     (searchParams.get('filter') as FilterType) ?? 'all',
@@ -246,13 +246,16 @@ export default function PoliciesPage() {
         (i) => i.provider === 'github',
       );
       setGithubConnected(!!github && github.status === 'active');
-    }).catch(() => setGithubConnected(false));
+    }).catch((e) => {
+      setGithubConnected(false);
+      showErrorToast(e);
+    });
 
     apiClient.getGitHubRepos({ perPage: 100 })
       .then((res) => {
         setTotalRepoCount(res.repos?.length ?? 0);
       })
-      .catch(() => {});
+      .catch(() => setTotalRepoCount(null));
   }, []);
 
   const healthMap = useMemo(
@@ -273,7 +276,9 @@ export default function PoliciesPage() {
   }, [policies]);
 
   const coveredCount = summary?.coveredRepoCount ?? 0;
-  const effectiveCovered = summary?.hasAllReposPolicy ? totalRepoCount : coveredCount;
+  const effectiveCovered = summary?.hasAllReposPolicy && totalRepoCount !== null
+    ? totalRepoCount
+    : coveredCount;
 
   const lastEvaluatedAt = summary?.lastEvaluatedAt ?? null;
 
@@ -685,7 +690,7 @@ export default function PoliciesPage() {
               </div>
 
               {/* Coverage Bar */}
-              {totalRepoCount > 0 && (
+              {totalRepoCount !== null && totalRepoCount > 0 && (
                 <CoverageBar covered={effectiveCovered} total={totalRepoCount} />
               )}
 

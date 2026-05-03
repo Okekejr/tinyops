@@ -54,6 +54,9 @@ const ALL_OPERATORS_LIST = [
   { value: 'is_not_empty', label: OPERATOR_LABELS['is_not_empty']?.label ?? 'is not empty' },
 ];
 
+const MAX_CONDITIONS = 50;
+const WARN_THRESHOLD = 40;
+
 const selectClass = 'h-9 px-2 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all';
 const inputClass = 'h-9 px-3 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all';
 
@@ -81,6 +84,7 @@ export function ClauseBuilder({ logic, conditions, onLogicChange, onConditionsCh
   };
 
   const addCondition = () => {
+    if (conditions.length >= MAX_CONDITIONS) return;
     onConditionsChange([...conditions, { provider: 'github', check: '', operator: '', value: '' }]);
   };
 
@@ -212,12 +216,43 @@ export function ClauseBuilder({ logic, conditions, onLogicChange, onConditionsCh
           );
         })}
       </div>
-      <button
-        onClick={addCondition}
-        className="mt-3 flex items-center gap-1.5 text-xs text-accent hover:text-accent-muted transition-colors"
-      >
-        <Plus className="h-3.5 w-3.5" /> Add condition
-      </button>
+      <div className="mt-3 flex items-center">
+        <button
+          onClick={conditions.length >= MAX_CONDITIONS ? undefined : addCondition}
+          aria-disabled={conditions.length >= MAX_CONDITIONS}
+          aria-describedby={conditions.length >= MAX_CONDITIONS ? 'condition-limit-hint' : undefined}
+          className={cn(
+            'flex items-center gap-1.5 text-xs transition-colors',
+            conditions.length >= MAX_CONDITIONS
+              ? 'text-content-tertiary cursor-not-allowed'
+              : 'text-accent hover:text-accent-muted',
+          )}
+        >
+          <Plus className="h-3.5 w-3.5" /> Add condition
+        </button>
+        {conditions.length >= WARN_THRESHOLD && (
+          <span
+            className={cn(
+              'text-2xs ml-2',
+              conditions.length >= MAX_CONDITIONS ? 'text-warning' : 'text-content-tertiary',
+            )}
+          >
+            {conditions.length} / {MAX_CONDITIONS} conditions
+          </span>
+        )}
+        {(conditions.length === WARN_THRESHOLD || conditions.length === MAX_CONDITIONS) && (
+          <span className="sr-only" aria-live="polite">
+            {conditions.length === MAX_CONDITIONS
+              ? `Maximum ${MAX_CONDITIONS} conditions reached`
+              : `${MAX_CONDITIONS - conditions.length} conditions remaining`}
+          </span>
+        )}
+      </div>
+      {conditions.length >= MAX_CONDITIONS && (
+        <p id="condition-limit-hint" className="text-2xs text-content-tertiary mt-1">
+          You&apos;ve reached the maximum. To add more logic, create a second policy and combine them.
+        </p>
+      )}
     </div>
   );
 }
