@@ -1,0 +1,83 @@
+const MINUTE = 60_000;
+const HOUR = 3_600_000;
+const DAY = 86_400_000;
+const WEEK = 604_800_000;
+
+function toDate(date: string | Date): Date {
+  return typeof date === 'string' ? new Date(date) : date;
+}
+
+export function formatRelative(date: string | Date): string {
+  const d = toDate(date);
+  if (isNaN(d.getTime())) return '—';
+  const now = Date.now();
+  const diff = now - d.getTime();
+
+  if (diff < MINUTE) return 'just now';
+  if (diff < HOUR) return `${Math.floor(diff / MINUTE)}m ago`;
+  if (diff < DAY) return `${Math.floor(diff / HOUR)}h ago`;
+  if (diff < WEEK) return `${Math.floor(diff / DAY)}d ago`;
+
+  return formatShort(d);
+}
+
+export function formatShort(date: string | Date): string {
+  const d = toDate(date);
+  if (isNaN(d.getTime())) return '—';
+  const now = new Date();
+  const sameYear = d.getFullYear() === now.getFullYear();
+
+  return d.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  });
+}
+
+export function formatFull(date: string | Date): string {
+  const d = toDate(date);
+  if (isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+}
+
+export function formatWithTime(date: string | Date): string {
+  const d = toDate(date);
+  if (isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+export function formatTooltip(date: string | Date): string {
+  const d = toDate(date);
+  if (isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('en-US', {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  });
+}
+
+export function formatGroupLabel(date: string | Date): string {
+  const d = toDate(date);
+  if (isNaN(d.getTime())) return '—';
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const yesterday = new Date(today.getTime() - DAY);
+  const eventDay = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+
+  if (eventDay.getTime() === today.getTime()) return 'Today';
+  if (eventDay.getTime() === yesterday.getTime()) return 'Yesterday';
+  return formatShort(d);
+}

@@ -2,6 +2,7 @@
 
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
+import { formatRelative } from '@/lib/format-time';
 
 interface ConfidenceMeterProps {
   successCount: number;
@@ -12,13 +13,9 @@ interface ConfidenceMeterProps {
   onGoLive: () => void;
 }
 
-function formatTimeAgo(dateStr: string | null): string {
+function formatTimeAgoNullable(dateStr: string | null): string {
   if (!dateStr) return 'Never';
-  const diff = Date.now() - new Date(dateStr).getTime();
-  if (diff < 60_000) return 'Just now';
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
-  return `${Math.floor(diff / 86_400_000)}d ago`;
+  return formatRelative(dateStr);
 }
 
 const dim = 80;
@@ -105,7 +102,7 @@ export function ConfidenceMeter({
         <div className="flex-1 min-w-0">
           <p className="text-sm text-content-primary">{statusText}</p>
           <p className="text-xs text-content-tertiary mt-0.5">
-            Last run: {formatTimeAgo(lastShadowRun)}
+            Last run: {formatTimeAgoNullable(lastShadowRun)}
           </p>
           {isStalled && (
             <p className="text-xs text-warning mt-2">

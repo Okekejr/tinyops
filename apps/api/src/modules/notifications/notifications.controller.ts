@@ -10,7 +10,6 @@ import {
   UseGuards,
   HttpStatus,
 } from '@nestjs/common';
-import { z } from 'zod';
 import { JwtGuard } from '../auth/guards/jwt.guard';
 import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
@@ -18,7 +17,7 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import type { AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { AppException } from '../../common/app-exception';
 import { validate } from '../../common/validate';
-import { quietHoursSchema, markReadSchema, limitOffsetSchema } from '@tinyops/shared';
+import { quietHoursSchema, markReadSchema, limitOffsetSchema, userNotificationPreferenceSchema } from '@tinyops/shared';
 import { getDb, users } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
 import { NotificationsService } from './notifications.service';
@@ -176,10 +175,7 @@ export class NotificationsController {
     @Param('category') category: string,
     @Body() body: Record<string, unknown>,
   ) {
-    const validated = validate(z.object({
-      emailEnabled: z.boolean().optional(),
-      emailFrequency: z.string().optional(),
-    }), body);
+    const validated = validate(userNotificationPreferenceSchema, body);
     await this.notificationsService.updatePreference(
       req.user.userId,
       req.user.orgId,

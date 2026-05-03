@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { showErrorToast } from '@/lib/error-toast';
+import { formatFull, formatShort } from '@/lib/format-time';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { apiClient } from '@/lib/api-client';
@@ -439,7 +440,7 @@ export function OrganizationTab({ onDirtyChange }: { onDirtyChange?: (dirty: boo
         {createdAt && (
           <div className="flex items-center gap-1.5 text-2xs text-content-tertiary">
             <Calendar className="h-3 w-3" />
-            <span>Organization created on {new Date(createdAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}</span>
+            <span>Organization created on {formatFull(createdAt)}</span>
           </div>
         )}
       </div>
@@ -558,7 +559,7 @@ export function OrganizationTab({ onDirtyChange }: { onDirtyChange?: (dirty: boo
 
       {updatedAt && (
         <p className="text-2xs text-content-tertiary">
-          Last updated {new Date(updatedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })}
+          Last updated {formatShort(updatedAt)}
         </p>
       )}
 

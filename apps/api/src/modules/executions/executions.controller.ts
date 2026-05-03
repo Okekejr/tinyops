@@ -1,13 +1,15 @@
 import { Controller, Get, Param, Query, UseGuards, Req, HttpStatus } from '@nestjs/common';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
+import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
 import { ExecutionsService } from './executions.service';
 import { AppException } from '../../common/app-exception';
 import { validate } from '../../common/validate';
 import { paginationSchema } from '@tinyops/shared';
 
 @Controller('api/executions')
-@UseGuards(JwtGuard, OrgGuard)
+@UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
 export class ExecutionsController {
   constructor(private readonly executionsService: ExecutionsService) {}
 

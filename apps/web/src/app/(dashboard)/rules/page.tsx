@@ -40,6 +40,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { PageTransition } from '@/components/ui/motion';
 import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
+import { formatRelative } from '@/lib/format-time';
 import { formatErrorForUser } from '@/lib/format-error';
 import { showErrorToast } from '@/lib/error-toast';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -114,15 +115,6 @@ function RepoBadge({ rule, onFilter, getLabel }: { rule: RuleRow; onFilter?: (re
       </span>
     </button>
   );
-}
-
-function formatTimeAgo(dateStr: string | null): string {
-  if (!dateStr) return 'Never';
-  const diff = Date.now() - new Date(dateStr).getTime();
-  if (diff < 60_000) return 'Just now';
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
-  return `${Math.floor(diff / 86_400_000)}d ago`;
 }
 
 function EmptyState() {
@@ -539,7 +531,7 @@ function RulesPageContent() {
       { label: 'Total', value: rules.length },
       ...(failing > 0 ? [{ label: 'Failing', value: failing, variant: 'danger' as const }] : []),
       ...(disabled > 0 ? [{ label: 'Disabled', value: disabled }] : []),
-      { label: 'Last run', value: latest ? formatTimeAgo(latest) : 'Never' },
+      { label: 'Last run', value: latest ? formatRelative(latest) : 'Never' },
     ];
   }, [rules]);
 
@@ -835,7 +827,7 @@ function RulesPageContent() {
                         if (!lastReceived) return null;
                         const ago = Date.now() - new Date(lastReceived).getTime();
                         const color = ago < 3_600_000 ? 'bg-success' : ago < 86_400_000 ? 'bg-warning' : 'bg-content-tertiary/40';
-                        return <span className={cn('h-2 w-2 rounded-full shrink-0', color)} title={`Last: ${formatTimeAgo(lastReceived)}`} />;
+                        return <span className={cn('h-2 w-2 rounded-full shrink-0', color)} title={`Last: ${formatRelative(lastReceived)}`} />;
                       })()}
                     </div>
 
@@ -855,7 +847,7 @@ function RulesPageContent() {
                       )}
                     </div>
 
-                    <span className="text-xs text-content-tertiary whitespace-nowrap text-center hidden md:block" role="cell">{formatTimeAgo(rule.lastRunAt)}</span>
+                    <span className="text-xs text-content-tertiary whitespace-nowrap text-center hidden md:block" role="cell">{rule.lastRunAt ? formatRelative(rule.lastRunAt) : 'Never'}</span>
                     <span className="text-xs text-content-tertiary font-mono text-center hidden md:block" role="cell">{rule.runCount}</span>
 
                     <div role="cell">

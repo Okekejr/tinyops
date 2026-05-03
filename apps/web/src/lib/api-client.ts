@@ -355,11 +355,11 @@ export const apiClient = {
       { method: 'POST', body: JSON.stringify({ url }) },
     ),
   getCiStatus: (repo?: string) =>
-    request<{ ciStatus: string; lastRunAt: string | null; workflowName: string | null }>(
+    request<{ ciStatus: string; lastRunAt: string | null; workflowName: string | null; errorType?: 'fetch_failed' | 'no_data'; error?: string }>(
       `/api/deploy-safety/ci-status${repo ? `?repo=${encodeURIComponent(repo)}` : ''}`,
     ),
   getDeployStatus: () =>
-    request<{ latestDeploy: { uid: string; url: string; state: string; createdAt: string; commitSha: string | null; commitMessage: string; commitAuthor: string } | null; vercelConnected: boolean }>(
+    request<{ latestDeploy: { uid: string; url: string; state: string; createdAt: string; commitSha: string | null; commitMessage: string; commitAuthor: string } | null; vercelConnected: boolean; errorType?: 'fetch_failed'; error?: string }>(
       '/api/deploy-safety/deploy-status',
     ),
   triggerRollback: (project: string) =>

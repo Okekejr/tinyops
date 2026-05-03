@@ -8,6 +8,7 @@ import { EnforcementBadge } from '@/components/ui/enforcement-badge';
 import { ConditionSyntax } from '@/components/policies/condition-syntax';
 import type { Policy } from '@tinyops/shared';
 import type { HealthState } from '@/lib/policy-health';
+import { formatRelative } from '@/lib/format-time';
 
 interface PolicyCardProps {
   policy: Policy;
@@ -19,18 +20,6 @@ interface PolicyCardProps {
   selected?: boolean;
   showActions?: boolean;
   compact?: boolean;
-}
-
-
-function getRelativeTime(date: string): string {
-  const ms = Date.now() - new Date(date).getTime();
-  const min = Math.floor(ms / 60_000);
-  if (min < 1) return 'just now';
-  if (min < 60) return `${min}m ago`;
-  const hrs = Math.floor(min / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  const days = Math.floor(hrs / 24);
-  return `${days}d ago`;
 }
 
 export function PolicyCard({
@@ -140,7 +129,7 @@ export function PolicyCard({
         </span>
         <span className="text-content-tertiary">·</span>
         <span className="text-2xs text-content-tertiary">
-          {getRelativeTime(policy.createdAt)}
+          {formatRelative(policy.createdAt)}
         </span>
       </div>
 
@@ -185,7 +174,7 @@ export function PolicyCard({
             <>
               <span className="text-content-tertiary">·</span>
               <span className="text-2xs text-content-tertiary">
-                Last: {getRelativeTime(policy.lastEvaluatedAt)}
+                Last: {formatRelative(policy.lastEvaluatedAt)}
               </span>
             </>
           )}

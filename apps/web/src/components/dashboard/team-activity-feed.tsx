@@ -15,6 +15,7 @@ import { groupEventsByTime } from '@/lib/time-groups';
 import { ActivityFilterChips } from './activity-filter-chips';
 import type { AuditEvent } from '@tinyops/shared';
 import { cn } from '@/lib/utils';
+import { formatRelative } from '@/lib/format-time';
 
 type DotColor = 'success' | 'accent' | 'danger' | 'warning';
 
@@ -29,16 +30,6 @@ function formatActionVerb(action: string): string {
   const parts = action.split('.');
   if (parts.length < 2) return action;
   return parts[1].replace(/_/g, ' ');
-}
-
-function formatRelativeTime(value: string | Date): string {
-  const diff = Date.now() - new Date(value).getTime();
-  const minutes = Math.floor(diff / 60000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.floor(hours / 24)}d ago`;
 }
 
 const dotColorClass: Record<DotColor, string> = {
@@ -242,7 +233,7 @@ export function TeamActivityFeed({ canManageMembers, onInviteClick }: Props) {
                           </div>
                           {event.createdAt && (
                             <span className="text-2xs text-content-tertiary sm:hidden">
-                              {formatRelativeTime(event.createdAt)}
+                              {formatRelative(event.createdAt)}
                             </span>
                           )}
                         </div>
@@ -280,7 +271,7 @@ export function TeamActivityFeed({ canManageMembers, onInviteClick }: Props) {
                         )}
                         {event.createdAt && (
                           <span className="text-2xs text-content-tertiary shrink-0 hidden sm:block">
-                            {formatRelativeTime(event.createdAt)}
+                            {formatRelative(event.createdAt)}
                           </span>
                         )}
                       </motion.div>

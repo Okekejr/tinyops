@@ -482,12 +482,46 @@ export function OrgScanReveal({ onComplete, onCancel }: OrgScanRevealProps) {
             </div>
           )}
 
+          {scanResult.summary.reposScanned === 0 && scanResult.failedRepos && scanResult.failedRepos.length > 0 ? (
+            <div className="text-center py-8">
+              <p className="text-sm font-medium text-destructive">Scan failed for all repositories</p>
+              <p className="text-xs text-muted-foreground mt-1">{scanResult.partialReason}</p>
+              <button onClick={() => runScan()} className="mt-4 text-xs font-medium text-primary hover:underline">
+                Retry scan
+              </button>
+            </div>
+          ) : scanResult.failedRepos && scanResult.failedRepos.length > 0 ? (
+            <div className="rounded-lg border border-warning/20 bg-warning/5 p-4">
+              <details>
+                <summary className="cursor-pointer text-sm font-medium text-warning">
+                  {scanResult.failedRepos.length} {scanResult.failedRepos.length === 1 ? 'repository' : 'repositories'} could not be scanned
+                </summary>
+                <dl className="mt-2 space-y-1">
+                  {scanResult.failedRepos.map((repo) => (
+                    <div key={repo.name} className="flex gap-2 text-xs">
+                      <dt className="font-mono text-foreground">{repo.name}</dt>
+                      <dd className="text-content-tertiary">{repo.reason}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </details>
+              {scanResult.failedRepos.some((r) => r.retryable) && (
+                <button
+                  onClick={() => runScan()}
+                  className="mt-3 text-xs font-medium text-primary hover:underline"
+                >
+                  Retry scan
+                </button>
+              )}
+            </div>
+          ) : null}
+
           {/* Stat cards */}
           <div className="grid grid-cols-3 gap-3">
             {[
               { value: scanResult.summary.issuesFound, label: 'Issues', color: scanResult.summary.issuesFound > 0 ? 'text-danger' : 'text-content-primary' },
               { value: scanResult.summary.unprotectedRepos, label: 'Unprotected', color: scanResult.summary.unprotectedRepos > 0 ? 'text-warning' : 'text-content-primary' },
-              { value: scanResult.summary.reposScanned, label: 'Scanned', color: 'text-accent' },
+              { value: scanResult.summary.reposScanned, label: 'Scanned', color: scanResult.summary.reposScanned < scanResult.summary.totalRepos ? 'text-warning' : 'text-accent' },
             ].map(({ value, label, color }) => (
               <div key={label} className="rounded-2xl border border-edge/30 p-5 text-center">
                 <p className={cn('text-3xl font-bold tabular-nums', color)}>{value}</p>

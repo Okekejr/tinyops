@@ -9,16 +9,18 @@ import {
 import { z } from 'zod';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
+import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
 import { AnalyticsService } from './analytics.service';
 import { validate } from '../../common/validate';
 import { analyticsPeriodSchema } from '@tinyops/shared';
 
 @Controller('api/analytics')
+@UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
 export class AnalyticsController {
   constructor(private readonly analyticsService: AnalyticsService) {}
 
   @Get('dashboard')
-  @UseGuards(JwtGuard, OrgGuard)
   async getDashboard(
     @Req() req: AuthenticatedRequest,
     @Query('period') period: string = '7d',
@@ -29,7 +31,6 @@ export class AnalyticsController {
   }
 
   @Get('dashboard-summary')
-  @UseGuards(JwtGuard, OrgGuard)
   async getDashboardSummary(
     @Req() req: AuthenticatedRequest,
     @Query('repo') repo?: string,
@@ -38,7 +39,6 @@ export class AnalyticsController {
   }
 
   @Get('pack/:packId')
-  @UseGuards(JwtGuard, OrgGuard)
   async getPackAnalytics(
     @Req() req: AuthenticatedRequest,
     @Param('packId') packId: string,
@@ -50,7 +50,6 @@ export class AnalyticsController {
   }
 
   @Get('heartbeat')
-  @UseGuards(JwtGuard, OrgGuard)
   async getHeartbeat(
     @Req() req: AuthenticatedRequest,
     @Query('limit') limitStr?: string,

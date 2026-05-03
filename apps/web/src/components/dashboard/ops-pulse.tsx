@@ -8,20 +8,13 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { apiClient } from '@/lib/api-client';
 import { useRulesData } from '@/hooks/use-rules-data';
 import { cn } from '@/lib/utils';
+import { formatRelative } from '@/lib/format-time';
 
 interface RecentFailure {
   id: string;
   ruleId: string;
   status: string;
   startedAt: string;
-}
-
-function formatTimeAgo(dateStr: string): string {
-  const diff = Date.now() - new Date(dateStr).getTime();
-  if (diff < 60_000) return 'just now';
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
-  return `${Math.floor(diff / 86_400_000)}d ago`;
 }
 
 function formatLastVisit(ms: number): string {
@@ -170,7 +163,7 @@ export function OpsPulse({ className, collapsed }: OpsPulseProps) {
                   <div key={f.id} className="flex items-center gap-2">
                     <span className="h-1.5 w-1.5 rounded-full bg-danger shrink-0" />
                     <span className="text-xs text-content-secondary truncate flex-1">{getName(f.ruleId)}</span>
-                    <span className="text-2xs text-content-tertiary shrink-0">{formatTimeAgo(f.startedAt)}</span>
+                    <span className="text-2xs text-content-tertiary shrink-0">{formatRelative(f.startedAt)}</span>
                   </div>
                 ))}
               </div>

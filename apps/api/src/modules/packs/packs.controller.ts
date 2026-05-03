@@ -11,6 +11,9 @@ import {
 } from '@nestjs/common';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
+import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { PacksService } from './packs.service';
 import { z } from 'zod';
@@ -19,7 +22,7 @@ import { AppException } from '../../common/app-exception';
 import { validate } from '../../common/validate';
 
 @Controller('api/packs')
-@UseGuards(JwtGuard, OrgGuard)
+@UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
 export class PacksController {
   constructor(
     private readonly packsService: PacksService,
@@ -48,6 +51,7 @@ export class PacksController {
   }
 
   @Post(':packId/activate')
+  @Roles('owner', 'admin')
   async activate(
     @Req() req: AuthenticatedRequest,
     @Param('packId') packId: string,
@@ -66,6 +70,7 @@ export class PacksController {
   }
 
   @Post(':packId/deactivate')
+  @Roles('owner', 'admin')
   async deactivate(
     @Req() req: AuthenticatedRequest,
     @Param('packId') packId: string,
@@ -91,6 +96,7 @@ export class PacksController {
   }
 
   @Put(':packId/notification-preferences')
+  @Roles('owner', 'admin')
   async updateNotificationPreferences(
     @Req() req: AuthenticatedRequest,
     @Param('packId') packId: string,

@@ -12,6 +12,9 @@ import {
 } from '@nestjs/common';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
+import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { BusinessHoursService } from './business-hours.service';
 import { FreezeWindowService } from './freeze-window.service';
 import type { BusinessHoursSchedule } from '@tinyops/shared';
@@ -20,7 +23,7 @@ import { AppException } from '../../common/app-exception';
 import { validate } from '../../common/validate';
 
 @Controller('api/schedules')
-@UseGuards(JwtGuard, OrgGuard)
+@UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
 export class SchedulesController {
   constructor(
     private readonly businessHoursService: BusinessHoursService,
@@ -34,6 +37,7 @@ export class SchedulesController {
   }
 
   @Put('business-hours')
+  @Roles('owner', 'admin')
   async upsertBusinessHours(
     @Req() req: AuthenticatedRequest,
     @Body() body: Record<string, unknown>,
@@ -55,6 +59,7 @@ export class SchedulesController {
   }
 
   @Put('timezone')
+  @Roles('owner', 'admin')
   async setTimezone(
     @Req() req: AuthenticatedRequest,
     @Body() body: Record<string, unknown>,
@@ -69,6 +74,7 @@ export class SchedulesController {
   }
 
   @Post('freeze-windows')
+  @Roles('owner', 'admin')
   async createFreezeWindow(
     @Req() req: AuthenticatedRequest,
     @Body() body: Record<string, unknown>,
@@ -90,6 +96,7 @@ export class SchedulesController {
   }
 
   @Put('freeze-windows/:id')
+  @Roles('owner', 'admin')
   async updateFreezeWindow(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
@@ -100,17 +107,20 @@ export class SchedulesController {
   }
 
   @Delete('freeze-windows/:id')
+  @Roles('owner', 'admin')
   async deleteFreezeWindow(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     await this.freezeWindowService.delete(id, req.user.orgId);
     return { success: true };
   }
 
   @Post('freeze-windows/:id/end')
+  @Roles('owner', 'admin')
   async endFreezeWindowEarly(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     return this.freezeWindowService.endEarly(id, req.user.orgId);
   }
 
   @Post('freeze-windows/quick')
+  @Roles('owner', 'admin')
   async quickFreeze(
     @Req() req: AuthenticatedRequest,
     @Body() body: Record<string, unknown>,

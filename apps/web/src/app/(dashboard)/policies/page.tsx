@@ -25,22 +25,13 @@ import { apiClient, ApiError } from '@/lib/api-client';
 import { toast } from 'sonner';
 import { showErrorToast } from '@/lib/error-toast';
 import { cn } from '@/lib/utils';
+import { formatRelative } from '@/lib/format-time';
 import { computeHealth } from '@/lib/policy-health';
 import type { Policy, PolicySummary } from '@tinyops/shared';
 
 type FilterType = 'all' | 'attention' | 'active';
 
 const PAGE_SIZE = 20;
-
-function getRelativeTime(date: string): string {
-  const ms = Date.now() - new Date(date).getTime();
-  const min = Math.floor(ms / 60_000);
-  if (min < 1) return 'just now';
-  if (min < 60) return `${min}m ago`;
-  const hrs = Math.floor(min / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  return `${Math.floor(hrs / 24)}d ago`;
-}
 
 export default function PoliciesPage() {
   const router = useRouter();
@@ -707,7 +698,7 @@ export default function PoliciesPage() {
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div className="flex items-center gap-3 text-2xs text-content-tertiary">
                   {lastEvaluatedAt && (
-                    <span>Last check: {getRelativeTime(lastEvaluatedAt)}</span>
+                    <span>Last check: {formatRelative(lastEvaluatedAt)}</span>
                   )}
                   <PolicyConstellation policies={policies} healthMap={healthMap} />
                 </div>
