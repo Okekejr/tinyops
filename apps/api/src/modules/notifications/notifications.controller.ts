@@ -20,6 +20,8 @@ import { getDb, users } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
 import { NotificationsService } from './notifications.service';
 import { appConfig } from '../../common/app-config';
+import { userNotificationPreferenceSchema } from '@tinyops/shared';
+import { validate } from '../../common/validate';
 
 @Controller('api/notifications')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
@@ -173,13 +175,14 @@ export class NotificationsController {
   async updatePreference(
     @Req() req: AuthenticatedRequest,
     @Param('category') category: string,
-    @Body() body: { emailEnabled?: boolean; emailFrequency?: string },
+    @Body() body: Record<string, unknown>,
   ) {
+    const validated = validate(userNotificationPreferenceSchema, body);
     await this.notificationsService.updatePreference(
       req.user.userId,
       req.user.orgId,
       category,
-      body,
+      validated,
     );
     return { success: true };
   }

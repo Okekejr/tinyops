@@ -137,7 +137,12 @@ export class DeploySafetyService {
     });
 
     if (!result.success) {
-      return { success: false, error: result.error ?? 'Rollback failed' };
+      throw new AppException({
+        code: 'SERVICE_UNAVAILABLE',
+        message: result.error ?? 'Rollback action failed. Try again, or rollback manually in Vercel.',
+        status: HttpStatus.BAD_GATEWAY,
+        recoverable: true,
+      });
     }
 
     try {

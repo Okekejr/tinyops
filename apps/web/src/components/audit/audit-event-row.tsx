@@ -6,6 +6,7 @@ import { ChevronRight } from 'lucide-react';
 import { Avatar } from '@/components/ui/avatar';
 import { AuditDiffView } from './audit-diff-view';
 import { cn } from '@/lib/utils';
+import { formatRelative } from '@/lib/format-time';
 import type { AuditEvent } from '@tinyops/shared';
 
 type DotColor = 'success' | 'accent' | 'danger' | 'warning';
@@ -23,18 +24,6 @@ const dotColorClass: Record<DotColor, string> = {
   danger: 'bg-danger',
   warning: 'bg-warning',
 };
-
-function formatRelativeTime(value: string | Date): string {
-  const diff = Date.now() - new Date(value).getTime();
-  const minutes = Math.floor(diff / 60000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 30) return `${days}d ago`;
-  return new Date(value).toLocaleDateString();
-}
 
 interface AuditEventRowProps {
   event: AuditEvent;
@@ -70,7 +59,7 @@ export function AuditEventRow({ event }: AuditEventRowProps) {
           </span>
         )}
         <span className="text-2xs text-content-tertiary ml-auto shrink-0">
-          {event.createdAt ? formatRelativeTime(event.createdAt) : ''}
+          {event.createdAt ? formatRelative(event.createdAt) : ''}
         </span>
         {hasMetadata && (
           <ChevronRight

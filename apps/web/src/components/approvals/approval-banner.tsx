@@ -8,6 +8,7 @@ import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
 import { showErrorToast } from '@/lib/error-toast';
 import { formatError } from '@/lib/format-error';
+import { formatRelative } from '@/lib/format-time';
 
 interface ApprovalBannerProps {
   approval: {
@@ -32,16 +33,6 @@ function formatTimeRemaining(expiresAt: string): string {
   if (hours >= 24) return `Expires in ${Math.floor(hours / 24)}d ${hours % 24}h`;
   if (hours > 0) return `Expires in ${hours}h`;
   return `Expires in ${Math.floor(diff / (1000 * 60))}m`;
-}
-
-function formatRelativeTime(value: string): string {
-  const diff = Date.now() - new Date(value).getTime();
-  const minutes = Math.floor(diff / 60000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.floor(hours / 24)}d ago`;
 }
 
 export function ApprovalBanner({
@@ -113,7 +104,7 @@ export function ApprovalBanner({
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-content-primary">Pending Approval</p>
           <p className="text-xs text-content-tertiary mt-0.5">
-            Requested by {requesterName ?? 'a team member'} — {formatRelativeTime(approval.createdAt)}
+            Requested by {requesterName ?? 'a team member'} — {formatRelative(approval.createdAt)}
           </p>
           {approval.notes && (
             <p className="text-xs text-content-secondary mt-2 italic">&quot;{approval.notes}&quot;</p>

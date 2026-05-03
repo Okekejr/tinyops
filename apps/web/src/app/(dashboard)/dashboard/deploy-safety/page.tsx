@@ -205,8 +205,9 @@ export default function DeploySafetyPage() {
     frozen: boolean;
     timezone: string;
     ciStatus: string;
+    ciErrorType?: 'fetch_failed' | 'no_data';
     ciFetchFailed: boolean;
-    deployStatus: { latestDeploy: Record<string, unknown> | null; vercelConnected: boolean };
+    deployStatus: { latestDeploy: Record<string, unknown> | null; vercelConnected: boolean; errorType?: 'fetch_failed' };
     packConfig: { healthUrl?: string; vercelProject?: string };
   }>(
     async () => {
@@ -224,8 +225,8 @@ export default function DeploySafetyPage() {
       const bhStatus = results[1].status === 'fulfilled' ? results[1].value : { isBusinessHours: true };
       const freezeStatus = results[2].status === 'fulfilled' ? results[2].value : { frozen: false, activeWindow: null };
       const tzData = results[3].status === 'fulfilled' ? results[3].value : { timezone: 'UTC' };
-      const ciData = results[4].status === 'fulfilled' ? results[4].value : { ciStatus: 'unknown', lastRunAt: null, workflowName: null };
-      const deployData = results[5].status === 'fulfilled' ? results[5].value : { latestDeploy: null, vercelConnected: false };
+      const ciData = results[4].status === 'fulfilled' ? results[4].value : { ciStatus: 'unknown' as const, lastRunAt: null, workflowName: null, errorType: 'fetch_failed' as const };
+      const deployData = results[5].status === 'fulfilled' ? results[5].value : { latestDeploy: null, vercelConnected: false, errorType: 'fetch_failed' as const };
       const configData = results[6].status === 'fulfilled' ? results[6].value : {};
 
       return {
@@ -234,8 +235,9 @@ export default function DeploySafetyPage() {
         frozen: freezeStatus.frozen,
         timezone: tzData.timezone,
         ciStatus: ciData.ciStatus,
-        ciFetchFailed: results[4].status === 'rejected',
-        deployStatus: deployData,
+        ciErrorType: ciData.errorType,
+        ciFetchFailed: results[4].status === 'rejected' || ciData.errorType === 'fetch_failed',
+        deployStatus: { latestDeploy: deployData.latestDeploy, vercelConnected: deployData.vercelConnected, errorType: deployData.errorType },
         packConfig: configData as { healthUrl?: string; vercelProject?: string },
       };
     },
@@ -452,7 +454,7 @@ export default function DeploySafetyPage() {
         </motion.div>
       )}
 
-      {!deployStatus?.vercelConnected && (
+      {!deployStatus?.vercelConnected && !deployStatus?.errorType && (
         <motion.div
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}

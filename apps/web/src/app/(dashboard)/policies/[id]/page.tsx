@@ -31,6 +31,7 @@ import { usePermissions } from '@/hooks/use-permissions';
 import { useSession } from 'next-auth/react';
 import { OverrideList } from '@/components/policies/override-list';
 import { cn } from '@/lib/utils';
+import { formatRelative } from '@/lib/format-time';
 import { formatErrorForUser } from '@/lib/format-error';
 import { computeHealth, needsAttention } from '@/lib/policy-health';
 import { SimulationPanel } from '@/components/policies/simulation-panel';
@@ -39,16 +40,6 @@ import { EvaluationTimeline } from '@/components/policies/evaluation-timeline';
 import type { Policy, PolicyEvaluation, PolicyConditionGroup, PromotionProgress as PromotionProgressType } from '@tinyops/shared';
 
 type PolicyDetail = Policy & { readyToPromote: boolean; promotionProgress: PromotionProgressType | null };
-
-function getRelativeTime(dateStr: string): string {
-  const diff = Date.now() - new Date(dateStr).getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.floor(hours / 24)}d ago`;
-}
 
 function EvaluationRow({ evaluation, isObserveMode }: { evaluation: PolicyEvaluation; isObserveMode: boolean }) {
   const router = useRouter();
@@ -137,7 +128,7 @@ function EvaluationRow({ evaluation, isObserveMode }: { evaluation: PolicyEvalua
           </Badge>
         )}
         {isError && <Badge variant="warning">auto-passed</Badge>}
-        <span className="text-2xs text-content-tertiary whitespace-nowrap">{getRelativeTime(evaluation.evaluatedAt)}</span>
+        <span className="text-2xs text-content-tertiary whitespace-nowrap">{formatRelative(evaluation.evaluatedAt)}</span>
       </div>
 
       {expanded && isError && (
@@ -515,7 +506,7 @@ export default function PolicyDetailPage() {
                 <EnforcementBadge level={policy.enforcementLevel} />
               </div>
               <p className="text-2xs text-content-tertiary mt-0.5">
-                {policy.type === 'pr' ? 'PR' : policy.type} policy · {repoSummary} · Created {getRelativeTime(policy.createdAt)}
+                {policy.type === 'pr' ? 'PR' : policy.type} policy · {repoSummary} · Created {formatRelative(policy.createdAt)}
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -768,7 +759,7 @@ export default function PolicyDetailPage() {
                       <X className="h-3 w-3 text-danger shrink-0" />
                       <span>{e.repo}</span>
                       <span>#{e.prNumber}</span>
-                      <span className="text-content-tertiary">{getRelativeTime(e.evaluatedAt)}</span>
+                      <span className="text-content-tertiary">{formatRelative(e.evaluatedAt)}</span>
                     </div>
                   ))}
                 </div>

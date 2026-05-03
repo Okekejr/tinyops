@@ -2,6 +2,8 @@ import { Controller, Get, Post, Put, Param, Body, Query, UseGuards, Req, HttpSta
 import { z } from 'zod';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
+import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { PrHealthService } from './pr-health.service';
 import type { PlanType } from '@tinyops/shared';
@@ -11,7 +13,7 @@ const repoSchema = z.object({ newRepo: z.string().min(1).regex(/^[\w.-]+\/[\w.-]
 const scanSchema = z.object({ repo: z.string().min(1).regex(/^[\w.-]+\/[\w.-]+$/) });
 
 @Controller('api/pr-health')
-@UseGuards(JwtGuard, OrgGuard)
+@UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
 export class PrHealthController {
   constructor(
     private readonly prHealthService: PrHealthService,

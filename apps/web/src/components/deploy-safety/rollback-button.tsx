@@ -70,8 +70,9 @@ export function RollbackButton({
           toast.error(`Rollback failed: ${error}. You can try again, or rollback manually in Vercel.`);
         }
       }
-    } catch {
-      toast.error('Rollback failed: connection error. Try again, or go to your Vercel dashboard to rollback manually.');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Rollback failed. Try again, or rollback manually in Vercel.';
+      toast.error(message);
     } finally {
       setConfirming(false);
       setOpen(false);

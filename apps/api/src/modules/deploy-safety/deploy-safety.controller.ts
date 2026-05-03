@@ -20,7 +20,7 @@ import { AppException } from '../../common/app-exception';
 import type { DeploySafetyConfig } from '../packs/pack-settings.service';
 
 @Controller('api/deploy-safety')
-@UseGuards(JwtGuard, OrgGuard)
+@UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
 export class DeploySafetyController {
   constructor(
     private readonly deploySafetyService: DeploySafetyService,
@@ -33,7 +33,6 @@ export class DeploySafetyController {
   }
 
   @Put('config')
-  @UseGuards(RoleFreshnessGuard, RolesGuard)
   @Roles('owner', 'admin')
   async updateConfig(
     @Req() req: AuthenticatedRequest,
@@ -44,7 +43,6 @@ export class DeploySafetyController {
   }
 
   @Post('test-health')
-  @UseGuards(RoleFreshnessGuard, RolesGuard)
   @Roles('owner', 'admin')
   async testHealth(@Req() _req: AuthenticatedRequest, @Body() body: { url: string }) {
     if (!body.url) {
@@ -71,7 +69,7 @@ export class DeploySafetyController {
       ) as { conclusion: string; name: string; createdAt: string; htmlUrl: string } | null;
 
       if (!data) {
-        return { ciStatus: 'unknown', lastRunAt: null, workflowName: null };
+        return { ciStatus: 'unknown' as const, lastRunAt: null, workflowName: null, errorType: 'no_data' as const };
       }
 
       const statusMap: Record<string, string> = {
@@ -92,7 +90,7 @@ export class DeploySafetyController {
         workflowName: data.name ?? null,
       };
     } catch {
-      return { ciStatus: 'unknown', lastRunAt: null, workflowName: null };
+      return { ciStatus: 'unknown' as const, lastRunAt: null, workflowName: null, error: 'Unable to fetch CI status', errorType: 'fetch_failed' as const };
     }
   }
 
@@ -110,12 +108,11 @@ export class DeploySafetyController {
         vercelConnected: true,
       };
     } catch {
-      return { latestDeploy: null, vercelConnected: false };
+      return { latestDeploy: null, vercelConnected: false, error: 'Unable to fetch deploy status', errorType: 'fetch_failed' as const };
     }
   }
 
   @Post('rollback')
-  @UseGuards(RoleFreshnessGuard, RolesGuard)
   @Roles('owner', 'admin')
   async triggerRollback(
     @Req() req: AuthenticatedRequest,

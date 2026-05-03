@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Kbd } from '@/components/ui/kbd';
 import { cn } from '@/lib/utils';
+import { formatRelative } from '@/lib/format-time';
 
 interface ApprovalCardProps {
   approval: {
@@ -43,16 +44,6 @@ function formatTimeRemaining(expiresAt: string): string {
   if (hours >= 24) return `${Math.floor(hours / 24)}d ${hours % 24}h remaining`;
   if (hours > 0) return `${hours}h remaining`;
   return `${Math.floor(diff / (1000 * 60))}m remaining`;
-}
-
-function formatRelativeTime(value: string): string {
-  const diff = Date.now() - new Date(value).getTime();
-  const minutes = Math.floor(diff / 60000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.floor(hours / 24)}d ago`;
 }
 
 function describeAction(actionType: string, mode?: string): string {
@@ -115,7 +106,7 @@ export const ApprovalCard = forwardRef<HTMLLIElement, ApprovalCardProps>(
               {describeAction(approval.actionType, approval.ruleSnapshot?.mode)}
             </p>
             <p className="text-xs text-content-tertiary mt-1">
-              Requested by {requesterName ?? 'a team member'} {formatRelativeTime(approval.createdAt)}
+              Requested by {requesterName ?? 'a team member'} {formatRelative(approval.createdAt)}
             </p>
             {approval.notes && (
               <p className="text-xs text-content-secondary mt-2 italic">&quot;{approval.notes}&quot;</p>
