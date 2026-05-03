@@ -718,7 +718,10 @@ export class EnforcementService {
         context: `TinyOps/${policy.slug}`,
         description: `Evaluating (retry ${attempt}/${maxAttempts})...`,
         target_url: `${appConfig.frontendUrl}/policies/${policy.id}`,
-      }).catch(() => {});
+      }).catch((err) =>
+        log.warn({ err, orgId, repo, sha, policySlug: policy.slug },
+          'Failed to post retry-pending commit status'),
+      );
     }
   }
 }

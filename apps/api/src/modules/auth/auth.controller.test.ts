@@ -186,7 +186,7 @@ describe('AuthController', () => {
         await controller.updateProfile(makeReq('user-1'), {
           currentPassword: 'wrong-password',
           newPassword: 'newpass123',
-        }).catch(() => {});
+        }).catch(() => void 0); // intentional: testing rate limiting requires repeated failures
       }
 
       await expect(

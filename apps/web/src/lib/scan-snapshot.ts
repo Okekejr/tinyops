@@ -25,7 +25,7 @@ export function saveScanSnapshot(
       snapshotKey(type, orgId),
       JSON.stringify({ ...snapshot, version: SNAPSHOT_VERSION }),
     );
-  } catch {}
+  } catch { /* intentional: localStorage may throw on quota exceeded */ }
 }
 
 export function getScanSnapshot(type: SnapshotType, orgId: string): ScanSnapshot | null {
@@ -47,5 +47,5 @@ export function getScanSnapshot(type: SnapshotType, orgId: string): ScanSnapshot
 export function clearScanSnapshot(type: SnapshotType, orgId: string): void {
   try {
     localStorage.removeItem(snapshotKey(type, orgId));
-  } catch {}
+  } catch { /* intentional: localStorage may throw in private browsing */ }
 }

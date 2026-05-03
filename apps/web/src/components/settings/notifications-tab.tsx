@@ -2,12 +2,14 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import { Check, Loader2, Lock, Send, AlertTriangle, ChevronDown, ChevronRight, Moon } from 'lucide-react';
+import { Check, Loader2, Lock, Send, AlertTriangle, ChevronDown, ChevronRight, Moon, Clock } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
 import { cn } from '@/lib/utils';
 import { Toggle } from '@/components/ui/toggle';
 import { InlineError } from '@/components/ui/inline-error';
+import { Skeleton } from '@/components/ui/skeleton';
+import { formatRelativeTime } from '@/lib/format-relative-time';
 
 interface Preference {
   category: string;
@@ -87,6 +89,12 @@ export function NotificationsTab() {
   const [expandedMobile, setExpandedMobile] = useState<string | null>(null);
   const prefersReducedMotion = useReducedMotion();
 
+  const [digestStatus, setDigestStatus] = useState<{
+    lastSentAt: string | null;
+    hasDigestPreference: boolean;
+  } | null>(null);
+  const [digestStatusLoading, setDigestStatusLoading] = useState(true);
+
   const [quietHours, setQuietHours] = useState<QuietHoursValue>({
     enabled: false,
     start: '21',
@@ -111,7 +119,17 @@ export function NotificationsTab() {
     }
   }, []);
 
-  useEffect(() => { fetchPreferences(); }, [fetchPreferences]);
+  useEffect(() => {
+    fetchPreferences();
+    apiClient
+      .getDigestStatus()
+      .then(setDigestStatus)
+      .catch(() => {
+        // intentional: digest status is non-critical
+        void 0;
+      })
+      .finally(() => setDigestStatusLoading(false));
+  }, [fetchPreferences]);
 
   useEffect(() => {
     return () => {
@@ -260,6 +278,22 @@ export function NotificationsTab() {
           <span className="text-xs text-content-secondary">
             Do Not Disturb active — emails held until {formatHourLabel(quietHours.end)} ({quietHours.timezone.split('/').pop()?.replace(/_/g, ' ') ?? quietHours.timezone})
           </span>
+        </div>
+      )}
+
+      {/* Digest status */}
+      {digestStatusLoading ? (
+        <Skeleton className="h-4 w-64 mb-4" />
+      ) : digestStatus && (
+        <div className="flex items-center gap-2 text-xs text-content-tertiary mb-4">
+          <Clock className="h-3.5 w-3.5" />
+          {digestStatus.lastSentAt ? (
+            <span>Last digest delivered: {formatRelativeTime(digestStatus.lastSentAt)}</span>
+          ) : digestStatus.hasDigestPreference ? (
+            <span>Your first digest is scheduled for 9 AM in your org timezone. Check back after that.</span>
+          ) : (
+            <span>No categories set to daily digest. Change a category&apos;s email frequency above to enable.</span>
+          )}
         </div>
       )}
 
@@ -586,18 +620,43 @@ function PolicyAlertConfig() {
   const [expanded, setExpanded] = useState(false);
   const [config, setConfig] = useState({ failureThreshold: 3, commitStatusOnFailure: true, escalationThreshold: 5 });
   const [loaded, setLoaded] = useState(false);
+  const [configError, setConfigError] = useState(false);
+  const [configRetrying, setConfigRetrying] = useState(false);
+  const [savingConfig, setSavingConfig] = useState(false);
+  const saveTimeoutRef = useRef<ReturnType<typeof setTimeout>>();
+  const previousRef = useRef<typeof config | null>(null);
 
   useEffect(() => {
     apiClient.getPolicyAlertConfig()
-      .then((c) => { setConfig(c); setLoaded(true); })
-      .catch(() => setLoaded(true));
+      .then((c) => { setConfig(c); setLoaded(true); setConfigError(false); })
+      .catch((e) => {
+        setLoaded(true);
+        setConfigError(true);
+        showErrorToast(e);
+      });
   }, []);
 
   const save = (updates: Partial<typeof config>) => {
+    if (!saveTimeoutRef.current) {
+      previousRef.current = { ...config };
+    }
+    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
     const merged = { ...config, ...updates };
     setConfig(merged);
-    apiClient.updatePolicyAlertConfig(updates).catch(() => {});
+
+    saveTimeoutRef.current = setTimeout(() => {
+      saveTimeoutRef.current = undefined;
+      setSavingConfig(true);
+      apiClient.updatePolicyAlertConfig(merged)
+        .catch((e) => {
+          setConfig(previousRef.current!);
+          showErrorToast(e, { onRetry: () => save(merged) });
+        })
+        .finally(() => setSavingConfig(false));
+    }, 300);
   };
+
+  useEffect(() => () => clearTimeout(saveTimeoutRef.current), []);
 
   if (!loaded) return null;
 
@@ -611,6 +670,19 @@ function PolicyAlertConfig() {
         <span className="text-sm font-medium text-content-primary">Policy Check Alerts</span>
         <span className="text-2xs text-content-tertiary ml-auto">Configure failure thresholds and GitHub status</span>
       </button>
+      <InlineError
+        visible={configError}
+        compact
+        message="Couldn't load alert settings"
+        retrying={configRetrying}
+        onRetry={() => {
+          setConfigRetrying(true);
+          apiClient.getPolicyAlertConfig()
+            .then((c) => { setConfig(c); setConfigError(false); })
+            .catch((e) => { showErrorToast(e); })
+            .finally(() => setConfigRetrying(false));
+        }}
+      />
       <AnimatePresence>
         {expanded && (
           <motion.div

@@ -20,7 +20,7 @@ export function WebhookSecurityBanner() {
           setVisible(true);
         }
       })
-      .catch(() => {});
+      .catch(() => void 0); // intentional: advisory banner is non-blocking
   }, []);
 
   if (!visible) return null;

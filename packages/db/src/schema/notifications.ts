@@ -34,5 +34,10 @@ export const notifications = pgTable(
       table.orgId, table.category, table.resourceId, table.createdAt,
     ),
     index('idx_notifications_user_created').on(table.userId, table.createdAt),
+    index('idx_notifications_user_org_email_sent').on(
+      table.userId,
+      table.orgId,
+      table.emailSentAt,
+    ),
   ],
 );

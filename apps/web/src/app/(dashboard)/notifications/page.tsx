@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import {
   Check,
   AlertTriangle,
@@ -18,10 +18,14 @@ import {
   Bell,
 } from 'lucide-react';
 import { useNotifications } from '@/hooks/use-notifications';
+import { apiClient } from '@/lib/api-client';
 import { formatRelativeTime } from '@/lib/format-relative-time';
 import { groupNotifications, groupByDate, type GroupedNotification } from '@/lib/group-notifications';
-import { PageTransition } from '@/components/ui/motion';
+import { PageTransition, timing } from '@/components/ui/motion';
 import { PageHeader } from '@/components/ui/page-header';
+import { Button } from '@/components/ui/button';
+import { useNotificationShortcuts } from '@/hooks/use-notification-shortcuts';
+import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 
 const CATEGORIES = [
@@ -59,6 +63,26 @@ export default function NotificationsPage() {
   const [page, setPage] = useState(0);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [allExpanded, setAllExpanded] = useState(false);
+  const [focusedIndex, setFocusedIndex] = useState(-1);
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const [shortcutsSeen, setShortcutsSeen] = useState(true);
+  const reducedMotion = useReducedMotion();
+  const [digestStatus, setDigestStatus] = useState<{
+    lastSentAt: string | null;
+    hasDigestPreference: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    apiClient.getDigestStatus().then(setDigestStatus).catch(() => {
+      // intentional: digest status is non-critical, silently degrade
+      void 0;
+    });
+    setShortcutsSeen(!!localStorage.getItem('tinyops:notification-shortcuts-seen'));
+  }, []);
+
+  useEffect(() => {
+    setFocusedIndex(-1);
+  }, [page]);
 
   const {
     notifications,
@@ -105,7 +129,27 @@ export default function NotificationsPage() {
 
   const grouped = groupNotifications(notifications);
   const dateSections = groupByDate(grouped);
+  const flatGroups = dateSections.flatMap((s) => s.groups);
   const hasGroups = grouped.some((g) => g.count > 1);
+  const totalPages = Math.ceil(total / 20);
+
+  useNotificationShortcuts({
+    groups: flatGroups,
+    focusedIndex,
+    setFocusedIndex,
+    category,
+    page,
+    setPage,
+    totalPages,
+    markRead,
+    markCategoryRead: apiClient.markCategoryRead,
+    refetch: () => fetchNotifications({
+      category: category === 'all' ? undefined : category,
+      unreadOnly,
+      limit: 20,
+      offset: page * 20,
+    }),
+  });
 
   const toggleAll = () => {
     if (allExpanded) {
@@ -143,6 +187,13 @@ export default function NotificationsPage() {
                   Mark all as read
                 </button>
               )}
+              <button
+                className="flex items-center gap-1 px-2 py-1 rounded-md text-xs text-content-tertiary hover:text-content-secondary hover:bg-surface-secondary transition-colors"
+                onClick={() => setShowShortcuts((v) => !v)}
+                aria-label="Show keyboard shortcuts"
+              >
+                <kbd className="px-1 py-0.5 rounded border border-edge bg-surface-secondary text-[10px] font-mono">?</kbd>
+              </button>
             </div>
           }
         />
@@ -154,7 +205,7 @@ export default function NotificationsPage() {
               <Bell className="w-3.5 h-3.5 text-content-tertiary" />
               <span className="text-2xs text-content-tertiary uppercase tracking-wider">Unread</span>
             </div>
-            <span className="text-2xl font-semibold text-content-primary">{unreadCount}</span>
+            <span className="text-2xl font-semibold text-content-primary">{unreadCount > 999 ? '999+' : unreadCount}</span>
           </div>
           <div className="rounded-xl border border-edge bg-surface-secondary/30 p-4">
             <div className="flex items-center gap-2 mb-1">
@@ -202,8 +253,65 @@ export default function NotificationsPage() {
           </button>
         </div>
 
+        {/* Keyboard shortcuts panel */}
+        {(showShortcuts || !shortcutsSeen) && (
+          <div className="flex flex-wrap items-center gap-4 px-4 py-2 mb-4 rounded-lg bg-surface-secondary/50 border border-edge text-xs text-content-tertiary">
+            <span><kbd className="px-1.5 py-0.5 rounded border border-edge bg-surface-secondary text-[10px]">j</kbd>/<kbd className="px-1.5 py-0.5 rounded border border-edge bg-surface-secondary text-[10px]">k</kbd> Navigate</span>
+            <span><kbd className="px-1.5 py-0.5 rounded border border-edge bg-surface-secondary text-[10px]">r</kbd> Mark read</span>
+            <span><kbd className="px-1.5 py-0.5 rounded border border-edge bg-surface-secondary text-[10px]">⇧R</kbd> Category read</span>
+            <span><kbd className="px-1.5 py-0.5 rounded border border-edge bg-surface-secondary text-[10px]">Enter</kbd> Open</span>
+            <span><kbd className="px-1.5 py-0.5 rounded border border-edge bg-surface-secondary text-[10px]">n</kbd>/<kbd className="px-1.5 py-0.5 rounded border border-edge bg-surface-secondary text-[10px]">p</kbd> Page</span>
+            {!shortcutsSeen && (
+              <button
+                className="text-accent hover:underline ml-auto"
+                onClick={() => {
+                  localStorage.setItem('tinyops:notification-shortcuts-seen', '1');
+                  setShortcutsSeen(true);
+                  setShowShortcuts(false);
+                }}
+              >
+                Got it
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Category mark-as-read */}
+        {category !== 'all' && (
+          <div className="mb-4">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-xs text-content-tertiary"
+              onClick={async () => {
+                const catLabel = CATEGORIES.find((c) => c.id === category)?.label ?? category;
+                try {
+                  const { updated } = await apiClient.markCategoryRead(category);
+                  fetchNotifications({
+                    category: category === 'all' ? undefined : category,
+                    unreadOnly,
+                    limit: 20,
+                    offset: page * 20,
+                  });
+                  if (updated > 0) {
+                    toast.success(`${updated} ${catLabel} notifications marked as read`);
+                  }
+                } catch {
+                  toast.error(`Could not mark ${catLabel} as read. Try again.`);
+                }
+              }}
+            >
+              Mark all {CATEGORIES.find((c) => c.id === category)?.label} as read
+            </Button>
+          </div>
+        )}
+
+        <div className="sr-only" aria-live="polite" aria-atomic="true">
+          {unreadCount} unread notifications
+        </div>
+
         {/* Content */}
-        <div className="rounded-xl border border-edge bg-surface-secondary/30 overflow-hidden">
+        <div className="rounded-xl border border-edge bg-surface-secondary/30 overflow-hidden" role="feed" aria-busy={loading}>
           {loading && (
             <div className="p-4 space-y-2">
               {[...Array(5)].map((_, i) => (
@@ -237,7 +345,15 @@ export default function NotificationsPage() {
               <p className="text-sm text-content-secondary">
                 {unreadOnly ? 'No unread notifications.' : 'All caught up.'}
               </p>
-              <p className="text-xs text-content-tertiary mt-1">Next digest: tomorrow at 9:00 AM</p>
+              {digestStatus && (
+                <p className="text-xs text-content-tertiary mt-1">
+                  {digestStatus.lastSentAt
+                    ? `Last digest: ${formatRelativeTime(digestStatus.lastSentAt)}`
+                    : digestStatus.hasDigestPreference
+                      ? 'Your first digest is scheduled for 9 AM in your org timezone.'
+                      : null}
+                </p>
+              )}
               <button
                 onClick={() => router.push('/settings?tab=notifications')}
                 className="text-xs text-accent hover:underline mt-3 inline-flex items-center gap-1"
@@ -248,28 +364,44 @@ export default function NotificationsPage() {
             </div>
           )}
 
-          {!loading && !error && dateSections.length > 0 && (
-            <div className="divide-y divide-edge/50">
-              {dateSections.map((section) => (
-                <div key={section.label}>
-                  <div className="flex items-center gap-3 px-5 py-2 bg-surface-tertiary/20">
-                    <span className="text-2xs text-content-tertiary uppercase tracking-wider font-medium">
-                      {section.label}
-                    </span>
-                  </div>
-                  {section.groups.map((group) => (
-                    <FullPageGroupItem
-                      key={group.latest.id}
-                      group={group}
-                      isExpanded={expandedGroups.has(group.latest.id)}
-                      onToggle={() => toggleGroup(group.latest.id)}
-                      onClick={handleClick}
-                    />
+          {!loading && !error && dateSections.length > 0 && (() => {
+            let globalIdx = 0;
+            return (
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={`page-${page}-${category}`}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={reducedMotion ? { duration: 0 } : timing.micro}
+                  className="divide-y divide-edge/50"
+                >
+                  {dateSections.map((section) => (
+                    <div key={section.label}>
+                      <div className="flex items-center gap-3 px-5 py-2 bg-surface-tertiary/20">
+                        <span className="text-2xs text-content-tertiary uppercase tracking-wider font-medium">
+                          {section.label}
+                        </span>
+                      </div>
+                      {section.groups.map((group) => {
+                        const idx = globalIdx++;
+                        return (
+                          <FullPageGroupItem
+                            key={group.latest.id}
+                            group={group}
+                            isExpanded={expandedGroups.has(group.latest.id)}
+                            onToggle={() => toggleGroup(group.latest.id)}
+                            onClick={handleClick}
+                            isFocused={focusedIndex === idx}
+                          />
+                        );
+                      })}
+                    </div>
                   ))}
-                </div>
-              ))}
-            </div>
-          )}
+                </motion.div>
+              </AnimatePresence>
+            );
+          })()}
         </div>
 
         {/* Pagination */}
@@ -306,18 +438,20 @@ function FullPageGroupItem({
   isExpanded,
   onToggle,
   onClick,
+  isFocused,
 }: {
   group: GroupedNotification;
   isExpanded: boolean;
   onToggle: () => void;
   onClick: (id: string, actionUrl: string | null, readAt: string | null) => void;
+  isFocused?: boolean;
 }) {
   const n = group.latest;
   const Icon = SEVERITY_ICONS[n.severity] ?? Info;
   const isGrouped = group.count > 1;
 
   return (
-    <div className="border-b border-edge/30 last:border-0">
+    <div className={cn('border-b border-edge/30 last:border-0 transition-shadow duration-100', isFocused && 'ring-2 ring-accent/50 rounded-lg')} data-notification tabIndex={0}>
       <button
         onClick={() => {
           if (isGrouped) onToggle();

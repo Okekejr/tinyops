@@ -291,6 +291,23 @@ html {
   .animate-float-delayed { animation: float-delayed 4s ease-in-out 1s infinite; }
 }
 
+@keyframes progress-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(400%); }
+}
+.animate-progress-slide {
+  animation: progress-slide 1s ease-in-out infinite;
+}
+
+@keyframes dataPulse {
+  0% { box-shadow: 0 0 0 0 hsl(var(--accent) / 0.3); }
+  50% { box-shadow: 0 0 0 3px hsl(var(--accent) / 0.1); }
+  100% { box-shadow: 0 0 0 0 hsl(var(--accent) / 0); }
+}
+.data-pulse {
+  animation: dataPulse 400ms ease-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-spin,
   .animate-pulse,
@@ -298,6 +315,8 @@ html {
   .animate-ping,
   .animate-float-slow,
   .animate-float-delayed,
+  .animate-progress-slide,
+  .data-pulse,
   .glow-breathe {
     animation: none;
   }

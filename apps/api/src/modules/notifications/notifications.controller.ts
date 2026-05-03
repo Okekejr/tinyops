@@ -83,6 +83,34 @@ export class NotificationsController {
     return { success: true };
   }
 
+  @Get('digest-status')
+  async getDigestStatus(@Req() req: AuthenticatedRequest) {
+    return this.notificationsService.getDigestStatus(
+      req.user.userId,
+      req.user.orgId,
+    );
+  }
+
+  @Post('mark-category-read')
+  async markCategoryRead(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { category: string },
+  ) {
+    if (!body.category || typeof body.category !== 'string' || body.category.startsWith('_')) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'category is required and must be a valid notification category',
+        status: HttpStatus.BAD_REQUEST,
+        recoverable: true,
+      });
+    }
+    return this.notificationsService.markCategoryRead(
+      req.user.userId,
+      req.user.orgId,
+      body.category,
+    );
+  }
+
   @Get()
   async getNotifications(
     @Req() req: AuthenticatedRequest,

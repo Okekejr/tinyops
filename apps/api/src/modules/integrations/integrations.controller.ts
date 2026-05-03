@@ -115,4 +115,15 @@ export class IntegrationsController {
   async getDependencies(@Param('provider') provider: string, @Req() req: AuthenticatedRequest) {
     return this.integrationsService.getDependencyCount(req.user.orgId, provider);
   }
+
+  @Get(':provider/dependencies/details')
+  async getDependencyDetails(
+    @Param('provider') provider: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.integrationsService.getDependencyDetails(
+      req.user.orgId,
+      provider,
+    );
+  }
 }

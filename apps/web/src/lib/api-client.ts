@@ -156,6 +156,12 @@ export const apiClient = {
     request<WebhookDelivery[]>(`/api/rules/${ruleId}/deliveries?limit=${limit}&offset=${offset}`),
   getRuleLastDelivery: (ruleId: string) =>
     request<{ lastReceivedAt: string | null }>(`/api/rules/${ruleId}/deliveries/last`),
+  getRuleDeliveriesBatch: (ruleIds: string[], signal?: AbortSignal) =>
+    request<Record<string, string | null>>('/api/rules/deliveries/batch', {
+      method: 'POST',
+      body: JSON.stringify({ ruleIds }),
+      signal,
+    }),
   rotateWebhookSecret: (ruleId: string) =>
     request<{ newSecret: string; oldSecretExpiresAt: string }>(`/api/rules/${ruleId}/rotate-secret`, { method: 'POST' }),
   setHmac: (ruleId: string, enabled: boolean) =>
@@ -206,6 +212,11 @@ export const apiClient = {
     request<{ verified: boolean; provider: string }>(`/api/integrations/${provider}/verify`),
   getIntegrationDependencies: (provider: string) =>
     request<{ rules: number; schedules: number }>(`/api/integrations/${provider}/dependencies`),
+  getIntegrationDependencyDetails: (provider: string) =>
+    request<{
+      rules: { id: string; name: string; mode: string; hasSchedule: boolean }[];
+      schedules: number;
+    }>(`/api/integrations/${provider}/dependencies/details`),
   startScan: (signal?: AbortSignal) =>
     request<{ scanId: string; status: 'running' | 'completed' | 'cached' }>('/api/integrations/github/scan-org', { method: 'POST', signal }),
   checkScanPermissions: () =>
@@ -664,6 +675,19 @@ export const apiClient = {
     request<{ success: boolean }>('/api/notifications/mark-all-read', {
       method: 'POST',
     }),
+
+  markCategoryRead: (category: string) =>
+    request<{ updated: number }>('/api/notifications/mark-category-read', {
+      method: 'POST',
+      body: JSON.stringify({ category }),
+    }),
+
+  getDigestStatus: () =>
+    request<{
+      lastSentAt: string | null;
+      nextScheduledHour: number;
+      hasDigestPreference: boolean;
+    }>('/api/notifications/digest-status'),
 
   getNotificationPreferences: () =>
     request<

@@ -78,6 +78,44 @@ export class RulesController {
     );
   }
 
+  @Post('deliveries/batch')
+  async getDeliveriesBatch(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { ruleIds: string[] },
+  ) {
+    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+    if (!Array.isArray(body.ruleIds) || body.ruleIds.length === 0 || body.ruleIds.length > 100) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'ruleIds must be an array of 1-100 IDs',
+        status: HttpStatus.BAD_REQUEST,
+        recoverable: true,
+      });
+    }
+
+    if (!body.ruleIds.every((id) => UUID_REGEX.test(id))) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'All ruleIds must be valid UUIDs',
+        status: HttpStatus.BAD_REQUEST,
+        recoverable: true,
+      });
+    }
+
+    const orgRuleIds = new Set(await this.rulesService.findAllIdsByOrg(req.user.orgId));
+    const validIds = body.ruleIds.filter((id) => orgRuleIds.has(id));
+
+    const results = await this.deliveriesService.getLastReceivedAtBatch(validIds);
+
+    const response: Record<string, string | null> = {};
+    for (const id of validIds) {
+      const date = results.get(id);
+      response[id] = date?.toISOString() ?? null;
+    }
+    return response;
+  }
+
   @Get(':id/confidence')
   async getConfidence(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);

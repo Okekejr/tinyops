@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useReducedMotion } from 'framer-motion';
-import { Zap, CalendarClock, Bell, ExternalLink } from 'lucide-react';
+import { Zap, CalendarClock, Bell } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SectionErrorBoundary } from '@/components/ui/section-error-boundary';
+import { Skeleton } from '@/components/ui/skeleton';
 import type { ProviderInfo } from '@/lib/integration-providers';
 
 export interface DependencyNode {
@@ -14,23 +15,6 @@ export interface DependencyNode {
   href: string;
   status: 'active' | 'disabled' | 'failing';
 }
-
-const MOCK_DEPENDENCIES: Record<string, DependencyNode[]> = {
-  github: [
-    { id: 'r1', type: 'rule', name: 'PR Size Check', href: '/rules', status: 'active' },
-    { id: 'r2', type: 'rule', name: 'Branch Protection', href: '/rules', status: 'active' },
-    { id: 'r3', type: 'rule', name: 'Deploy Guard', href: '/rules', status: 'failing' },
-    { id: 's1', type: 'schedule', name: 'Weekend Freeze', href: '/schedules', status: 'active' },
-    { id: 'n1', type: 'notification', name: 'PR Merged Alert', href: '/settings?tab=notifications', status: 'active' },
-  ],
-  vercel: [
-    { id: 'r4', type: 'rule', name: 'Deploy Cost Check', href: '/rules', status: 'active' },
-    { id: 'r5', type: 'rule', name: 'Preview Limit', href: '/rules', status: 'disabled' },
-  ],
-  slack: [
-    { id: 'n2', type: 'notification', name: 'Rule Failure Alert', href: '/settings?tab=notifications', status: 'active' },
-  ],
-};
 
 const TYPE_ICONS = {
   rule: Zap,
@@ -52,15 +36,17 @@ const STATUS_DOT_CLASS = {
 
 interface DependencyMapProps {
   provider: ProviderInfo;
+  dependencies?: DependencyNode[] | null;
+  error?: boolean;
 }
 
-function DependencyMapInner({ provider }: DependencyMapProps) {
+function DependencyMapInner({ provider, dependencies, error }: DependencyMapProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const prefersReducedMotion = useReducedMotion();
   const [visible, setVisible] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const deps = MOCK_DEPENDENCIES[provider.id] ?? [];
+  const deps = dependencies ?? [];
 
   useEffect(() => {
     const el = containerRef.current;
@@ -88,6 +74,23 @@ function DependencyMapInner({ provider }: DependencyMapProps) {
       requestAnimationFrame(() => { el.style.strokeDashoffset = '0'; });
     });
   }, [visible, prefersReducedMotion]);
+
+  if (error) {
+    return (
+      <div className="text-center py-8">
+        <p className="text-xs text-content-tertiary">Could not load dependency data.</p>
+      </div>
+    );
+  }
+
+  if (dependencies === null || dependencies === undefined) {
+    return (
+      <div className="space-y-2 py-8">
+        <Skeleton width={200} height={12} />
+        <Skeleton width={160} height={12} />
+      </div>
+    );
+  }
 
   if (deps.length === 0) {
     return (
@@ -169,10 +172,10 @@ function DependencyMapInner({ provider }: DependencyMapProps) {
   );
 }
 
-export function DependencyMap({ provider }: DependencyMapProps) {
+export function DependencyMap({ provider, dependencies, error }: DependencyMapProps) {
   return (
     <SectionErrorBoundary fallbackMessage={`Unable to load dependency map for ${provider.name}`}>
-      <DependencyMapInner provider={provider} />
+      <DependencyMapInner provider={provider} dependencies={dependencies} error={error} />
     </SectionErrorBoundary>
   );
 }
