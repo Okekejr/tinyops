@@ -8,7 +8,7 @@ export interface TeamMember {
   name: string;
   email: string;
   avatarUrl?: string;
-  createdAt: Date;
+  createdAt: string;
 }
 
 export interface TeamInvite {

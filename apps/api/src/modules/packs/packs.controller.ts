@@ -13,8 +13,9 @@ import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { PacksService } from './packs.service';
-import { PACK_REGISTRY, type PlanType } from '@tinyops/shared';
+import { PACK_REGISTRY, notificationPreferencesSchema, type PlanType } from '@tinyops/shared';
 import { AppException } from '../../common/app-exception';
+import { validate } from '../../common/validate';
 
 @Controller('api/packs')
 @UseGuards(JwtGuard, OrgGuard)
@@ -97,10 +98,14 @@ export class PacksController {
     @Param('packId') packId: string,
     @Body() body: Record<string, unknown>,
   ) {
+    if (!PACK_REGISTRY[packId]) {
+      throw new AppException({ code: 'VALIDATION_FAILED', message: `Unknown pack: ${packId}`, status: HttpStatus.BAD_REQUEST });
+    }
+    const validated = validate(notificationPreferencesSchema, body);
     const org = await this.organizationsService.findById(req.user.orgId);
     const existing = (org?.notificationPreferences as Record<string, unknown>) ?? {};
-    const updated = { ...existing, [packId]: body };
+    const updated = { ...existing, [packId]: validated };
     await this.organizationsService.updateNotificationPreferences(req.user.orgId, updated);
-    return body;
+    return validated;
   }
 }

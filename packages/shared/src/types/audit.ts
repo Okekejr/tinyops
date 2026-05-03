@@ -15,7 +15,7 @@ export interface AuditEvent {
   resourceId: string | null;
   resourceName: string | null;
   metadata: Record<string, unknown> | null;
-  createdAt: Date;
+  createdAt: string;
   actorName?: string;
   actorEmail?: string;
 }

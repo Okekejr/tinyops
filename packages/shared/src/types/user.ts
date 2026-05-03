@@ -10,8 +10,8 @@ export interface User {
   name?: string;
   avatarUrl?: string;
   githubId?: string;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface Organization {
@@ -21,14 +21,14 @@ export interface Organization {
   ownerId: string;
   plan: PlanType;
   paymentStatus: PaymentStatus;
-  paymentFailedAt?: Date;
+  paymentFailedAt?: string;
   paymentFailAttempts: number;
-  downgradeNotifiedAt?: Date;
+  downgradeNotifiedAt?: string;
   timezone: string;
   stripeCustomerId?: string;
   stripeSubscriptionId?: string;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface OrgMember {
@@ -36,5 +36,5 @@ export interface OrgMember {
   orgId: string;
   userId: string;
   role: OrgRole;
-  createdAt: Date;
+  createdAt: string;
 }

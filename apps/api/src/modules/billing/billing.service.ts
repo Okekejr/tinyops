@@ -1,8 +1,8 @@
-import { Injectable, HttpStatus } from '@nestjs/common';
+import { Injectable, HttpStatus, type OnModuleInit } from '@nestjs/common';
 import Stripe from 'stripe';
 import { getDb, organizations, rules, executions, integrations, users, orgMembers } from '@tinyops/db';
 import { eq, sql, and, desc, gte, isNull } from 'drizzle-orm';
-import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
+import { PLAN_LIMITS, PLAN_PRICING, type PlanType } from '@tinyops/shared';
 import { Queue } from 'bullmq';
 import { logger as rootLogger } from '../../common/logger';
 import { AppException } from '../../common/app-exception';
@@ -25,21 +25,43 @@ function getStripe(): Stripe {
 
 export { getStripe };
 
-const PRICE_MAP: Record<string, { plan: PlanType }> = {
-  [process.env.STRIPE_PRO_MONTHLY_PRICE_ID ?? 'price_pro_monthly']: { plan: 'pro' },
-  [process.env.STRIPE_PRO_ANNUAL_PRICE_ID ?? 'price_pro_annual']: { plan: 'pro' },
-  [process.env.STRIPE_TEAM_MONTHLY_PRICE_ID ?? 'price_team_monthly']: { plan: 'team' },
-  [process.env.STRIPE_TEAM_ANNUAL_PRICE_ID ?? 'price_team_annual']: { plan: 'team' },
-  [process.env.STRIPE_BUSINESS_MONTHLY_PRICE_ID ?? 'price_business_monthly']: { plan: 'business' },
-  [process.env.STRIPE_BUSINESS_ANNUAL_PRICE_ID ?? 'price_business_annual']: { plan: 'business' },
-};
+function buildPriceMap(): Record<string, { plan: PlanType }> {
+  const entries: Array<[string | undefined, PlanType]> = [
+    [process.env.STRIPE_PRO_MONTHLY_PRICE_ID, 'pro'],
+    [process.env.STRIPE_PRO_ANNUAL_PRICE_ID, 'pro'],
+    [process.env.STRIPE_TEAM_MONTHLY_PRICE_ID, 'team'],
+    [process.env.STRIPE_TEAM_ANNUAL_PRICE_ID, 'team'],
+    [process.env.STRIPE_BUSINESS_MONTHLY_PRICE_ID, 'business'],
+    [process.env.STRIPE_BUSINESS_ANNUAL_PRICE_ID, 'business'],
+  ];
+  const map: Record<string, { plan: PlanType }> = {};
+  for (const [priceId, plan] of entries) {
+    if (priceId) map[priceId] = { plan };
+  }
+  return map;
+}
+
+const PRICE_MAP = buildPriceMap();
+
+export function isStripeConfigured(): boolean {
+  return !!process.env.STRIPE_SECRET_KEY && Object.keys(PRICE_MAP).length > 0;
+}
 
 @Injectable()
-export class BillingService {
+export class BillingService implements OnModuleInit {
   constructor(
     private readonly notificationsService: NotificationsService,
     private readonly recipientResolver: RecipientResolver,
   ) {}
+
+  onModuleInit() {
+    const configured = Object.keys(PRICE_MAP).length;
+    if (configured === 0) {
+      log.warn('No Stripe price IDs configured — billing checkout will not work');
+    } else if (configured < 6) {
+      log.warn({ configured }, 'Only %d of 6 Stripe price IDs configured', configured);
+    }
+  }
 
   async createCheckoutSession(orgId: string, priceId: string): Promise<{ url: string }> {
     const stripe = getStripe();
@@ -47,6 +69,10 @@ export class BillingService {
 
     const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
     if (!org) throw new AppException({ code: 'NOT_FOUND', message: 'Organization not found', status: HttpStatus.NOT_FOUND, recoverable: false });
+
+    if (!PRICE_MAP[priceId]) {
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'Invalid price ID', status: HttpStatus.BAD_REQUEST });
+    }
 
     let customerId = org.stripeCustomerId;
     if (!customerId) {
@@ -65,9 +91,11 @@ export class BillingService {
       success_url: `${appConfig.frontendUrl}/settings?tab=billing&status=success`,
       cancel_url: `${appConfig.frontendUrl}/settings?tab=billing&status=cancelled`,
       metadata: { orgId },
+      allow_promotion_codes: true,
     });
 
-    return { url: session.url! };
+    if (!session.url) throw new AppException({ code: 'SERVICE_UNAVAILABLE', message: 'Stripe did not return a checkout URL', status: HttpStatus.BAD_GATEWAY });
+    return { url: session.url };
   }
 
   async createPortalSession(orgId: string): Promise<{ url: string }> {
@@ -160,6 +188,7 @@ export class BillingService {
       isBillingManager,
       hasStripeCustomer: !!org.stripeCustomerId,
       hasActiveSubscription: !!org.stripeSubscriptionId,
+      stripeConfigured: isStripeConfigured(),
       usage,
     };
   }
@@ -189,7 +218,11 @@ export class BillingService {
     const lineItems = await getStripe().checkout.sessions.listLineItems(session.id);
     const priceId = lineItems.data[0]?.price?.id;
     const planInfo = priceId ? PRICE_MAP[priceId] : null;
-    const newPlan = planInfo?.plan ?? 'pro';
+    if (!planInfo) {
+      log.warn({ priceId, orgId, sessionId: session.id }, 'Stripe price ID not found in PRICE_MAP — cannot determine plan');
+      return;
+    }
+    const newPlan = planInfo.plan;
 
     const db = getDb();
     await db.update(organizations).set({
@@ -220,6 +253,8 @@ export class BillingService {
         plan: planInfo.plan,
         updatedAt: new Date(),
       }).where(eq(organizations.id, org.id));
+    } else if (priceId) {
+      log.warn({ priceId, customerId }, 'Stripe price ID not found in PRICE_MAP — skipping plan update');
     }
 
     if (org.paymentStatus !== 'active' && subscription.status === 'active') {
@@ -420,7 +455,7 @@ export class BillingService {
         severity: 'first',
         firstName: owner.name ?? 'there',
         planName,
-        amount: '$19',
+        amount: `$${PLAN_PRICING[org.plan] ?? 19}`,
         retryDate: new Date(Date.now() + 3 * 86400000).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
         appUrl: appConfig.frontendUrl,
       },

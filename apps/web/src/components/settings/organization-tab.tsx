@@ -26,6 +26,7 @@ import { CopyButton } from '@/components/ui/copy-button';
 import { Tooltip } from '@/components/ui/tooltip';
 import { LogoMark } from '@/components/brand/logo';
 import { inputClass } from '@/components/settings/profile-tab';
+import { InlineError } from '@/components/ui/inline-error';
 
 export function OrganizationTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) {
   const prefersReducedMotion = useReducedMotion();
@@ -160,6 +161,7 @@ export function OrganizationTab({ onDirtyChange }: { onDirtyChange?: (dirty: boo
       }));
 
       toast.success(payload.name ? `Organization renamed to ${result.name}` : 'Organization settings updated', {
+        duration: 8000,
         action: payload.name ? {
           label: 'Undo',
           onClick: async () => {
@@ -259,11 +261,12 @@ export function OrganizationTab({ onDirtyChange }: { onDirtyChange?: (dirty: boo
 
   if (fetchError) {
     return (
-      <div className="max-w-lg flex flex-col items-center justify-center py-16 gap-3">
-        <AlertTriangle className="h-8 w-8 text-warning" />
-        <p className="text-sm text-content-secondary">Unable to load organization settings.</p>
-        <Button variant="secondary" size="sm" onClick={loadProfile}>Try again</Button>
-      </div>
+      <InlineError
+        message="Unable to load organization settings"
+        detail="Check your connection and try again."
+        onRetry={loadProfile}
+        className="max-w-lg"
+      />
     );
   }
 

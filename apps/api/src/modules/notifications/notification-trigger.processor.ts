@@ -51,7 +51,49 @@ interface PolicyEvaluationFailedTrigger {
   retryAttempts: number;
 }
 
-type TriggerData = RuleFailureTrigger | SystemAlertTrigger | PolicyEvaluationFailureTrigger | PolicyEvaluationFailedTrigger;
+interface PolicyViolationTrigger {
+  type: 'policy_violation';
+  orgId: string;
+  policyId: string;
+  policyName: string;
+  policySlug: string;
+  repo: string;
+  prNumber: number;
+  enforcementLevel: string;
+  violationMessage: string;
+}
+
+interface CostGuardAlertTrigger {
+  type: 'cost_guard_alert';
+  orgId: string;
+  budgetName: string;
+  currentSpend: string;
+  budgetLimit: string;
+  percentage: number;
+  topServices: string[];
+  severity: 'warning' | 'danger';
+}
+
+interface DeploySafetyAlertTrigger {
+  type: 'deploy_safety_alert';
+  orgId: string;
+  deployerName: string;
+  serviceName: string;
+  environment: string;
+  commitSha: string;
+  riskReason: string;
+  deployedAt: string;
+  severity: 'warning' | 'danger';
+}
+
+type TriggerData =
+  | RuleFailureTrigger
+  | SystemAlertTrigger
+  | PolicyEvaluationFailureTrigger
+  | PolicyEvaluationFailedTrigger
+  | PolicyViolationTrigger
+  | CostGuardAlertTrigger
+  | DeploySafetyAlertTrigger;
 
 @Processor('notification-triggers', { concurrency: 5 })
 export class NotificationTriggerProcessor extends WorkerHost {
@@ -77,6 +119,15 @@ export class NotificationTriggerProcessor extends WorkerHost {
         break;
       case 'policy_evaluation_failed':
         await this.handlePolicyEvaluationRetryExhausted(data as PolicyEvaluationFailedTrigger);
+        break;
+      case 'policy_violation':
+        await this.handlePolicyViolation(data as PolicyViolationTrigger);
+        break;
+      case 'cost_guard_alert':
+        await this.handleCostGuardAlert(data as CostGuardAlertTrigger);
+        break;
+      case 'deploy_safety_alert':
+        await this.handleDeploySafetyAlert(data as DeploySafetyAlertTrigger);
         break;
       default:
         logger.warn({ type: (data as any).type }, 'Unknown notification trigger type');
@@ -195,7 +246,7 @@ export class NotificationTriggerProcessor extends WorkerHost {
   }
 
   private async handlePolicyEvaluationRetryExhausted(data: PolicyEvaluationFailedTrigger): Promise<void> {
-    const frontendUrl = process.env.FRONTEND_URL ?? 'https://tinyops.cc';
+    const frontendUrl = appConfig.frontendUrl;
 
     await this.notificationsService.notify({
       orgId: data.orgId,
@@ -225,5 +276,103 @@ export class NotificationTriggerProcessor extends WorkerHost {
       { orgId: data.orgId, repo: data.repo, prNumber: data.prNumber },
       'Policy evaluation retry exhaustion notification processed',
     );
+  }
+
+  private async handlePolicyViolation(data: PolicyViolationTrigger): Promise<void> {
+    const frontendUrl = appConfig.frontendUrl;
+    const severity = data.enforcementLevel === 'block' ? 'danger' as const : 'warning' as const;
+
+    await this.notificationsService.notify({
+      orgId: data.orgId,
+      category: 'policy_violations',
+      title: `Policy violated: ${data.policyName}`,
+      body: data.violationMessage.slice(0, 200),
+      actionUrl: `${frontendUrl}/policies/${data.policyId}`,
+      resourceType: 'policy',
+      resourceId: data.policyId,
+      severity,
+      recipients: await this.recipientResolver.resolve(data.orgId, 'policy_violations'),
+      emailTemplateId: 'policy-violation',
+      emailSubject: `Policy violated: ${data.policyName}`,
+      emailData: {
+        severity,
+        policyName: data.policyName,
+        repoName: data.repo,
+        prNumber: data.prNumber,
+        enforcementLevel: data.enforcementLevel,
+        violationMessage: data.violationMessage,
+        appUrl: frontendUrl,
+      },
+      suppressionKey: `policy-violation:${data.policyId}`,
+      suppressionWindowMs: 3_600_000,
+    });
+
+    logger.info(
+      { policyId: data.policyId, orgId: data.orgId },
+      'Policy violation notification processed',
+    );
+  }
+
+  private async handleCostGuardAlert(data: CostGuardAlertTrigger): Promise<void> {
+    const frontendUrl = appConfig.frontendUrl;
+
+    await this.notificationsService.notify({
+      orgId: data.orgId,
+      category: 'cost_guard',
+      title: `Budget alert: ${data.budgetName} at ${data.percentage}%`,
+      body: `${data.currentSpend} of ${data.budgetLimit} used.`,
+      actionUrl: `${frontendUrl}/dashboard/cost-guard`,
+      resourceType: 'cost_guard',
+      resourceId: `budget:${data.budgetName}`,
+      severity: data.severity,
+      recipients: await this.recipientResolver.resolve(data.orgId, 'cost_guard'),
+      emailTemplateId: 'cost-guard-alert',
+      emailSubject: `Budget threshold exceeded: ${data.budgetName}`,
+      emailData: {
+        severity: data.severity,
+        budgetName: data.budgetName,
+        currentSpend: data.currentSpend,
+        budgetLimit: data.budgetLimit,
+        percentage: data.percentage,
+        topServices: data.topServices,
+        appUrl: frontendUrl,
+      },
+      suppressionKey: `cost-guard:${data.orgId}:${data.budgetName}`,
+      suppressionWindowMs: 6 * 3_600_000,
+    });
+
+    logger.info({ orgId: data.orgId, budgetName: data.budgetName }, 'Cost guard alert processed');
+  }
+
+  private async handleDeploySafetyAlert(data: DeploySafetyAlertTrigger): Promise<void> {
+    const frontendUrl = appConfig.frontendUrl;
+
+    await this.notificationsService.notify({
+      orgId: data.orgId,
+      category: 'deploy_safety',
+      title: `Deploy risk: ${data.serviceName} → ${data.environment}`,
+      body: data.riskReason.slice(0, 200),
+      actionUrl: `${frontendUrl}/dashboard/deploy-safety`,
+      resourceType: 'deploy_safety',
+      resourceId: `deploy:${data.commitSha}`,
+      severity: data.severity,
+      recipients: await this.recipientResolver.resolve(data.orgId, 'deploy_safety'),
+      emailTemplateId: 'deploy-safety-alert',
+      emailSubject: `Deployment needs attention: ${data.serviceName}`,
+      emailData: {
+        severity: data.severity,
+        deployerName: data.deployerName,
+        serviceName: data.serviceName,
+        environment: data.environment,
+        commitSha: data.commitSha,
+        riskReason: data.riskReason,
+        deployedAt: data.deployedAt,
+        appUrl: frontendUrl,
+      },
+      suppressionKey: `deploy-safety:${data.orgId}:${data.commitSha}`,
+      suppressionWindowMs: 3_600_000,
+    });
+
+    logger.info({ orgId: data.orgId, serviceName: data.serviceName }, 'Deploy safety alert processed');
   }
 }

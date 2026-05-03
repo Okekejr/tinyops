@@ -378,6 +378,7 @@ function RulesPageContent() {
     if (failed === 0) {
       const label = newMode === 'disabled' ? 'disabled' : newMode === 'shadow' ? 'enabled in shadow mode' : 'enabled';
       toast.success(`${succeeded} rule${succeeded !== 1 ? 's' : ''} ${label}`, {
+        duration: 8000,
         action: {
           label: 'Undo',
           onClick: () => {
@@ -385,7 +386,6 @@ function RulesPageContent() {
               .then(() => fetchRules());
           },
         },
-        duration: 5000,
       });
     } else {
       toast.error(`${succeeded} succeeded, ${failed} failed. Check permissions.`);

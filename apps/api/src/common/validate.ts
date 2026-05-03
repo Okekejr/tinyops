@@ -5,6 +5,7 @@ import { AppException } from './app-exception';
 export function validate<Output, Def extends ZodTypeDef, Input>(
   schema: ZodType<Output, Def, Input>,
   data: unknown,
+  status: HttpStatus = HttpStatus.BAD_REQUEST,
 ): Output {
   const result = schema.safeParse(data);
   if (result.success) return result.data;
@@ -20,7 +21,7 @@ export function validate<Output, Def extends ZodTypeDef, Input>(
   throw new AppException({
     code: 'VALIDATION_FAILED',
     message: 'Validation failed',
-    status: HttpStatus.BAD_REQUEST,
+    status,
     details: { fields },
   });
 }

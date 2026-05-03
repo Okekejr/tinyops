@@ -6,7 +6,10 @@ import { ExecutionGuardService, TimeoutError } from './execution-guard.service';
 import { ScheduleGuardService } from './schedule-guard.service';
 import { ExecutionsService } from '../executions/executions.service';
 import { OrganizationsService } from '../organizations/organizations.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { RecipientResolver } from '../notifications/recipient-resolver';
 import type { ActionResult, ScheduleGuard, IntegrationBridge } from '@tinyops/shared';
+import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
 import { getDb, rules } from '@tinyops/db';
 import { eq, sql } from 'drizzle-orm';
 import { logger as rootLogger } from '../../common/logger';
@@ -37,6 +40,8 @@ export class ExecutorService {
     private readonly scheduleGuardService: ScheduleGuardService,
     private readonly executionsService: ExecutionsService,
     private readonly organizationsService: OrganizationsService,
+    private readonly notificationsService: NotificationsService,
+    private readonly recipientResolver: RecipientResolver,
     private readonly eventEmitter: EventEmitter2,
   ) {}
 
@@ -51,6 +56,12 @@ export class ExecutorService {
   ): Promise<void> {
     const actualRule = findRule ? await findRule(rule.id) : rule;
     if (!actualRule || actualRule.mode === 'disabled') return;
+
+    const limitAllowed = await this.checkExecutionLimit(actualRule.orgId);
+    if (!limitAllowed) {
+      log.debug({ orgId: actualRule.orgId, ruleId: actualRule.id }, 'Execution skipped — daily limit reached');
+      return;
+    }
 
     const execution = await this.executionsService.create({
       orgId: actualRule.orgId,
@@ -191,5 +202,37 @@ export class ExecutorService {
     } catch (emitErr) {
       log.warn({ err: emitErr, ruleId: actualRule.id }, 'Event emission failed');
     }
+  }
+
+  private async checkExecutionLimit(orgId: string): Promise<boolean> {
+    const org = await this.organizationsService.findById(orgId);
+    if (!org) return false;
+
+    const plan = (org.plan ?? 'free') as PlanType;
+    const limit = PLAN_LIMITS[plan].maxExecutionsPerDay;
+    if (limit === -1) return true;
+
+    const todayCount = await this.executionsService.countToday(orgId);
+    if (todayCount >= limit) {
+      try {
+        await this.notificationsService.notify({
+          orgId,
+          category: 'billing',
+          title: 'Daily execution limit reached',
+          body: `${todayCount}/${limit} executions used today. Rules will resume tomorrow.`,
+          actionUrl: '/settings?tab=billing',
+          resourceType: 'billing',
+          resourceId: `exec-limit-${new Date().toISOString().slice(0, 10)}`,
+          severity: 'warning',
+          recipients: await this.recipientResolver.resolve(orgId, 'billing'),
+          suppressionKey: `exec-limit:${orgId}:${new Date().toISOString().slice(0, 10)}`,
+          suppressionWindowMs: 24 * 60 * 60 * 1000,
+        });
+      } catch {
+        // Non-critical — don't block execution skip on notification failure
+      }
+      return false;
+    }
+    return true;
   }
 }

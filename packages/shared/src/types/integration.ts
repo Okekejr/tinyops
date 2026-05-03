@@ -9,8 +9,8 @@ export interface Integration {
   credentials: Record<string, unknown>;
   config: Record<string, unknown>;
   status: IntegrationStatus;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface IntegrationCredentials {

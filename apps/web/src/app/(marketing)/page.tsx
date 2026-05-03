@@ -30,15 +30,9 @@ import { CTABanner } from '@/components/marketing/cta-banner';
 import { Logo } from '@/components/brand/logo';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { PLANS } from '@/lib/pricing-data';
 
 /* ============================== DATA ============================== */
-
-const plans = [
-  { name: 'Free', price: '$0', period: 'forever', desc: 'For solo devs exploring automation.', features: ['5 rules', '100 executions/day', '3 integrations', 'Community support'], cta: 'Get Started', highlighted: false },
-  { name: 'Pro', price: '$19', period: '/mo', desc: 'For developers who ship fast.', features: ['50 rules', '5,000 executions/day', '10 integrations', 'Priority support', 'Shadow mode'], cta: 'Start Free Trial', highlighted: true },
-  { name: 'Team', price: '$49', period: '/mo', desc: 'For teams that need governance.', features: ['Unlimited rules', '25,000 executions/day', 'Unlimited integrations', 'Team members', '1-min polling', 'Approval workflows'], cta: 'Start Free Trial', highlighted: false },
-  { name: 'Business', price: '$99', period: '/mo', desc: 'For orgs with compliance needs.', features: ['Everything in Team', 'Unlimited executions', 'SSO (coming soon)', 'Dedicated support', 'SLA guarantee', 'Audit log export'], cta: 'Contact Sales', highlighted: false },
-];
 
 const faqs = [
   { q: 'What is TinyOps?', a: 'TinyOps lets you define simple rules that automate tasks across your dev stack. Think "GitHub Actions for everything that isn\'t CI/CD." Rules follow a trigger → condition → action pattern.' },
@@ -233,10 +227,10 @@ function Pricing() {
         <GSAPReveal className="text-center mb-16">
           <p className="text-sm text-accent font-medium uppercase tracking-wider mb-4">Pricing</p>
           <h2 className="text-3xl md:text-5xl font-bold text-content-primary tracking-tight mb-4">Start free. Scale when ready.</h2>
-          <p className="text-sm text-content-secondary max-w-lg mx-auto">All plans include a 14-day Pro trial. No credit card required.</p>
+          <p className="text-sm text-content-secondary max-w-lg mx-auto">Every plan includes the visual rule builder, YAML editor, and all integrations.</p>
         </GSAPReveal>
         <GSAPStagger className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4" stagger={0.1}>
-          {plans.map((plan) => (
+          {PLANS.map((plan) => (
             <div key={plan.name} className={cn(
               'relative rounded-2xl border p-6 flex flex-col h-full transition-all',
               plan.highlighted
@@ -246,26 +240,26 @@ function Pricing() {
               {plan.highlighted && <div className="absolute -top-px inset-x-0 h-0.5 bg-gradient-to-r from-transparent via-accent to-transparent" />}
               <div className="mb-4">
                 <h3 className="text-sm font-semibold text-content-primary">{plan.name}</h3>
-                <p className="text-2xs text-content-tertiary mt-0.5">{plan.desc}</p>
+                <p className="text-2xs text-content-tertiary mt-0.5">{plan.description}</p>
               </div>
               <div className="flex items-baseline gap-0.5 mb-5">
-                <span className="text-4xl font-bold text-content-primary tracking-tight">{plan.price}</span>
-                <span className="text-sm text-content-tertiary">{plan.period}</span>
+                <span className="text-4xl font-bold text-content-primary tracking-tight">${plan.monthly}</span>
+                <span className="text-sm text-content-tertiary">{plan.id === 'free' ? 'forever' : '/mo'}</span>
               </div>
               <ul className="space-y-2.5 mb-6 flex-1">
-                {plan.features.map((f) => (
+                {plan.highlights.map((f) => (
                   <li key={f} className="flex items-center gap-2 text-xs text-content-secondary">
                     <Check className="h-3.5 w-3.5 text-accent shrink-0" />
                     {f}
                   </li>
                 ))}
               </ul>
-              {plan.name === 'Business' ? (
+              {plan.id === 'business' ? (
                 <a href="mailto:hello@tinyops.cc?subject=TinyOps%20Business%20Plan">
                   <Button variant="secondary" size="md" className="w-full">{plan.cta}</Button>
                 </a>
               ) : (
-                <Link href={`/signup${plan.name !== 'Free' ? `?plan=${plan.name.toLowerCase()}` : ''}`}>
+                <Link href={`/signup${plan.id !== 'free' ? `?plan=${plan.id}` : ''}`}>
                   <Button variant={plan.highlighted ? 'primary' : 'secondary'} size="md" className="w-full">
                     {plan.cta}
                     {plan.highlighted && <ArrowRight className="h-3.5 w-3.5" />}
