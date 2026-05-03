@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { getDb, executions, rules, policies } from '@tinyops/db';
+import { getDb, executions, rules, policies, policyWebhookDeliveries } from '@tinyops/db';
 import { eq, and, gte, lt, sql, desc, isNotNull, inArray } from 'drizzle-orm';
 import type { AnalyticsPeriod, DashboardAnalytics, DashboardSummary, ExecutionOverview, HeartbeatResponse, PackAnalytics, TrendPoint, ZoneTrend } from '@tinyops/shared';
 import { PACK_REGISTRY, type PackCategory } from '@tinyops/shared';
@@ -378,6 +378,7 @@ export class AnalyticsService {
       activePacks,
       totalPacks,
       suggestedPacks,
+      ...(await this.getEvalMetrics(orgId)),
     };
   }
 
@@ -533,5 +534,32 @@ export class AnalyticsService {
         .filter((i) => i.status === 'active')
         .map((i) => i.provider),
     );
+  }
+
+  private async getEvalMetrics(orgId: string): Promise<{
+    evalFailureCount: number;
+    evalHealth: number;
+    evalTotal: number;
+  }> {
+    const db = getDb();
+    const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const [stats] = await db
+      .select({
+        evalTotal: sql<number>`count(*) filter (where ${policyWebhookDeliveries.evalStatus} is not null)::int`,
+        evalFailed: sql<number>`count(*) filter (where ${policyWebhookDeliveries.evalStatus} = 'evaluation_failed')::int`,
+      })
+      .from(policyWebhookDeliveries)
+      .where(
+        and(
+          eq(policyWebhookDeliveries.orgId, orgId),
+          gte(policyWebhookDeliveries.receivedAt, since),
+        ),
+      );
+
+    const evalTotal = stats?.evalTotal ?? 0;
+    const evalFailed = stats?.evalFailed ?? 0;
+    const evalHealth = evalTotal > 0 ? Math.round(((evalTotal - evalFailed) / evalTotal) * 100) : 100;
+
+    return { evalFailureCount: evalFailed, evalHealth, evalTotal };
   }
 }

@@ -103,4 +103,14 @@ export class IntegrationsController {
   ) {
     return this.integrationsService.checkHealth(req.user.orgId, provider);
   }
+
+  @Get(':provider/verify')
+  async verify(@Param('provider') provider: string, @Req() req: AuthenticatedRequest) {
+    return this.integrationsService.verifyConnection(req.user.orgId, provider);
+  }
+
+  @Get(':provider/dependencies')
+  async getDependencies(@Param('provider') provider: string, @Req() req: AuthenticatedRequest) {
+    return this.integrationsService.getDependencyCount(req.user.orgId, provider);
+  }
 }

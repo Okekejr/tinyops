@@ -6,6 +6,7 @@ import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
 import { NotificationsService } from './notifications.service';
 import { RecipientResolver } from './recipient-resolver';
 import { logger } from '../../common/logger';
+import { appConfig } from '../../common/app-config';
 
 @Processor('usage-limit', { concurrency: 1 })
 export class UsageLimitProcessor extends WorkerHost {
@@ -46,7 +47,7 @@ export class UsageLimitProcessor extends WorkerHost {
     const percentage = Math.round((execToday / limits.maxExecutionsPerDay) * 100);
     if (percentage < 80) return;
 
-    const frontendUrl = process.env.FRONTEND_URL ?? 'https://tinyops.cc';
+    const frontendUrl = appConfig.frontendUrl;
     const nextPlan = this.getNextPlan(plan);
 
     const recipients = await this.recipientResolver.resolve(org.id, 'billing');

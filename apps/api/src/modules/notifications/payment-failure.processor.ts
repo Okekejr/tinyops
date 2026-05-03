@@ -6,6 +6,7 @@ import { PLAN_PRICING } from '@tinyops/shared';
 import { NotificationsService } from './notifications.service';
 import { RecipientResolver } from './recipient-resolver';
 import { logger } from '../../common/logger';
+import { appConfig } from '../../common/app-config';
 
 interface PaymentFailureJobData {
   orgId: string;
@@ -46,7 +47,7 @@ export class PaymentFailureProcessor extends WorkerHost {
       .where(eq(users.id, org.ownerId));
     if (!owner?.email) return;
 
-    const frontendUrl = process.env.FRONTEND_URL ?? 'https://tinyops.cc';
+    const frontendUrl = appConfig.frontendUrl;
     const planName =
       (org.plan ?? 'free').charAt(0).toUpperCase() + (org.plan ?? 'free').slice(1);
     const severity = SEVERITY_MAP[emailType] ?? 'retry';

@@ -4,6 +4,7 @@ import { getDb, teamInvitations, organizations } from '@tinyops/db';
 import { eq, and, gt, lt } from 'drizzle-orm';
 import { NotificationsService } from './notifications.service';
 import { logger } from '../../common/logger';
+import { appConfig } from '../../common/app-config';
 
 @Processor('invitation-reminders', { concurrency: 1 })
 export class InvitationReminderProcessor extends WorkerHost {
@@ -17,7 +18,7 @@ export class InvitationReminderProcessor extends WorkerHost {
     const db = getDb();
     const now = new Date();
     const twoDaysFromNow = new Date(now.getTime() + 2 * 24 * 60 * 60 * 1000);
-    const frontendUrl = process.env.FRONTEND_URL ?? 'https://tinyops.cc';
+    const frontendUrl = appConfig.frontendUrl;
 
     const expiring = await db
       .select({

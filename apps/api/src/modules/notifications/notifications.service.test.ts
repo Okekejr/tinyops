@@ -77,6 +77,7 @@ describe('NotificationsService', () => {
   let service: NotificationsService;
 
   beforeEach(() => {
+    vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.cc');
     queryResults = [];
     queryIndex = 0;
     insertedValues = [];

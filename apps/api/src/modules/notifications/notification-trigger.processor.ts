@@ -3,6 +3,7 @@ import { Job } from 'bullmq';
 import { NotificationsService } from './notifications.service';
 import { RecipientResolver } from './recipient-resolver';
 import { logger } from '../../common/logger';
+import { appConfig } from '../../common/app-config';
 
 interface RuleFailureTrigger {
   type: 'rule_failure';
@@ -21,7 +22,7 @@ interface SystemAlertTrigger {
   orgId: string;
   title: string;
   body: string;
-  severity: 'warning' | 'danger';
+  severity: 'warning' | 'danger' | 'success';
 }
 
 interface PolicyEvaluationFailureTrigger {
@@ -38,6 +39,16 @@ interface PolicyEvaluationFailureTrigger {
   batchFailedCount: number;
   batchAttemptedCount: number;
   isCritical: boolean;
+}
+
+interface PolicyEvaluationFailedTrigger {
+  type: 'policy_evaluation_failed';
+  orgId: string;
+  repo: string;
+  prNumber: number;
+  sha: string;
+  errorMessage: string;
+  retryAttempts: number;
 }
 
 interface PolicyViolationTrigger {
@@ -79,6 +90,7 @@ type TriggerData =
   | RuleFailureTrigger
   | SystemAlertTrigger
   | PolicyEvaluationFailureTrigger
+  | PolicyEvaluationFailedTrigger
   | PolicyViolationTrigger
   | CostGuardAlertTrigger
   | DeploySafetyAlertTrigger;
@@ -105,6 +117,9 @@ export class NotificationTriggerProcessor extends WorkerHost {
       case 'policy_evaluation_failure':
         await this.handlePolicyEvaluationFailure(data as PolicyEvaluationFailureTrigger);
         break;
+      case 'policy_evaluation_failed':
+        await this.handlePolicyEvaluationRetryExhausted(data as PolicyEvaluationFailedTrigger);
+        break;
       case 'policy_violation':
         await this.handlePolicyViolation(data as PolicyViolationTrigger);
         break;
@@ -120,7 +135,7 @@ export class NotificationTriggerProcessor extends WorkerHost {
   }
 
   private async handleRuleFailure(data: RuleFailureTrigger): Promise<void> {
-    const frontendUrl = process.env.FRONTEND_URL ?? 'https://tinyops.cc';
+    const frontendUrl = appConfig.frontendUrl;
 
     await this.notificationsService.notify({
       orgId: data.orgId,
@@ -156,7 +171,7 @@ export class NotificationTriggerProcessor extends WorkerHost {
   }
 
   private async handleSystemAlert(data: SystemAlertTrigger): Promise<void> {
-    const frontendUrl = process.env.FRONTEND_URL ?? 'https://tinyops.cc';
+    const frontendUrl = appConfig.frontendUrl;
 
     await this.notificationsService.notify({
       orgId: data.orgId,
@@ -175,7 +190,9 @@ export class NotificationTriggerProcessor extends WorkerHost {
         body: data.body,
         appUrl: frontendUrl,
       },
-      suppressionKey: `system-alert:pr-health:${data.orgId}`,
+      suppressionKey: data.severity === 'success'
+        ? `system-recovery:${data.orgId}`
+        : `system-alert:pr-health:${data.orgId}`,
       suppressionWindowMs: 3_600_000,
     });
 
@@ -185,7 +202,7 @@ export class NotificationTriggerProcessor extends WorkerHost {
   private async handlePolicyEvaluationFailure(
     data: PolicyEvaluationFailureTrigger,
   ): Promise<void> {
-    const frontendUrl = process.env.FRONTEND_URL ?? 'https://tinyops.cc';
+    const frontendUrl = appConfig.frontendUrl;
 
     const severity = data.isCritical ? 'danger' : 'warning';
     const title = data.isCritical
@@ -228,8 +245,41 @@ export class NotificationTriggerProcessor extends WorkerHost {
     );
   }
 
+  private async handlePolicyEvaluationRetryExhausted(data: PolicyEvaluationFailedTrigger): Promise<void> {
+    const frontendUrl = appConfig.frontendUrl;
+
+    await this.notificationsService.notify({
+      orgId: data.orgId,
+      category: 'integration_issues',
+      title: `Policy check failed: ${data.repo}#${data.prNumber}`,
+      body: `Policy check failed after ${data.retryAttempts} retries. Error: ${data.errorMessage.slice(0, 200)}. This PR may merge without enforcement.`,
+      actionUrl: `${frontendUrl}/settings?tab=webhooks&filter=evaluation_failed`,
+      resourceType: 'policy_evaluation',
+      resourceId: `${data.repo}#${data.prNumber}`,
+      severity: 'danger',
+      recipients: await this.recipientResolver.resolve(data.orgId, 'integration_issues'),
+      emailTemplateId: 'policy-evaluation-failed',
+      emailSubject: `Policy check failed: ${data.repo}#${data.prNumber}`,
+      emailData: {
+        repo: data.repo,
+        prNumber: data.prNumber,
+        sha: data.sha.slice(0, 7),
+        errorMessage: data.errorMessage,
+        retryAttempts: data.retryAttempts,
+        appUrl: frontendUrl,
+      },
+      suppressionKey: `eval-failure:${data.orgId}:${data.repo}:${data.prNumber}`,
+      suppressionWindowMs: 3_600_000,
+    });
+
+    logger.info(
+      { orgId: data.orgId, repo: data.repo, prNumber: data.prNumber },
+      'Policy evaluation retry exhaustion notification processed',
+    );
+  }
+
   private async handlePolicyViolation(data: PolicyViolationTrigger): Promise<void> {
-    const frontendUrl = process.env.FRONTEND_URL ?? 'https://tinyops.cc';
+    const frontendUrl = appConfig.frontendUrl;
     const severity = data.enforcementLevel === 'block' ? 'danger' as const : 'warning' as const;
 
     await this.notificationsService.notify({
@@ -264,7 +314,7 @@ export class NotificationTriggerProcessor extends WorkerHost {
   }
 
   private async handleCostGuardAlert(data: CostGuardAlertTrigger): Promise<void> {
-    const frontendUrl = process.env.FRONTEND_URL ?? 'https://tinyops.cc';
+    const frontendUrl = appConfig.frontendUrl;
 
     await this.notificationsService.notify({
       orgId: data.orgId,
@@ -295,7 +345,7 @@ export class NotificationTriggerProcessor extends WorkerHost {
   }
 
   private async handleDeploySafetyAlert(data: DeploySafetyAlertTrigger): Promise<void> {
-    const frontendUrl = process.env.FRONTEND_URL ?? 'https://tinyops.cc';
+    const frontendUrl = appConfig.frontendUrl;
 
     await this.notificationsService.notify({
       orgId: data.orgId,

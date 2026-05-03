@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
@@ -13,6 +13,7 @@ import { showErrorToast } from '@/lib/error-toast';
 import { Tooltip } from '@/components/ui/tooltip';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import { EnforcementBadge } from '@/components/ui/enforcement-badge';
 import { StatCard } from '@/components/dashboard/stat-card';
 import { Tabs } from '@/components/ui/tabs';
@@ -195,6 +196,8 @@ export default function PolicyDetailPage() {
   const [showSimulation, setShowSimulation] = useState(false);
   const [knownRepos, setKnownRepos] = useState<string[]>([]);
   const [reposFetchFailed, setReposFetchFailed] = useState(false);
+  const [showStaleConfirm, setShowStaleConfirm] = useState(false);
+  const pendingStaleSaveRef = useRef<(() => void) | null>(null);
 
   // Edit mode state (6.2b)
   const [editing, setEditing] = useState(false);
@@ -270,18 +273,17 @@ export default function PolicyDetailPage() {
       .catch(() => setReposFetchFailed(true));
   }, [id]);
 
-  const checkStaleness = async (): Promise<boolean> => {
+  const checkStaleness = async (onProceed?: () => void): Promise<boolean> => {
     try {
       const fresh = await apiClient.getPolicy(id);
       if (lastModified && fresh.updatedAt !== lastModified) {
-        const proceed = window.confirm(
-          'This policy was modified by another user since you opened it. Do you want to overwrite their changes?',
-        );
-        if (!proceed) {
-          setPolicy(fresh as PolicyDetail);
-          setLastModified(fresh.updatedAt);
-          return false;
+        if (onProceed) {
+          pendingStaleSaveRef.current = onProceed;
+          setShowStaleConfirm(true);
         }
+        setPolicy(fresh as PolicyDetail);
+        setLastModified(fresh.updatedAt);
+        return false;
       }
       return true;
     } catch {
@@ -364,9 +366,8 @@ export default function PolicyDetailPage() {
     setShowDiff(false);
   };
 
-  const handleSaveEdit = async () => {
+  const performSaveEdit = async () => {
     if (!policy) return;
-    if (!await checkStaleness()) return;
     setSaving(true);
     try {
       const updated = await apiClient.updatePolicy(policy.id, {
@@ -398,6 +399,12 @@ export default function PolicyDetailPage() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSaveEdit = async () => {
+    if (!policy) return;
+    if (!await checkStaleness(() => performSaveEdit())) return;
+    performSaveEdit();
   };
 
   const handlePromoteClick = () => {
@@ -512,6 +519,17 @@ export default function PolicyDetailPage() {
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
+              <Tooltip content="Re-run policy checks on open PRs">
+                <Button variant="secondary" size="sm" onClick={async () => {
+                  try {
+                    const res = await apiClient.reEvaluatePolicies();
+                    toast.success(`Re-check queued for ${res.queued} PR${res.queued !== 1 ? 's' : ''}.`);
+                  } catch { toast.error('Failed to queue re-check.'); }
+                }}>
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Re-check
+                </Button>
+              </Tooltip>
               <Tooltip content="Test this policy against recent PRs (t)">
                 <Button variant="secondary" size="sm" onClick={handleDryRun} disabled={dryRunning} loading={dryRunning}>
                   <Play className="h-3.5 w-3.5" />
@@ -1036,6 +1054,23 @@ export default function PolicyDetailPage() {
         <div className="sr-only" aria-live="polite">
           {showSimulation && dryRunResults && `Simulation complete: ${dryRunResults.summary.passed} of ${dryRunResults.summary.total} passed`}
         </div>
+
+        <ConfirmationModal
+          open={showStaleConfirm}
+          onConfirm={() => {
+            setShowStaleConfirm(false);
+            pendingStaleSaveRef.current?.();
+            pendingStaleSaveRef.current = null;
+          }}
+          onCancel={() => {
+            setShowStaleConfirm(false);
+            pendingStaleSaveRef.current = null;
+          }}
+          title="Overwrite newer changes?"
+          description="This policy was modified by another user since you opened it. Saving will overwrite their changes."
+          confirmLabel="Overwrite"
+          confirmingLabel="Overwriting..."
+        />
       </div>
     </PageTransition>
   );

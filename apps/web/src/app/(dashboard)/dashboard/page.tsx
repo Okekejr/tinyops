@@ -28,6 +28,7 @@ import { useBillingStatus } from '@/contexts/billing-status-context';
 import { SuggestedProtections } from '@/components/dashboard/suggested-protections';
 import { EmptyDashboard } from '@/components/dashboard/empty-dashboard';
 import { DashboardReveal } from '@/components/dashboard/dashboard-reveal';
+import { EvaluationHealthWidget } from '@/components/dashboard/evaluation-health-widget';
 import { WelcomeBanner } from '@/components/dashboard/welcome-banner';
 import { QuickStartContext } from '@/components/dashboard/quick-start-context';
 import { ProtectionPulse } from '@/components/dashboard/protection-pulse';
@@ -248,6 +249,16 @@ export default function DashboardPage() {
                 </WidgetErrorBoundary>
               </div>
             ))}
+
+            {/* Evaluation Health (conditional — only shows during incidents) */}
+            {summary && summary.evalFailureCount > 0 && (
+              <EvaluationHealthWidget
+                evalHealth={summary.evalHealth}
+                evalFailures={summary.evalFailureCount}
+                evalTotal={summary.evalTotal}
+                loading={loading}
+              />
+            )}
 
             {/* Protection Pulse */}
             {analytics && zones.length > 0 && (

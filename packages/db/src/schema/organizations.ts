@@ -29,6 +29,11 @@ export const organizations = pgTable('organizations', {
   prHealthDegradedReason: text('pr_health_degraded_reason'),
   prHealthDegradedTargetRepo: varchar('pr_health_degraded_target_repo', { length: 255 }),
   prHealthRecoveryAttempts: integer('pr_health_recovery_attempts').default(0).notNull(),
+  policyAlertConfig: jsonb('policy_alert_config').$type<{
+    failureThreshold: number;
+    commitStatusOnFailure: boolean;
+    escalationThreshold: number;
+  }>(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 });

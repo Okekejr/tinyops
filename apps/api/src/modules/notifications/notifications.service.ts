@@ -12,7 +12,14 @@ import { SuppressionService } from './suppression.service';
 import { EmailQueueService } from './email-queue.service';
 import type { NotificationRecipient } from './recipient-resolver';
 import { logger } from '../../common/logger';
+import { appConfig } from '../../common/app-config';
 import { MANDATORY_CATEGORIES, DEFAULT_PREFERENCES, QUIET_HOURS_EXEMPT_CATEGORIES } from './constants';
+
+export interface NotifyResult {
+  sent: number;
+  failed: number;
+  failedRecipients: string[];
+}
 
 interface NotifyParams {
   orgId: string;
@@ -38,7 +45,7 @@ export class NotificationsService {
     private readonly emailQueue: EmailQueueService,
   ) {}
 
-  async notify(params: NotifyParams): Promise<void> {
+  async notify(params: NotifyParams): Promise<NotifyResult> {
     const {
       orgId,
       category,
@@ -67,9 +74,13 @@ export class NotificationsService {
       );
       if (suppressed) {
         logger.info({ category, suppressionKey }, 'Notification suppressed');
-        return;
+        return { sent: 0, failed: 0, failedRecipients: [] };
       }
     }
+
+    let sent = 0;
+    let failed = 0;
+    const failedRecipients: string[] = [];
 
     for (const recipient of recipients) {
       try {
@@ -86,13 +97,25 @@ export class NotificationsService {
           emailData,
           emailSubject,
         });
+        sent++;
       } catch (error) {
+        failed++;
+        if (recipient.userId) failedRecipients.push(recipient.userId);
         logger.warn(
           { error: String(error), userId: recipient.userId, category },
           'Failed to notify recipient — continuing with others',
         );
       }
     }
+
+    if (failed > 0) {
+      logger.warn(
+        { category, sent, failed, total: recipients.length },
+        'Notification batch completed with partial failures',
+      );
+    }
+
+    return { sent, failed, failedRecipients };
   }
 
   private async notifyRecipient(
@@ -162,9 +185,7 @@ export class NotificationsService {
         recipient.userId,
         orgId,
       );
-      const frontendUrl =
-        process.env.FRONTEND_URL ?? 'http://localhost:3000';
-      unsubscribeUrl = `${frontendUrl}/unsubscribe/${token}`;
+      unsubscribeUrl = `${appConfig.frontendUrl}/unsubscribe/${token}`;
     }
 
     const isMandatory = MANDATORY_CATEGORIES.includes(category);
@@ -177,7 +198,7 @@ export class NotificationsService {
     let frequencyOptions = null;
     if (recipient.userId && unsubscribeUrl) {
       const freqToken = await this.getOrCreateUnsubscribeToken(recipient.userId, orgId);
-      const apiBaseUrl = process.env.API_URL || process.env.FRONTEND_URL?.replace('://', '://api.') || 'https://api.tinyops.cc';
+      const apiBaseUrl = appConfig.apiUrl;
       const prefs = await this.getEffectivePreference(recipient.userId, orgId, category);
       frequencyOptions = {
         current: prefs.emailFrequency as 'immediate' | 'daily_digest',

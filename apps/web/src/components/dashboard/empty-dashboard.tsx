@@ -12,6 +12,7 @@ const categoryIcons: Record<PackCategory, typeof GitPullRequest> = {
   'pr-quality': GitPullRequest,
   'cost': TrendingUp,
   'deploy-safety': Rocket,
+  'policy-checks': GitPullRequest,
 };
 
 const packs = Object.values(PACK_REGISTRY);

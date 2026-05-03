@@ -61,9 +61,10 @@ describe('PaymentFailureProcessor', () => {
   let processor: PaymentFailureProcessor;
 
   beforeEach(() => {
+    vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.cc');
     queryResults = [];
     queryIndex = 0;
-    mockNotifications = { notify: vi.fn().mockResolvedValue(undefined) };
+    mockNotifications = { notify: vi.fn().mockResolvedValue({ sent: 1, failed: 0, failedRecipients: [] }) };
     mockResolver = { resolve: vi.fn().mockResolvedValue([{ userId: 'owner-1', email: 'owner@example.com', role: 'owner' }]) };
     processor = new PaymentFailureProcessor(mockNotifications as never, mockResolver as never);
   });

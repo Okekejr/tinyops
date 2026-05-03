@@ -6,6 +6,7 @@ import {
   timestamp,
   integer,
   index,
+  text,
 } from 'drizzle-orm/pg-core';
 import { organizations } from './organizations';
 
@@ -28,6 +29,14 @@ export const policyWebhookDeliveries = pgTable(
     deliveryId: varchar('delivery_id', { length: 255 }),
     rejectReason: varchar('reject_reason', { length: 255 }),
     signatureValid: varchar('signature_valid', { length: 20 }),
+    evalStatus: varchar('eval_status', { length: 30 }),
+    evalAttempts: integer('eval_attempts'),
+    evalMaxAttempts: integer('eval_max_attempts'),
+    evalLastError: text('eval_last_error'),
+    evalCompletedAt: timestamp('eval_completed_at', { withTimezone: true }),
+    evalNextRetryAt: timestamp('eval_next_retry_at', { withTimezone: true }),
+    evalRetryHistory: jsonb('eval_retry_history'),
+    commitStatusPosted: varchar('commit_status_posted', { length: 20 }),
     receivedAt: timestamp('received_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -37,6 +46,10 @@ export const policyWebhookDeliveries = pgTable(
     index('idx_policy_webhook_deliveries_org_received').on(
       table.orgId,
       table.receivedAt,
+    ),
+    index('idx_policy_webhook_deliveries_eval_status').on(
+      table.orgId,
+      table.evalStatus,
     ),
   ],
 );

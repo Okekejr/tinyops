@@ -18,9 +18,9 @@ import { RulesService } from '../rules/rules.service';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RecipientResolver } from '../notifications/recipient-resolver';
+import { appConfig } from '../../common/app-config';
 
 const APPROVAL_EXPIRY_HOURS = 72;
-const FRONTEND_URL = process.env.FRONTEND_URL ?? 'http://localhost:3000';
 
 @Injectable()
 export class ApprovalsService {
@@ -73,7 +73,7 @@ export class ApprovalsService {
       category: 'approvals',
       title: `Approval requested: ${rule.name}`,
       body: `Action: ${input.actionType}`,
-      actionUrl: `${FRONTEND_URL}/approvals/${approval.id}`,
+      actionUrl: `${appConfig.frontendUrl}/approvals/${approval.id}`,
       resourceType: 'approval',
       resourceId: approval.id,
       severity: 'warning',
@@ -89,7 +89,7 @@ export class ApprovalsService {
         notes: input.notes,
         expiryHours: APPROVAL_EXPIRY_HOURS,
         approvalId: approval.id,
-        appUrl: FRONTEND_URL,
+        appUrl: appConfig.frontendUrl,
       },
     }).catch((error) => log.warn({ error: String(error) }, 'Failed to send approval notification'));
 
@@ -177,7 +177,7 @@ export class ApprovalsService {
         category: 'approvals',
         title: `Action failed: ${ruleName}`,
         body: `Your request was approved. The triggered action failed: ${executionError ?? 'Unknown error.'}`,
-        actionUrl: `${FRONTEND_URL}/approvals?tab=history&status=approved_execution_failed`,
+        actionUrl: `${appConfig.frontendUrl}/approvals?tab=history&status=approved_execution_failed`,
         resourceType: 'approval',
         resourceId: approvalId,
         severity: 'danger',
@@ -191,7 +191,7 @@ export class ApprovalsService {
           respondedAt: new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
           executionStatus: 'failed',
           approvalId,
-          appUrl: FRONTEND_URL,
+          appUrl: appConfig.frontendUrl,
         },
       }).catch((error) => log.warn({ error: String(error) }, 'Failed to send execution failure notification'));
     } else if (finalStatus === 'approved') {
@@ -200,7 +200,7 @@ export class ApprovalsService {
         category: 'approvals',
         title: `Approved: ${ruleName}`,
         body: `Your approval request was approved.`,
-        actionUrl: `${FRONTEND_URL}/approvals/${approvalId}`,
+        actionUrl: `${appConfig.frontendUrl}/approvals/${approvalId}`,
         resourceType: 'approval',
         resourceId: approvalId,
         severity: 'success',
@@ -214,7 +214,7 @@ export class ApprovalsService {
           respondedAt: new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
           executionStatus: 'success',
           approvalId,
-          appUrl: FRONTEND_URL,
+          appUrl: appConfig.frontendUrl,
         },
       }).catch((error) => log.warn({ error: String(error) }, 'Failed to send approval notification'));
     } else {
@@ -273,7 +273,7 @@ export class ApprovalsService {
       category: 'approvals',
       title: `Denied: ${deniedRuleName}`,
       body: comment ? `Reason: ${comment}` : 'Your approval request was denied.',
-      actionUrl: `${FRONTEND_URL}/approvals/${approvalId}`,
+      actionUrl: `${appConfig.frontendUrl}/approvals/${approvalId}`,
       resourceType: 'approval',
       resourceId: approvalId,
       severity: 'danger',
@@ -288,7 +288,7 @@ export class ApprovalsService {
         comment,
         executionStatus: undefined,
         approvalId,
-        appUrl: FRONTEND_URL,
+        appUrl: appConfig.frontendUrl,
       },
     }).catch((error) => log.warn({ error: String(error) }, 'Failed to send approval notification'));
 

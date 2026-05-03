@@ -22,6 +22,7 @@ const categoryIcons: Record<PackCategory, typeof GitPullRequest> = {
   'pr-quality': GitPullRequest,
   'cost': TrendingUp,
   'deploy-safety': Rocket,
+  'policy-checks': GitPullRequest,
 };
 
 interface PackWithStatus {

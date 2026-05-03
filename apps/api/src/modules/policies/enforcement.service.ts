@@ -8,6 +8,7 @@ import { ConditionService } from '../engine/condition.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { PoliciesService } from './policies.service';
 import { logger as rootLogger } from '../../common/logger';
+import { appConfig } from '../../common/app-config';
 
 const log = rootLogger.child({ service: 'EnforcementService' });
 
@@ -59,10 +60,6 @@ const CIRCUIT_BREAKER_COOLDOWN_MS = 30 * 60 * 1000;
 
 @Injectable()
 export class EnforcementService {
-
-  private get frontendUrl(): string {
-    return process.env.FRONTEND_URL ?? 'http://localhost:3000';
-  }
 
   constructor(
     private readonly conditionService: ConditionService,
@@ -119,7 +116,7 @@ export class EnforcementService {
         state: 'pending',
         context: `TinyOps/${policy.slug}`,
         description: 'Evaluating...',
-        target_url: `${this.frontendUrl}/policies/${policy.id}`,
+        target_url: `${appConfig.frontendUrl}/policies/${policy.id}`,
       });
 
       if (Date.now() > deadline) {
@@ -209,7 +206,7 @@ export class EnforcementService {
         await this.policiesService.updateStats(policy.id, passed);
 
         const targetUrl = evaluation
-          ? `${this.frontendUrl}/violations/${evaluation.id}?policy=${encodeURIComponent(policy.name)}&passed=${evaluation.passed}`
+          ? `${appConfig.frontendUrl}/violations/${evaluation.id}?policy=${encodeURIComponent(policy.name)}&passed=${evaluation.passed}`
           : undefined;
 
         await this.postCommitStatus(orgId, repo, sha, {
@@ -666,7 +663,7 @@ export class EnforcementService {
       state: 'success',
       context: `TinyOps/${slug}`,
       description: 'Timed out — skipped to keep your PR unblocked',
-      target_url: `${this.frontendUrl}/policies/${policyId}`,
+      target_url: `${appConfig.frontendUrl}/policies/${policyId}`,
     });
   }
 
@@ -675,7 +672,7 @@ export class EnforcementService {
       state: 'success',
       context: `TinyOps/${slug}`,
       description: 'Temporarily paused — will retry automatically in 30 min',
-      target_url: `${this.frontendUrl}/policies/${policyId}`,
+      target_url: `${appConfig.frontendUrl}/policies/${policyId}`,
     });
   }
 
@@ -684,7 +681,44 @@ export class EnforcementService {
       state: 'success',
       context: `TinyOps/${slug}`,
       description: 'Skipped — auto-passed to keep your PR unblocked (policy error, admin notified)',
-      target_url: `${this.frontendUrl}/policies/${policyId}`,
+      target_url: `${appConfig.frontendUrl}/policies/${policyId}`,
     });
+  }
+
+  async getMatchingPolicyCount(orgId: string, repo: string): Promise<number> {
+    const policies = await this.policiesService.findByOrgAndRepo(orgId, repo);
+    return policies.length;
+  }
+
+  async postEvaluationFailedStatuses(orgId: string, repo: string, sha: string): Promise<void> {
+    const matchingPolicies = await this.policiesService.findByOrgAndRepo(orgId, repo);
+    for (const policy of matchingPolicies) {
+      await this.postCommitStatus(orgId, repo, sha, {
+        state: 'error',
+        context: `TinyOps/${policy.slug}`,
+        description: 'Policy check failed after 3 retries. Click Details for next steps.',
+        target_url: `${appConfig.frontendUrl}/policies/${policy.id}`,
+      }).catch((err) => {
+        log.warn({ err, policySlug: policy.slug }, 'Failed to post evaluation-failed commit status');
+      });
+    }
+  }
+
+  async postRetryPendingStatuses(
+    orgId: string,
+    repo: string,
+    sha: string,
+    attempt: number,
+    maxAttempts: number,
+  ): Promise<void> {
+    const matchingPolicies = await this.policiesService.findByOrgAndRepo(orgId, repo);
+    for (const policy of matchingPolicies) {
+      await this.postCommitStatus(orgId, repo, sha, {
+        state: 'pending',
+        context: `TinyOps/${policy.slug}`,
+        description: `Evaluating (retry ${attempt}/${maxAttempts})...`,
+        target_url: `${appConfig.frontendUrl}/policies/${policy.id}`,
+      }).catch(() => {});
+    }
   }
 }

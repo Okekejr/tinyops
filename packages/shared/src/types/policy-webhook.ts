@@ -20,7 +20,25 @@ export interface PolicyWebhookDelivery {
   sourceIp: string | null;
   deliveryId: string | null;
   rejectReason: string | null;
+  evalStatus: 'pending' | 'evaluating' | 'evaluated' | 'evaluation_failed' | 'retrying' | 'queue_failed' | null;
+  evalAttempts: number | null;
+  evalMaxAttempts: number | null;
+  evalLastError: string | null;
+  evalCompletedAt: string | null;
+  evalNextRetryAt: string | null;
+  evalRetryHistory: EvaluationAttempt[] | null;
+  commitStatusPosted: string | null;
   receivedAt: string;
+}
+
+export interface EvaluationAttempt {
+  attempt: number;
+  startedAt: string;
+  completedAt: string | null;
+  durationMs: number | null;
+  status: 'success' | 'failed' | 'active';
+  error: string | null;
+  backoffMs: number | null;
 }
 
 export interface PolicyWebhookDeliveryStats {
@@ -29,4 +47,16 @@ export interface PolicyWebhookDeliveryStats {
   failed: number;
   avgResponseMs: number;
   dailyVolume: number[];
+  evalSuccessRate: number;
+  evalFailedCount: number;
+}
+
+export interface EnforcementGap {
+  deliveryId: string;
+  repo: string;
+  prNumber: number;
+  failedAt: string;
+  retryAttempts: number;
+  lastError: string;
+  evalStatus: string;
 }

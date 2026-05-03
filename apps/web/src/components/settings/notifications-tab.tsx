@@ -415,6 +415,9 @@ export function NotificationsTab() {
         prefersReducedMotion={prefersReducedMotion ?? false}
       />
 
+      {/* Policy Check Alert Configuration */}
+      <PolicyAlertConfig />
+
       {/* Test notifications */}
       <div className="mt-8 pt-6 border-t border-edge">
         <h4 className="text-xs font-medium text-content-primary mb-3">Test Notifications</h4>
@@ -578,6 +581,103 @@ function QuietHoursSection({
           )}
         </AnimatePresence>
       </div>
+    </div>
+  );
+}
+
+function PolicyAlertConfig() {
+  const [expanded, setExpanded] = useState(false);
+  const [config, setConfig] = useState({ failureThreshold: 3, commitStatusOnFailure: true, escalationThreshold: 5 });
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    apiClient.getPolicyAlertConfig()
+      .then((c) => { setConfig(c); setLoaded(true); })
+      .catch(() => setLoaded(true));
+  }, []);
+
+  const save = (updates: Partial<typeof config>) => {
+    const merged = { ...config, ...updates };
+    setConfig(merged);
+    apiClient.updatePolicyAlertConfig(updates).catch(() => {});
+  };
+
+  if (!loaded) return null;
+
+  return (
+    <div className="mt-8 pt-6 border-t border-edge">
+      <button
+        onClick={() => setExpanded(!expanded)}
+        className="flex items-center gap-2 w-full text-left"
+      >
+        {expanded ? <ChevronDown className="h-4 w-4 text-content-tertiary" /> : <ChevronRight className="h-4 w-4 text-content-tertiary" />}
+        <span className="text-sm font-medium text-content-primary">Policy Check Alerts</span>
+        <span className="text-2xs text-content-tertiary ml-auto">Configure failure thresholds and GitHub status</span>
+      </button>
+      <AnimatePresence>
+        {expanded && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="overflow-hidden"
+          >
+            <div className="rounded-lg border border-edge/50 bg-surface-secondary/50 p-4 mt-3 space-y-4">
+              <div>
+                <label className="text-2xs text-content-tertiary">Alert after consecutive failures</label>
+                <select
+                  value={config.failureThreshold}
+                  onChange={(e) => save({ failureThreshold: Number(e.target.value) })}
+                  className="mt-1 block h-7 px-2 rounded-md bg-surface-tertiary border border-edge/50 text-xs text-content-primary"
+                >
+                  {[1, 2, 3, 5, 10].map(n => <option key={n} value={n}>{n}</option>)}
+                </select>
+                <p className="text-2xs text-content-tertiary mt-1">
+                  Higher values suppress isolated failures. Lower values catch problems faster.
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-xs text-content-primary">Post GitHub status on check failure</p>
+                  <p className="text-2xs text-content-tertiary mt-0.5">
+                    Shows an error status on PRs when policy checks cannot complete.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => save({ commitStatusOnFailure: !config.commitStatusOnFailure })}
+                  className={cn(
+                    'relative inline-flex h-5 w-9 items-center rounded-full transition-colors shrink-0 ml-4',
+                    config.commitStatusOnFailure ? 'bg-accent' : 'bg-surface-tertiary',
+                  )}
+                  aria-label="Toggle GitHub commit status on check failure"
+                >
+                  <span className={cn(
+                    'inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform',
+                    config.commitStatusOnFailure ? 'translate-x-[18px]' : 'translate-x-[3px]',
+                  )} />
+                </button>
+              </div>
+
+              <div>
+                <label className="text-2xs text-content-tertiary">Escalate to all admins after</label>
+                <select
+                  value={config.escalationThreshold}
+                  onChange={(e) => save({ escalationThreshold: Number(e.target.value) })}
+                  className="mt-1 block h-7 px-2 rounded-md bg-surface-tertiary border border-edge/50 text-xs text-content-primary"
+                >
+                  {[3, 5, 10, 20].map(n => <option key={n} value={n}>{n}</option>)}
+                </select>
+                <p className="text-2xs text-content-tertiary mt-1">
+                  consecutive failures. All org admins are notified when failures exceed this count.
+                </p>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

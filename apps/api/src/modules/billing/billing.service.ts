@@ -8,6 +8,7 @@ import { logger as rootLogger } from '../../common/logger';
 import { AppException } from '../../common/app-exception';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RecipientResolver } from '../notifications/recipient-resolver';
+import { appConfig } from '../../common/app-config';
 
 const log = rootLogger.child({ service: 'BillingService' });
 
@@ -61,8 +62,8 @@ export class BillingService {
       customer: customerId,
       mode: 'subscription',
       line_items: [{ price: priceId, quantity: 1 }],
-      success_url: `${process.env.FRONTEND_URL}/settings?tab=billing&status=success`,
-      cancel_url: `${process.env.FRONTEND_URL}/settings?tab=billing&status=cancelled`,
+      success_url: `${appConfig.frontendUrl}/settings?tab=billing&status=success`,
+      cancel_url: `${appConfig.frontendUrl}/settings?tab=billing&status=cancelled`,
       metadata: { orgId },
     });
 
@@ -78,7 +79,7 @@ export class BillingService {
 
     const session = await stripe.billingPortal.sessions.create({
       customer: org.stripeCustomerId,
-      return_url: `${process.env.FRONTEND_URL}/settings?tab=billing`,
+      return_url: `${appConfig.frontendUrl}/settings?tab=billing`,
     });
 
     return { url: session.url };
@@ -401,7 +402,6 @@ export class BillingService {
       .where(eq(users.id, org.ownerId));
     if (!owner?.email) return;
 
-    const frontendUrl = process.env.FRONTEND_URL ?? 'https://tinyops.cc';
     const planName = org.plan.charAt(0).toUpperCase() + org.plan.slice(1);
 
     await this.notificationsService.notify({
@@ -409,7 +409,7 @@ export class BillingService {
       category: 'billing',
       title: "Payment didn't go through",
       body: `Your ${planName} payment couldn't be processed.`,
-      actionUrl: `${frontendUrl}/settings?tab=billing`,
+      actionUrl: `${appConfig.frontendUrl}/settings?tab=billing`,
       resourceType: 'billing',
       resourceId: org.id,
       severity: 'warning',
@@ -422,7 +422,7 @@ export class BillingService {
         planName,
         amount: '$19',
         retryDate: new Date(Date.now() + 3 * 86400000).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
-        appUrl: frontendUrl,
+        appUrl: appConfig.frontendUrl,
       },
     });
   }
@@ -438,7 +438,6 @@ export class BillingService {
       .where(eq(users.id, org.ownerId));
     if (!owner?.email) return;
 
-    const frontendUrl = process.env.FRONTEND_URL ?? 'https://tinyops.cc';
     const planName = org.plan.charAt(0).toUpperCase() + org.plan.slice(1);
 
     await this.notificationsService.notify({
@@ -446,7 +445,7 @@ export class BillingService {
       category: 'billing',
       title: 'Plan downgraded to Free',
       body: `Your ${planName} plan has been downgraded.`,
-      actionUrl: `${frontendUrl}/settings?tab=billing`,
+      actionUrl: `${appConfig.frontendUrl}/settings?tab=billing`,
       resourceType: 'billing',
       resourceId: org.id,
       severity: 'danger',
@@ -465,7 +464,7 @@ export class BillingService {
           `Executions limited to ${PLAN_LIMITS.free.maxExecutionsPerDay}/day`,
           `Protected repos limited to ${PLAN_LIMITS.free.maxProtectedRepos}`,
         ],
-        appUrl: frontendUrl,
+        appUrl: appConfig.frontendUrl,
       },
     });
   }

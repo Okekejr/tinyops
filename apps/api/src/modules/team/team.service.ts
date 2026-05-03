@@ -20,10 +20,10 @@ import { randomBytes } from 'crypto';
 import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { appConfig } from '../../common/app-config';
 
 const INVITATION_EXPIRY_DAYS = 7;
 const ALLOWED_INVITE_ROLES = ['member', 'admin'] as const;
-const FRONTEND_URL = process.env.FRONTEND_URL ?? 'http://localhost:3000';
 
 @Injectable()
 export class TeamService {
@@ -160,7 +160,7 @@ export class TeamService {
       category: 'team_updates',
       title: `${inviterName} invited you to ${orgName}`,
       body: `You've been invited as ${role}`,
-      actionUrl: `${FRONTEND_URL}/invite/${token}`,
+      actionUrl: `${appConfig.frontendUrl}/invite/${token}`,
       resourceType: 'team',
       resourceId: invitation.id,
       severity: 'info',
@@ -173,7 +173,7 @@ export class TeamService {
         role,
         token,
         expiresAt: expiresAt.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
-        appUrl: FRONTEND_URL,
+        appUrl: appConfig.frontendUrl,
       },
     });
 
@@ -224,7 +224,7 @@ export class TeamService {
       category: 'team_updates',
       title: `Reminder: You've been invited to ${orgName}`,
       body: 'You have a pending invitation',
-      actionUrl: `${FRONTEND_URL}/invite/${invitation.token}`,
+      actionUrl: `${appConfig.frontendUrl}/invite/${invitation.token}`,
       resourceType: 'team',
       resourceId: invitationId,
       severity: 'info',
@@ -237,7 +237,7 @@ export class TeamService {
         role: invitation.role,
         token: invitation.token,
         expiresAt: invitation.expiresAt.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
-        appUrl: FRONTEND_URL,
+        appUrl: appConfig.frontendUrl,
       },
     });
 
