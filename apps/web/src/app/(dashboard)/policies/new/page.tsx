@@ -6,6 +6,7 @@ import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { ArrowLeft, ArrowRight, Check, X, Play } from 'lucide-react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
+import { InlineError } from '@/components/ui/inline-error';
 import { PageTransition } from '@/components/ui/motion';
 import { PolicyTypePicker } from '@/components/policy-builder/policy-type-picker';
 import { ClauseBuilder } from '@/components/policy-builder/clause-builder';
@@ -80,8 +81,13 @@ export default function NewPolicyPage() {
   useEffect(() => { setShowHint(''); clearTimeout(hintTimeoutRef.current); }, [step]);
 
   // Load templates
+  const [templateError, setTemplateError] = useState(false);
+  const [templateRetrying, setTemplateRetrying] = useState(false);
+
   useEffect(() => {
-    apiClient.getPolicyTemplates().then(setTemplates).catch(() => {});
+    apiClient.getPolicyTemplates()
+      .then((t) => { setTemplates(t); setTemplateError(false); })
+      .catch(() => setTemplateError(true));
   }, []);
 
   // Template pre-fill from URL
@@ -401,6 +407,21 @@ export default function NewPolicyPage() {
               transition={{ duration: prefersReducedMotion ? 0 : 0.3, ease: 'easeOut' }}
             >
               {step === 1 && (
+                <>
+                <InlineError
+                  visible={templateError}
+                  compact
+                  message="Couldn't load templates"
+                  retrying={templateRetrying}
+                  onRetry={() => {
+                    setTemplateRetrying(true);
+                    apiClient.getPolicyTemplates()
+                      .then((t) => { setTemplates(t); setTemplateError(false); })
+                      .catch(() => setTemplateError(true))
+                      .finally(() => setTemplateRetrying(false));
+                  }}
+                  className="mb-4"
+                />
                 <PolicyTypePicker
                   value={policyType}
                   onChange={(type) => { setPolicyType(type); setTemplateId(undefined); setTemplateBanner(null); }}
@@ -409,6 +430,7 @@ export default function NewPolicyPage() {
                   templateBanner={templateBanner ?? undefined}
                   onClearTemplate={templateBanner ? clearTemplate : undefined}
                 />
+                </>
               )}
               {step === 2 && (
                 <ClauseBuilder

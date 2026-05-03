@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { FullPageError } from '@/components/ui/full-page-error';
 import { InlineError } from '@/components/ui/inline-error';
+import { StaleDataBanner } from '@/components/ui/stale-indicator';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { RuleStateControl } from '@/components/rules/rule-state-control';
@@ -182,6 +183,9 @@ export default function RuleDetailPage() {
 
   const [rule, setRule] = useState<RuleDetail | null>(null);
   const [executions, setExecutions] = useState<ExecutionRow[]>([]);
+  const [executionsError, setExecutionsError] = useState(false);
+  const [executionsRetrying, setExecutionsRetrying] = useState(false);
+  const [approvalLoaded, setApprovalLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [ruleNotFound, setRuleNotFound] = useState(false);
   const [ruleError, setRuleError] = useState<string | null>(null);
@@ -279,7 +283,6 @@ export default function RuleDetailPage() {
       })
       .finally(() => setLoading(false));
 
-    // Executions fetched independently — failure does not block page
     apiClient.getExecutions({ ruleId, pageSize: 10 })
       .then((execData) => {
         setExecutions((execData.data ?? []).map((e) => ({
@@ -292,13 +295,19 @@ export default function RuleDetailPage() {
           actionResult: (e as unknown as { actionResult: unknown }).actionResult ?? null,
           error: e.error ?? null,
         })));
+        setExecutionsError(false);
       })
-      .catch((e) => { console.error(e); });
+      .catch(() => setExecutionsError(true));
 
-    // Approval fetched independently (optional — silent on failure)
     apiClient.getPendingApprovalForRule(ruleId)
-      .then((approvalData) => { setPendingApproval(approvalData as typeof pendingApproval); })
-      .catch((e) => { console.error(e); });
+      .then((approvalData) => {
+        setPendingApproval(approvalData as typeof pendingApproval);
+        setApprovalLoaded(true);
+      })
+      .catch(() => {
+        setApprovalLoaded(true);
+        // intentional: approval state is unknown but page remains functional
+      });
   };
 
   useEffect(() => {
@@ -324,15 +333,25 @@ export default function RuleDetailPage() {
       .catch((e) => { console.error(e); setDeliveryError(formatErrorForUser(e)); });
   }, [rule, ruleId]);
 
+  const {
+    data: pollConfidence,
+    isStale: confidenceStale,
+    lastSuccessAt: confidenceLastSuccess,
+    refresh: refreshConfidence,
+    setData: setPollConfidence,
+  } = usePoll(
+    () => apiClient.getRuleConfidence(ruleId),
+    30_000,
+    !!ruleId && rule?.mode === 'shadow',
+  );
+
   useEffect(() => {
-    if (rule?.mode !== 'shadow') { setConfidence(null); return; }
-    const fetchConfidence = () => {
-      apiClient.getRuleConfidence(ruleId).then(setConfidence).catch((e) => { console.error(e); });
-    };
-    fetchConfidence();
-    const interval = setInterval(fetchConfidence, 30_000);
-    return () => clearInterval(interval);
-  }, [ruleId, rule?.mode]);
+    if (rule?.mode !== 'shadow') {
+      setPollConfidence(null);
+    } else if (pollConfidence !== null) {
+      setConfidence(pollConfidence);
+    }
+  }, [rule?.mode, pollConfidence, setPollConfidence]);
 
   useEffect(() => {
     setShadowBannerDismissed(localStorage.getItem(`shadow-banner-${ruleId}`) === 'dismissed');
@@ -673,6 +692,15 @@ export default function RuleDetailPage() {
           </motion.div>
         )}
 
+        {rule.mode === 'shadow' && (
+          <StaleDataBanner
+            visible={confidenceStale}
+            onRetry={refreshConfidence}
+            context="Confidence score"
+            lastSuccessAt={confidenceLastSuccess}
+          />
+        )}
+
         {rule.mode === 'shadow' && confidence && (
           <SimulationSummary
             confidence={confidence}
@@ -680,7 +708,7 @@ export default function RuleDetailPage() {
           />
         )}
 
-        {rule.mode === 'shadow' && !confidence && (
+        {rule.mode === 'shadow' && !confidence && !confidenceStale && (
           <ShadowEmptyState />
         )}
 
@@ -930,6 +958,31 @@ export default function RuleDetailPage() {
 
         <div>
           <h3 className="text-sm font-medium text-content-primary mb-4">Recent Executions</h3>
+          <InlineError
+            visible={executionsError}
+            compact
+            message="Couldn't load recent executions"
+            retrying={executionsRetrying}
+            onRetry={() => {
+              setExecutionsRetrying(true);
+              apiClient.getExecutions({ ruleId, pageSize: 10 })
+                .then((execData) => {
+                  setExecutions((execData.data ?? []).map((e) => ({
+                    id: e.id,
+                    status: e.status,
+                    mode: (e as unknown as { mode: string }).mode ?? 'live',
+                    durationMs: e.durationMs ?? 0,
+                    startedAt: e.startedAt ? new Date(e.startedAt).toISOString() : '',
+                    conditionResult: (e as unknown as { conditionResult: boolean | null }).conditionResult ?? null,
+                    actionResult: (e as unknown as { actionResult: unknown }).actionResult ?? null,
+                    error: e.error ?? null,
+                  })));
+                  setExecutionsError(false);
+                })
+                .catch(() => setExecutionsError(true))
+                .finally(() => setExecutionsRetrying(false));
+            }}
+          />
           <div className="rounded-xl border border-edge overflow-hidden">
             <StaggerList>
               {executions.map((exec) => {

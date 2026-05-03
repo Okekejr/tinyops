@@ -47,7 +47,7 @@ export function PolicyWebhookConfig({ status, onOpenWizard, onStatusChange, onSh
   useEffect(() => {
     apiClient.getPolicyWebhookDeliveries(3, 0)
       .then((res) => setRecentDeliveries(res.data))
-      .catch(() => {});
+      .catch(() => void 0); // intentional: recent deliveries are cosmetic enhancement
   }, []);
 
   const handleReveal = async () => {

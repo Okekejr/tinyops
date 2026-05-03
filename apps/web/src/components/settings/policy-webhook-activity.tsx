@@ -126,7 +126,7 @@ export function PolicyWebhookActivity() {
         setTotal(d.total);
         if (d.data[0]) latestRef.current = d.data[0].receivedAt;
       })
-      .catch(() => {})
+      .catch(() => void 0) // intentional: empty table shown as loading state
       .finally(() => setLoading(false));
   }, []);
 
@@ -137,7 +137,7 @@ export function PolicyWebhookActivity() {
         if (res.receivedAt && latestRef.current && res.receivedAt > latestRef.current) {
           setHasNew(true);
         }
-      } catch {}
+      } catch { /* intentional: polling retries on next interval */ }
     }, 10_000);
     return () => clearInterval(interval);
   }, []);

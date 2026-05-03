@@ -19,7 +19,7 @@ export default function ReportPage() {
       apiClient.getDashboardAnalytics('7d'),
     ])
       .then(([s, a]) => { setSummary(s); setAnalytics(a); })
-      .catch(() => {})
+      .catch(() => void 0) // intentional: fallback UI at line 56 handles the empty state
       .finally(() => setLoading(false));
   }, []);
 

@@ -8,6 +8,7 @@ import { RepoPickerCombobox } from '@/components/rule-builder/repo-picker';
 import { RepoSwitchConfirm } from './repo-switch-confirm';
 import { cn } from '@/lib/utils';
 import { apiClient } from '@/lib/api-client';
+import { InlineError } from '@/components/ui/inline-error';
 import type { SwitchStatusResponse } from '@tinyops/shared';
 
 interface RepoSwitcherProps {
@@ -45,8 +46,10 @@ export function RepoSwitcher({
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
-  // Check for in-progress switch on mount (resume-on-return)
-  useEffect(() => {
+  const [statusError, setStatusError] = useState(false);
+  const [statusRetrying, setStatusRetrying] = useState(false);
+
+  const checkSwitchStatus = useCallback(() => {
     apiClient.getPrSwitchStatus().then((s) => {
       if (s.status === 'running' && s.targetRepo) {
         setSelectedRepo(s.targetRepo);
@@ -54,8 +57,19 @@ export function RepoSwitcher({
         setDotState('transitioning');
         setOpen(true);
       }
-    }).catch((e) => { console.error(e); });
+      setStatusError(false);
+    }).catch(() => {
+      setStatusError(true);
+    });
   }, []);
+
+  // Check on mount (for resume-on-return behavior)
+  useEffect(() => { checkSwitchStatus(); }, [checkSwitchStatus]);
+
+  // Recheck when popover opens (clears stale errors, catches fresh state)
+  useEffect(() => {
+    if (open) checkSwitchStatus();
+  }, [open, checkSwitchStatus]);
 
   // Cooldown check when popover opens
   useEffect(() => {
@@ -63,7 +77,11 @@ export function RepoSwitcher({
     apiClient.getPrSwitchCooldown().then((res) => {
       setCooldownMs(res.active ? res.remainingMs : 0);
       setCooldownChecked(true);
-    }).catch((e) => { console.error(e); setCooldownChecked(true); });
+    }).catch(() => {
+      setCooldownMs(0);
+      setCooldownChecked(true);
+      // intentional: cooldown is a guard, not critical data — defaulting to 0 lets the user proceed
+    });
   }, [open]);
 
   // Countdown timer
@@ -288,6 +306,24 @@ export function RepoSwitcher({
             transition={transition}
             className="absolute top-full left-0 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-edge bg-surface-secondary shadow-xl z-50 overflow-hidden"
           >
+            <InlineError
+              visible={statusError}
+              compact
+              message="Couldn't check switch status"
+              retrying={statusRetrying}
+              onRetry={() => {
+                setStatusRetrying(true);
+                apiClient.getPrSwitchStatus().then((s) => {
+                  if (s.status === 'running' && s.targetRepo) {
+                    setSelectedRepo(s.targetRepo);
+                    setIsSwitching(true);
+                    setDotState('transitioning');
+                  }
+                  setStatusError(false);
+                }).catch(() => setStatusError(true))
+                  .finally(() => setStatusRetrying(false));
+              }}
+            />
             <AnimatePresence mode="wait">
               {monitoringBroken && !showRepoPickerOverride && !selectedRepo ? (
                 <motion.div

@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useSession } from 'next-auth/react';
 import { Download, Crown, AlertTriangle, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { InlineError } from '@/components/ui/inline-error';
 import { toast } from 'sonner';
 import { apiClient } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
@@ -19,6 +20,8 @@ export function DangerTab() {
   const [confirmDeleteOrg, setConfirmDeleteOrg] = useState('');
   const [confirmDeleteAccount, setConfirmDeleteAccount] = useState('');
   const [admins, setAdmins] = useState<TeamMember[]>([]);
+  const [adminsError, setAdminsError] = useState(false);
+  const [adminsRetrying, setAdminsRetrying] = useState(false);
   const [transferTarget, setTransferTarget] = useState('');
 
   useEffect(() => {
@@ -31,7 +34,8 @@ export function DangerTab() {
     if (isOwner) {
       apiClient.getTeamMembers().then((members) => {
         setAdmins((members as TeamMember[]).filter((m) => m.role === 'admin'));
-      }).catch(() => {});
+        setAdminsError(false);
+      }).catch(() => setAdminsError(true));
     }
   }, [isOwner]);
 
@@ -86,6 +90,20 @@ export function DangerTab() {
               <p className="text-xs text-content-tertiary mb-4">
                 Transfer this organization to another admin. You will become an admin after the transfer.
               </p>
+              <InlineError
+                visible={adminsError}
+                compact
+                message="Couldn't load team members for transfer"
+                retrying={adminsRetrying}
+                onRetry={() => {
+                  setAdminsRetrying(true);
+                  apiClient.getTeamMembers().then((members) => {
+                    setAdmins((members as TeamMember[]).filter((m) => m.role === 'admin'));
+                    setAdminsError(false);
+                  }).catch(() => setAdminsError(true))
+                    .finally(() => setAdminsRetrying(false));
+                }}
+              />
               {admins.length > 0 ? (
                 <div className="space-y-3">
                   <select

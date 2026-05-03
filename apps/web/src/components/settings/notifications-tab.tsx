@@ -586,18 +586,43 @@ function PolicyAlertConfig() {
   const [expanded, setExpanded] = useState(false);
   const [config, setConfig] = useState({ failureThreshold: 3, commitStatusOnFailure: true, escalationThreshold: 5 });
   const [loaded, setLoaded] = useState(false);
+  const [configError, setConfigError] = useState(false);
+  const [configRetrying, setConfigRetrying] = useState(false);
+  const [savingConfig, setSavingConfig] = useState(false);
+  const saveTimeoutRef = useRef<ReturnType<typeof setTimeout>>();
+  const previousRef = useRef<typeof config | null>(null);
 
   useEffect(() => {
     apiClient.getPolicyAlertConfig()
-      .then((c) => { setConfig(c); setLoaded(true); })
-      .catch(() => setLoaded(true));
+      .then((c) => { setConfig(c); setLoaded(true); setConfigError(false); })
+      .catch((e) => {
+        setLoaded(true);
+        setConfigError(true);
+        showErrorToast(e);
+      });
   }, []);
 
   const save = (updates: Partial<typeof config>) => {
+    if (!saveTimeoutRef.current) {
+      previousRef.current = { ...config };
+    }
+    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
     const merged = { ...config, ...updates };
     setConfig(merged);
-    apiClient.updatePolicyAlertConfig(updates).catch(() => {});
+
+    saveTimeoutRef.current = setTimeout(() => {
+      saveTimeoutRef.current = undefined;
+      setSavingConfig(true);
+      apiClient.updatePolicyAlertConfig(merged)
+        .catch((e) => {
+          setConfig(previousRef.current!);
+          showErrorToast(e, { onRetry: () => save(merged) });
+        })
+        .finally(() => setSavingConfig(false));
+    }, 300);
   };
+
+  useEffect(() => () => clearTimeout(saveTimeoutRef.current), []);
 
   if (!loaded) return null;
 
@@ -611,6 +636,19 @@ function PolicyAlertConfig() {
         <span className="text-sm font-medium text-content-primary">Policy Check Alerts</span>
         <span className="text-2xs text-content-tertiary ml-auto">Configure failure thresholds and GitHub status</span>
       </button>
+      <InlineError
+        visible={configError}
+        compact
+        message="Couldn't load alert settings"
+        retrying={configRetrying}
+        onRetry={() => {
+          setConfigRetrying(true);
+          apiClient.getPolicyAlertConfig()
+            .then((c) => { setConfig(c); setConfigError(false); })
+            .catch((e) => { showErrorToast(e); })
+            .finally(() => setConfigRetrying(false));
+        }}
+      />
       <AnimatePresence>
         {expanded && (
           <motion.div
