@@ -8,12 +8,14 @@ import {
   Query,
   Req,
   UseGuards,
+  HttpStatus,
 } from '@nestjs/common';
 import { JwtGuard } from '../auth/guards/jwt.guard';
 import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import type { AuthenticatedRequest } from '../auth/guards/jwt.guard';
+import { AppException } from '../../common/app-exception';
 import { getDb, users } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
 import { NotificationsService } from './notifications.service';
@@ -54,6 +56,57 @@ export class NotificationsController {
       },
     });
 
+    return { success: true };
+  }
+
+  @Get('quiet-hours')
+  async getQuietHours(@Req() req: AuthenticatedRequest) {
+    return this.notificationsService.getQuietHours(
+      req.user.userId,
+      req.user.orgId,
+    );
+  }
+
+  @Patch('quiet-hours')
+  async updateQuietHours(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: {
+      enabled: boolean;
+      start: string;
+      end: string;
+      timezone: string;
+    },
+  ) {
+    const startNum = parseInt(body.start, 10);
+    const endNum = parseInt(body.end, 10);
+    if (
+      typeof body.enabled !== 'boolean' ||
+      isNaN(startNum) || startNum < 0 || startNum > 23 ||
+      isNaN(endNum) || endNum < 0 || endNum > 23 ||
+      typeof body.timezone !== 'string' || body.timezone.length > 64
+    ) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'Invalid quiet hours configuration: start/end must be 0-23, timezone max 64 chars',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    try {
+      Intl.DateTimeFormat(undefined, { timeZone: body.timezone });
+    } catch {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'Invalid timezone',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    await this.notificationsService.updateQuietHours(
+      req.user.userId,
+      req.user.orgId,
+      { enabled: body.enabled, start: body.start, end: body.end, timezone: body.timezone },
+    );
     return { success: true };
   }
 

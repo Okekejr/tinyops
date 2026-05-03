@@ -12,6 +12,10 @@ import { PaymentFailureProcessor } from './payment-failure.processor';
 import { NotificationTriggerProcessor } from './notification-trigger.processor';
 import { DigestScheduler } from './digest-scheduler';
 import { SystemAlertListener } from './system-alert.listener';
+import { UsageLimitScheduler } from './usage-limit.scheduler';
+import { UsageLimitProcessor } from './usage-limit.processor';
+import { InvitationReminderScheduler } from './invitation-reminder.scheduler';
+import { InvitationReminderProcessor } from './invitation-reminder.processor';
 
 @Module({
   imports: [
@@ -20,6 +24,8 @@ import { SystemAlertListener } from './system-alert.listener';
       { name: 'digest' },
       { name: 'notification-triggers' },
       { name: 'payment-failure-emails' },
+      { name: 'usage-limit' },
+      { name: 'invitation-reminders' },
     ),
   ],
   controllers: [NotificationsController, UnsubscribeController],
@@ -34,6 +40,10 @@ import { SystemAlertListener } from './system-alert.listener';
     NotificationTriggerProcessor,
     DigestScheduler,
     SystemAlertListener,
+    UsageLimitScheduler,
+    UsageLimitProcessor,
+    InvitationReminderScheduler,
+    InvitationReminderProcessor,
   ],
   exports: [NotificationsService, RecipientResolver, EmailQueueService],
 })

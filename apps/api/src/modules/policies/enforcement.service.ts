@@ -244,6 +244,22 @@ export class EnforcementService {
 
         if (!passed) {
           await this.checkAndTripCircuitBreaker(policy.id);
+
+          if (enforcementLevel !== 'advisory') {
+            this.triggerQueue
+              .add('policy-violation', {
+                type: 'policy_violation',
+                orgId,
+                policyId: policy.id,
+                policyName: policy.name,
+                policySlug: policy.slug,
+                repo,
+                prNumber,
+                enforcementLevel,
+                violationMessage: violationMessage ?? description,
+              }, { attempts: 1, removeOnComplete: { count: 50 } })
+              .catch((queueErr) => log.warn({ err: queueErr }, 'Failed to enqueue policy violation notification'));
+          }
         }
       } catch (err) {
         log.error({ policySlug: policy.slug, err }, 'Fail-open for policy');

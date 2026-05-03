@@ -290,7 +290,7 @@ describe('ApprovalsService', () => {
       expect(mockNotificationsService.notify).toHaveBeenCalledWith(
         expect.objectContaining({
           severity: 'success',
-          emailTemplateId: 'approval-request',
+          emailTemplateId: 'approval-response',
           title: expect.stringContaining('Test Rule'),
         }),
       );
