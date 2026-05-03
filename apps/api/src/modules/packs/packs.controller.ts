@@ -13,6 +13,7 @@ import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { PacksService } from './packs.service';
+import { z } from 'zod';
 import { PACK_REGISTRY, notificationPreferencesSchema, type PlanType } from '@tinyops/shared';
 import { AppException } from '../../common/app-exception';
 import { validate } from '../../common/validate';
@@ -55,11 +56,8 @@ export class PacksController {
     const pack = PACK_REGISTRY[packId];
     if (!pack) throw new AppException({ code: 'VALIDATION_FAILED', message: `Unknown pack: ${packId}`, status: HttpStatus.BAD_REQUEST });
 
-    if (packId === 'pr-health' && !body.repo) {
-      throw new AppException({ code: 'VALIDATION_FAILED', message: 'repo is required for PR Health pack', status: HttpStatus.BAD_REQUEST });
-    }
-    if (packId === 'deploy-safety' && !body.repo) {
-      throw new AppException({ code: 'VALIDATION_FAILED', message: 'repo is required for Deploy Safety pack', status: HttpStatus.BAD_REQUEST });
+    if (['pr-health', 'deploy-safety'].includes(packId)) {
+      validate(z.object({ repo: z.string().min(1, `repo is required for ${pack.name} pack`) }), body);
     }
 
     const org = await this.organizationsService.findById(req.user.orgId);

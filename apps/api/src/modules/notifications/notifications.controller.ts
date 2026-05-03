@@ -8,14 +8,15 @@ import {
   Query,
   Req,
   UseGuards,
-  HttpStatus,
 } from '@nestjs/common';
+import { z } from 'zod';
 import { JwtGuard } from '../auth/guards/jwt.guard';
 import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import type { AuthenticatedRequest } from '../auth/guards/jwt.guard';
-import { AppException } from '../../common/app-exception';
+import { validate } from '../../common/validate';
+import { quietHoursSchema, markReadSchema, limitOffsetSchema } from '@tinyops/shared';
 import { getDb, users } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
 import { NotificationsService } from './notifications.service';
@@ -71,42 +72,13 @@ export class NotificationsController {
   @Patch('quiet-hours')
   async updateQuietHours(
     @Req() req: AuthenticatedRequest,
-    @Body() body: {
-      enabled: boolean;
-      start: string;
-      end: string;
-      timezone: string;
-    },
+    @Body() body: Record<string, unknown>,
   ) {
-    const startNum = parseInt(body.start, 10);
-    const endNum = parseInt(body.end, 10);
-    if (
-      typeof body.enabled !== 'boolean' ||
-      isNaN(startNum) || startNum < 0 || startNum > 23 ||
-      isNaN(endNum) || endNum < 0 || endNum > 23 ||
-      typeof body.timezone !== 'string' || body.timezone.length > 64
-    ) {
-      throw new AppException({
-        code: 'VALIDATION_FAILED',
-        message: 'Invalid quiet hours configuration: start/end must be 0-23, timezone max 64 chars',
-        status: HttpStatus.BAD_REQUEST,
-      });
-    }
-
-    try {
-      Intl.DateTimeFormat(undefined, { timeZone: body.timezone });
-    } catch {
-      throw new AppException({
-        code: 'VALIDATION_FAILED',
-        message: 'Invalid timezone',
-        status: HttpStatus.BAD_REQUEST,
-      });
-    }
-
+    const validated = validate(quietHoursSchema, body);
     await this.notificationsService.updateQuietHours(
       req.user.userId,
       req.user.orgId,
-      { enabled: body.enabled, start: body.start, end: body.end, timezone: body.timezone },
+      validated,
     );
     return { success: true };
   }
@@ -119,16 +91,15 @@ export class NotificationsController {
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ) {
-    const parsedLimit = Math.min(Math.max(parseInt(limit ?? '20', 10) || 20, 1), 100);
-    const parsedOffset = Math.max(parseInt(offset ?? '0', 10) || 0, 0);
+    const pagination = validate(limitOffsetSchema, { limit, offset });
     return this.notificationsService.getNotifications(
       req.user.userId,
       req.user.orgId,
       {
         unreadOnly: unreadOnly === 'true',
         category: category || undefined,
-        limit: parsedLimit,
-        offset: parsedOffset,
+        limit: pagination.limit,
+        offset: pagination.offset,
       },
     );
   }
@@ -145,9 +116,9 @@ export class NotificationsController {
   @Post('mark-read')
   async markRead(
     @Req() req: AuthenticatedRequest,
-    @Body() body: { ids?: string[] },
+    @Body() body: Record<string, unknown>,
   ) {
-    const ids = Array.isArray(body?.ids) ? body.ids.slice(0, 100) : [];
+    const { ids } = validate(markReadSchema, body);
     await this.notificationsService.markRead(req.user.userId, ids);
     return { success: true };
   }
@@ -173,13 +144,17 @@ export class NotificationsController {
   async updatePreference(
     @Req() req: AuthenticatedRequest,
     @Param('category') category: string,
-    @Body() body: { emailEnabled?: boolean; emailFrequency?: string },
+    @Body() body: Record<string, unknown>,
   ) {
+    const validated = validate(z.object({
+      emailEnabled: z.boolean().optional(),
+      emailFrequency: z.string().optional(),
+    }), body);
     await this.notificationsService.updatePreference(
       req.user.userId,
       req.user.orgId,
       category,
-      body,
+      validated,
     );
     return { success: true };
   }

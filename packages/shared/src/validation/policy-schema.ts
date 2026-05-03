@@ -17,7 +17,7 @@ export const policyConditionGroupSchema = z.object({
   logic: z.enum(['and', 'or']),
   conditions: z
     .array(policyConditionSchema)
-    .min(1, 'At least one condition is required'),
+    .min(1, 'At least one condition is required').max(50, 'Maximum 50 conditions per group'),
 });
 
 export const createPolicySchema = z.object({
