@@ -92,6 +92,13 @@ export default function PrHealthPage() {
   }, []);
 
   useEffect(() => {
+    const handler = () => { loadData(); };
+    window.addEventListener('tinyops:integrations-changed', handler);
+    return () => window.removeEventListener('tinyops:integrations-changed', handler);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
     if (prevMonitoringStatusRef.current === 'broken' && packStatus?.monitoringStatus === 'active') {
       setRecoverySuccess(true);
       setTimeout(() => setRecoverySuccess(false), 5000);

@@ -113,7 +113,7 @@ function AddEndpointModal({ onClose, onAdd }: { onClose: () => void; onAdd: (end
           </div>
 
           <a
-            href="https://docs.tinyops.cc/docs/webhooks"
+            href="https://docs.tinyops.cc/webhooks"
             target="_blank"
             rel="noopener noreferrer"
             className="block text-center text-2xs text-accent hover:underline"

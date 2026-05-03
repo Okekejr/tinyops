@@ -82,7 +82,13 @@ export function useGitHubRepos() {
         cacheRef.current = { repos: result.repos, fetchedAt: Date.now() };
       }
     } catch (err) {
-      setError(classifyError(err as Error));
+      const classified = classifyError(err as Error);
+      if (classified.type === 'expired') {
+        setRepos([]);
+        setHasMore(false);
+        cacheRef.current = null;
+      }
+      setError(classified);
     } finally {
       setIsLoading(false);
       setIsSlow(false);
@@ -145,6 +151,21 @@ export function useGitHubRepos() {
     pageRef.current = 1;
     fetchRepos(1, search || undefined);
   }, [search, fetchRepos]);
+
+  const invalidateCache = useCallback(() => {
+    cacheRef.current = null;
+    pageRef.current = 1;
+    setRepos([]);
+    setHasMore(false);
+    setError(null);
+    fetchRepos(1);
+  }, [fetchRepos]);
+
+  useEffect(() => {
+    const handler = () => invalidateCache();
+    window.addEventListener('tinyops:integrations-changed', handler);
+    return () => window.removeEventListener('tinyops:integrations-changed', handler);
+  }, [invalidateCache]);
 
   const selectRepo = useCallback((repo: GitHubRepo) => {
     saveRecentRepo(repo);

@@ -291,6 +291,7 @@ export default function IntegrationsPage() {
 
   const handleConnect = (provider: ProviderInfo, username?: string) => {
     setConnectedState((prev) => ({ ...prev, [provider.id]: true }));
+    window.dispatchEvent(new Event('tinyops:integrations-changed'));
     setConnectingProvider(null);
   };
 
@@ -299,6 +300,7 @@ export default function IntegrationsPage() {
       await apiClient.disconnectIntegration(provider.id);
       setConnectedState((prev) => ({ ...prev, [provider.id]: false }));
       setHealthStatus((prev) => ({ ...prev, [provider.id]: undefined }));
+      window.dispatchEvent(new Event('tinyops:integrations-changed'));
     } catch (e) {
       showErrorToast(e);
       throw e;
@@ -313,7 +315,7 @@ export default function IntegrationsPage() {
           <p className="text-sm text-content-tertiary mt-1">Connect your dev stack to unlock triggers, conditions, and actions</p>
         </div>
         <a
-          href="https://docs.tinyops.cc/docs/integrations"
+          href="https://docs.tinyops.cc/integrations"
           target="_blank"
           rel="noopener noreferrer"
           className="text-2xs text-accent hover:underline flex items-center gap-1 mt-1"

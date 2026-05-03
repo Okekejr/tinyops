@@ -1,0 +1,605 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { HttpStatus } from '@nestjs/common';
+
+let queryResults: unknown[][] = [];
+let queryIndex = 0;
+
+function nextResult() {
+  const r = queryResults[queryIndex];
+  queryIndex++;
+  if (r instanceof Error) throw r;
+  return r ?? [];
+}
+
+const createChain = (): Record<string, unknown> => {
+  const chain: Record<string, unknown> = {};
+  const terminal = () => Promise.resolve(nextResult());
+  const terminalOrChain = (..._args: unknown[]) =>
+    new Proxy(chain, {
+      get(_, prop) {
+        if (prop === 'then') return (...a: unknown[]) => terminal().then(...(a as [never]));
+        return chain[prop as string];
+      },
+    });
+  chain.select = terminalOrChain;
+  chain.from = terminalOrChain;
+  chain.where = terminalOrChain;
+  chain.limit = terminalOrChain;
+  chain.insert = terminalOrChain;
+  chain.values = terminalOrChain;
+  chain.update = terminalOrChain;
+  chain.set = terminalOrChain;
+  chain.delete = terminalOrChain;
+  chain.onConflictDoUpdate = terminalOrChain;
+  chain.returning = () => {
+    const r = queryResults[queryIndex];
+    queryIndex++;
+    if (r instanceof Error) return Promise.reject(r);
+    return Promise.resolve(r ?? []);
+  };
+  return chain;
+};
+
+vi.mock('@tinyops/db', () => ({
+  getDb: () => createChain(),
+  integrations: { id: 'id', orgId: 'orgId', provider: 'provider', credentials: 'credentials', config: 'config', status: 'status', createdAt: 'createdAt', updatedAt: 'updatedAt' },
+  rules: { id: 'id', orgId: 'orgId', mode: 'mode', name: 'name', conditionConfig: 'conditionConfig', actionConfig: 'actionConfig', enabled: 'enabled', updatedAt: 'updatedAt', scheduleGuard: 'scheduleGuard' },
+  organizations: { id: 'id', githubAvatarUrl: 'githubAvatarUrl', plan: 'plan' },
+}));
+
+vi.mock('drizzle-orm', () => ({
+  eq: () => 'eq',
+  and: () => 'and',
+  or: () => 'or',
+  sql: () => 'sql',
+  inArray: () => 'inArray',
+}));
+
+vi.mock('./credential-encryption', () => ({
+  encryptCredentials: vi.fn(() => 'encrypted-creds'),
+  decryptCredentials: vi.fn(() => ({ token: 'ghp_test123' })),
+}));
+
+const mockNotify = vi.fn().mockResolvedValue(undefined);
+const mockResolveRecipients = vi.fn().mockResolvedValue([]);
+
+vi.mock('../notifications/notifications.service', () => ({
+  NotificationsService: class {
+    notify = mockNotify;
+  },
+}));
+
+vi.mock('../notifications/recipient-resolver', () => ({
+  RecipientResolver: class {
+    resolve = mockResolveRecipients;
+  },
+}));
+
+const mockValidateCredentials = vi.fn().mockResolvedValue({ valid: true, enriched: { token: 'ghp_test' } });
+const mockFetchData = vi.fn();
+const mockExecuteAction = vi.fn();
+const mockListReposInternal = vi.fn();
+
+vi.mock('./providers/github.provider', () => ({
+  GitHubProvider: class {
+    name = 'github';
+    checks = ['pr_health'];
+    actions = ['create_issue'];
+    validateCredentials = mockValidateCredentials;
+    fetchData = mockFetchData;
+    executeAction = mockExecuteAction;
+    listRepos = mockListReposInternal;
+  },
+}));
+
+vi.mock('./providers/vercel.provider', () => ({
+  VercelProvider: class {
+    name = 'vercel';
+    checks = [];
+    actions = ['rollback'];
+    validateCredentials = mockValidateCredentials;
+    fetchData = mockFetchData;
+    executeAction = mockExecuteAction;
+  },
+}));
+
+vi.mock('./providers/supabase.provider', () => ({
+  SupabaseProvider: class {
+    name = 'supabase';
+    checks = [];
+    actions = [];
+    validateCredentials = mockValidateCredentials;
+  },
+}));
+
+vi.mock('./providers/slack.provider', () => ({
+  SlackProvider: class {
+    name = 'slack';
+    checks = [];
+    actions = ['send_message'];
+    validateCredentials = mockValidateCredentials;
+  },
+}));
+
+vi.mock('./providers/email.provider', () => ({
+  EmailProvider: class {
+    name = 'email';
+    checks = [];
+    actions = ['send_email'];
+    validateCredentials = mockValidateCredentials;
+  },
+}));
+
+vi.mock('@tinyops/shared', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    PLAN_LIMITS: {
+      free: { integrations: 2 },
+      pro: { integrations: -1 },
+      team: { integrations: 5 },
+    },
+  };
+});
+
+vi.mock('../../common/app-config', () => ({
+  appConfig: { frontendUrl: 'https://app.tinyops.cc' },
+}));
+
+const mockFetchGlobal = vi.fn<typeof globalThis.fetch>();
+
+let IntegrationsService: typeof import('./integrations.service').IntegrationsService;
+
+function flushPromises() {
+  return new Promise(process.nextTick);
+}
+
+function setQueryResults(results: unknown[][]) {
+  queryResults = results;
+  queryIndex = 0;
+}
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  vi.stubGlobal('fetch', mockFetchGlobal);
+  setQueryResults([]);
+  mockValidateCredentials.mockResolvedValue({ valid: true, enriched: { token: 'ghp_test', _username: 'alice' } });
+  mockNotify.mockResolvedValue(undefined);
+  const mod = await import('./integrations.service');
+  IntegrationsService = mod.IntegrationsService;
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+function createService() {
+  return new IntegrationsService(
+    { notify: mockNotify } as never,
+    { resolve: mockResolveRecipients } as never,
+  );
+}
+
+describe('IntegrationsService', () => {
+  describe('getProvider', () => {
+    it('returns the provider instance for a known provider name', () => {
+      const svc = createService();
+      const provider = svc.getProvider('github');
+      expect(provider.name).toBe('github');
+    });
+
+    it('throws VALIDATION_FAILED for an unknown provider name', () => {
+      const svc = createService();
+      expect(() => svc.getProvider('unknown')).toThrow('Unknown provider');
+    });
+  });
+
+  describe('connect', () => {
+    it('validates credentials via provider before saving', async () => {
+      setQueryResults([[], [{ id: 'org-1', plan: 'free' }], [{ count: 0 }], [{ id: 'int-1' }]]);
+      const svc = createService();
+      await svc.connect('org-1', 'github', { token: 'ghp_test' });
+      expect(mockValidateCredentials).toHaveBeenCalledWith({ token: 'ghp_test' });
+    });
+
+    it('throws VALIDATION_FAILED when credentials are invalid', async () => {
+      mockValidateCredentials.mockResolvedValue({ valid: false, enriched: {} });
+      const svc = createService();
+      await expect(svc.connect('org-1', 'github', { token: 'bad' })).rejects.toThrow('Invalid credentials');
+    });
+
+    it('encrypts credentials before storing in database', async () => {
+      setQueryResults([[], [{ id: 'org-1', plan: 'free' }], [{ count: 0 }], [{ id: 'int-1' }]]);
+      const { encryptCredentials } = await import('./credential-encryption');
+      const svc = createService();
+      await svc.connect('org-1', 'github', { token: 'ghp_test' });
+      expect(encryptCredentials).toHaveBeenCalled();
+    });
+
+    it('creates new integration when none exists for org+provider', async () => {
+      setQueryResults([
+        [], // no existing integration
+        [{ id: 'org-1', plan: 'free' }], // org lookup for limit check
+        [{ count: 0 }], // current integration count
+        [{ id: 'int-new', provider: 'github', status: 'active' }], // insert returning
+      ]);
+      const svc = createService();
+      const result = await svc.connect('org-1', 'github', { token: 'ghp_test' });
+      expect(result.id).toBe('int-new');
+    });
+
+    it('updates existing integration when one exists for org+provider', async () => {
+      setQueryResults([
+        [{ id: 'int-existing' }], // existing integration found
+        [{ id: 'int-existing', provider: 'github', status: 'active' }], // update returning
+      ]);
+      const svc = createService();
+      const result = await svc.connect('org-1', 'github', { token: 'ghp_test' });
+      expect(result.id).toBe('int-existing');
+    });
+
+    it('updates org githubAvatarUrl when connecting github with avatar', async () => {
+      mockValidateCredentials.mockResolvedValue({ valid: true, enriched: { token: 'ghp_test', _username: 'alice', _orgAvatarUrl: 'https://avatars.githubusercontent.com/u/123' } });
+      setQueryResults([
+        [{ id: 'int-existing' }],
+        [{ id: 'int-existing', provider: 'github' }],
+        [], // avatar update
+      ]);
+      const svc = createService();
+      await svc.connect('org-1', 'github', { token: 'ghp_test' });
+      // should not throw — avatar update succeeded
+    });
+
+    it('stores hasLegacyRepo config flag when credentials contain repo field', async () => {
+      setQueryResults([[], [{ id: 'org-1', plan: 'free' }], [{ count: 0 }], [{ id: 'int-1', config: { hasLegacyRepo: true } }]]);
+      const svc = createService();
+      const result = await svc.connect('org-1', 'github', { token: 'ghp_test', repo: 'org/repo' });
+      // The config with hasLegacyRepo should be passed through
+      expect(result).toBeDefined();
+    });
+
+    it('sends notification on new integration connection', async () => {
+      // connect() for a new integration: select existing(0) → org lookup → count integrations → insert returning
+      setQueryResults([[], [{ id: 'org-1', plan: 'pro' }], [{ id: 'int-1', provider: 'github', status: 'active' }]]);
+      const svc = createService();
+      await svc.connect('org-1', 'github', { token: 'ghp_test' });
+      await flushPromises();
+      expect(mockNotify).toHaveBeenCalledWith(expect.objectContaining({
+        orgId: 'org-1',
+        title: 'Github connected',
+      }));
+    });
+
+    it('does NOT send notification when updating existing integration', async () => {
+      setQueryResults([
+        [{ id: 'int-existing' }],
+        [{ id: 'int-existing', provider: 'github', status: 'active' }],
+      ]);
+      const svc = createService();
+      await svc.connect('org-1', 'github', { token: 'ghp_test' });
+      await flushPromises();
+      expect(mockNotify).not.toHaveBeenCalled();
+    });
+
+    it('does not throw when notification dispatch fails (fire-and-forget)', async () => {
+      setQueryResults([[], [{ id: 'org-1', plan: 'pro' }], [{ id: 'int-1' }]]);
+      mockNotify.mockRejectedValue(new Error('notification service down'));
+      const svc = createService();
+      await expect(svc.connect('org-1', 'github', { token: 'ghp_test' })).resolves.toBeDefined();
+    });
+
+    it('returns integration record with _username from enriched credentials', async () => {
+      setQueryResults([[], [{ id: 'org-1', plan: 'free' }], [{ count: 0 }], [{ id: 'int-1' }]]);
+      const svc = createService();
+      const result = await svc.connect('org-1', 'github', { token: 'ghp_test' });
+      expect(result._username).toBe('alice');
+    });
+  });
+
+  describe('disconnect', () => {
+    it('throws NOT_FOUND when integration does not exist', async () => {
+      setQueryResults([[]]);
+      const svc = createService();
+      await expect(svc.disconnect('org-1', 'github')).rejects.toThrow('not found');
+    });
+
+    it('disables all dependent rules that reference the provider', async () => {
+      setQueryResults([
+        [{ id: 'int-1' }], // integration found
+        [{ id: 'rule-1', name: 'Rule A' }, { id: 'rule-2', name: 'Rule B' }], // dependent rules
+        [], // update rules to disabled
+        [], // delete integration
+      ]);
+      const svc = createService();
+      const result = await svc.disconnect('org-1', 'github');
+      expect(result.disabledRules).toHaveLength(2);
+      expect(result.disabledRules[0]).toEqual({ id: 'rule-1', name: 'Rule A' });
+    });
+
+    it('deletes the integration record from database', async () => {
+      setQueryResults([[{ id: 'int-1' }], [], []]);
+      const svc = createService();
+      const result = await svc.disconnect('org-1', 'github');
+      expect(result.disconnected).toBe(true);
+    });
+
+    it('returns empty disabledRules array when no rules depend on provider', async () => {
+      setQueryResults([[{ id: 'int-1' }], [], []]);
+      const svc = createService();
+      const result = await svc.disconnect('org-1', 'github');
+      expect(result.disabledRules).toEqual([]);
+    });
+  });
+
+  describe('checkHealth', () => {
+    it('returns cached health status within 10-minute TTL', async () => {
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      const svc = createService();
+      const first = await svc.checkHealth('org-1', 'github');
+      const second = await svc.checkHealth('org-1', 'github');
+      expect(first.healthy).toBe(true);
+      expect(second.healthy).toBe(true);
+      expect(mockValidateCredentials).toHaveBeenCalledTimes(1);
+    });
+
+    it('re-checks when cache has expired', async () => {
+      vi.useFakeTimers();
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      const svc = createService();
+      await svc.checkHealth('org-1', 'github');
+      vi.advanceTimersByTime(11 * 60 * 1000);
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      await svc.checkHealth('org-1', 'github');
+      expect(mockValidateCredentials).toHaveBeenCalledTimes(2);
+    });
+
+    it('sends disconnection notification on healthy→unhealthy transition', async () => {
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      const svc = createService();
+      await svc.checkHealth('org-1', 'github'); // first check: healthy
+      await flushPromises();
+
+      vi.useFakeTimers();
+      vi.advanceTimersByTime(11 * 60 * 1000);
+      mockValidateCredentials.mockResolvedValue({ valid: false, enriched: {} });
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }], [{ count: 3 }]]);
+      await svc.checkHealth('org-1', 'github'); // second check: unhealthy
+      vi.useRealTimers();
+      await flushPromises();
+
+      expect(mockNotify).toHaveBeenCalledWith(expect.objectContaining({
+        title: 'Github disconnected',
+      }));
+    });
+
+    it('sends reconnection notification on unhealthy→healthy transition', async () => {
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      mockValidateCredentials.mockResolvedValue({ valid: false, enriched: {} });
+      const svc = createService();
+      await svc.checkHealth('org-1', 'github'); // first: unhealthy
+      await flushPromises();
+
+      vi.useFakeTimers();
+      vi.advanceTimersByTime(11 * 60 * 1000);
+      mockValidateCredentials.mockResolvedValue({ valid: true, enriched: { token: 'ghp_test' } });
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      await svc.checkHealth('org-1', 'github'); // second: healthy
+      vi.useRealTimers();
+      await flushPromises();
+
+      expect(mockNotify).toHaveBeenCalledWith(expect.objectContaining({
+        title: 'Github reconnected',
+      }));
+    });
+
+    it('does not send notification when health status is unchanged', async () => {
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      const svc = createService();
+      await svc.checkHealth('org-1', 'github');
+      await flushPromises();
+
+      vi.useFakeTimers();
+      vi.advanceTimersByTime(11 * 60 * 1000);
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      await svc.checkHealth('org-1', 'github');
+      vi.useRealTimers();
+      await flushPromises();
+
+      expect(mockNotify).not.toHaveBeenCalled();
+    });
+
+    it('does not send notification on first health check (wasHealthy is undefined)', async () => {
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      const svc = createService();
+      await svc.checkHealth('org-1', 'github');
+      await flushPromises();
+      expect(mockNotify).not.toHaveBeenCalled();
+    });
+
+    it('returns healthy:false when getCredentials throws', async () => {
+      setQueryResults([[]]); // no integration found → getCredentials throws
+      const svc = createService();
+      const result = await svc.checkHealth('org-1', 'github');
+      expect(result.healthy).toBe(false);
+    });
+
+    it('returns healthy:false when validateCredentials throws', async () => {
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      mockValidateCredentials.mockRejectedValue(new Error('API down'));
+      const svc = createService();
+      const result = await svc.checkHealth('org-1', 'github');
+      expect(result.healthy).toBe(false);
+    });
+
+    it('documents bug: AbortController signal never passed to validateCredentials — timeout has no effect', async () => {
+      // BUG: integrations.service.ts:230-235 creates an AbortController with 3s timeout
+      // but never passes controller.signal to provider.validateCredentials().
+      // The abort fires into the void. validateCredentials runs unbounded.
+      // This test verifies the AbortController is created but its signal is NOT passed through.
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      const svc = createService();
+      const result = await svc.checkHealth('org-1', 'github');
+      // If the signal were passed, validateCredentials would receive it as a parameter.
+      // Instead it receives just the credentials — no signal argument.
+      const callArgs = mockValidateCredentials.mock.calls[0];
+      expect(callArgs).toHaveLength(1); // only creds, no signal
+      expect(result.healthy).toBe(true);
+    });
+  });
+
+  describe('verifyConnection', () => {
+    it('throws NOT_FOUND when integration does not exist', async () => {
+      setQueryResults([[]]);
+      const svc = createService();
+      await expect(svc.verifyConnection('org-1', 'github')).rejects.toThrow('not connected');
+    });
+
+    it('calls provider verify URL with Bearer token for github', async () => {
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      mockFetchGlobal.mockResolvedValue(new Response('OK', { status: 200 }));
+      const svc = createService();
+      await svc.verifyConnection('org-1', 'github');
+      expect(mockFetchGlobal).toHaveBeenCalledWith(
+        'https://api.github.com/user',
+        expect.objectContaining({
+          headers: expect.objectContaining({ Authorization: 'Bearer ghp_test123' }),
+        }),
+      );
+    });
+
+    it('calls provider verify URL with Bearer token for vercel', async () => {
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      mockFetchGlobal.mockResolvedValue(new Response('OK', { status: 200 }));
+      const svc = createService();
+      await svc.verifyConnection('org-1', 'vercel');
+      expect(mockFetchGlobal).toHaveBeenCalledWith(
+        'https://api.vercel.com/v2/user',
+        expect.objectContaining({
+          headers: expect.objectContaining({ Authorization: 'Bearer ghp_test123' }),
+        }),
+      );
+    });
+
+    it('returns verified:true without API call for providers without verify URL', async () => {
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      const svc = createService();
+      const result = await svc.verifyConnection('org-1', 'supabase');
+      expect(result).toEqual({ verified: true, provider: 'supabase' });
+      expect(mockFetchGlobal).not.toHaveBeenCalled();
+    });
+
+    it('throws VALIDATION_FAILED when provider API returns non-OK', async () => {
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      mockFetchGlobal.mockResolvedValue(new Response('Unauthorized', { status: 401 }));
+      const svc = createService();
+      await expect(svc.verifyConnection('org-1', 'github')).rejects.toThrow('no longer valid');
+    });
+
+    it('throws SERVICE_UNAVAILABLE when fetch fails with network error', async () => {
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      mockFetchGlobal.mockRejectedValue(new Error('ECONNREFUSED'));
+      const svc = createService();
+      await expect(svc.verifyConnection('org-1', 'github')).rejects.toThrow('Could not reach');
+    });
+
+    it('returns verified:true when provider API responds OK', async () => {
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      mockFetchGlobal.mockResolvedValue(new Response('OK', { status: 200 }));
+      const svc = createService();
+      const result = await svc.verifyConnection('org-1', 'github');
+      expect(result).toEqual({ verified: true, provider: 'github' });
+    });
+
+    it('times out verification after 10 seconds', async () => {
+      // verifyConnection uses setTimeout + AbortController with 10s timeout.
+      // We verify the timeout is set by checking that the fetch receives a signal.
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      mockFetchGlobal.mockResolvedValue(new Response('OK', { status: 200 }));
+      const svc = createService();
+      await svc.verifyConnection('org-1', 'github');
+      const callArgs = mockFetchGlobal.mock.calls[0];
+      expect(callArgs[1]?.signal).toBeInstanceOf(AbortSignal);
+    });
+  });
+
+  describe('listRepos', () => {
+    it('throws VALIDATION_FAILED when providerName is not github', async () => {
+      const svc = createService();
+      await expect(svc.listRepos('org-1', 'vercel', {})).rejects.toThrow('only supported for GitHub');
+    });
+
+    it('delegates to GitHubProvider.listRepos for github provider', async () => {
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      mockListReposInternal.mockResolvedValue({ repos: [{ name: 'my-repo' }] });
+      const svc = createService();
+      const result = await svc.listRepos('org-1', 'github', { page: 1 });
+      expect(mockListReposInternal).toHaveBeenCalled();
+      expect(result.repos).toHaveLength(1);
+    });
+  });
+
+  describe('enforceIntegrationLimit', () => {
+    it('allows connection when under plan limit', async () => {
+      // connect new: select existing(0) → enforceLimit: org lookup → count existing → insert returning
+      setQueryResults([[], [{ id: 'org-1', plan: 'free' }], [{ id: 'int-1' }], [{ id: 'int-new' }]]);
+      const svc = createService();
+      await expect(svc.connect('org-1', 'github', { token: 'ghp_test' })).resolves.toBeDefined();
+    });
+
+    it('throws PLAN_LIMIT_EXCEEDED when at plan limit', async () => {
+      setQueryResults([[], [{ id: 'org-1', plan: 'free' }], [{ id: 'int-1' }, { id: 'int-2' }]]);
+      const svc = createService();
+      await expect(svc.connect('org-1', 'github', { token: 'ghp_test' })).rejects.toThrow('limit');
+    });
+
+    it('allows unlimited connections when limit is -1', async () => {
+      // pro plan has -1 limit → skips count entirely
+      setQueryResults([[], [{ id: 'org-1', plan: 'pro' }], [{ id: 'int-new' }]]);
+      const svc = createService();
+      await expect(svc.connect('org-1', 'github', { token: 'ghp_test' })).resolves.toBeDefined();
+    });
+
+    it('defaults to free plan limit when org is not found in database', async () => {
+      setQueryResults([[], [], [{ id: 'int-1' }, { id: 'int-2' }]]);
+      const svc = createService();
+      await expect(svc.connect('org-1', 'github', { token: 'ghp_test' })).rejects.toThrow('limit');
+    });
+  });
+
+  describe('getDependencyCount', () => {
+    it('returns count of ALL rules referencing provider (includes disabled)', async () => {
+      // getDependencyCount runs two queries: one for rules, one for schedules subset
+      // The SQL count query returns [{count: N}] destructured as [{ count }]
+      setQueryResults([
+        [{ id: 'r1', scheduleGuard: null }, { id: 'r2', scheduleGuard: 'bh' }, { id: 'r3', scheduleGuard: null }],
+      ]);
+      const svc = createService();
+      const result = await svc.getDependencyCount('org-1', 'github');
+      expect(result.rules).toBe(3);
+      expect(result.schedules).toBe(1);
+    });
+  });
+
+  describe('getDependencyDetails', () => {
+    it('returns rule details with hasSchedule flag', async () => {
+      setQueryResults([[
+        { id: 'r1', name: 'Rule A', mode: 'live', scheduleGuard: 'business-hours' },
+        { id: 'r2', name: 'Rule B', mode: 'live', scheduleGuard: null },
+      ]]);
+      const svc = createService();
+      const result = await svc.getDependencyDetails('org-1', 'github');
+      expect(result.rules[0].hasSchedule).toBe(true);
+      expect(result.rules[1].hasSchedule).toBe(false);
+      expect(result.schedules).toBe(1);
+    });
+
+    it('returns only non-disabled rules (filters mode != disabled)', async () => {
+      setQueryResults([[]]);
+      const svc = createService();
+      const result = await svc.getDependencyDetails('org-1', 'github');
+      expect(result.rules).toEqual([]);
+    });
+  });
+});

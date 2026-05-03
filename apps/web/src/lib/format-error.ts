@@ -49,6 +49,7 @@ export interface FormattedError {
   message: string;
   description?: string;
   persistent?: boolean;
+  recoveryUrl?: string;
 }
 
 export function formatErrorForUser(error: unknown): string {
@@ -59,7 +60,7 @@ export function formatError(error: unknown): FormattedError {
   if (error instanceof ApiError) {
     if (error.code) {
       const handler = CODE_MESSAGES[error.code];
-      if (handler) return handler(error);
+      if (handler) return enrichWithRecovery(handler(error), error);
     }
 
     if (error.status >= 500) {
@@ -92,9 +93,9 @@ export function formatError(error: unknown): FormattedError {
     }
     if (error.status === 404) return { message: 'Resource not found.' };
     if (error.status === 409) return { message: error.message };
-    if (error.status === 422) return { message: error.message };
-    if (error.status === 429) return { message: 'Rate limit reached. Try again in a moment.' };
-    return { message: error.message };
+    if (error.status === 422) return enrichWithRecovery({ message: error.message }, error);
+    if (error.status === 429) return enrichWithRecovery({ message: 'Rate limit reached. Try again in a moment.' }, error);
+    return enrichWithRecovery({ message: error.message }, error);
   }
   if (error instanceof TypeError && error.message.includes('fetch')) {
     return { message: "Couldn't reach the server. Retrying..." };
@@ -105,4 +106,12 @@ export function formatError(error: unknown): FormattedError {
     }
   }
   return { message: 'Unexpected error. Try again.' };
+}
+
+function enrichWithRecovery(formatted: FormattedError, error: unknown): FormattedError {
+  if (error instanceof ApiError) {
+    if (error.recoveryUrl) formatted.recoveryUrl = error.recoveryUrl;
+    if (error.recoveryHint && !formatted.description) formatted.description = error.recoveryHint;
+  }
+  return formatted;
 }

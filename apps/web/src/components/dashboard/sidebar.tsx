@@ -155,7 +155,8 @@ export function Sidebar() {
     const interval = setInterval(poll, 60_000);
     const handleVisibility = () => { if (!document.hidden) poll(); };
     document.addEventListener('visibilitychange', handleVisibility);
-    return () => { clearInterval(interval); document.removeEventListener('visibilitychange', handleVisibility); };
+    window.addEventListener('tinyops:integrations-changed', poll);
+    return () => { clearInterval(interval); document.removeEventListener('visibilitychange', handleVisibility); window.removeEventListener('tinyops:integrations-changed', poll); };
   }, []);
 
   const [orgAvatarUrl, setOrgAvatarUrl] = useState<string | null>(null);

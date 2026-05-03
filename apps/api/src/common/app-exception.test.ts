@@ -53,4 +53,52 @@ describe('AppException', () => {
     });
     expect(err.errorDetails).toBeUndefined();
   });
+
+  describe('recovery fields', () => {
+    it('exposes recoveryHint and recoveryUrl as instance properties', () => {
+      const err = new AppException({
+        code: 'NOT_FOUND',
+        message: 'Not found',
+        status: HttpStatus.NOT_FOUND,
+        recoveryHint: 'Connect your integration.',
+        recoveryUrl: '/integrations',
+      });
+      expect(err.recoveryHint).toBe('Connect your integration.');
+      expect(err.recoveryUrl).toBe('/integrations');
+    });
+
+    it('includes recoveryHint in response body when provided', () => {
+      const err = new AppException({
+        code: 'NOT_FOUND',
+        message: 'Not found',
+        status: HttpStatus.NOT_FOUND,
+        recoveryHint: 'Reconnect.',
+      });
+      const body = err.getResponse() as Record<string, unknown>;
+      expect(body.recoveryHint).toBe('Reconnect.');
+    });
+
+    it('includes recoveryUrl in response body when provided', () => {
+      const err = new AppException({
+        code: 'NOT_FOUND',
+        message: 'Not found',
+        status: HttpStatus.NOT_FOUND,
+        recoveryUrl: '/integrations',
+      });
+      const body = err.getResponse() as Record<string, unknown>;
+      expect(body.recoveryUrl).toBe('/integrations');
+    });
+
+    it('omits recoveryHint from response body when not provided', () => {
+      const err = new AppException({
+        code: 'FORBIDDEN',
+        message: 'Forbidden',
+        status: HttpStatus.FORBIDDEN,
+      });
+      expect(err.recoveryHint).toBeUndefined();
+      expect(err.recoveryUrl).toBeUndefined();
+      const body = err.getResponse() as Record<string, unknown>;
+      expect(body.recoveryHint).toBeUndefined();
+    });
+  });
 });

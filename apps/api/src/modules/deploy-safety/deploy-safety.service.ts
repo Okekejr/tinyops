@@ -103,6 +103,9 @@ export class DeploySafetyService {
             code: 'VALIDATION_FAILED',
             message: `${key} contains invalid characters (newlines, quotes, or YAML special characters are not allowed)`,
             status: HttpStatus.BAD_REQUEST,
+            recoveryHint: key === 'slackChannel' && value.startsWith('#')
+              ? 'Slack channels should not include the # prefix. Use "deploys" instead of "#deploys".'
+              : `Remove special characters from ${key}. Newlines, quotes, # and ": " are not allowed.`,
           });
         }
       }
@@ -120,7 +123,7 @@ export class DeploySafetyService {
       const rateKey = `${ROLLBACK_RATE_KEY_PREFIX}${orgId}`;
       const acquired = await this.redis.set(rateKey, '1', 'EX', ROLLBACK_COOLDOWN_SECONDS, 'NX');
       if (!acquired) {
-        return { success: false, error: 'A rollback was triggered recently. Please wait a few minutes.' };
+        return { success: false, error: 'A rollback was triggered recently. Please wait 5 minutes between rollback attempts.' };
       }
     }
 

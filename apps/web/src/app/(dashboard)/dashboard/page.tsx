@@ -111,7 +111,11 @@ export default function DashboardPage() {
   useEffect(() => {
     const handler = () => refresh();
     window.addEventListener('dashboard-refresh', handler);
-    return () => window.removeEventListener('dashboard-refresh', handler);
+    window.addEventListener('tinyops:integrations-changed', handler);
+    return () => {
+      window.removeEventListener('dashboard-refresh', handler);
+      window.removeEventListener('tinyops:integrations-changed', handler);
+    };
   }, [refresh]);
 
   if (error && !data) {

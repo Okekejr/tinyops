@@ -65,7 +65,11 @@ export function RulesDataProvider({ children }: { children: ReactNode }) {
       }
     };
     window.addEventListener('focus', handleFocus);
-    return () => window.removeEventListener('focus', handleFocus);
+    window.addEventListener('tinyops:integrations-changed', fetchRules);
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('tinyops:integrations-changed', fetchRules);
+    };
   }, [fetchRules]);
 
   const getName = useCallback((ruleId: string): string => {
