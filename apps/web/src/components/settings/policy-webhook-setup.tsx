@@ -74,6 +74,7 @@ export function PolicyWebhookSetup({ startStep, orgId, onClose, onComplete }: Pr
         }
       } catch {
         setConsecutiveErrors((e) => e + 1);
+        // intentional: individual poll failures tracked via consecutiveErrors; stall UI shows after threshold
       }
     }, 3000);
 

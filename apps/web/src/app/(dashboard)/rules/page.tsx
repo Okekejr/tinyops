@@ -335,7 +335,7 @@ function RulesPageContent() {
         m.forEach((member) => map.set(member.userId, member));
         setMembers(map);
       })
-      .catch(() => {});
+      .catch(() => void 0); // intentional: team member avatars are cosmetic
   }, []);
 
   useEffect(() => {

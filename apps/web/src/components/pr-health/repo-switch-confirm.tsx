@@ -195,7 +195,11 @@ export function RepoSwitchConfirm({
         setStalled(false);
         apiClient.getPrSwitchStatus().then((s) => {
           if (s && 'switchId' in s) updateFromStatus(s as SwitchStatusResponse);
-        }).catch((e) => { console.error(e); });
+        }).catch((e) => {
+          console.error(e);
+          // intentional: stall detection (lastPhaseChangeRef) already provides visual feedback;
+          // existing polling picks up status within seconds
+        });
       }
     };
     document.addEventListener('visibilitychange', handler);

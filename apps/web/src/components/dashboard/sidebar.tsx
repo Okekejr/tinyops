@@ -144,9 +144,7 @@ export function Sidebar() {
 
       apiClient.getRuleHealthCounts().then((counts) => {
         setFailingRulesCount(counts.failing);
-      }).catch(() => {
-        // endpoint may not exist yet on first deploy; keep last known value
-      });
+      }).catch(() => void 0); // intentional: endpoint may not exist yet on first deploy
 
       apiClient.getPolicyHealthStatus()
         .then((health) => { setHealthStatus(health); setHealthStale(false); })
