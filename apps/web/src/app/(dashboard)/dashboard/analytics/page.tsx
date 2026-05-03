@@ -26,30 +26,49 @@ export default function AnalyticsPage() {
   const { activeRepo } = useRepoContext();
   const [period, setPeriod] = useState<'7d' | '30d'>('7d');
   const [data, setData] = useState<DashboardAnalytics | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [updating, setUpdating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const fetchingRef = useRef(false);
+  const [justRefreshed, setJustRefreshed] = useState(false);
+  const dataRef = useRef<DashboardAnalytics | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const pulseTimeoutRef = useRef<ReturnType<typeof setTimeout>>();
 
-  const fetchData = useCallback((showLoading = false) => {
-    if (fetchingRef.current) return;
-    fetchingRef.current = true;
-    if (showLoading) setLoading(true);
+  const fetchData = useCallback((isInitial: boolean) => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    if (isInitial && !dataRef.current) setInitialLoading(true);
+    else if (isInitial) setUpdating(true);
     setRefreshing(true);
     setError(null);
 
     apiClient.getDashboardAnalytics(period, activeRepo ?? undefined)
       .then((res) => {
+        const prevData = dataRef.current;
+        dataRef.current = res;
         setData(res);
         setError(null);
+
+        if (!isInitial && prevData) {
+          const dataChanged = JSON.stringify(res) !== JSON.stringify(prevData);
+          if (dataChanged) {
+            setJustRefreshed(true);
+            clearTimeout(pulseTimeoutRef.current);
+            pulseTimeoutRef.current = setTimeout(() => setJustRefreshed(false), 500);
+          }
+        }
       })
       .catch((e) => {
-        setError(formatErrorForUser(e));
+        if (e instanceof DOMException && e.name === 'AbortError') return;
+        if (!dataRef.current) setError(formatErrorForUser(e));
       })
       .finally(() => {
-        setLoading(false);
+        setInitialLoading(false);
+        setUpdating(false);
         setRefreshing(false);
-        fetchingRef.current = false;
       });
   }, [period, activeRepo]);
 
@@ -61,6 +80,13 @@ export default function AnalyticsPage() {
     const interval = setInterval(() => fetchData(false), 60_000);
     return () => clearInterval(interval);
   }, [fetchData]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      clearTimeout(pulseTimeoutRef.current);
+    };
+  }, []);
 
   const o = data?.overview;
 
@@ -107,62 +133,77 @@ export default function AnalyticsPage() {
         </div>
       </div>
 
-      <StaggerList className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        <StaggerItem>
-          <StatCard
-            label="Executions"
-            value={loading ? '' : (o?.totalExecutions ?? 0).toLocaleString()}
-            currentValue={o?.totalExecutions}
-            previousValue={o?.previousTotal}
-            loading={loading}
-          />
-        </StaggerItem>
-        <StaggerItem>
-          <StatCard
-            label="Success Rate"
-            value={loading ? '' : `${o?.successRate ?? 0}%`}
-            currentValue={o?.successRate}
-            previousValue={o?.previousSuccessRate}
-            loading={loading}
-          />
-        </StaggerItem>
-        <StaggerItem>
-          <StatCard
-            label="Avg Duration"
-            value={loading ? '' : formatDuration(o?.avgDurationMs ?? 0)}
-            currentValue={o?.avgDurationMs}
-            previousValue={o?.previousAvgDurationMs}
-            loading={loading}
-          />
-        </StaggerItem>
-        <StaggerItem>
-          <StatCard
-            label="Time Saved"
-            value={loading ? '' : `${((o?.estimatedTimeSavedMin ?? 0) / 60).toFixed(1)}h`}
-            currentValue={o?.estimatedTimeSavedMin}
-            previousValue={o?.previousTimeSavedMin}
-            loading={loading}
-          />
-        </StaggerItem>
-      </StaggerList>
+      <div className={cn('transition-opacity duration-200', updating && 'opacity-60')} aria-busy={initialLoading || updating}>
+        {updating && (
+          <>
+            <div className="h-0.5 w-full bg-surface-tertiary overflow-hidden rounded-full mb-2">
+              <div className="h-full w-1/3 bg-accent rounded-full animate-progress-slide" />
+            </div>
+            <p className="text-xs text-content-tertiary mb-3">Updating to {period}...</p>
+          </>
+        )}
 
-      <div className="mb-6">
-        <SavingsBanner
-          timeSavedMin={o?.estimatedTimeSavedMin ?? 0}
-          executionCount={o?.totalExecutions ?? 0}
-          loading={loading}
-        />
-      </div>
+        <StaggerList className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+          <StaggerItem>
+            <StatCard
+              label="Executions"
+              value={initialLoading ? '' : (o?.totalExecutions ?? 0).toLocaleString()}
+              currentValue={o?.totalExecutions}
+              previousValue={o?.previousTotal}
+              loading={initialLoading}
+              justRefreshed={justRefreshed}
+            />
+          </StaggerItem>
+          <StaggerItem>
+            <StatCard
+              label="Success Rate"
+              value={initialLoading ? '' : `${o?.successRate ?? 0}%`}
+              currentValue={o?.successRate}
+              previousValue={o?.previousSuccessRate}
+              loading={initialLoading}
+              justRefreshed={justRefreshed}
+            />
+          </StaggerItem>
+          <StaggerItem>
+            <StatCard
+              label="Avg Duration"
+              value={initialLoading ? '' : formatDuration(o?.avgDurationMs ?? 0)}
+              currentValue={o?.avgDurationMs}
+              previousValue={o?.previousAvgDurationMs}
+              loading={initialLoading}
+              justRefreshed={justRefreshed}
+            />
+          </StaggerItem>
+          <StaggerItem>
+            <StatCard
+              label="Time Saved"
+              value={initialLoading ? '' : `${((o?.estimatedTimeSavedMin ?? 0) / 60).toFixed(1)}h`}
+              currentValue={o?.estimatedTimeSavedMin}
+              previousValue={o?.previousTimeSavedMin}
+              loading={initialLoading}
+              justRefreshed={justRefreshed}
+            />
+          </StaggerItem>
+        </StaggerList>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4">
-        <ExecutionChart
-          data={data?.trend ?? []}
-          loading={loading}
-        />
-        <UsageBars
-          usage={data?.usage ?? { plan: 'free', rules: { used: 0, limit: 5 }, executionsToday: { used: 0, limit: 100 }, integrations: { used: 0, limit: 2 } }}
-          loading={loading}
-        />
+        <div className="mb-6">
+          <SavingsBanner
+            timeSavedMin={o?.estimatedTimeSavedMin ?? 0}
+            executionCount={o?.totalExecutions ?? 0}
+            loading={initialLoading}
+          />
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4">
+          <ExecutionChart
+            data={data?.trend ?? []}
+            loading={initialLoading}
+          />
+          <UsageBars
+            usage={data?.usage ?? { plan: 'free', rules: { used: 0, limit: 5 }, executionsToday: { used: 0, limit: 100 }, integrations: { used: 0, limit: 2 } }}
+            loading={initialLoading}
+          />
+        </div>
       </div>
     </PageTransition>
   );

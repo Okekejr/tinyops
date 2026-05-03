@@ -11,6 +11,7 @@ interface StatCardProps {
   currentValue?: number;
   suffix?: string;
   loading?: boolean;
+  justRefreshed?: boolean;
 }
 
 function getTrendPercent(current: number, previous: number): number | null {
@@ -19,7 +20,7 @@ function getTrendPercent(current: number, previous: number): number | null {
   return Math.round(((current - previous) / previous) * 100);
 }
 
-export function StatCard({ label, value, previousValue, currentValue, suffix, loading }: StatCardProps) {
+export function StatCard({ label, value, previousValue, currentValue, suffix, loading, justRefreshed }: StatCardProps) {
   const trend = currentValue != null && previousValue != null
     ? getTrendPercent(currentValue, previousValue)
     : null;
@@ -27,7 +28,7 @@ export function StatCard({ label, value, previousValue, currentValue, suffix, lo
   const isPositive = trend !== null && trend >= 0;
 
   return (
-    <div className="rounded-xl border border-edge bg-surface-secondary p-5 h-full">
+    <div className={cn('rounded-xl border border-edge bg-surface-secondary p-5 h-full', justRefreshed && 'data-pulse')}>
       <p className="text-2xs font-medium uppercase tracking-wider text-content-tertiary mb-3">
         {label}
       </p>

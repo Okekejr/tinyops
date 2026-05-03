@@ -1,0 +1,2 @@
+CREATE INDEX IF NOT EXISTS "idx_executions_org_status_started" ON "executions" USING btree ("org_id","status","started_at");--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_notifications_user_org_email_sent" ON "notifications" USING btree ("user_id","org_id","email_sent_at");
