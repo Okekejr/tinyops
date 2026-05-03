@@ -1,56 +1,13 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
 import { useSession } from 'next-auth/react';
 import { Download, Crown, AlertTriangle, Trash2 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { toast } from 'sonner';
-import { apiClient } from '@/lib/api-client';
-import { cn } from '@/lib/utils';
-import type { TeamMember } from '@tinyops/shared';
+import { Badge } from '@/components/ui/badge';
 
 export function DangerTab() {
   const { data: session } = useSession();
   const currentUserRole = (session as { user?: { orgRole?: string } })?.user?.orgRole ?? 'member';
   const isOwner = currentUserRole === 'owner';
-
-  const [orgName, setOrgName] = useState('');
-  const [orgLoading, setOrgLoading] = useState(true);
-  const [confirmDeleteOrg, setConfirmDeleteOrg] = useState('');
-  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState('');
-  const [admins, setAdmins] = useState<TeamMember[]>([]);
-  const [transferTarget, setTransferTarget] = useState('');
-
-  useEffect(() => {
-    setOrgLoading(true);
-    apiClient.getOrgProfile().then((org) => {
-      setOrgName(org?.name ?? '');
-    }).catch(() => {
-      toast.error('Could not load organization details. Danger zone actions are disabled.');
-    }).finally(() => setOrgLoading(false));
-    if (isOwner) {
-      apiClient.getTeamMembers().then((members) => {
-        setAdmins((members as TeamMember[]).filter((m) => m.role === 'admin'));
-      }).catch(() => {});
-    }
-  }, [isOwner]);
-
-  const handleExport = () => {
-    toast('Data export is coming soon. Your request has been noted.');
-  };
-
-  const handleTransfer = () => {
-    if (!transferTarget) return;
-    toast('Ownership transfer is coming soon. Your request has been noted.');
-  };
-
-  const handleDeleteOrg = () => {
-    toast('Organization deletion is coming soon. Your request has been noted.');
-  };
-
-  const handleDeleteAccount = () => {
-    toast('Account deletion is coming soon. Your request has been noted.');
-  };
 
   return (
     <div className="space-y-8 max-w-lg">
@@ -63,10 +20,12 @@ export function DangerTab() {
             <p className="text-xs text-content-tertiary mb-4">
               Download a copy of your data before making any changes. Includes rules, execution logs, team members, and all settings.
             </p>
-            <Button variant="secondary" size="sm" onClick={handleExport}>
-              <Download className="h-3.5 w-3.5" />
-              Export Data
-            </Button>
+            <Badge variant="default" size="sm">Coming soon</Badge>
+            <p className="text-2xs text-content-tertiary mt-3">
+              Need your data sooner? Contact{' '}
+              <a href="mailto:hello@tinyops.cc" className="text-accent hover:underline">hello@tinyops.cc</a>
+              {' '}and we will export it for you.
+            </p>
           </div>
         </div>
       </div>
@@ -82,29 +41,17 @@ export function DangerTab() {
           <div className="flex items-start gap-3">
             <Crown className="h-5 w-5 text-danger shrink-0 mt-0.5" />
             <div className="flex-1">
-              <h4 className="text-sm font-semibold text-content-primary mb-1">Transfer Ownership</h4>
-              <p className="text-xs text-content-tertiary mb-4">
+              <div className="flex items-center gap-2 mb-1">
+                <h4 className="text-sm font-semibold text-content-primary">Transfer Ownership</h4>
+                <Badge variant="default" size="sm">Coming soon</Badge>
+              </div>
+              <p className="text-xs text-content-tertiary mb-3">
                 Transfer this organization to another admin. You will become an admin after the transfer.
               </p>
-              {admins.length > 0 ? (
-                <div className="space-y-3">
-                  <select
-                    value={transferTarget}
-                    onChange={(e) => setTransferTarget(e.target.value)}
-                    className="w-full h-9 px-3 rounded-lg bg-surface-primary border border-edge text-sm text-content-primary focus:outline-none focus:ring-2 focus:ring-danger/30"
-                  >
-                    <option value="">Select an admin...</option>
-                    {admins.map((a) => (
-                      <option key={a.id} value={a.id}>{a.name ?? a.email}</option>
-                    ))}
-                  </select>
-                  <Button variant="danger" size="sm" onClick={handleTransfer} disabled={!transferTarget}>
-                    Transfer Ownership
-                  </Button>
-                </div>
-              ) : (
-                <p className="text-xs text-content-tertiary">No other admins available. Promote a member to admin first.</p>
-              )}
+              <p className="text-2xs text-content-tertiary">
+                Need to transfer now? Contact{' '}
+                <a href="mailto:hello@tinyops.cc" className="text-accent hover:underline">hello@tinyops.cc</a>
+              </p>
             </div>
           </div>
         </div>
@@ -115,7 +62,10 @@ export function DangerTab() {
         <div className="flex items-start gap-3">
           <Trash2 className="h-5 w-5 text-danger shrink-0 mt-0.5" />
           <div className="flex-1">
-            <h4 className="text-sm font-semibold text-content-primary mb-1">Delete Organization</h4>
+            <div className="flex items-center gap-2 mb-1">
+              <h4 className="text-sm font-semibold text-content-primary">Delete Organization</h4>
+              <Badge variant="default" size="sm">Coming soon</Badge>
+            </div>
             <p className="text-xs text-content-tertiary mb-3">This will permanently delete:</p>
             <ul className="text-xs text-content-tertiary space-y-1 mb-3 list-disc pl-4">
               <li>All rules and execution history</li>
@@ -123,29 +73,11 @@ export function DangerTab() {
               <li>All team member access</li>
               <li>Your Stripe subscription will be cancelled automatically</li>
             </ul>
-            <p className="text-xs text-content-secondary mb-4">Your personal account will NOT be deleted.</p>
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <label className="text-2xs text-content-tertiary">
-                  Type <span className="font-mono font-medium text-content-secondary">{orgName || 'your org name'}</span> to confirm
-                </label>
-                <input
-                  type="text"
-                  value={confirmDeleteOrg}
-                  onChange={(e) => setConfirmDeleteOrg(e.target.value)}
-                  placeholder={orgName}
-                  className="w-full h-9 px-3 rounded-lg bg-surface-primary border border-danger/30 text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-danger/30 transition-all"
-                />
-              </div>
-              <Button
-                variant="danger"
-                size="sm"
-                onClick={handleDeleteOrg}
-                disabled={orgLoading || !orgName || confirmDeleteOrg !== orgName}
-              >
-                Delete Organization
-              </Button>
-            </div>
+            <p className="text-xs text-content-secondary mb-3">Your personal account will NOT be deleted.</p>
+            <p className="text-2xs text-content-tertiary">
+              Need to delete your organization now? Contact{' '}
+              <a href="mailto:hello@tinyops.cc" className="text-accent hover:underline">hello@tinyops.cc</a>
+            </p>
           </div>
         </div>
       </div>
@@ -155,44 +87,27 @@ export function DangerTab() {
         <div className="flex items-start gap-3">
           <AlertTriangle className="h-5 w-5 text-danger shrink-0 mt-0.5" />
           <div className="flex-1">
-            <h4 className="text-sm font-semibold text-content-primary mb-1">Delete Account</h4>
+            <div className="flex items-center gap-2 mb-1">
+              <h4 className="text-sm font-semibold text-content-primary">Delete Account</h4>
+              <Badge variant="default" size="sm">Coming soon</Badge>
+            </div>
             <p className="text-xs text-content-tertiary mb-3">
               Permanently delete your personal account and all associated data. This cannot be undone.
             </p>
-
             {isOwner && (
-              <div className="rounded-lg border border-warning/30 bg-warning/5 p-3 mb-4">
+              <div className="rounded-lg border border-warning/30 bg-warning/5 p-3 mb-3">
                 <p className="text-xs text-warning font-medium">You must transfer ownership before deleting your account.</p>
-                <a href="#" onClick={(e) => { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-2xs text-warning hover:underline mt-1 inline-block">
-                  Transfer Ownership above
-                </a>
+                <p className="text-2xs text-warning/80 mt-1">
+                  Contact{' '}
+                  <a href="mailto:hello@tinyops.cc" className="underline">hello@tinyops.cc</a>
+                  {' '}for assistance with ownership transfer or account deletion.
+                </p>
               </div>
             )}
-
-            {!isOwner && (
-              <div className="space-y-3">
-                <div className="space-y-1.5">
-                  <label className="text-2xs text-content-tertiary">
-                    Type <span className="font-mono font-medium text-content-secondary">delete my account</span> to confirm
-                  </label>
-                  <input
-                    type="text"
-                    value={confirmDeleteAccount}
-                    onChange={(e) => setConfirmDeleteAccount(e.target.value)}
-                    placeholder="delete my account"
-                    className="w-full h-9 px-3 rounded-lg bg-surface-primary border border-danger/30 text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-danger/30 transition-all"
-                  />
-                </div>
-                <Button
-                  variant="danger"
-                  size="sm"
-                  onClick={handleDeleteAccount}
-                  disabled={confirmDeleteAccount !== 'delete my account'}
-                >
-                  Delete Account
-                </Button>
-              </div>
-            )}
+            <p className="text-2xs text-content-tertiary">
+              Need to delete your account now? Contact{' '}
+              <a href="mailto:hello@tinyops.cc" className="text-accent hover:underline">hello@tinyops.cc</a>
+            </p>
           </div>
         </div>
       </div>
