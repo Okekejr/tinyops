@@ -1,11 +1,12 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Check, Loader2, Lock, Send, AlertTriangle, ChevronDown, ChevronRight, Info, Moon } from 'lucide-react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { Check, Loader2, Lock, Send, AlertTriangle, ChevronDown, ChevronRight, Moon } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
 import { cn } from '@/lib/utils';
+import { Toggle } from '@/components/ui/toggle';
 import { InlineError } from '@/components/ui/inline-error';
 
 interface Preference {
@@ -53,11 +54,28 @@ const CATEGORY_DESCRIPTIONS: Record<string, string> = {
   team_updates: 'Team member changes and activity',
 };
 
-const HOUR_OPTIONS = Array.from({ length: 17 }, (_, i) => {
-  const hour = i + 6;
-  const label = hour === 0 ? '12 AM' : hour < 12 ? `${hour} AM` : hour === 12 ? '12 PM' : `${hour - 12} PM`;
-  return { value: String(hour), label };
+const NEEDS_DESCRIPTION = new Set(['pr_health', 'cost_guard', 'deploy_safety', 'policy_violations']);
+
+const HOUR_OPTIONS = Array.from({ length: 24 }, (_, i) => {
+  const label = i === 0 ? '12 AM' : i < 12 ? `${i} AM` : i === 12 ? '12 PM' : `${i - 12} PM`;
+  return { value: String(i), label };
 });
+
+function formatHourLabel(hour: string): string {
+  const h = parseInt(hour, 10);
+  if (h === 0) return '12 AM';
+  if (h < 12) return `${h} AM`;
+  if (h === 12) return '12 PM';
+  return `${h - 12} PM`;
+}
+
+interface QuietHoursValue {
+  enabled: boolean;
+  start: string;
+  end: string;
+  timezone: string;
+  exceptions: string[];
+}
 
 export function NotificationsTab() {
   const [preferences, setPreferences] = useState<Preference[]>([]);
@@ -67,13 +85,19 @@ export function NotificationsTab() {
   const [testState, setTestState] = useState<Record<string, 'idle' | 'sending' | 'sent' | 'error'>>({});
   const [testCooldown, setTestCooldown] = useState<Record<string, boolean>>({});
   const [expandedMobile, setExpandedMobile] = useState<string | null>(null);
-  const [quietHours, setQuietHours] = useState({
+  const prefersReducedMotion = useReducedMotion();
+
+  const [quietHours, setQuietHours] = useState<QuietHoursValue>({
     enabled: false,
     start: '21',
     end: '8',
     timezone: typeof window !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : 'UTC',
-    exceptions: ['billing', 'security', 'rule_alerts'] as string[],
+    exceptions: ['billing', 'security', 'rule_alerts'],
   });
+  const [quietHoursSaving, setQuietHoursSaving] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [quietHoursLoadError, setQuietHoursLoadError] = useState(false);
+  const quietHoursSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSavedQuietHours = useRef<QuietHoursValue | null>(null);
 
   const fetchPreferences = useCallback(async () => {
     try {
@@ -88,6 +112,31 @@ export function NotificationsTab() {
   }, []);
 
   useEffect(() => { fetchPreferences(); }, [fetchPreferences]);
+
+  useEffect(() => {
+    return () => {
+      if (quietHoursSaveTimer.current) clearTimeout(quietHoursSaveTimer.current);
+    };
+  }, []);
+
+  const loadQuietHours = useCallback(() => {
+    setQuietHoursLoadError(false);
+    apiClient.getQuietHours().then((data) => {
+      const loaded: QuietHoursValue = {
+        enabled: data.enabled,
+        start: data.start,
+        end: data.end,
+        timezone: data.timezone,
+        exceptions: ['billing', 'security', 'rule_alerts'],
+      };
+      setQuietHours(loaded);
+      lastSavedQuietHours.current = loaded;
+    }).catch(() => {
+      setQuietHoursLoadError(true);
+    });
+  }, []);
+
+  useEffect(() => { loadQuietHours(); }, [loadQuietHours]);
 
   const updatePreference = async (
     category: string,
@@ -124,6 +173,37 @@ export function NotificationsTab() {
       showErrorToast(err);
     }
   };
+
+  const saveQuietHours = useCallback((value: QuietHoursValue, immediate = false) => {
+    setQuietHours(value);
+    if (quietHoursSaveTimer.current) clearTimeout(quietHoursSaveTimer.current);
+
+    const doSave = async () => {
+      setQuietHoursSaving('saving');
+      try {
+        await apiClient.updateQuietHours({
+          enabled: value.enabled,
+          start: value.start,
+          end: value.end,
+          timezone: value.timezone,
+        });
+        lastSavedQuietHours.current = value;
+        setQuietHoursSaving('saved');
+        setTimeout(() => setQuietHoursSaving('idle'), 1500);
+      } catch {
+        if (lastSavedQuietHours.current) {
+          setQuietHours(lastSavedQuietHours.current);
+        }
+        setQuietHoursSaving('error');
+      }
+    };
+
+    if (immediate) {
+      doSave();
+    } else {
+      quietHoursSaveTimer.current = setTimeout(doSave, 800);
+    }
+  }, []);
 
   const sendTest = async (channel: string) => {
     if (testCooldown[channel]) return;
@@ -173,6 +253,26 @@ export function NotificationsTab() {
         Choose how you receive each type of notification.
       </p>
 
+      {/* DND active indicator */}
+      {quietHours.enabled && (
+        <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-accent/5 border border-accent/20 mb-6">
+          <Moon className="w-3.5 h-3.5 text-accent" />
+          <span className="text-xs text-content-secondary">
+            Do Not Disturb active — emails held until {formatHourLabel(quietHours.end)} ({quietHours.timezone.split('/').pop()?.replace(/_/g, ' ') ?? quietHours.timezone})
+          </span>
+        </div>
+      )}
+
+      {/* Warning if zero categories emailed */}
+      {preferences.length > 0 && preferences.every((p) => !p.emailEnabled || p.mandatory) && (
+        <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-warning/5 border border-warning/20 mb-6">
+          <AlertTriangle className="w-3.5 h-3.5 text-warning" />
+          <span className="text-xs text-content-secondary">
+            All email notifications are off. You&apos;ll only see alerts in-app.
+          </span>
+        </div>
+      )}
+
       {/* Desktop: channel matrix */}
       <div className="hidden sm:block">
         <div className="grid grid-cols-[1fr,100px,100px,100px] gap-2 px-4 pb-2 text-2xs font-medium text-content-tertiary uppercase tracking-wider">
@@ -186,21 +286,21 @@ export function NotificationsTab() {
               className="grid grid-cols-[1fr,100px,100px,100px] gap-2 items-center px-4 py-3 rounded-lg border border-edge/50 bg-surface-secondary/50"
             >
               <div className="flex items-center gap-2">
-                <span className="text-sm text-content-primary">
+                <span className="text-sm text-content-primary" title={CATEGORY_DESCRIPTIONS[pref.category]}>
                   {CATEGORY_LABELS[pref.category] ?? pref.category}
-                </span>
-                {CATEGORY_DESCRIPTIONS[pref.category] && (
-                  <span className="relative group">
-                    <Info className="w-3 h-3 text-content-tertiary cursor-help" />
-                    <span className="absolute left-full ml-2 top-1/2 -translate-y-1/2 px-2 py-1 rounded bg-surface-tertiary border border-edge text-2xs text-content-secondary whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-10">
-                      {CATEGORY_DESCRIPTIONS[pref.category]}
+                  {NEEDS_DESCRIPTION.has(pref.category) && (
+                    <span className="text-content-tertiary font-normal ml-1.5 text-2xs">
+                      — {CATEGORY_DESCRIPTIONS[pref.category]}
                     </span>
-                  </span>
-                )}
+                  )}
+                </span>
                 {pref.mandatory && <Lock className="w-3 h-3 text-content-tertiary" />}
                 {saving[pref.category] === 'saving' && <Loader2 className="w-3 h-3 text-content-tertiary animate-spin" />}
                 {saving[pref.category] === 'saved' && (
-                  <motion.span initial={{ opacity: 0, scale: 0.5 }} animate={{ opacity: 1, scale: 1 }}>
+                  <motion.span
+                    initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.5 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                  >
                     <Check className="w-3 h-3 text-success" />
                   </motion.span>
                 )}
@@ -215,7 +315,7 @@ export function NotificationsTab() {
                     value={getDisplayFrequency(pref)}
                     onChange={(e) => updatePreference(pref.category, { emailFrequency: e.target.value })}
                     disabled={saving[pref.category] === 'saving'}
-                    className="h-7 px-1.5 rounded-md bg-surface-tertiary border border-edge/50 text-2xs text-content-primary focus:outline-none focus:ring-1 focus:ring-accent/30"
+                    className="h-7 px-1.5 rounded-md bg-surface-tertiary border border-edge/50 text-2xs text-content-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:ring-offset-2 focus-visible:ring-offset-surface-primary sm:min-h-0 min-h-[44px]"
                   >
                     {FREQUENCY_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -244,7 +344,7 @@ export function NotificationsTab() {
             <div key={pref.category} className="rounded-lg border border-edge/50 bg-surface-secondary/50 overflow-hidden">
               <button
                 onClick={() => setExpandedMobile(isExpanded ? null : pref.category)}
-                className="w-full flex items-center justify-between px-4 py-3 text-left"
+                className="w-full flex items-center justify-between px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
               >
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-medium text-content-primary">
@@ -258,10 +358,10 @@ export function NotificationsTab() {
               <AnimatePresence>
                 {isExpanded && (
                   <motion.div
-                    initial={{ height: 0, opacity: 0 }}
+                    initial={prefersReducedMotion ? false : { height: 0, opacity: 0 }}
                     animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.15 }}
+                    exit={prefersReducedMotion ? undefined : { height: 0, opacity: 0 }}
+                    transition={{ duration: prefersReducedMotion ? 0 : 0.15 }}
                     className="overflow-hidden"
                   >
                     <div className="px-4 pb-3 space-y-3 border-t border-edge/30 pt-3">
@@ -273,7 +373,7 @@ export function NotificationsTab() {
                           <select
                             value={getDisplayFrequency(pref)}
                             onChange={(e) => updatePreference(pref.category, { emailFrequency: e.target.value })}
-                            className="h-8 px-2 rounded-md bg-surface-tertiary border border-edge/50 text-xs text-content-primary"
+                            className="h-8 px-2 rounded-md bg-surface-tertiary border border-edge/50 text-xs text-content-primary min-h-[44px]"
                           >
                             {FREQUENCY_OPTIONS.map((opt) => (
                               <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -298,10 +398,18 @@ export function NotificationsTab() {
         })}
       </div>
 
+      <p className="text-2xs text-content-tertiary mt-3 px-4">
+        Daily digest categories are bundled into one summary email each morning (UTC).
+      </p>
+
       {/* Quiet Hours */}
       <QuietHoursSection
         value={quietHours}
-        onChange={setQuietHours}
+        onChange={saveQuietHours}
+        saveState={quietHoursSaving}
+        loadError={quietHoursLoadError}
+        onRetryLoad={loadQuietHours}
+        prefersReducedMotion={prefersReducedMotion ?? false}
       />
 
       {/* Policy Check Alert Configuration */}
@@ -320,7 +428,7 @@ export function NotificationsTab() {
                 onClick={() => sendTest(ch.id)}
                 disabled={disabled}
                 className={cn(
-                  'inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs transition-colors',
+                  'inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs transition-colors min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:ring-offset-2 focus-visible:ring-offset-surface-primary',
                   disabled ? 'border-edge/50 text-content-tertiary opacity-50 cursor-not-allowed' : 'border-edge text-content-secondary hover:text-content-primary hover:bg-surface-secondary',
                 )}
               >
@@ -339,41 +447,21 @@ export function NotificationsTab() {
   );
 }
 
-interface QuietHoursValue {
-  enabled: boolean;
-  start: string;
-  end: string;
-  timezone: string;
-  exceptions: string[];
-}
-
-const ALL_EXCEPTION_CATEGORIES = [
-  { id: 'billing', label: 'Billing', locked: true },
-  { id: 'security', label: 'Security' },
-  { id: 'rule_alerts', label: 'Rule alerts' },
-  { id: 'approvals', label: 'Approvals' },
-  { id: 'deploy_safety', label: 'Deploy Safety' },
-  { id: 'cost_guard', label: 'Cost Guard' },
-  { id: 'pr_health', label: 'PR Health' },
-  { id: 'integration_issues', label: 'Integrations' },
-  { id: 'policy_violations', label: 'Policies' },
-  { id: 'team_updates', label: 'Team updates' },
-];
-
 function QuietHoursSection({
   value,
   onChange,
+  saveState,
+  loadError,
+  onRetryLoad,
+  prefersReducedMotion,
 }: {
   value: QuietHoursValue;
-  onChange: (v: QuietHoursValue) => void;
+  onChange: (v: QuietHoursValue, immediate?: boolean) => void;
+  saveState?: 'idle' | 'saving' | 'saved' | 'error';
+  loadError?: boolean;
+  onRetryLoad?: () => void;
+  prefersReducedMotion?: boolean;
 }) {
-  const toggleException = (catId: string) => {
-    const next = value.exceptions.includes(catId)
-      ? value.exceptions.filter((c) => c !== catId)
-      : [...value.exceptions, catId];
-    onChange({ ...value, exceptions: next });
-  };
-
   return (
     <div className="mt-8 pt-6 border-t border-edge">
       <div className="rounded-lg border border-edge/50 bg-surface-secondary/50 p-4">
@@ -381,41 +469,65 @@ function QuietHoursSection({
           <div className="flex items-center gap-2">
             <Moon className="w-4 h-4 text-content-tertiary" />
             <span className="text-sm font-medium text-content-primary">Do Not Disturb</span>
-          </div>
-          <button
-            onClick={() => onChange({ ...value, enabled: !value.enabled })}
-            className={cn(
-              'relative inline-flex h-5 w-9 items-center rounded-full transition-colors',
-              value.enabled ? 'bg-accent' : 'bg-surface-tertiary',
+            {saveState === 'saving' && <Loader2 className="w-3 h-3 text-content-tertiary animate-spin" />}
+            {saveState === 'saved' && (
+              <motion.span
+                initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.5 }}
+                animate={{ opacity: 1, scale: 1 }}
+              >
+                <Check className="w-3 h-3 text-success" />
+              </motion.span>
             )}
-          >
-            <span
-              className={cn(
-                'inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform',
-                value.enabled ? 'translate-x-[18px]' : 'translate-x-[3px]',
-              )}
-            />
-          </button>
+            {saveState === 'error' && (
+              <button
+                onClick={() => onChange(value, true)}
+                className="flex items-center gap-1 text-2xs text-danger hover:text-danger/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger/50 focus-visible:ring-offset-2 focus-visible:ring-offset-surface-primary rounded"
+              >
+                <AlertTriangle className="w-3 h-3" />
+                <span>Not saved. Retry</span>
+              </button>
+            )}
+            <span className="sr-only" aria-live="polite" aria-atomic="true">
+              {saveState === 'saving' && 'Saving quiet hours settings'}
+              {saveState === 'saved' && 'Quiet hours settings saved'}
+              {saveState === 'error' && 'Failed to save quiet hours settings. Retry available.'}
+            </span>
+          </div>
+          <Toggle
+            aria-label="Do Not Disturb"
+            checked={value.enabled}
+            onChange={(checked) => onChange({ ...value, enabled: checked }, true)}
+            size="sm"
+          />
         </div>
         <p className="text-xs text-content-tertiary mt-1">
           Emails are held until quiet hours end. In-app notifications still appear silently.
         </p>
+        {loadError && (
+          <p className="text-2xs text-warning mt-1">
+            Couldn&apos;t load your DND settings. They may still be active on the server.{' '}
+            {onRetryLoad && (
+              <button onClick={onRetryLoad} className="underline hover:text-warning/80">Retry</button>
+            )}
+          </p>
+        )}
 
         <AnimatePresence>
           {value.enabled && (
             <motion.div
-              initial={{ height: 0, opacity: 0 }}
+              initial={prefersReducedMotion ? false : { height: 0, opacity: 0 }}
               animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.2 }}
+              exit={prefersReducedMotion ? undefined : { height: 0, opacity: 0 }}
+              transition={{ duration: prefersReducedMotion ? 0 : 0.2 }}
               className="overflow-hidden"
             >
               <div className="mt-4 space-y-4">
                 <div className="flex items-center gap-2 flex-wrap">
                   <select
+                    aria-label="Quiet hours start time"
                     value={value.start}
                     onChange={(e) => onChange({ ...value, start: e.target.value })}
-                    className="h-7 px-1.5 rounded-md bg-surface-tertiary border border-edge/50 text-2xs text-content-primary"
+                    className="h-7 px-1.5 rounded-md bg-surface-tertiary border border-edge/50 text-2xs text-content-primary sm:min-h-0 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
                   >
                     {HOUR_OPTIONS.map((h) => (
                       <option key={h.value} value={h.value}>{h.label}</option>
@@ -423,9 +535,10 @@ function QuietHoursSection({
                   </select>
                   <span className="text-xs text-content-tertiary">to</span>
                   <select
+                    aria-label="Quiet hours end time"
                     value={value.end}
                     onChange={(e) => onChange({ ...value, end: e.target.value })}
-                    className="h-7 px-1.5 rounded-md bg-surface-tertiary border border-edge/50 text-2xs text-content-primary"
+                    className="h-7 px-1.5 rounded-md bg-surface-tertiary border border-edge/50 text-2xs text-content-primary sm:min-h-0 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
                   >
                     {HOUR_OPTIONS.map((h) => (
                       <option key={h.value} value={h.value}>{h.label}</option>
@@ -433,34 +546,32 @@ function QuietHoursSection({
                   </select>
                 </div>
 
+                <span className="text-2xs text-content-tertiary block">
+                  {formatHourLabel(value.start)} to {formatHourLabel(value.end)} ({value.timezone})
+                </span>
+
                 <div>
                   <p className="text-2xs text-content-tertiary mb-2">
-                    These categories always notify during quiet hours:
+                    Always delivers during Do Not Disturb:
                   </p>
-                  <div className="flex flex-wrap gap-2">
-                    {ALL_EXCEPTION_CATEGORIES.map((cat) => {
-                      const isChecked = cat.locked || value.exceptions.includes(cat.id);
-                      return (
-                        <label
-                          key={cat.id}
-                          className={cn(
-                            'inline-flex items-center gap-1.5 text-xs cursor-pointer',
-                            cat.locked ? 'text-content-tertiary cursor-not-allowed' : 'text-content-secondary',
-                          )}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            disabled={cat.locked}
-                            onChange={() => !cat.locked && toggleException(cat.id)}
-                            className="rounded border-edge accent-accent w-3.5 h-3.5"
-                          />
-                          {cat.label}
-                          {cat.locked && <Lock className="w-2.5 h-2.5" />}
-                        </label>
-                      );
-                    })}
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { id: 'billing', label: 'Billing' },
+                      { id: 'security', label: 'Security' },
+                      { id: 'rule_alerts', label: 'Rule alerts' },
+                    ].map((cat) => (
+                      <span
+                        key={cat.id}
+                        className="px-3.5 py-2.5 rounded-full text-2xs font-medium bg-surface-tertiary text-content-tertiary border border-edge/30"
+                      >
+                        {cat.label}
+                        <Lock className="w-2 h-2 ml-1 inline" />
+                      </span>
+                    ))}
                   </div>
+                  <p className="text-2xs text-content-tertiary mt-2">
+                    These categories always deliver because they require immediate attention, even during quiet hours.
+                  </p>
                 </div>
               </div>
             </motion.div>

@@ -665,6 +665,25 @@ export const apiClient = {
       method: 'POST',
     }),
 
+  getQuietHours: () =>
+    request<{
+      enabled: boolean;
+      start: string;
+      end: string;
+      timezone: string;
+    }>('/api/notifications/quiet-hours'),
+
+  updateQuietHours: (config: {
+    enabled: boolean;
+    start: string;
+    end: string;
+    timezone: string;
+  }) =>
+    request<{ success: boolean }>('/api/notifications/quiet-hours', {
+      method: 'PATCH',
+      body: JSON.stringify(config),
+    }),
+
   // Policy Webhook
   getPolicyWebhookStatus: () =>
     request<PolicyWebhookStatus>('/api/policy-webhooks/status'),

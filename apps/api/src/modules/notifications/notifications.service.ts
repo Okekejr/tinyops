@@ -493,6 +493,89 @@ export class NotificationsService {
     return hoursUntilEnd * 3_600_000;
   }
 
+  async updateQuietHours(
+    userId: string,
+    orgId: string,
+    config: {
+      enabled: boolean;
+      start: string;
+      end: string;
+      timezone: string;
+    },
+  ): Promise<void> {
+    const db = getDb();
+    const existing = await db
+      .select({ id: notificationPreferences.id })
+      .from(notificationPreferences)
+      .where(
+        and(
+          eq(notificationPreferences.userId, userId),
+          eq(notificationPreferences.orgId, orgId),
+          eq(notificationPreferences.category, '_quiet_hours'),
+        ),
+      )
+      .limit(1);
+
+    const values = {
+      quietHoursEnabled: config.enabled,
+      quietHoursStart: config.start,
+      quietHoursEnd: config.end,
+      quietHoursTimezone: config.timezone,
+      updatedAt: new Date(),
+    };
+
+    if (existing.length > 0) {
+      await db
+        .update(notificationPreferences)
+        .set(values)
+        .where(eq(notificationPreferences.id, existing[0].id));
+    } else {
+      await db.insert(notificationPreferences).values({
+        userId,
+        orgId,
+        category: '_quiet_hours',
+        emailEnabled: true,
+        emailFrequency: 'immediate',
+        ...values,
+      });
+    }
+  }
+
+  async getQuietHours(
+    userId: string,
+    orgId: string,
+  ): Promise<{
+    enabled: boolean;
+    start: string;
+    end: string;
+    timezone: string;
+  }> {
+    const db = getDb();
+    const [row] = await db
+      .select({
+        enabled: notificationPreferences.quietHoursEnabled,
+        start: notificationPreferences.quietHoursStart,
+        end: notificationPreferences.quietHoursEnd,
+        timezone: notificationPreferences.quietHoursTimezone,
+      })
+      .from(notificationPreferences)
+      .where(
+        and(
+          eq(notificationPreferences.userId, userId),
+          eq(notificationPreferences.orgId, orgId),
+          eq(notificationPreferences.category, '_quiet_hours'),
+        ),
+      )
+      .limit(1);
+
+    return {
+      enabled: row?.enabled ?? false,
+      start: row?.start ?? '21',
+      end: row?.end ?? '8',
+      timezone: row?.timezone ?? 'UTC',
+    };
+  }
+
   async getOrCreateUnsubscribeToken(
     userId: string,
     orgId: string,

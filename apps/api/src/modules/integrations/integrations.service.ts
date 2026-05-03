@@ -14,13 +14,18 @@ import { SlackProvider } from './providers/slack.provider';
 import { EmailProvider } from './providers/email.provider';
 import { AppException } from '../../common/app-exception';
 import { NotificationsService } from '../notifications/notifications.service';
+import { RecipientResolver } from '../notifications/recipient-resolver';
+import { appConfig } from '../../common/app-config';
 
 @Injectable()
 export class IntegrationsService implements IntegrationBridge {
   private providers: Map<string, BaseProvider> = new Map();
   private healthCache: Map<string, { healthy: boolean; checkedAt: number }> = new Map();
 
-  constructor(private readonly notificationsService: NotificationsService) {
+  constructor(
+    private readonly notificationsService: NotificationsService,
+    private readonly recipientResolver: RecipientResolver,
+  ) {
     const providerInstances: BaseProvider[] = [
       new GitHubProvider(),
       new VercelProvider(),
@@ -216,6 +221,9 @@ export class IntegrationsService implements IntegrationBridge {
       return { healthy: cached.healthy };
     }
 
+    const wasHealthy = cached?.healthy;
+
+    let healthy: boolean;
     try {
       const creds = await this.getCredentials(orgId, providerName);
       const provider = this.getProvider(providerName);
@@ -223,15 +231,85 @@ export class IntegrationsService implements IntegrationBridge {
       const timer = setTimeout(() => controller.abort(), 3000);
       try {
         const { valid } = await provider.validateCredentials(creds);
-        this.healthCache.set(cacheKey, { healthy: valid, checkedAt: Date.now() });
-        return { healthy: valid };
+        healthy = valid;
       } finally {
         clearTimeout(timer);
       }
     } catch {
-      this.healthCache.set(cacheKey, { healthy: false, checkedAt: Date.now() });
-      return { healthy: false };
+      healthy = false;
     }
+
+    this.healthCache.set(cacheKey, { healthy, checkedAt: Date.now() });
+
+    const displayName = providerName.charAt(0).toUpperCase() + providerName.slice(1);
+
+    if (wasHealthy === true && !healthy) {
+      void Promise.resolve().then(async () => {
+        const affectedRuleCount = await this.countAffectedRules(orgId, providerName);
+        this.notificationsService.notify({
+          orgId,
+          category: 'integration_issues',
+          title: `${displayName} disconnected`,
+          body: `Your ${displayName} integration needs reconnection. ${affectedRuleCount} rule${affectedRuleCount !== 1 ? 's' : ''} affected.`,
+          actionUrl: '/integrations',
+          resourceType: 'integration',
+          resourceId: `${orgId}:${providerName}`,
+          severity: 'warning',
+          recipients: await this.recipientResolver.resolve(orgId, 'integration_issues'),
+          emailTemplateId: 'integration-issue',
+          emailSubject: `${displayName} needs reconnection`,
+          emailData: {
+            providerName: displayName,
+            reason: `Your ${displayName} access token has expired or been revoked. Rules depending on ${displayName} data will not execute until reconnected.`,
+            affectedRuleCount,
+            appUrl: appConfig.frontendUrl,
+          },
+          suppressionKey: `integration-issue:${orgId}:${providerName}`,
+          suppressionWindowMs: 3_600_000,
+        }).catch((error) => log.warn({ error: String(error) }, 'Failed to send integration issue notification'));
+      }).catch((error) => log.warn({ error: String(error) }, 'Integration issue notification pipeline error'));
+    } else if (wasHealthy === false && healthy) {
+      void Promise.resolve().then(async () => {
+        this.notificationsService.notify({
+          orgId,
+          category: 'integration_issues',
+          title: `${displayName} reconnected`,
+          body: `Your ${displayName} integration is back online. All dependent rules will resume.`,
+          actionUrl: '/integrations',
+          resourceType: 'integration',
+          resourceId: `${orgId}:${providerName}`,
+          severity: 'success',
+          recipients: await this.recipientResolver.resolve(orgId, 'integration_issues'),
+          emailTemplateId: 'integration-restored',
+          emailSubject: `${displayName} is back online`,
+          emailData: {
+            providerName: displayName,
+            restoredAt: new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
+            appUrl: appConfig.frontendUrl,
+          },
+        }).catch((error) => log.warn({ error: String(error) }, 'Failed to send integration restored notification'));
+      }).catch((error) => log.warn({ error: String(error) }, 'Integration restored notification pipeline error'));
+    }
+
+    return { healthy };
+  }
+
+  private async countAffectedRules(orgId: string, providerName: string): Promise<number> {
+    const db = getDb();
+    const [{ count }] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(rules)
+      .where(
+        and(
+          eq(rules.orgId, orgId),
+          sql`${rules.mode} != 'disabled'`,
+          or(
+            sql`${rules.conditionConfig}->>'provider' = ${providerName}`,
+            sql`${rules.actionConfig}->>'provider' = ${providerName}`,
+          ),
+        ),
+      );
+    return count;
   }
 
   getChecks(providerName: string) {
