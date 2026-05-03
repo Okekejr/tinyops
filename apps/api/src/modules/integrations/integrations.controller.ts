@@ -7,6 +7,8 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { Audit } from '../../common/interceptors/audit.interceptor';
 import { IntegrationsService } from './integrations.service';
 import { OrgScanService } from './org-scan.service';
+import { validate } from '../../common/validate';
+import { providerEnum, connectIntegrationSchema, listReposQuerySchema } from '@tinyops/shared';
 
 @Controller('api/integrations')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
@@ -61,7 +63,9 @@ export class IntegrationsController {
     @Param('provider') provider: string,
     @Body() body: Record<string, unknown>,
   ) {
-    return this.integrationsService.connect(req.user.orgId, provider, body);
+    validate(providerEnum, provider);
+    const credentials = validate(connectIntegrationSchema, body);
+    return this.integrationsService.connect(req.user.orgId, provider, credentials);
   }
 
   @Post(':provider/disconnect')
@@ -89,11 +93,12 @@ export class IntegrationsController {
     @Query('per_page') perPage?: string,
     @Query('search') search?: string,
   ) {
-    return this.integrationsService.listRepos(req.user.orgId, provider, {
-      page: page ? parseInt(page, 10) : 1,
-      perPage: perPage ? parseInt(perPage, 10) : 30,
+    const query = validate(listReposQuerySchema, {
+      page: page ?? 1,
+      perPage: perPage ?? 30,
       search,
     });
+    return this.integrationsService.listRepos(req.user.orgId, provider, query);
   }
 
   @Get(':provider/health')

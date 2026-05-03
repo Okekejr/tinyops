@@ -22,7 +22,7 @@ import { validate } from '../../common/validate';
 import { AppException } from '../../common/app-exception';
 import { PoliciesService } from './policies.service';
 import { EnforcementService } from './enforcement.service';
-import { POLICY_TEMPLATES, createPolicySchema, updatePolicySchema } from '@tinyops/shared';
+import { POLICY_TEMPLATES, createPolicySchema, updatePolicySchema, policyConditionGroupSchema } from '@tinyops/shared';
 
 @Controller('api/policies')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
@@ -48,7 +48,11 @@ export class PoliciesController {
     @Req() req: AuthenticatedRequest,
     @Body() body: { conditions: { logic: string; conditions: Array<{ provider: string; check: string }> } },
   ) {
-    const warnings = await this.policiesService.validateConditionProviders(req.user.orgId, body.conditions);
+    const { conditions } = validate(
+      z.object({ conditions: policyConditionGroupSchema }),
+      body,
+    );
+    const warnings = await this.policiesService.validateConditionProviders(req.user.orgId, conditions);
     return { warnings };
   }
 

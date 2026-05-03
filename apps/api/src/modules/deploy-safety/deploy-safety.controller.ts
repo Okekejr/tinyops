@@ -17,6 +17,8 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { DeploySafetyService } from './deploy-safety.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { AppException } from '../../common/app-exception';
+import { validate } from '../../common/validate';
+import { testHealthSchema, deploySafetyConfigSchema, triggerRollbackSchema } from '@tinyops/shared';
 import type { DeploySafetyConfig } from '../packs/pack-settings.service';
 
 @Controller('api/deploy-safety')
@@ -39,7 +41,8 @@ export class DeploySafetyController {
     @Req() req: AuthenticatedRequest,
     @Body() body: DeploySafetyConfig,
   ) {
-    await this.deploySafetyService.updatePackConfig(req.user.orgId, body);
+    const config = validate(deploySafetyConfigSchema, body);
+    await this.deploySafetyService.updatePackConfig(req.user.orgId, config);
     return { success: true };
   }
 
@@ -47,14 +50,8 @@ export class DeploySafetyController {
   @UseGuards(RoleFreshnessGuard, RolesGuard)
   @Roles('owner', 'admin')
   async testHealth(@Req() _req: AuthenticatedRequest, @Body() body: { url: string }) {
-    if (!body.url) {
-      throw new AppException({
-        code: 'VALIDATION_FAILED',
-        message: 'URL is required',
-        status: HttpStatus.BAD_REQUEST,
-      });
-    }
-    return this.deploySafetyService.testHealthEndpoint(body.url);
+    const { url } = validate(testHealthSchema, body);
+    return this.deploySafetyService.testHealthEndpoint(url);
   }
 
   @Get('ci-status')
@@ -121,13 +118,7 @@ export class DeploySafetyController {
     @Req() req: AuthenticatedRequest,
     @Body() body: { project: string },
   ) {
-    if (!body.project || !/^[a-z0-9][a-z0-9-]{0,98}[a-z0-9]$/i.test(body.project)) {
-      throw new AppException({
-        code: 'VALIDATION_FAILED',
-        message: 'Invalid project name. Use alphanumeric characters and hyphens only.',
-        status: HttpStatus.BAD_REQUEST,
-      });
-    }
-    return this.deploySafetyService.triggerRollback(req.user.orgId, body.project, req.user.userId);
+    const { project } = validate(triggerRollbackSchema, body);
+    return this.deploySafetyService.triggerRollback(req.user.orgId, project, req.user.userId);
   }
 }

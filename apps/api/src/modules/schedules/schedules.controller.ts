@@ -15,7 +15,9 @@ import { OrgGuard } from '../auth/guards/org.guard';
 import { BusinessHoursService } from './business-hours.service';
 import { FreezeWindowService } from './freeze-window.service';
 import type { BusinessHoursSchedule } from '@tinyops/shared';
+import { updateFreezeWindowSchema } from '@tinyops/shared';
 import { AppException } from '../../common/app-exception';
+import { validate } from '../../common/validate';
 
 @Controller('api/schedules')
 @UseGuards(JwtGuard, OrgGuard)
@@ -99,7 +101,8 @@ export class SchedulesController {
     @Param('id') id: string,
     @Body() body: Record<string, unknown>,
   ) {
-    return this.freezeWindowService.update(id, req.user.orgId, body as Parameters<FreezeWindowService['update']>[2]);
+    const input = validate(updateFreezeWindowSchema, body);
+    return this.freezeWindowService.update(id, req.user.orgId, input as Parameters<FreezeWindowService['update']>[2]);
   }
 
   @Delete('freeze-windows/:id')
