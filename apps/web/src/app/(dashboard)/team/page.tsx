@@ -31,15 +31,20 @@ const APPROVAL_SETTINGS_OPTIONS = [
 function ApprovalSettingsSection() {
   const [settings, setSettings] = useState<{ requireApprovalFor: string[] }>({ requireApprovalFor: [] });
   const [loaded, setLoaded] = useState(false);
+  const [fetchError, setFetchError] = useState(false);
 
-  useEffect(() => {
+  const fetchSettings = useCallback(() => {
+    setFetchError(false);
+    setLoaded(false);
     apiClient.getApprovalSettings().then((data) => {
       if (data && Array.isArray((data as { requireApprovalFor?: string[] }).requireApprovalFor)) {
         setSettings({ requireApprovalFor: (data as { requireApprovalFor: string[] }).requireApprovalFor });
       }
       setLoaded(true);
-    }).catch((e) => { console.error(e); setLoaded(true); });
+    }).catch((e) => { console.error(e); setFetchError(true); setLoaded(true); });
   }, []);
+
+  useEffect(() => { fetchSettings(); }, [fetchSettings]);
 
   const toggle = async (key: string) => {
     const current = settings.requireApprovalFor;
@@ -56,6 +61,20 @@ function ApprovalSettingsSection() {
   };
 
   if (!loaded) return null;
+
+  if (fetchError) {
+    return (
+      <div className="space-y-3 mt-8 pt-6 border-t border-edge">
+        <h4 className="text-sm font-medium text-content-primary">Approval Settings</h4>
+        <InlineError
+          compact
+          message="Could not load approval settings."
+          onRetry={fetchSettings}
+          retrying={!loaded}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-3 mt-8 pt-6 border-t border-edge">
@@ -156,6 +175,7 @@ export default function TeamPage() {
     try {
       await apiClient.changeMemberRole(memberId, newRole);
       toast.success(`${member?.name ?? 'Member'} is now ${newRole === 'admin' ? 'an Admin' : 'a Member'}`, {
+        duration: 8000,
         action: {
           label: 'Undo',
           onClick: async () => {
@@ -245,7 +265,7 @@ export default function TeamPage() {
         <div className="mb-8">
           <h2 className="text-xl font-semibold text-content-primary tracking-tight">Team</h2>
         </div>
-        <InlineError message="Unable to load team members" onRetry={() => { setLoading(true); fetchTeam(); }} />
+        <InlineError message="Unable to load team members" detail="Check your connection and try again." onRetry={() => { setLoading(true); fetchTeam(); }} retrying={loading} />
       </PageTransition>
     );
   }

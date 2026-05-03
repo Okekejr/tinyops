@@ -9,14 +9,33 @@ interface InlineErrorProps {
   detail?: string;
   onRetry?: () => void;
   retrying?: boolean;
+  compact?: boolean;
   className?: string;
 }
 
-export function InlineError({ message, detail, onRetry, retrying, className }: InlineErrorProps) {
+export function InlineError({ message, detail, onRetry, retrying, compact, className }: InlineErrorProps) {
+  if (compact) {
+    return (
+      <div role="alert" className={cn('flex items-center gap-2 p-3 rounded-lg bg-warning/5 border border-warning/10', className)}>
+        <AlertTriangle className="h-3.5 w-3.5 text-warning shrink-0" />
+        <p className="text-xs text-content-secondary">{message}</p>
+        {onRetry && (
+          <button
+            onClick={onRetry}
+            disabled={retrying}
+            className="text-xs text-accent hover:underline ml-auto shrink-0 rounded px-1.5 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+          >
+            {retrying ? 'Retrying...' : 'Retry'}
+          </button>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div role="alert" className={cn('flex flex-col items-center justify-center py-12 text-center gap-3', className)}>
       <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-surface-tertiary">
-        <AlertTriangle className="h-4.5 w-4.5 text-content-tertiary" />
+        <AlertTriangle className="h-4.5 w-4.5 text-warning" />
       </div>
       <div className="space-y-1">
         <p className="text-sm font-medium text-content-primary">{message}</p>

@@ -1,4 +1,5 @@
-import { Injectable, HttpException, HttpStatus } from '@nestjs/common';
+import { Injectable, HttpStatus } from '@nestjs/common';
+import { AppException } from '../../common/app-exception';
 import { getDb, organizations, users, orgMembers } from '@tinyops/db';
 import { eq, and, ne, sql } from 'drizzle-orm';
 import type { PlanType } from '@tinyops/shared';
@@ -48,7 +49,11 @@ export class OrganizationsService {
     if (data.slug) {
       const available = await this.isSlugAvailable(data.slug, orgId);
       if (!available) {
-        throw new HttpException('This slug is already in use', HttpStatus.CONFLICT);
+        throw new AppException({
+          code: 'CONFLICT',
+          message: 'This slug is already in use',
+          status: HttpStatus.CONFLICT,
+        });
       }
     }
 
