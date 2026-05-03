@@ -1,17 +1,17 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { AnimatePresence } from 'framer-motion';
+import { useState, useEffect, useRef, useMemo } from 'react';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { ExternalLink, Plug } from 'lucide-react';
 import { apiClient, ApiError } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
 import { InlineError } from '@/components/ui/inline-error';
 import { SectionErrorBoundary } from '@/components/ui/section-error-boundary';
 import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
-import { useMemo } from 'react';
 import { providers, getProvidersByCategory, getProviderById, type ProviderInfo } from '@/lib/integration-providers';
 import { ConnectedCard } from '@/components/integrations/connected-card';
 import { AvailableCard } from '@/components/integrations/available-card';
@@ -26,30 +26,181 @@ function DisconnectModal({
 }: {
   provider: ProviderInfo;
   onClose: () => void;
-  onConfirm: () => void;
+  onConfirm: () => Promise<void>;
 }) {
   const [confirming, setConfirming] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const [deps, setDeps] = useState<{
+    rules: { id: string; name: string; mode: string; hasSchedule: boolean }[];
+    schedules: number;
+  } | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const prefersReducedMotion = useReducedMotion();
+
+  useEffect(() => {
+    let cancelled = false;
+    apiClient
+      .getIntegrationDependencyDetails(provider.id)
+      .then((data) => { if (!cancelled) setDeps(data); })
+      .catch(() => { if (!cancelled) setError(true); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [provider.id]);
+
+  useEffect(() => {
+    const scrollY = window.scrollY;
+    const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
+    document.body.style.position = 'fixed';
+    document.body.style.top = `-${scrollY}px`;
+    document.body.style.width = '100%';
+    document.body.style.paddingRight = `${scrollbarWidth}px`;
+    return () => {
+      document.body.style.position = '';
+      document.body.style.top = '';
+      document.body.style.width = '';
+      document.body.style.paddingRight = '';
+      window.scrollTo(0, scrollY);
+    };
+  }, []);
+
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null;
+    const cancelBtn = panelRef.current?.querySelector<HTMLElement>('button');
+    cancelBtn?.focus();
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { if (!confirming) onClose(); return; }
+      if (e.key !== 'Tab' || !panelRef.current) return;
+      const focusable = panelRef.current.querySelectorAll<HTMLElement>(
+        'button:not(:disabled), a[href], input, [tabindex]:not([tabindex="-1"])',
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault(); last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault(); first.focus();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      prev?.focus();
+    };
+  }, [onClose, confirming]);
+
+  const hasImpact = deps && (deps.rules.length > 0 || deps.schedules > 0);
+  const motionProps = prefersReducedMotion
+    ? {}
+    : {
+        initial: { scale: 0.95, opacity: 0 },
+        animate: { scale: 1, opacity: 1 },
+        exit: { scale: 0.95, opacity: 0 },
+        transition: { type: 'spring' as const, bounce: 0.15, duration: 0.3 },
+      };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={onClose}>
-      <div className="w-full max-w-sm rounded-xl border border-edge bg-surface-secondary p-6" onClick={(e) => e.stopPropagation()}>
-        <h3 className="text-sm font-semibold text-content-primary mb-2">Disconnect {provider.name}?</h3>
-        <p className="text-xs text-content-tertiary mb-6">
-          Any active rules that depend on {provider.name} will be automatically disabled.
-        </p>
+    <motion.div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+      onClick={() => { if (!confirming) onClose(); }}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.15 }}
+    >
+      <motion.div
+        ref={panelRef}
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="disconnect-title"
+        aria-describedby="disconnect-desc"
+        aria-busy={loading}
+        tabIndex={-1}
+        className="w-full max-w-sm rounded-xl border border-edge bg-surface-secondary p-6 mx-4 outline-none"
+        onClick={(e) => e.stopPropagation()}
+        {...motionProps}
+      >
+        <h3 id="disconnect-title" className="text-sm font-semibold text-content-primary mb-3">
+          Disconnect {provider.name}?
+        </h3>
+        <div id="disconnect-desc">
+          {loading ? (
+            <div className="space-y-2 mb-6">
+              <Skeleton width={192} height={12} />
+              <Skeleton width={128} height={12} />
+            </div>
+          ) : error ? (
+            <div className="rounded-lg bg-warning/5 border border-warning/20 p-3 mb-6">
+              <p className="text-xs text-warning">
+                Could not verify dependencies. Disconnecting may disable rules
+                that depend on {provider.name}.
+              </p>
+            </div>
+          ) : hasImpact ? (
+            <div className="mb-6">
+              <p className="text-xs text-content-tertiary mb-3">
+                This will affect {deps?.rules.length} rule
+                {deps?.rules.length !== 1 ? 's' : ''}:
+              </p>
+              <div className="rounded-lg bg-surface-tertiary/50 border border-edge p-3 max-h-32 overflow-y-auto space-y-1.5 mb-3">
+                {deps?.rules.map((rule) => (
+                  <a
+                    key={rule.id}
+                    href={`/rules/${rule.id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-2 text-xs text-content-secondary hover:text-content-primary transition-colors"
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-danger shrink-0" />
+                    {rule.name}
+                  </a>
+                ))}
+              </div>
+              {(deps?.schedules ?? 0) > 0 && (
+                <p className="text-xs text-content-tertiary mb-3">
+                  {deps?.schedules} of these rule{deps?.schedules !== 1 ? 's have' : ' has'} active schedules that will also stop.
+                </p>
+              )}
+              <div className="rounded-lg bg-warning/5 border border-warning/20 p-3">
+                <p className="text-xs text-warning">
+                  These rules will be disabled immediately. You can re-enable them
+                  after reconnecting {provider.name}.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-content-tertiary mb-6">
+              No rules or schedules depend on this integration. It is safe to
+              disconnect.
+            </p>
+          )}
+        </div>
+
         <div className="flex items-center justify-end gap-2">
-          <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
+          <Button variant="ghost" size="sm" onClick={onClose} disabled={confirming}>
+            Cancel
+          </Button>
           <Button
             variant="danger"
             size="sm"
-            onClick={async () => { setConfirming(true); await onConfirm(); }}
-            disabled={confirming}
+            onClick={async () => {
+              setConfirming(true);
+              try {
+                await onConfirm();
+                onClose();
+              } catch {
+                setConfirming(false);
+              }
+            }}
+            disabled={confirming || loading}
           >
             {confirming ? 'Disconnecting...' : 'Disconnect'}
           </Button>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }
 
@@ -68,7 +219,6 @@ export default function IntegrationsPage() {
   const [updatingProvider, setUpdatingProvider] = useState<ProviderInfo | null>(null);
   const [disconnectingProvider, setDisconnectingProvider] = useState<ProviderInfo | null>(null);
   const [healthProvider, setHealthProvider] = useState<ProviderInfo | null>(null);
-  const [depCount, setDepCount] = useState<{ rules: number; schedules: number }>({ rules: 0, schedules: 0 });
 
   const loadIntegrations = () => {
     setFetchError(null);
@@ -107,16 +257,6 @@ export default function IntegrationsPage() {
         });
     }
   }, [connectedState]);
-
-  useEffect(() => {
-    if (!healthProvider) return;
-    setDepCount({ rules: 0, schedules: 0 });
-    let cancelled = false;
-    apiClient.getIntegrationDependencies(healthProvider.id)
-      .then((data) => { if (!cancelled) setDepCount(data); })
-      .catch(() => { if (!cancelled) setDepCount({ rules: 0, schedules: 0 }); });
-    return () => { cancelled = true; };
-  }, [healthProvider]);
 
   const healthData = useMemo(() => {
     const data: Record<string, { points: number[]; eventsPerDay: number; lastSync: string } | null> = {};
@@ -161,8 +301,8 @@ export default function IntegrationsPage() {
       setHealthStatus((prev) => ({ ...prev, [provider.id]: undefined }));
     } catch (e) {
       showErrorToast(e);
+      throw e;
     }
-    setDisconnectingProvider(null);
   };
 
   return (
@@ -320,16 +460,18 @@ export default function IntegrationsPage() {
         )}
         {disconnectingProvider && (
           <DisconnectModal
+            key={disconnectingProvider.id}
             provider={disconnectingProvider}
             onClose={() => setDisconnectingProvider(null)}
-            onConfirm={() => handleDisconnect(disconnectingProvider)}
+            onConfirm={async () => {
+              await handleDisconnect(disconnectingProvider);
+            }}
           />
         )}
         {healthProvider && (
           <HealthDetail
             provider={healthProvider}
             healthy={healthStatus[healthProvider.id]}
-            dependencyCount={depCount}
             onClose={() => setHealthProvider(null)}
           />
         )}
