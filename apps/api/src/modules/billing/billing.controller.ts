@@ -18,6 +18,8 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { BillingService } from './billing.service';
 import { StripeWebhookService } from './stripe-webhook.service';
 import { AppException } from '../../common/app-exception';
+import { validate } from '../../common/validate';
+import { billingCheckoutSchema } from '@tinyops/shared';
 
 @Controller('api/billing')
 export class BillingController {
@@ -31,10 +33,10 @@ export class BillingController {
   @Roles('owner', 'admin')
   async createCheckout(
     @Req() req: AuthenticatedRequest,
-    @Body() body: { priceId: string },
+    @Body() body: Record<string, unknown>,
   ) {
-    if (!body.priceId) throw new AppException({ code: 'VALIDATION_FAILED', message: 'priceId is required', status: HttpStatus.BAD_REQUEST });
-    return this.billingService.createCheckoutSession(req.user.orgId, body.priceId);
+    const { priceId } = validate(billingCheckoutSchema, body);
+    return this.billingService.createCheckoutSession(req.user.orgId, priceId);
   }
 
   @Post('portal')

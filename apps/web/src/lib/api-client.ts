@@ -160,6 +160,12 @@ export const apiClient = {
     request<WebhookDelivery[]>(`/api/rules/${ruleId}/deliveries?limit=${limit}&offset=${offset}`),
   getRuleLastDelivery: (ruleId: string) =>
     request<{ lastReceivedAt: string | null }>(`/api/rules/${ruleId}/deliveries/last`),
+  getRuleDeliveriesBatch: (ruleIds: string[], signal?: AbortSignal) =>
+    request<Record<string, string | null>>('/api/rules/deliveries/batch', {
+      method: 'POST',
+      body: JSON.stringify({ ruleIds }),
+      signal,
+    }),
   rotateWebhookSecret: (ruleId: string) =>
     request<{ newSecret: string; oldSecretExpiresAt: string }>(`/api/rules/${ruleId}/rotate-secret`, { method: 'POST' }),
   setHmac: (ruleId: string, enabled: boolean) =>
@@ -353,11 +359,11 @@ export const apiClient = {
       { method: 'POST', body: JSON.stringify({ url }) },
     ),
   getCiStatus: (repo?: string) =>
-    request<{ ciStatus: string; lastRunAt: string | null; workflowName: string | null }>(
+    request<{ ciStatus: string; lastRunAt: string | null; workflowName: string | null; errorType?: 'fetch_failed' | 'no_data'; error?: string }>(
       `/api/deploy-safety/ci-status${repo ? `?repo=${encodeURIComponent(repo)}` : ''}`,
     ),
   getDeployStatus: () =>
-    request<{ latestDeploy: { uid: string; url: string; state: string; createdAt: string; commitSha: string | null; commitMessage: string; commitAuthor: string } | null; vercelConnected: boolean }>(
+    request<{ latestDeploy: { uid: string; url: string; state: string; createdAt: string; commitSha: string | null; commitMessage: string; commitAuthor: string } | null; vercelConnected: boolean; errorType?: 'fetch_failed'; error?: string }>(
       '/api/deploy-safety/deploy-status',
     ),
   triggerRollback: (project: string) =>
@@ -673,6 +679,19 @@ export const apiClient = {
     request<{ success: boolean }>('/api/notifications/mark-all-read', {
       method: 'POST',
     }),
+
+  markCategoryRead: (category: string) =>
+    request<{ updated: number }>('/api/notifications/mark-category-read', {
+      method: 'POST',
+      body: JSON.stringify({ category }),
+    }),
+
+  getDigestStatus: () =>
+    request<{
+      lastSentAt: string | null;
+      nextScheduledHour: number;
+      hasDigestPreference: boolean;
+    }>('/api/notifications/digest-status'),
 
   getNotificationPreferences: () =>
     request<

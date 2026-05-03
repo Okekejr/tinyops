@@ -321,6 +321,13 @@ export class OrgScanService implements OnModuleDestroy {
                 repoUrl: `https://github.com/${repoName}`,
               });
             }
+          } else {
+            failedRepos.push({
+              name: repo.fullName,
+              reason: e instanceof Error ? e.message : String(e),
+              retryable: true,
+            });
+            return;
           }
         }
         apiCallCount++;
@@ -368,11 +375,39 @@ export class OrgScanService implements OnModuleDestroy {
       }
     };
 
+    const failedRepos: Array<{ name: string; reason: string; retryable: boolean }> = [];
+
     const batchSize = 5;
     for (let i = 0; i < allRepos.length; i += batchSize) {
       if (partial) break;
       const batch = allRepos.slice(i, i + batchSize);
-      await Promise.allSettled(batch.map(scanRepo));
+      const results = await Promise.allSettled(batch.map(scanRepo));
+
+      for (let j = 0; j < results.length; j++) {
+        const result = results[j];
+        if (result.status === 'rejected') {
+          const repo = batch[j];
+          const reason = result.reason instanceof Error ? result.reason.message : String(result.reason);
+          failedRepos.push({
+            name: repo.fullName ?? repo.name ?? `repo-${i + j}`,
+            reason,
+            retryable: true,
+          });
+        }
+      }
+    }
+
+    const skippedCount = allRepos.length - reposScanned - failedRepos.length;
+    if (!partial && (failedRepos.length > 0 || skippedCount > 0)) {
+      partial = true;
+      const parts: string[] = [];
+      if (failedRepos.length > 0) {
+        parts.push(`${failedRepos.length} failed`);
+      }
+      if (skippedCount > 0) {
+        parts.push(`${skippedCount} not attempted (scan stopped early)`);
+      }
+      partialReason = `${parts.join(', ')} out of ${allRepos.length} repositories`;
     }
 
     await this.scanState.set(orgId, {
@@ -402,6 +437,7 @@ export class OrgScanService implements OnModuleDestroy {
       },
       partial,
       partialReason,
+      ...(failedRepos.length > 0 ? { failedRepos } : {}),
     };
   }
 

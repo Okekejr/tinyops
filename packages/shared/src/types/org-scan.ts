@@ -33,6 +33,12 @@ export interface PolicySuggestion {
   };
 }
 
+export interface ScanFailedRepo {
+  name: string;
+  reason: string;
+  retryable: boolean;
+}
+
 export interface OrgScanResult {
   findings: OrgScanFinding[];
   suggestions: PolicySuggestion[];
@@ -45,6 +51,7 @@ export interface OrgScanResult {
   };
   partial: boolean;
   partialReason?: string;
+  failedRepos?: ScanFailedRepo[];
   cachedAt?: string;
 }
 

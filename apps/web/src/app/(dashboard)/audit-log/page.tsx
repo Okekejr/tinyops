@@ -12,19 +12,8 @@ import { AuditEventRow } from '@/components/audit/audit-event-row';
 import { AuditFilters } from '@/components/audit/audit-filters';
 import { AuditHealthCard } from '@/components/audit/audit-health-card';
 import { usePermissions } from '@/hooks/use-permissions';
+import { formatGroupLabel } from '@/lib/format-time';
 import type { AuditEvent } from '@tinyops/shared';
-
-function getDateLabel(value: Date | string | null): string {
-  if (!value) return 'Unknown';
-  const d = new Date(value);
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const yesterday = new Date(today.getTime() - 86400000);
-  const eventDate = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  if (eventDate.getTime() === today.getTime()) return 'Today';
-  if (eventDate.getTime() === yesterday.getTime()) return 'Yesterday';
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-}
 
 function getDateRange(range: string): { from?: string; to?: string } {
   if (range === 'all') return {};
@@ -323,8 +312,8 @@ function AuditLogContent() {
         <>
           <StaggerList className="rounded-xl border border-edge">
             {events.map((event, i) => {
-              const dateLabel = getDateLabel(event.createdAt);
-              const prevLabel = i > 0 ? getDateLabel(events[i - 1].createdAt) : null;
+              const dateLabel = formatGroupLabel(event.createdAt);
+              const prevLabel = i > 0 ? formatGroupLabel(events[i - 1].createdAt) : null;
               const showHeader = dateLabel !== prevLabel;
               return (
                 <StaggerItem key={event.id}>

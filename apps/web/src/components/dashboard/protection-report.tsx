@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from 'react';
 import { FileDown, Copy, Printer } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
+import { formatFull } from '@/lib/format-time';
 import type { DashboardSummary, DashboardAnalytics } from '@tinyops/shared';
 
 interface ProtectionReportProps {
@@ -14,7 +15,7 @@ interface ProtectionReportProps {
 function generateTextSummary(summary: DashboardSummary, analytics: DashboardAnalytics): string {
   const zones = summary.zones;
   const lines = [
-    `TinyOps Protection Report — ${new Date().toLocaleDateString()}`,
+    `TinyOps Protection Report — ${formatFull(new Date())}`,
     `Score: ${summary.protectionScore}/100`,
     '',
   ];

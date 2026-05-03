@@ -50,7 +50,22 @@ export default function DeploySafetySettingsPage() {
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
   const [configDirty, setConfigDirty] = useState(false);
+  const [urlError, setUrlError] = useState('');
   const autoDismissTimer = useRef<ReturnType<typeof setTimeout>>();
+
+  const validateHealthUrl = (url: string) => {
+    if (!url) { setUrlError(''); return; }
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== 'https:') {
+        setUrlError('URL must start with https://');
+      } else {
+        setUrlError('');
+      }
+    } catch {
+      setUrlError('Enter a valid HTTPS URL (e.g. https://your-app.vercel.app/api/health)');
+    }
+  };
 
   useEffect(() => {
     loadSettings();
@@ -200,10 +215,15 @@ export default function DeploySafetySettingsPage() {
             <input
               type="url"
               value={config.healthUrl ?? ''}
-              onChange={(e) => updateField('healthUrl', e.target.value)}
+              onChange={(e) => {
+                updateField('healthUrl', e.target.value);
+                if (urlError) setUrlError('');
+              }}
+              onBlur={(e) => validateHealthUrl(e.target.value)}
               placeholder="https://your-app.vercel.app/api/health"
               className="w-full rounded-md border border-edge bg-bg-base px-3 py-2 text-sm text-content-primary placeholder:text-content-placeholder focus:outline-none focus:border-accent/50 focus:ring-1 focus:ring-accent/20"
             />
+            {urlError && <p className="text-2xs text-danger mt-1" aria-live="polite">{urlError}</p>}
             <p className="text-2xs text-content-tertiary">
               Should return a non-200 status when unhealthy. A simple /api/health route that checks your database connection is ideal.
             </p>
@@ -213,7 +233,7 @@ export default function DeploySafetySettingsPage() {
                 variant="secondary"
                 size="sm"
                 onClick={handleTestEndpoint}
-                disabled={testing || !config.healthUrl}
+                disabled={testing || !config.healthUrl || !!urlError}
               >
                 {testing ? (
                   <>
@@ -234,6 +254,7 @@ export default function DeploySafetySettingsPage() {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -4 }}
                   transition={{ duration: 0.15 }}
+                  aria-live="polite"
                   className={`flex items-start gap-2 rounded-lg px-3 py-2 mt-2 ${
                     testResult.healthy
                       ? 'bg-success/5 border border-success/20'

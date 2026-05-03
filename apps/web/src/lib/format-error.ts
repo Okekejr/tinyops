@@ -14,7 +14,15 @@ const CODE_MESSAGES: Partial<Record<ErrorCode, (error: ApiError) => FormattedErr
     return { message: e.message };
   },
   SESSION_EXPIRED: () => ({ message: 'Session expired', description: 'Sign in again to continue.', persistent: true }),
-  FORBIDDEN: (e) => ({ message: e.message || 'Insufficient permissions', description: 'Contact your team admin for access.' }),
+  FORBIDDEN: (e) => {
+    const requiredRole = e.message?.match(/requires the (.+) role/)?.[1];
+    return {
+      message: requiredRole ? `${requiredRole} role required` : (e.message || 'Insufficient permissions'),
+      description: requiredRole
+        ? `This action requires the ${requiredRole} role. Contact your team owner to request access.`
+        : 'Contact your team admin for access.',
+    };
+  },
   PLAN_LIMIT_EXCEEDED: (e) => {
     const d = e.details;
     if (d?.resource && d?.limit) {
@@ -88,7 +96,7 @@ export function formatError(error: unknown): FormattedError {
     if (error.status === 403) {
       return {
         message: 'Insufficient permissions',
-        description: 'Contact your team admin for access.',
+        description: 'Your role may have changed. Refresh the page to update your permissions, or contact your team admin.',
       };
     }
     if (error.status === 404) return { message: 'Resource not found.' };

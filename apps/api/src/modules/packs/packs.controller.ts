@@ -11,14 +11,18 @@ import {
 } from '@nestjs/common';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
+import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { PacksService } from './packs.service';
+import { z } from 'zod';
 import { PACK_REGISTRY, notificationPreferencesSchema, type PlanType } from '@tinyops/shared';
 import { AppException } from '../../common/app-exception';
 import { validate } from '../../common/validate';
 
 @Controller('api/packs')
-@UseGuards(JwtGuard, OrgGuard)
+@UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
 export class PacksController {
   constructor(
     private readonly packsService: PacksService,
@@ -47,6 +51,7 @@ export class PacksController {
   }
 
   @Post(':packId/activate')
+  @Roles('owner', 'admin')
   async activate(
     @Req() req: AuthenticatedRequest,
     @Param('packId') packId: string,
@@ -55,11 +60,8 @@ export class PacksController {
     const pack = PACK_REGISTRY[packId];
     if (!pack) throw new AppException({ code: 'VALIDATION_FAILED', message: `Unknown pack: ${packId}`, status: HttpStatus.BAD_REQUEST });
 
-    if (packId === 'pr-health' && !body.repo) {
-      throw new AppException({ code: 'VALIDATION_FAILED', message: 'repo is required for PR Health pack', status: HttpStatus.BAD_REQUEST });
-    }
-    if (packId === 'deploy-safety' && !body.repo) {
-      throw new AppException({ code: 'VALIDATION_FAILED', message: 'repo is required for Deploy Safety pack', status: HttpStatus.BAD_REQUEST });
+    if (['pr-health', 'deploy-safety'].includes(packId)) {
+      validate(z.object({ repo: z.string().min(1, `repo is required for ${pack.name} pack`) }), body);
     }
 
     const org = await this.organizationsService.findById(req.user.orgId);
@@ -68,6 +70,7 @@ export class PacksController {
   }
 
   @Post(':packId/deactivate')
+  @Roles('owner', 'admin')
   async deactivate(
     @Req() req: AuthenticatedRequest,
     @Param('packId') packId: string,
@@ -93,6 +96,7 @@ export class PacksController {
   }
 
   @Put(':packId/notification-preferences')
+  @Roles('owner', 'admin')
   async updateNotificationPreferences(
     @Req() req: AuthenticatedRequest,
     @Param('packId') packId: string,

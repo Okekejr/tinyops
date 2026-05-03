@@ -1,11 +1,15 @@
 import { Controller, Get, Param, Query, UseGuards, Req, HttpStatus } from '@nestjs/common';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
+import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
 import { ExecutionsService } from './executions.service';
 import { AppException } from '../../common/app-exception';
+import { validate } from '../../common/validate';
+import { paginationSchema } from '@tinyops/shared';
 
 @Controller('api/executions')
-@UseGuards(JwtGuard, OrgGuard)
+@UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
 export class ExecutionsController {
   constructor(private readonly executionsService: ExecutionsService) {}
 
@@ -18,12 +22,13 @@ export class ExecutionsController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ) {
+    const pagination = validate(paginationSchema, { page, pageSize });
     return this.executionsService.findByOrgId(req.user.orgId, {
       ruleId,
       status,
       repo,
-      page: page ? parseInt(page, 10) : undefined,
-      pageSize: pageSize ? parseInt(pageSize, 10) : undefined,
+      page: pagination.page,
+      pageSize: pagination.pageSize,
     });
   }
 
