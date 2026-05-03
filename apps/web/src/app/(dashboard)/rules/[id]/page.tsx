@@ -42,6 +42,7 @@ import { Avatar } from '@/components/ui/avatar';
 import { ApprovalBanner } from '@/components/approvals/approval-banner';
 import { ApprovalModal } from '@/components/approvals/approval-modal';
 import { usePermissions } from '@/hooks/use-permissions';
+import { usePoll } from '@/hooks/use-poll';
 import { cn } from '@/lib/utils';
 import { formatErrorForUser } from '@/lib/format-error';
 import { showErrorToast } from '@/lib/error-toast';
