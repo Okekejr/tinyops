@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ConditionService } from './condition.service';
 import { ActionService, type TemplateContext } from './action.service';
 import { ExecutionGuardService, TimeoutError } from './execution-guard.service';
@@ -8,6 +9,9 @@ import { OrganizationsService } from '../organizations/organizations.service';
 import type { ActionResult, ScheduleGuard, IntegrationBridge } from '@tinyops/shared';
 import { getDb, rules } from '@tinyops/db';
 import { eq, sql } from 'drizzle-orm';
+import { logger as rootLogger } from '../../common/logger';
+
+const log = rootLogger.child({ service: 'ExecutorService' });
 
 export interface StoredRule {
   id: string;
@@ -19,6 +23,7 @@ export interface StoredRule {
   conditionConfig: Record<string, unknown> | null;
   actionConfig: Record<string, unknown>;
   scheduleGuard?: ScheduleGuard | null;
+  packId?: string | null;
 }
 
 @Injectable()
@@ -32,6 +37,7 @@ export class ExecutorService {
     private readonly scheduleGuardService: ScheduleGuardService,
     private readonly executionsService: ExecutionsService,
     private readonly organizationsService: OrganizationsService,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   setIntegrationBridge(bridge: IntegrationBridge) {
@@ -171,6 +177,19 @@ export class ExecutorService {
           error: String(error),
         });
       }
+      return;
+    }
+
+    try {
+      this.eventEmitter.emit('rule.execution.completed', {
+        ruleId: actualRule.id,
+        orgId: actualRule.orgId,
+        packId: actualRule.packId ?? null,
+        mode: actualRule.mode,
+        triggerData,
+      });
+    } catch (emitErr) {
+      log.warn({ err: emitErr, ruleId: actualRule.id }, 'Event emission failed');
     }
   }
 }

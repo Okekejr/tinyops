@@ -23,8 +23,8 @@ describe('VercelProvider', () => {
     expect(provider.name).toBe('vercel');
   });
 
-  it('has 6 checks and 2 actions', () => {
-    expect(provider.checks).toHaveLength(6);
+  it('has 8 checks and 2 actions', () => {
+    expect(provider.checks).toHaveLength(8);
     expect(provider.actions).toHaveLength(2);
   });
 
@@ -133,7 +133,7 @@ describe('VercelProvider', () => {
       mockFetch({ deployments: [{ uid: 'dpl_only' }] });
       const result = await provider.executeAction(creds, 'rollback', { project: 'my-app' });
       expect(result.success).toBe(false);
-      expect(result.error).toContain('No previous deployment');
+      expect(result.error).toContain('Only one deployment exists');
     });
 
     it('rollback returns error when project param is missing', async () => {

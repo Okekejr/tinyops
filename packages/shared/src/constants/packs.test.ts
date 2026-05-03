@@ -164,12 +164,20 @@ describe('Pack rule counts match', () => {
     expect(pack.optionalRuleCount).toBe(optionalLive);
   });
 
-  it('Deploy Safety liveRuleCount matches actual live rules', () => {
+  it('Deploy Safety liveRuleCount matches actual non-optional live rules', () => {
     const pack = PACK_REGISTRY[DEPLOY_SAFETY_PACK_ID];
     const live = Object.values(DEPLOY_SAFETY_RULES).filter(
-      (r) => r.status === 'live',
+      (r) => r.status === 'live' && !r.optional,
     ).length;
     expect(pack.liveRuleCount).toBe(live);
+  });
+
+  it('Deploy Safety optionalRuleCount matches actual optional live rules', () => {
+    const pack = PACK_REGISTRY[DEPLOY_SAFETY_PACK_ID];
+    const optionalLive = Object.values(DEPLOY_SAFETY_RULES).filter(
+      (r) => r.status === 'live' && r.optional,
+    ).length;
+    expect(pack.optionalRuleCount).toBe(optionalLive);
   });
 
   it('Deploy Safety comingSoonCount matches', () => {

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, type ReactNode } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import { Loader2, Trash2 } from 'lucide-react';
+import { Loader2, Trash2, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 interface ConfirmationModalProps {
@@ -15,8 +15,10 @@ interface ConfirmationModalProps {
   confirmLabel?: string;
   confirmingLabel?: string;
   confirming?: boolean;
-  variant?: 'danger';
+  variant?: 'danger' | 'warning';
   icon?: ReactNode;
+  confirmIcon?: LucideIcon;
+  subtext?: string | null;
 }
 
 export function ConfirmationModal({
@@ -31,6 +33,8 @@ export function ConfirmationModal({
   confirming = false,
   variant = 'danger',
   icon,
+  confirmIcon: ConfirmIcon,
+  subtext = "We can’t recover this once it’s gone.",
 }: ConfirmationModalProps) {
   const cancelRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
@@ -102,7 +106,7 @@ export function ConfirmationModal({
             aria-busy={confirming}
           >
             {icon && (
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-danger/10 mb-4">
+              <div className={`flex h-10 w-10 items-center justify-center rounded-xl mb-4 ${variant === 'warning' ? 'bg-warning/10' : 'bg-danger/10'}`}>
                 {icon}
               </div>
             )}
@@ -116,9 +120,11 @@ export function ConfirmationModal({
               {warning}
               <p className="text-xs text-content-tertiary mb-1">{description}</p>
             </div>
-            <p className="text-xs text-danger/70 font-medium mb-6">
-              We can&apos;t recover this once it&apos;s gone.
-            </p>
+            {subtext !== null && (
+              <p className={`text-xs font-medium mb-6 ${variant === 'warning' ? 'text-warning/70' : 'text-danger/70'}`}>
+                {subtext}
+              </p>
+            )}
             <div className="flex items-center justify-end gap-2">
               <Button
                 ref={cancelRef}
@@ -143,7 +149,7 @@ export function ConfirmationModal({
                   </>
                 ) : (
                   <>
-                    <Trash2 className="h-3.5 w-3.5" />
+                    {ConfirmIcon ? <ConfirmIcon className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5" />}
                     {confirmLabel}
                   </>
                 )}

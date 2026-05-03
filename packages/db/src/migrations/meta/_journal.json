@@ -190,6 +190,20 @@
       "when": 1777750894742,
       "tag": "0026_nappy_shiva",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1777773231861,
+      "tag": "0027_flippant_nightcrawler",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1777829909263,
+      "tag": "0028_famous_johnny_storm",
+      "breakpoints": true
     }
   ]
 }

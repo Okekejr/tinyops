@@ -173,6 +173,16 @@ export class PacksService {
           }),
         );
       }
+      if (config.healthUrl) {
+        const healthYaml = packRules.postDeployHealthCheck.yaml({
+          repo: config.repo as string,
+          channel: (config.channel as string) ?? '#deploys',
+          healthUrl: config.healthUrl as string,
+          delayMinutes: (config.delayMinutes as number) ?? 5,
+          deployBranch: (config.deployBranch as string) ?? 'main',
+        });
+        if (healthYaml) yamlStrings.push(healthYaml);
+      }
     }
 
     return yamlStrings;

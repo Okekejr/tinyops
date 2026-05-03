@@ -50,10 +50,10 @@ export const PACK_REGISTRY: Record<string, PackDefinition> = {
     description:
       'Stay informed on deploys and catch risky late-week pushes',
     requiredIntegrations: ['github', 'slack'],
-    optionalIntegrations: [],
+    optionalIntegrations: ['vercel'],
     liveRuleCount: 1,
-    optionalRuleCount: 0,
-    comingSoonCount: 2,
+    optionalRuleCount: 1,
+    comingSoonCount: 1,
     rules: DEPLOY_SAFETY_RULES,
   },
 };
