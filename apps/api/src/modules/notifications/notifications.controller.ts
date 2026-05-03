@@ -8,6 +8,7 @@ import {
   Query,
   Req,
   UseGuards,
+  HttpStatus,
 } from '@nestjs/common';
 import { z } from 'zod';
 import { JwtGuard } from '../auth/guards/jwt.guard';
@@ -15,6 +16,7 @@ import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import type { AuthenticatedRequest } from '../auth/guards/jwt.guard';
+import { AppException } from '../../common/app-exception';
 import { validate } from '../../common/validate';
 import { quietHoursSchema, markReadSchema, limitOffsetSchema } from '@tinyops/shared';
 import { getDb, users } from '@tinyops/db';
