@@ -28,6 +28,7 @@ vi.mock('drizzle-orm', () => ({
   lt: (...a: unknown[]) => a,
   max: (...a: unknown[]) => a,
   isNotNull: (...a: unknown[]) => a,
+  sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({ strings, values }),
 }));
 
 const mockIntegrationsService = {

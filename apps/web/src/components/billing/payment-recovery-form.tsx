@@ -1,41 +1,28 @@
 'use client';
 
-import { useState } from 'react';
 import { Loader2, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useBillingStatus } from '@/contexts/billing-status-context';
-import { apiClient } from '@/lib/api-client';
-import { PLAN_LIMITS } from '@tinyops/shared';
+import { useUpgrade } from '@/hooks/use-upgrade';
+import { PLAN_LIMITS, PLAN_PRICING } from '@tinyops/shared';
+import { capitalize } from '@/lib/utils';
 
 export function PaymentRecoveryForm() {
   const { billingStatus } = useBillingStatus();
-  const [loading, setLoading] = useState(false);
+  const { upgrade, loading: upgradeLoading } = useUpgrade();
 
   if (!billingStatus || billingStatus.paymentStatus !== 'unpaid') return null;
   if (!billingStatus.isBillingManager) return null;
 
+  const targetPlan = 'pro' as const;
   const free = PLAN_LIMITS.free;
-  const pro = PLAN_LIMITS.pro;
+  const target = PLAN_LIMITS[targetPlan];
   const features = [
-    { label: `${pro.maxProtectedRepos} repos`, detail: `currently limited to ${free.maxProtectedRepos}` },
-    { label: `${pro.maxRules} rules`, detail: `currently limited to ${free.maxRules}` },
-    { label: `${pro.maxExecutionsPerDay.toLocaleString()} executions/day`, detail: `currently ${free.maxExecutionsPerDay}` },
+    { label: `${target.maxProtectedRepos} repos`, detail: `currently limited to ${free.maxProtectedRepos}` },
+    { label: `${target.maxRules} rules`, detail: `currently limited to ${free.maxRules}` },
+    { label: `${target.maxExecutionsPerDay.toLocaleString()} executions/day`, detail: `currently ${free.maxExecutionsPerDay}` },
     { label: 'Real-time alerts', detail: 'currently disabled' },
   ];
-
-  const priceId = process.env.NEXT_PUBLIC_STRIPE_PRO_MONTHLY_PRICE_ID;
-  if (!priceId) return null;
-
-  const handleReactivate = async () => {
-    setLoading(true);
-    try {
-      const { url } = await apiClient.createCheckoutSession(priceId);
-      window.location.href = url;
-    } catch {
-      setLoading(false);
-      window.location.href = '/settings?tab=billing';
-    }
-  };
 
   return (
     <div className="rounded-xl border border-edge bg-surface-secondary/50 p-6">
@@ -55,11 +42,11 @@ export function PaymentRecoveryForm() {
         ))}
       </div>
 
-      <Button className="w-full" onClick={handleReactivate} disabled={loading}>
-        {loading ? (
+      <Button className="w-full" onClick={() => upgrade(targetPlan)} disabled={upgradeLoading !== null}>
+        {upgradeLoading ? (
           <><Loader2 className="h-4 w-4 animate-spin mr-2" />Processing...</>
         ) : (
-          'Reactivate Pro — $19/mo'
+          `Reactivate ${capitalize(targetPlan)} — $${PLAN_PRICING[targetPlan]}/mo`
         )}
       </Button>
 

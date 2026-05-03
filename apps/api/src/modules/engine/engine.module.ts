@@ -8,10 +8,11 @@ import { ExecutionsModule } from '../executions/executions.module';
 import { OrganizationsModule } from '../organizations/organizations.module';
 import { SchedulesModule } from '../schedules/schedules.module';
 import { IntegrationsModule } from '../integrations/integrations.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { IntegrationsService } from '../integrations/integrations.service';
 
 @Module({
-  imports: [ExecutionsModule, OrganizationsModule, SchedulesModule, IntegrationsModule],
+  imports: [ExecutionsModule, OrganizationsModule, SchedulesModule, IntegrationsModule, NotificationsModule],
   providers: [ConditionService, ActionService, ExecutionGuardService, ScheduleGuardService, ExecutorService],
   exports: [ConditionService, ActionService, ExecutionGuardService, ScheduleGuardService, ExecutorService],
 })

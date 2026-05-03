@@ -2,16 +2,19 @@
 
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Zap, ExternalLink } from 'lucide-react';
+import Link from 'next/link';
+import { Zap, ExternalLink, Check } from 'lucide-react';
 import { showErrorToast } from '@/lib/error-toast';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { apiClient } from '@/lib/api-client';
-import { cn } from '@/lib/utils';
+import { cn, capitalize } from '@/lib/utils';
 import { useBillingStatus } from '@/contexts/billing-status-context';
+import { useUpgrade } from '@/hooks/use-upgrade';
 import { GracePeriodCard } from '@/components/billing/grace-period-card';
 import { PaymentRecoveryForm } from '@/components/billing/payment-recovery-form';
 import { RecoveryConfirmation } from '@/components/billing/recovery-confirmation';
+import type { PlanType } from '@tinyops/shared';
 
 export function UsageMeter({ label, used, limit }: { label: string; used: number; limit: number | string }) {
   const isUnlimited = limit === -1 || limit === 'Unlimited';
@@ -27,13 +30,16 @@ export function UsageMeter({ label, used, limit }: { label: string; used: number
           {used} / {isUnlimited ? '∞' : limit}{exceeded ? ' (over limit)' : ''}
         </span>
       </div>
-      <div className="h-1.5 rounded-full bg-surface-tertiary overflow-hidden">
+      <div className="relative h-1.5 rounded-full bg-surface-tertiary overflow-hidden">
         <motion.div
           initial={{ width: 0 }}
           animate={{ width: `${Math.min(percentage, 100)}%` }}
           transition={{ duration: 0.8, ease: [0.25, 0.46, 0.45, 0.94] }}
           className={cn('h-full rounded-full', isNearLimit ? 'bg-warning' : 'bg-accent')}
         />
+        {!isUnlimited && (
+          <div className="absolute top-0 h-full w-px bg-content-tertiary/20" style={{ left: '80%' }} />
+        )}
       </div>
     </div>
   );
@@ -54,6 +60,7 @@ function UsageMini({ label, used, limit }: { label: string; used: number; limit:
 export function BillingTab() {
   const [portalLoading, setPortalLoading] = useState(false);
   const { billingStatus, loading } = useBillingStatus();
+  const { upgrade, loading: upgradeLoading } = useUpgrade();
 
   const handleManageBilling = async () => {
     setPortalLoading(true);
@@ -77,10 +84,14 @@ export function BillingTab() {
   }
 
   const { plan, paymentStatus, usage, isBillingManager, hasStripeCustomer } = billingStatus;
+  const stripeConfigured = (billingStatus as Record<string, unknown>).stripeConfigured !== false;
   const planLabel = plan.charAt(0).toUpperCase() + plan.slice(1);
   const isPastDue = paymentStatus === 'past_due';
   const isUnpaid = paymentStatus === 'unpaid';
-  const proPriceId = process.env.NEXT_PUBLIC_STRIPE_PRO_MONTHLY_PRICE_ID;
+
+  const TIER_ORDER: PlanType[] = ['free', 'pro', 'team', 'business'];
+  const currentIndex = TIER_ORDER.indexOf(plan as PlanType);
+  const nextTier = TIER_ORDER[currentIndex + 1] as Exclude<PlanType, 'free'> | undefined;
 
   return (
     <div className="space-y-8">
@@ -123,14 +134,9 @@ export function BillingTab() {
                   Manage Billing
                 </Button>
               )}
-              {plan === 'free' && proPriceId && (
-                <Button size="sm" onClick={async () => {
-                  try {
-                    const { url } = await apiClient.createCheckoutSession(proPriceId);
-                    window.location.href = url;
-                  } catch (e) { showErrorToast(e); }
-                }}>
-                  Upgrade to Pro
+              {nextTier && stripeConfigured && (
+                <Button size="sm" onClick={() => upgrade(nextTier)} loading={upgradeLoading === nextTier}>
+                  Upgrade to {capitalize(nextTier)}
                 </Button>
               )}
             </div>
@@ -173,18 +179,65 @@ export function BillingTab() {
             { name: 'Pro', price: '$19/mo', features: '50 rules, 5K/day' },
             { name: 'Team', price: '$49/mo', features: 'Unlimited rules' },
             { name: 'Business', price: '$99/mo', features: 'Everything + SSO' },
-          ].map((p) => (
-            <div key={p.name} className={cn(
-              'rounded-xl border p-4 text-center transition-colors',
-              p.name.toLowerCase() === plan ? 'border-accent/30 bg-accent/[0.02]' : 'border-edge hover:border-edge-secondary',
-            )}>
-              <p className="text-sm font-semibold text-content-primary">{p.name}</p>
-              <p className="text-lg font-bold text-content-primary mt-1">{p.price}</p>
-              <p className="text-2xs text-content-tertiary mt-1">{p.features}</p>
-            </div>
-          ))}
+          ].map((p) => {
+            const isCurrent = p.name.toLowerCase() === plan;
+            const tierIndex = TIER_ORDER.indexOf(p.name.toLowerCase() as PlanType);
+            const isUpgrade = tierIndex > currentIndex;
+            return (
+              <div key={p.name} className={cn(
+                'rounded-xl border p-4 text-center transition-colors relative',
+                isCurrent ? 'border-accent/30 bg-accent/[0.02]' : 'border-edge hover:border-edge-secondary',
+              )}>
+                {isCurrent && (
+                  <div className="absolute top-0 left-2 right-2 h-0.5 rounded-full bg-gradient-to-r from-transparent via-accent to-transparent" />
+                )}
+                <p className="text-sm font-semibold text-content-primary">{p.name}</p>
+                <p className="text-lg font-bold text-content-primary mt-1">{p.price}</p>
+                <p className="text-2xs text-content-tertiary mt-1">{p.features}</p>
+                {isCurrent && (
+                  <span className="inline-flex items-center gap-1 mt-2 text-2xs text-accent">
+                    <Check className="h-2.5 w-2.5" /> Your plan
+                  </span>
+                )}
+                {isUpgrade && stripeConfigured && (
+                  <Button variant="ghost" size="xs" className="mt-2 w-full" onClick={() => upgrade(p.name.toLowerCase() as Exclude<PlanType, 'free'>)}>
+                    Upgrade
+                  </Button>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
+
+      {/* Quick actions */}
+      {plan !== 'business' && (
+        <div className="rounded-xl border border-edge p-4">
+          <p className="text-xs text-content-tertiary mb-3">Quick actions</p>
+          <div className="flex flex-wrap gap-2">
+            {nextTier && stripeConfigured && (
+              <Button size="sm" onClick={() => upgrade(nextTier)} loading={upgradeLoading === nextTier}>
+                Upgrade to {capitalize(nextTier)}
+              </Button>
+            )}
+            {hasStripeCustomer && (
+              <Button variant="ghost" size="sm" onClick={handleManageBilling}>Update payment method</Button>
+            )}
+            <Link href="/pricing">
+              <Button variant="ghost" size="sm">Compare all plans</Button>
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {/* Empty state for never-subscribed free users */}
+      {plan === 'free' && !hasStripeCustomer && (
+        <p className="text-xs text-content-tertiary">
+          You&apos;re on the Free plan.{' '}
+          <Link href="/pricing" className="text-accent hover:underline">Compare plans</Link>{' '}
+          to unlock more rules, faster polling, and team features.
+        </p>
+      )}
     </div>
   );
 }

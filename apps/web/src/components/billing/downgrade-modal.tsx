@@ -4,6 +4,7 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Button } from '@/components/ui/button';
 import { useBillingStatus } from '@/contexts/billing-status-context';
+import { useUpgrade } from '@/hooks/use-upgrade';
 import { apiClient } from '@/lib/api-client';
 import { PLAN_LIMITS } from '@tinyops/shared';
 
@@ -42,20 +43,14 @@ export function DowngradeModal() {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [open, handleDismiss]);
 
+  const { upgrade } = useUpgrade();
+
   const handleReactivate = async () => {
     setOpen(false);
     try {
       await apiClient.markDowngradeNotified();
-      const priceId = process.env.NEXT_PUBLIC_STRIPE_PRO_MONTHLY_PRICE_ID;
-      if (priceId) {
-        const { url } = await apiClient.createCheckoutSession(priceId);
-        window.location.href = url;
-      } else {
-        window.location.href = '/settings?tab=billing';
-      }
-    } catch {
-      window.location.href = '/settings?tab=billing';
-    }
+    } catch { /* non-critical */ }
+    upgrade('pro');
   };
 
   if (!open || !billingStatus) return null;

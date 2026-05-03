@@ -637,6 +637,7 @@ describe('RulesService', () => {
 
       queryResults = [
         [],  // check existing pack rules (empty = not activated)
+        [{ ruleCount: 0 }],  // countByOrg for limit check
         [createDbRule({ id: 'pack-r1', name: 'Pack Rule 1', packId: 'pack-1' })],
         [createDbRule({ id: 'pack-r2', name: 'Pack Rule 2', packId: 'pack-1', triggerType: 'poll' })],
       ];
@@ -665,6 +666,7 @@ describe('RulesService', () => {
 
       queryResults = [
         [],  // no existing pack rules
+        [{ ruleCount: 0 }],  // countByOrg for limit check
         [createDbRule({ id: 'pack-r1', triggerType: 'webhook', packId: 'pack-1' })],
       ];
 
@@ -682,6 +684,7 @@ describe('RulesService', () => {
 
       queryResults = [
         [],
+        [{ ruleCount: 0 }],  // countByOrg for limit check
         [createDbRule({ id: 'pack-r1', triggerType: 'schedule', packId: 'pack-1' })],
       ];
 

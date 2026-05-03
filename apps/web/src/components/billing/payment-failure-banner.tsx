@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { CreditCard, AlertTriangle, Check, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useBillingStatus } from '@/contexts/billing-status-context';
+import { useUpgrade } from '@/hooks/use-upgrade';
 import { apiClient } from '@/lib/api-client';
 import { SUPPORT_EMAIL } from '@/lib/constants';
 
@@ -12,6 +13,7 @@ const DISMISS_KEY_PREFIX = 'tinyops:billing:banner-dismissed:';
 
 export function PaymentFailureBanner() {
   const { billingStatus } = useBillingStatus();
+  const { upgrade } = useUpgrade();
   const [showSuccess, setShowSuccess] = useState(false);
   const [localDismissed, setLocalDismissed] = useState(false);
   const prevStatusRef = useRef<string | null>(null);
@@ -73,21 +75,15 @@ export function PaymentFailureBanner() {
   if ((localDismissed || storageDismissed) && canDismiss) return null;
 
   const handleUpdatePayment = async () => {
-    try {
-      if (hasActiveSubscription) {
+    if (hasActiveSubscription) {
+      try {
         const { url } = await apiClient.createPortalSession();
         window.location.href = url;
-      } else {
-        const priceId = process.env.NEXT_PUBLIC_STRIPE_PRO_MONTHLY_PRICE_ID;
-        if (priceId) {
-          const { url } = await apiClient.createCheckoutSession(priceId);
-          window.location.href = url;
-        } else {
-          window.location.href = '/settings?tab=billing';
-        }
+      } catch {
+        window.location.href = '/settings?tab=billing';
       }
-    } catch {
-      window.location.href = '/settings?tab=billing';
+    } else {
+      upgrade('pro');
     }
   };
 

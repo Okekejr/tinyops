@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { getDb, executions, rules } from '@tinyops/db';
-import { eq, and, isNull, lt, desc, sql, inArray } from 'drizzle-orm';
+import { eq, and, isNull, lt, desc, sql, inArray, gte } from 'drizzle-orm';
 import type { ExecutionStatus } from '@tinyops/shared';
 
 export interface CreateExecutionParams {
@@ -53,6 +53,18 @@ export class ExecutionsService {
         completedAt: new Date(),
       })
       .where(and(eq(executions.id, id), isNull(executions.completedAt)));
+  }
+
+  async countToday(orgId: string): Promise<number> {
+    const db = getDb();
+    const [{ count }] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(executions)
+      .where(and(
+        eq(executions.orgId, orgId),
+        gte(executions.startedAt, sql`date_trunc('day', now())`),
+      ));
+    return count;
   }
 
   async findById(id: string) {
