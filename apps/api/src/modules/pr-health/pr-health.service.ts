@@ -659,11 +659,12 @@ export class PrHealthService implements OnModuleDestroy {
     if (limit === -1) return;
 
     const db = getDb();
-    const [{ count }] = await db
+    const result = await db
       .select({ count: sql<number>`count(distinct ${rules.conditionConfig}->>'repo')::int` })
       .from(rules)
       .where(and(eq(rules.orgId, orgId), eq(rules.packId, PR_HEALTH_PACK_ID)));
 
+    const count = result[0]?.count ?? 0;
     if (count >= limit) {
       throw new AppException({
         code: 'PLAN_LIMIT_EXCEEDED',
