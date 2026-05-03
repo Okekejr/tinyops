@@ -7,6 +7,7 @@ import { apiClient } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
 import { cn } from '@/lib/utils';
 import { Toggle } from '@/components/ui/toggle';
+import { InlineError } from '@/components/ui/inline-error';
 
 interface Preference {
   category: string;
@@ -236,16 +237,12 @@ export function NotificationsTab() {
 
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center py-16 text-center">
-        <AlertTriangle className="w-8 h-8 text-content-tertiary mb-3" />
-        <p className="text-sm text-content-secondary mb-4">Couldn&apos;t load your preferences.</p>
-        <button
-          onClick={() => { setLoading(true); fetchPreferences(); }}
-          className="px-4 py-2 rounded-lg border border-edge text-sm text-content-primary hover:bg-surface-secondary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:ring-offset-2 focus-visible:ring-offset-surface-primary"
-        >
-          Retry
-        </button>
-      </div>
+      <InlineError
+        message="Couldn't load your preferences."
+        detail="Check your connection and try again."
+        onRetry={() => { setLoading(true); fetchPreferences(); }}
+        retrying={loading}
+      />
     );
   }
 

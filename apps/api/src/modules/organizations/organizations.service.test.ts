@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { HttpException, HttpStatus } from '@nestjs/common';
+import { HttpStatus } from '@nestjs/common';
+import { AppException } from '../../common/app-exception';
 
 let queryResults: unknown[] = [];
 let queryIndex = 0;
@@ -189,13 +190,14 @@ describe('OrganizationsService', () => {
       expect(result).toEqual(updated);
     });
 
-    it('throws HttpException (not AppException) on slug conflict', async () => {
+    it('throws AppException with CONFLICT code on slug conflict', async () => {
       queryResults = [
         [{ count: 1 }], // isSlugAvailable returns conflict
       ];
 
       const err = await service.updateOrg('org-1', { slug: 'taken-slug' }).catch((e) => e);
-      expect(err).toBeInstanceOf(HttpException);
+      expect(err).toBeInstanceOf(AppException);
+      expect(err.code).toBe('CONFLICT');
       expect(err.message).toBe('This slug is already in use');
       expect(err.getStatus()).toBe(HttpStatus.CONFLICT);
     });

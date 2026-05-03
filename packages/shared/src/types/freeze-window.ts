@@ -12,13 +12,13 @@ export interface FreezeWindow {
   orgId: string;
   name: string;
   description?: string;
-  startsAt: Date;
-  endsAt: Date;
+  startsAt: string;
+  endsAt: string;
   isRecurring: boolean;
   recurrenceRule?: RecurrenceRule;
   isActive: boolean;
   createdBy?: string;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt: string;
+  updatedAt: string;
   computedStatus?: FreezeWindowStatus;
 }

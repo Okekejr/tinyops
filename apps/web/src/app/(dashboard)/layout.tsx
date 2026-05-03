@@ -48,7 +48,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <Toaster
         theme="dark"
         position="bottom-right"
-        duration={3000}
+        duration={4000}
         toastOptions={{
           style: {
             background: 'rgb(var(--bg-elevated))',

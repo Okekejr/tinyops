@@ -32,7 +32,7 @@ function formatTimeRange(w: FreezeWindow, timezone: string): string {
   return `${start} – ${end} ${tzAbbr}`;
 }
 
-function timeUntil(date: Date): string {
+function timeUntil(date: string): string {
   const ms = new Date(date).getTime() - Date.now();
   if (ms <= 0) return 'now';
   const hours = Math.floor(ms / 3_600_000);

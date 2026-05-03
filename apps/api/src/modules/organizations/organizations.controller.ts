@@ -24,6 +24,7 @@ const log = logger.child({ service: 'OrganizationsController' });
 import { updateOrgSchema } from './dto/update-org.dto';
 import { SlugCheckThrottleGuard } from '../../common/guards/simple-throttle.guard';
 import { AppException } from '../../common/app-exception';
+import { validate } from '../../common/validate';
 
 const SLUG_REGEX = /^[a-z0-9][a-z0-9-]*[a-z0-9]$/;
 const AVATAR_KEY_REGEX = /^avatars\/[a-f0-9-]+\/\d+\.(webp|jpg|png)$/;
@@ -64,16 +65,8 @@ export class OrganizationsController {
     getMetadata: (body) => body as Record<string, unknown>,
   })
   async updateProfile(@Req() req: AuthenticatedRequest, @Body() body: Record<string, unknown>) {
-    const parsed = updateOrgSchema.safeParse(body);
-    if (!parsed.success) {
-      throw new AppException({
-        code: 'VALIDATION_FAILED',
-        message: parsed.error.errors[0]?.message ?? 'Invalid input',
-        status: HttpStatus.UNPROCESSABLE_ENTITY,
-      });
-    }
+    const data = validate(updateOrgSchema, body, HttpStatus.UNPROCESSABLE_ENTITY);
 
-    const data = parsed.data;
     if (!data.name && !data.slug && !data.timezone) {
       throw new AppException({ code: 'VALIDATION_FAILED', message: 'No fields to update', status: HttpStatus.UNPROCESSABLE_ENTITY });
     }

@@ -14,6 +14,8 @@ import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { ApprovalsService } from './approvals.service';
+import { validate } from '../../common/validate';
+import { approvalRequestSchema, approvalCommentSchema } from '@tinyops/shared';
 
 @Controller('api/approvals')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
@@ -23,14 +25,15 @@ export class ApprovalsController {
   @Post()
   async requestApproval(
     @Req() req: AuthenticatedRequest,
-    @Body() body: { ruleId: string; actionType: string; notes?: string },
+    @Body() body: Record<string, unknown>,
   ) {
+    const validated = validate(approvalRequestSchema, body);
     return this.approvalsService.requestApproval({
       orgId: req.user.orgId,
-      ruleId: body.ruleId,
+      ruleId: validated.ruleId,
       requestedBy: req.user.userId,
-      actionType: body.actionType,
-      notes: body.notes,
+      actionType: validated.actionType,
+      notes: validated.notes,
     });
   }
 
@@ -73,9 +76,10 @@ export class ApprovalsController {
   async approve(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
-    @Body() body: { comment?: string },
+    @Body() body: Record<string, unknown>,
   ) {
-    return this.approvalsService.approve(id, req.user.orgId, req.user.userId, body.comment);
+    const validated = validate(approvalCommentSchema, body ?? {});
+    return this.approvalsService.approve(id, req.user.orgId, req.user.userId, validated.comment);
   }
 
   @Post(':id/deny')
@@ -83,9 +87,10 @@ export class ApprovalsController {
   async deny(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
-    @Body() body: { comment?: string },
+    @Body() body: Record<string, unknown>,
   ) {
-    return this.approvalsService.deny(id, req.user.orgId, req.user.userId, body.comment);
+    const validated = validate(approvalCommentSchema, body ?? {});
+    return this.approvalsService.deny(id, req.user.orgId, req.user.userId, validated.comment);
   }
 
   @Post(':id/retry')
