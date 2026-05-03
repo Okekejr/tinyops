@@ -79,6 +79,32 @@ jobs:
           NEXTAUTH_SECRET: ci-test-secret
           ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 
+  test-critical:
+    name: "Test: Critical Services"
+    runs-on: ubuntu-latest
+    needs: lint-and-typecheck
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build workspace packages
+        run: pnpm turbo build --filter=@tinyops/shared --filter=@tinyops/db --filter=@tinyops/email
+      - name: Run Critical Service Tests
+        run: |
+          cd apps/api && pnpm vitest run \
+            src/modules/deploy-safety/ \
+            src/modules/billing/ \
+            src/modules/integrations/ \
+            src/modules/auth/guards/
+        env:
+          ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          DATABASE_URL: postgres://localhost/noop
+          REDIS_URL: redis://localhost:6379
+
   security-audit:
     name: Security Audit
     runs-on: ubuntu-latest

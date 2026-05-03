@@ -182,4 +182,37 @@ describe('GlobalExceptionFilter', () => {
     const body = getBody(response);
     expect(body.code).toBe('INTERNAL_ERROR');
   });
+
+  describe('recovery fields', () => {
+    it('includes recoveryHint in HTTP response when AppException has it', () => {
+      const { host, response } = createMockHost();
+      filter.catch(
+        new AppException({ code: 'NOT_FOUND', message: 'Not found', status: 404, recoveryHint: 'Connect integration.' }),
+        host,
+      );
+      const body = getBody(response);
+      expect(body.recoveryHint).toBe('Connect integration.');
+    });
+
+    it('includes recoveryUrl in HTTP response when AppException has it', () => {
+      const { host, response } = createMockHost();
+      filter.catch(
+        new AppException({ code: 'NOT_FOUND', message: 'Not found', status: 404, recoveryUrl: '/integrations' }),
+        host,
+      );
+      const body = getBody(response);
+      expect(body.recoveryUrl).toBe('/integrations');
+    });
+
+    it('omits recovery fields from HTTP response when AppException does not have them', () => {
+      const { host, response } = createMockHost();
+      filter.catch(
+        new AppException({ code: 'FORBIDDEN', message: 'Forbidden', status: 403 }),
+        host,
+      );
+      const body = getBody(response);
+      expect(body.recoveryHint).toBeUndefined();
+      expect(body.recoveryUrl).toBeUndefined();
+    });
+  });
 });

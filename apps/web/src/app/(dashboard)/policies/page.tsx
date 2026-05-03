@@ -239,8 +239,7 @@ export default function PoliciesPage() {
   // Clear selections on page change
   useEffect(() => { setSelectedIds(new Set()); }, [page]);
 
-  // Check GitHub connection and repo count
-  useEffect(() => {
+  const checkGithubConnection = useCallback(() => {
     apiClient.getIntegrations().then((integrations) => {
       const github = (integrations as Array<Record<string, unknown>>).find(
         (i) => i.provider === 'github',
@@ -257,6 +256,13 @@ export default function PoliciesPage() {
       })
       .catch(() => setTotalRepoCount(null));
   }, []);
+
+  useEffect(() => { checkGithubConnection(); }, [checkGithubConnection]);
+
+  useEffect(() => {
+    window.addEventListener('tinyops:integrations-changed', checkGithubConnection);
+    return () => window.removeEventListener('tinyops:integrations-changed', checkGithubConnection);
+  }, [checkGithubConnection]);
 
   const healthMap = useMemo(
     () => new Map(policies.map((p) => [p.id, computeHealth(p)])),

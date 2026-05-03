@@ -102,31 +102,22 @@ describe('AuthController', () => {
       await controller.updateProfile(makeReq('user-1'), { name: '  Trimmed  ' });
     });
 
-    it('rejects name shorter than 2 characters with field error', async () => {
-      try {
-        await controller.updateProfile(makeReq('user-1'), { name: 'A' });
-        expect.fail('Should have thrown');
-      } catch (e) {
-        expect((e as { errorDetails?: Record<string, unknown> }).errorDetails?.fields).toHaveProperty('name');
-      }
+    it('rejects name shorter than 2 characters', async () => {
+      await expect(
+        controller.updateProfile(makeReq('user-1'), { name: 'A' }),
+      ).rejects.toThrow('Name must be between 2 and 50 characters');
     });
 
-    it('rejects name longer than 50 characters with field error', async () => {
-      try {
-        await controller.updateProfile(makeReq('user-1'), { name: 'A'.repeat(51) });
-        expect.fail('Should have thrown');
-      } catch (e) {
-        expect((e as { errorDetails?: Record<string, unknown> }).errorDetails?.fields).toHaveProperty('name');
-      }
+    it('rejects name longer than 50 characters', async () => {
+      await expect(
+        controller.updateProfile(makeReq('user-1'), { name: 'A'.repeat(51) }),
+      ).rejects.toThrow('Name must be between 2 and 50 characters');
     });
 
-    it('rejects password update without current password with field error', async () => {
-      try {
-        await controller.updateProfile(makeReq('user-1'), { newPassword: 'newpass123' });
-        expect.fail('Should have thrown');
-      } catch (e) {
-        expect((e as { errorDetails?: Record<string, unknown> }).errorDetails?.fields).toHaveProperty('currentPassword');
-      }
+    it('rejects password update without current password', async () => {
+      await expect(
+        controller.updateProfile(makeReq('user-1'), { newPassword: 'newpass123' }),
+      ).rejects.toThrow('Current password is required');
     });
 
     it('rejects password update with wrong current password', async () => {
@@ -147,28 +138,22 @@ describe('AuthController', () => {
       expect(result).toBeDefined();
     });
 
-    it('rejects new password shorter than 8 characters with field error', async () => {
-      try {
-        await controller.updateProfile(makeReq('user-1'), {
+    it('rejects new password shorter than 8 characters', async () => {
+      await expect(
+        controller.updateProfile(makeReq('user-1'), {
           currentPassword: 'correct-password',
           newPassword: 'short',
-        });
-        expect.fail('Should have thrown');
-      } catch (e) {
-        expect((e as { errorDetails?: Record<string, unknown> }).errorDetails?.fields).toHaveProperty('newPassword');
-      }
+        }),
+      ).rejects.toThrow('at least 8 characters');
     });
 
-    it('rejects new password longer than 72 characters with field error', async () => {
-      try {
-        await controller.updateProfile(makeReq('user-1'), {
+    it('rejects new password longer than 72 characters', async () => {
+      await expect(
+        controller.updateProfile(makeReq('user-1'), {
           currentPassword: 'correct-password',
           newPassword: 'a'.repeat(73),
-        });
-        expect.fail('Should have thrown');
-      } catch (e) {
-        expect((e as { errorDetails?: Record<string, unknown> }).errorDetails?.fields).toHaveProperty('newPassword');
-      }
+        }),
+      ).rejects.toThrow('72 characters or fewer');
     });
 
     it('rejects password change for OAuth-only users', async () => {

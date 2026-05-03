@@ -348,6 +348,11 @@ function RulesPageContent() {
   useEffect(() => { fetchRules(); }, [fetchRules]);
 
   useEffect(() => {
+    window.addEventListener('tinyops:integrations-changed', fetchRules);
+    return () => window.removeEventListener('tinyops:integrations-changed', fetchRules);
+  }, [fetchRules]);
+
+  useEffect(() => {
     apiClient.getTeamMembers()
       .then((m: TeamMember[]) => {
         const map = new Map<string, TeamMember>();

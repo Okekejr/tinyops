@@ -253,6 +253,11 @@ export default function DeploySafetyPage() {
     return () => clearTimeout(refreshTimerRef.current);
   }, [period, activeRepo, packStatus?.activated, refresh]);
 
+  useEffect(() => {
+    window.addEventListener('tinyops:integrations-changed', refresh);
+    return () => window.removeEventListener('tinyops:integrations-changed', refresh);
+  }, [refresh]);
+
   const analytics = pollData?.analytics ?? null;
   const safetyStatus = pollData
     ? computeSafetyStatus(analytics, pollData.businessHours, pollData.frozen, pollData.timezone, pollData.ciStatus, pollData.ciFetchFailed)

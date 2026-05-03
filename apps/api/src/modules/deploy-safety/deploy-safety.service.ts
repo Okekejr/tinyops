@@ -120,7 +120,7 @@ export class DeploySafetyService {
       const rateKey = `${ROLLBACK_RATE_KEY_PREFIX}${orgId}`;
       const acquired = await this.redis.set(rateKey, '1', 'EX', ROLLBACK_COOLDOWN_SECONDS, 'NX');
       if (!acquired) {
-        return { success: false, error: 'A rollback was triggered recently. Please wait a few minutes.' };
+        return { success: false, error: 'A rollback was triggered recently. Please wait 5 minutes between rollback attempts.' };
       }
     }
 
@@ -137,12 +137,7 @@ export class DeploySafetyService {
     });
 
     if (!result.success) {
-      throw new AppException({
-        code: 'SERVICE_UNAVAILABLE',
-        message: result.error ?? 'Rollback action failed. Try again, or rollback manually in Vercel.',
-        status: HttpStatus.BAD_GATEWAY,
-        recoverable: true,
-      });
+      return { success: false, error: result.error ?? 'Rollback failed' };
     }
 
     try {

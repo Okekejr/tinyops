@@ -10,7 +10,7 @@ import {
   users,
   notificationPreferences,
 } from '@tinyops/db';
-import { eq, and, isNull, desc, inArray, asc, gt, sql } from 'drizzle-orm';
+import { eq, and, isNull, desc, inArray, asc, gt } from 'drizzle-orm';
 import { EmailQueueService } from './email-queue.service';
 import { NotificationsService } from './notifications.service';
 import { DEFAULT_PREFERENCES } from './constants';
@@ -32,7 +32,6 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 const MAX_ITEMS_PER_CATEGORY = 20;
-const DIGEST_FETCH_LIMIT = DIGEST_CATEGORIES.length * MAX_ITEMS_PER_CATEGORY * 3;
 const ORG_BATCH_SIZE = 100;
 const JOB_TIMEOUT_MS = 240_000;
 
@@ -130,44 +129,12 @@ export class DigestProcessor extends WorkerHost {
     for (const member of members) {
       try {
         const didSend = await this.processUserDigest(member, org);
-        if (didSend) {
-          sent++;
-          await this.redis?.del(`digest:fail:${member.userId}:${org.id}`);
-        }
+        if (didSend) sent++;
       } catch (error) {
         logger.warn(
           { userId: member.userId, orgId: org.id, error: String(error) },
           'Digest failed for user — skipping',
         );
-        try {
-          if (!this.redis) {
-            logger.warn('Redis unavailable — cannot track digest failures');
-          } else {
-            const failKey = `digest:fail:${member.userId}:${org.id}`;
-            const failCount = await this.redis.incr(failKey);
-            await this.redis.expire(failKey, 7 * 86_400);
-
-            if (failCount === 2 || (failCount > 2 && failCount % 7 === 0)) {
-              const frontendUrl = appConfig.frontendUrl;
-              await this.notificationsService.notify({
-                orgId: org.id,
-                category: 'integration_issues',
-                title: 'Daily digest delivery issue',
-                body: `Your daily digest email hasn't been delivered for ${failCount} days. This is usually temporary and will resolve automatically. If it continues, check that your email address is correct in Settings.`,
-                severity: 'warning',
-                actionUrl: `${frontendUrl}/settings/notifications`,
-                resourceType: 'digest',
-                resourceId: `${member.userId}:${org.id}`,
-                recipients: [{ userId: member.userId, email: member.email, role: 'member' }],
-              });
-            }
-          }
-        } catch (trackingError) {
-          logger.warn(
-            { userId: member.userId, orgId: org.id, error: String(trackingError) },
-            'Failed to track digest failure',
-          );
-        }
       }
     }
     return sent;
@@ -190,8 +157,7 @@ export class DigestProcessor extends WorkerHost {
           inArray(notifications.category, DIGEST_CATEGORIES),
         ),
       )
-      .orderBy(desc(notifications.createdAt))
-      .limit(DIGEST_FETCH_LIMIT);
+      .orderBy(desc(notifications.createdAt));
 
     const userPrefs = await db
       .select({
@@ -218,22 +184,6 @@ export class DigestProcessor extends WorkerHost {
     });
 
     if (digestEligible.length === 0) return false;
-
-    let totalPending: number | undefined;
-    if (pendingItems.length === DIGEST_FETCH_LIMIT) {
-      const [{ count }] = await db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(notifications)
-        .where(
-          and(
-            eq(notifications.userId, member.userId),
-            eq(notifications.orgId, org.id),
-            isNull(notifications.emailSentAt),
-            inArray(notifications.category, DIGEST_CATEGORIES),
-          ),
-        );
-      totalPending = count;
-    }
 
     const todayStr = this.getDateStringInTimezone(new Date(), org.timezone);
 
@@ -283,7 +233,6 @@ export class DigestProcessor extends WorkerHost {
 
     if (sections.length === 0) return false;
 
-    const hasOverflow = totalPending !== undefined && totalPending > pendingItems.length;
     const now = new Date();
     const frontendUrl = appConfig.frontendUrl;
 
@@ -301,7 +250,6 @@ export class DigestProcessor extends WorkerHost {
         }),
         sections,
         appUrl: frontendUrl,
-        overflowTotal: hasOverflow ? totalPending : undefined,
       },
       notificationId: null,
       unsubscribeUrl: `${frontendUrl}/unsubscribe/${await this.notificationsService.getOrCreateUnsubscribeToken(member.userId, org.id)}`,

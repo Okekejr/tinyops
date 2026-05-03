@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { AlertTriangle } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -11,30 +11,31 @@ type ConnectionStatus = 'connected' | 'disconnected' | 'limited' | 'loading';
 export function ConnectionBanner({ className }: { className?: string }) {
   const [status, setStatus] = useState<ConnectionStatus>('loading');
 
-  useEffect(() => {
-    let cancelled = false;
-    async function check() {
-      try {
-        const integrations = await apiClient.getIntegrations();
-        const github = integrations.find((i) => {
-          const integration = i as Record<string, unknown>;
-          return integration.provider === 'github';
-        }) as Record<string, unknown> | undefined;
-        if (cancelled) return;
-        if (!github || github.status !== 'active') {
-          setStatus('disconnected');
-        } else if (github.error) {
-          setStatus('limited');
-        } else {
-          setStatus('connected');
-        }
-      } catch {
-        if (!cancelled) setStatus('disconnected');
+  const check = useCallback(async () => {
+    try {
+      const integrations = await apiClient.getIntegrations();
+      const github = integrations.find((i) => {
+        const integration = i as Record<string, unknown>;
+        return integration.provider === 'github';
+      }) as Record<string, unknown> | undefined;
+      if (!github || github.status !== 'active') {
+        setStatus('disconnected');
+      } else if (github.error) {
+        setStatus('limited');
+      } else {
+        setStatus('connected');
       }
+    } catch {
+      setStatus('disconnected');
     }
-    check();
-    return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => { check(); }, [check]);
+
+  useEffect(() => {
+    window.addEventListener('tinyops:integrations-changed', check);
+    return () => window.removeEventListener('tinyops:integrations-changed', check);
+  }, [check]);
 
   if (status === 'loading' || status === 'connected') return null;
 

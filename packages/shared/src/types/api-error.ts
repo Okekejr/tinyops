@@ -9,4 +9,6 @@ export interface ApiErrorResponse {
   requestId: string;
   timestamp: string;
   path: string;
+  recoveryHint?: string;
+  recoveryUrl?: string;
 }

@@ -2,6 +2,17 @@ import { toast } from 'sonner';
 import { formatError } from './format-error';
 import { ApiError } from './api-client';
 
+export function isInternalPath(url: string): boolean {
+  return url.startsWith('/') && !url.startsWith('//') && !url.includes('://') && !url.includes('\\');
+}
+
+export function recoveryLabelFromPath(url: string): string {
+  if (url.includes('billing')) return 'Upgrade plan';
+  if (url.includes('integrations')) return 'Go to Integrations';
+  if (url.includes('settings')) return 'Go to Settings';
+  return 'View details';
+}
+
 interface ErrorToastOptions {
   onRetry?: () => void;
 }
@@ -50,6 +61,12 @@ export function showErrorToast(
       label: 'View team',
       onClick: () => { window.location.href = '/settings?tab=team'; },
     };
+  } else if (formatted.recoveryUrl && isInternalPath(formatted.recoveryUrl)) {
+    const currentPath = window.location.pathname + window.location.search;
+    if (currentPath !== formatted.recoveryUrl) {
+      const label = recoveryLabelFromPath(formatted.recoveryUrl);
+      action = { label, onClick: () => { window.location.href = formatted.recoveryUrl!; } };
+    }
   } else if (options?.onRetry) {
     action = { label: 'Retry', onClick: options.onRetry };
   }

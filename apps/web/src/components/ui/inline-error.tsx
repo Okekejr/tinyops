@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
@@ -13,9 +14,11 @@ interface InlineErrorProps {
   compact?: boolean;
   visible?: boolean;
   className?: string;
+  recoveryUrl?: string;
+  recoveryLabel?: string;
 }
 
-export function InlineError({ message, detail, onRetry, retrying, compact, visible = true, className }: InlineErrorProps) {
+export function InlineError({ message, detail, onRetry, retrying, compact, visible = true, className, recoveryUrl, recoveryLabel }: InlineErrorProps) {
   const content = compact ? (
     <div role="alert" className={cn('flex items-center gap-2 p-3 rounded-lg bg-warning/5 border border-warning/10', className)}>
       <AlertTriangle className="h-3.5 w-3.5 text-warning shrink-0" />
@@ -44,6 +47,11 @@ export function InlineError({ message, detail, onRetry, retrying, compact, visib
           <RefreshCw className={cn('h-3.5 w-3.5', retrying && 'animate-spin')} />
           Retry
         </Button>
+      )}
+      {recoveryUrl && (
+        <Link href={recoveryUrl} className="text-sm text-accent hover:underline" aria-label={recoveryLabel || `Fix: ${message}`}>
+          {recoveryLabel || 'View details'}
+        </Link>
       )}
     </div>
   );

@@ -18,6 +18,8 @@ export class ApiError extends Error {
     public code?: ErrorCode,
     public requestId?: string,
     public recoverable?: boolean,
+    public recoveryHint?: string,
+    public recoveryUrl?: string,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -58,6 +60,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
       data.code,
       data.requestId,
       data.recoverable,
+      data.recoveryHint,
+      data.recoveryUrl,
     );
   }
 

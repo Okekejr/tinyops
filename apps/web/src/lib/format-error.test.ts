@@ -108,4 +108,33 @@ describe('formatError', () => {
     expect(result.description).toContain('5/5');
     expect(result.persistent).toBe(true);
   });
+
+  describe('recovery fields', () => {
+    it('includes recoveryUrl in output when ApiError has it', () => {
+      const err = new ApiError('Not found', 404, undefined, 'NOT_FOUND', undefined, false, undefined, '/integrations');
+      const result = formatError(err);
+      expect(result.recoveryUrl).toBe('/integrations');
+    });
+
+    it('uses recoveryHint as description fallback when no CODE_MESSAGES description exists', () => {
+      const err = new ApiError('Not found', 404, undefined, 'NOT_FOUND', undefined, false, 'Connect your integration.', '/integrations');
+      const result = formatError(err);
+      expect(result.description).toBe('Connect your integration.');
+    });
+
+    it('does NOT override existing CODE_MESSAGES description with recoveryHint', () => {
+      const err = new ApiError('limit', 403, { resource: 'rules', used: 5, limit: 5 }, 'PLAN_LIMIT_EXCEEDED', undefined, undefined, 'Upgrade your plan.', '/settings?tab=billing');
+      const result = formatError(err);
+      expect(result.description).toContain('5/5');
+      expect(result.description).not.toBe('Upgrade your plan.');
+      expect(result.recoveryUrl).toBe('/settings?tab=billing');
+    });
+
+    it('handles missing recoveryHint gracefully (no undefined in output)', () => {
+      const err = new ApiError('error', 500, undefined, 'INTERNAL_ERROR');
+      const result = formatError(err);
+      expect(result.description).toBeUndefined();
+      expect(result.recoveryUrl).toBeUndefined();
+    });
+  });
 });

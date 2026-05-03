@@ -7,6 +7,7 @@ import {
   Body,
   UseGuards,
   Req,
+  HttpStatus,
 } from '@nestjs/common';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
@@ -15,11 +16,13 @@ import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { DeploySafetyService } from './deploy-safety.service';
 import { IntegrationsService } from '../integrations/integrations.service';
+import { AppException } from '../../common/app-exception';
 import { validate } from '../../common/validate';
 import { testHealthSchema, deploySafetyConfigSchema, triggerRollbackSchema } from '@tinyops/shared';
+import type { DeploySafetyConfig } from '../packs/pack-settings.service';
 
 @Controller('api/deploy-safety')
-@UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
+@UseGuards(JwtGuard, OrgGuard)
 export class DeploySafetyController {
   constructor(
     private readonly deploySafetyService: DeploySafetyService,
@@ -32,10 +35,11 @@ export class DeploySafetyController {
   }
 
   @Put('config')
+  @UseGuards(RoleFreshnessGuard, RolesGuard)
   @Roles('owner', 'admin')
   async updateConfig(
     @Req() req: AuthenticatedRequest,
-    @Body() body: Record<string, unknown>,
+    @Body() body: DeploySafetyConfig,
   ) {
     const config = validate(deploySafetyConfigSchema, body);
     await this.deploySafetyService.updatePackConfig(req.user.orgId, config);
@@ -43,8 +47,9 @@ export class DeploySafetyController {
   }
 
   @Post('test-health')
+  @UseGuards(RoleFreshnessGuard, RolesGuard)
   @Roles('owner', 'admin')
-  async testHealth(@Req() _req: AuthenticatedRequest, @Body() body: Record<string, unknown>) {
+  async testHealth(@Req() _req: AuthenticatedRequest, @Body() body: { url: string }) {
     const { url } = validate(testHealthSchema, body);
     return this.deploySafetyService.testHealthEndpoint(url);
   }
@@ -63,7 +68,7 @@ export class DeploySafetyController {
       ) as { conclusion: string; name: string; createdAt: string; htmlUrl: string } | null;
 
       if (!data) {
-        return { ciStatus: 'unknown' as const, lastRunAt: null, workflowName: null, errorType: 'no_data' as const };
+        return { ciStatus: 'unknown', lastRunAt: null, workflowName: null };
       }
 
       const statusMap: Record<string, string> = {
@@ -84,7 +89,7 @@ export class DeploySafetyController {
         workflowName: data.name ?? null,
       };
     } catch {
-      return { ciStatus: 'unknown' as const, lastRunAt: null, workflowName: null, error: 'Unable to fetch CI status', errorType: 'fetch_failed' as const };
+      return { ciStatus: 'unknown', lastRunAt: null, workflowName: null };
     }
   }
 
@@ -102,15 +107,16 @@ export class DeploySafetyController {
         vercelConnected: true,
       };
     } catch {
-      return { latestDeploy: null, vercelConnected: false, error: 'Unable to fetch deploy status', errorType: 'fetch_failed' as const };
+      return { latestDeploy: null, vercelConnected: false };
     }
   }
 
   @Post('rollback')
+  @UseGuards(RoleFreshnessGuard, RolesGuard)
   @Roles('owner', 'admin')
   async triggerRollback(
     @Req() req: AuthenticatedRequest,
-    @Body() body: Record<string, unknown>,
+    @Body() body: { project: string },
   ) {
     const { project } = validate(triggerRollbackSchema, body);
     return this.deploySafetyService.triggerRollback(req.user.orgId, project, req.user.userId);

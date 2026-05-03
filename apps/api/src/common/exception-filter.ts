@@ -67,6 +67,13 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       logger.error({ err: exception, path: request.url, requestId }, 'Unhandled exception');
     }
 
+    let recoveryHint: string | undefined;
+    let recoveryUrl: string | undefined;
+    if (exception instanceof AppException) {
+      recoveryHint = exception.recoveryHint;
+      recoveryUrl = exception.recoveryUrl;
+    }
+
     const body: ApiErrorResponse = {
       statusCode: status,
       message,
@@ -76,6 +83,8 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       requestId,
       timestamp: new Date().toISOString(),
       path: request.url,
+      ...(recoveryHint ? { recoveryHint } : {}),
+      ...(recoveryUrl ? { recoveryUrl } : {}),
     };
 
     response.status(status).json(body);

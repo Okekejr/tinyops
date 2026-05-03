@@ -349,6 +349,19 @@ Each agent should:
 4. **Check state cleanup** — When does temporary state (progress maps, scan results, job status) get cleaned up? Can the client read it before cleanup? After cleanup?
 5. **Check error visibility** — If step 3 of 5 fails, does the user know? Or does the operation silently continue and eventually return a partial/wrong result?
 
+**Known pattern — stale UI after integration connect/disconnect:** When a user connects or disconnects an integration (GitHub, Vercel, Slack), every component that displays data fetched via that integration must immediately revalidate. Common failure modes:
+- Repo switcher still shows repos after GitHub is disconnected (in-memory cache with TTL not invalidated)
+- Rules page still shows rules as "live" when the server auto-disabled them after disconnect
+- Policies page still shows "active" when policies are effectively paused without their integration
+- Dashboard health zones show stale "healthy" status for disconnected integrations
+- PR Health page continues displaying scores and findings from a now-disconnected GitHub
+
+**How to audit:** For every connect/disconnect flow, trace which components consume data that originates from that integration. Check whether each component: (1) has an in-memory or TTL cache that would retain stale data, (2) listens for a revalidation event or signal, (3) re-fetches immediately or waits for a polling interval. Any component that displays integration-dependent data without a revalidation mechanism after disconnect is a BUG (user sees wrong data and may take incorrect action). The recommended pattern is a custom DOM event (e.g., `tinyops:integrations-changed`) dispatched by the connect/disconnect handler, with listeners in every dependent component/hook. See issue #232 implementation for the real example — 8 components needed revalidation listeners.
+
+**Severity:**
+- Component shows stale integration data with no self-correction = BUG
+- Component shows stale data but self-corrects within polling interval (< 60s) = WARNING
+
 **Known pattern — synchronous endpoint masquerading as async:** An endpoint `await`s the full operation (scan, import, batch) while the frontend simultaneously polls a separate progress endpoint. The progress UI _appears_ to work (bar fills, messages rotate) but the page is actually frozen waiting on the main response. The progress bar hits 100% before the result arrives, creating a "full bar, nothing happening" state. This is the most dangerous variant because it passes code review — both the endpoint and the polling look correct in isolation. The bug only appears when you trace both flows together. See #140, #145, #146 for real examples.
 
 **Known pattern — React Strict Mode kills fire-and-forget requests:** In development, React mounts → unmounts → re-mounts. If a `useEffect` cleanup calls `abortController.abort()`, any in-flight `fetch` using that signal dies silently on the second mount. The component appears to work (renders, shows UI) but the POST that starts the background operation never completes. Symptom: the UI renders but nothing happens — no progress, no error. Fix: never pass AbortSignal to fire-and-forget POSTs that return immediately. Only use AbortSignal for long-lived requests where the user explicitly cancels. See #140 implementation.

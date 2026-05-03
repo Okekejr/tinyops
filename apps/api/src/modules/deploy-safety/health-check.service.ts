@@ -86,6 +86,7 @@ export class HealthCheckService {
         code: 'VALIDATION_FAILED',
         message: 'Health check URL must not point to a private or internal network',
         status: HttpStatus.BAD_REQUEST,
+        recoveryHint: 'Health check URLs must be publicly accessible. Internal staging URLs are not supported.',
       });
     }
   }

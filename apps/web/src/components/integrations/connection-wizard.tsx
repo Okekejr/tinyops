@@ -196,7 +196,7 @@ export function ConnectionWizard({ provider, onClose, onConnect, initialStep }: 
               </Button>
 
               <a
-                href={`https://docs.tinyops.cc/docs/integrations/${provider.id}`}
+                href={`https://docs.tinyops.cc/integrations/${provider.id}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="block text-center text-2xs text-accent hover:underline"

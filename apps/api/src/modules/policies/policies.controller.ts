@@ -22,7 +22,7 @@ import { validate } from '../../common/validate';
 import { AppException } from '../../common/app-exception';
 import { PoliciesService } from './policies.service';
 import { EnforcementService } from './enforcement.service';
-import { POLICY_TEMPLATES, createPolicySchema, updatePolicySchema, policyConditionGroupSchema, paginationSchema, bulkPolicyActionSchema, duplicatePolicySchema } from '@tinyops/shared';
+import { POLICY_TEMPLATES, createPolicySchema, updatePolicySchema, policyConditionGroupSchema } from '@tinyops/shared';
 
 @Controller('api/policies')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
@@ -46,9 +46,12 @@ export class PoliciesController {
   @Post('validate-conditions')
   async validateConditions(
     @Req() req: AuthenticatedRequest,
-    @Body() body: Record<string, unknown>,
+    @Body() body: { conditions: { logic: string; conditions: Array<{ provider: string; check: string }> } },
   ) {
-    const { conditions } = validate(z.object({ conditions: policyConditionGroupSchema }), body);
+    const { conditions } = validate(
+      z.object({ conditions: policyConditionGroupSchema }),
+      body,
+    );
     const warnings = await this.policiesService.validateConditionProviders(req.user.orgId, conditions);
     return { warnings };
   }
@@ -84,10 +87,9 @@ export class PoliciesController {
     @Query('search') search?: string,
     @Query('repo') repo?: string,
   ) {
-    const pagination = validate(paginationSchema, { page, pageSize });
     return this.policiesService.findAll(req.user.orgId, {
-      page: pagination.page,
-      pageSize: pagination.pageSize,
+      page: page ? (parseInt(page, 10) || 1) : undefined,
+      pageSize: pageSize ? Math.min(parseInt(pageSize, 10) || 20, 100) : undefined,
       filter,
       search,
       repo,
@@ -153,12 +155,12 @@ export class PoliciesController {
     @Query('pageSize') pageSize?: string,
   ) {
     await this.policiesService.findById(id, req.user.orgId);
-    const pagination = validate(paginationSchema, { page, pageSize });
+    const clampedPageSize = Math.min(parseInt(pageSize ?? '20', 10) || 20, 100);
     return this.policiesService.getEvaluations(
       id,
       req.user.orgId,
-      pagination.page,
-      pagination.pageSize,
+      page ? parseInt(page, 10) : 1,
+      clampedPageSize,
     );
   }
 
@@ -180,19 +182,24 @@ export class PoliciesController {
   async duplicate(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
-    @Body() body: Record<string, unknown>,
+    @Body() body: { name?: string },
   ) {
-    const { name } = validate(duplicatePolicySchema, body);
-    return this.policiesService.duplicate(id, req.user.orgId, name);
+    return this.policiesService.duplicate(id, req.user.orgId, body.name);
   }
 
   @Post('bulk-action')
   async bulkAction(
     @Req() req: AuthenticatedRequest,
-    @Body() body: Record<string, unknown>,
+    @Body() body: { policyIds: string[]; action: 'activate' | 'deactivate' | 'delete' },
   ) {
-    const { policyIds, action } = validate(bulkPolicyActionSchema, body);
-    if (action === 'delete') {
+    if (!body.policyIds?.length || body.policyIds.length > 50) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'Provide between 1 and 50 policy IDs',
+        status: 400,
+      });
+    }
+    if (body.action === 'delete') {
       const role = (req.user as unknown as Record<string, unknown>).role as string;
       if (!['owner', 'admin'].includes(role)) {
         throw new AppException({
@@ -202,7 +209,7 @@ export class PoliciesController {
         });
       }
     }
-    return this.policiesService.bulkAction(req.user.orgId, policyIds, action);
+    return this.policiesService.bulkAction(req.user.orgId, body.policyIds, body.action);
   }
 
   @Post('pause-all')
