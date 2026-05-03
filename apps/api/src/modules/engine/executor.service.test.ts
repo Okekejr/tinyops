@@ -36,7 +36,9 @@ function createMockRule(overrides: Partial<StoredRule> = {}): StoredRule {
 describe('ExecutorService', () => {
   let executor: ExecutorService;
   let mockExecutionsService: { create: ReturnType<typeof vi.fn>; complete: ReturnType<typeof vi.fn> };
-  let mockOrgService: { findWithOwner: ReturnType<typeof vi.fn> };
+  let mockOrgService: { findWithOwner: ReturnType<typeof vi.fn>; findById: ReturnType<typeof vi.fn> };
+  let mockNotificationsService: { notify: ReturnType<typeof vi.fn> };
+  let mockRecipientResolver: { resolve: ReturnType<typeof vi.fn> };
   let mockBridge: IntegrationBridge;
 
   beforeEach(() => {
@@ -46,7 +48,10 @@ describe('ExecutorService', () => {
     };
     mockOrgService = {
       findWithOwner: vi.fn().mockResolvedValue({ owner: { email: 'test@example.com' } }),
+      findById: vi.fn().mockResolvedValue({ plan: 'business' }),
     };
+    mockNotificationsService = { notify: vi.fn().mockResolvedValue(undefined) };
+    mockRecipientResolver = { resolve: vi.fn().mockResolvedValue([]) };
     mockBridge = {
       fetchData: vi.fn().mockResolvedValue(42),
       executeAction: vi.fn().mockResolvedValue({ success: true, data: { sent: true } }),
@@ -61,6 +66,8 @@ describe('ExecutorService', () => {
       mockScheduleGuardService as never,
       mockExecutionsService as never,
       mockOrgService as never,
+      mockNotificationsService as never,
+      mockRecipientResolver as never,
     );
   });
 
