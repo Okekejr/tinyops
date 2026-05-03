@@ -78,6 +78,7 @@ export function QuickFreezePopover({ onClose, onCreated }: Props) {
       await apiClient.quickFreeze(effectiveMinutes, reason || undefined);
       const label = showCustom ? `${effectiveMinutes}m` : (durations.find((d) => d.minutes === selected)?.label ?? `${effectiveMinutes}m`);
       toast.success('Freeze activated', {
+        duration: 8000,
         description: `All freeze-aware rules are paused for ${label}.`,
         action: {
           label: 'Undo',

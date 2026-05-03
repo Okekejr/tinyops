@@ -115,6 +115,7 @@ export function CommandPalette() {
             apiClient.quickFreeze(60)
               .then(async () => {
                 toast.success('Freeze activated for 1 hour', {
+                  duration: 8000,
                   action: {
                     label: 'Undo',
                     onClick: async () => {
@@ -148,6 +149,7 @@ export function CommandPalette() {
             apiClient.quickFreeze(240)
               .then(async () => {
                 toast.success('Freeze activated for 4 hours', {
+                  duration: 8000,
                   action: {
                     label: 'Undo',
                     onClick: async () => {

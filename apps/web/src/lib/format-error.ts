@@ -3,7 +3,16 @@ import { capitalize } from './utils';
 import type { ErrorCode } from '@tinyops/shared';
 
 const CODE_MESSAGES: Partial<Record<ErrorCode, (error: ApiError) => FormattedError>> = {
-  VALIDATION_FAILED: (e) => ({ message: e.message }),
+  VALIDATION_FAILED: (e) => {
+    const fields = e.details?.fields;
+    if (fields && typeof fields === 'object') {
+      const firstField = Object.values(fields)[0];
+      if (typeof firstField === 'string') {
+        return { message: firstField };
+      }
+    }
+    return { message: e.message };
+  },
   SESSION_EXPIRED: () => ({ message: 'Session expired', description: 'Sign in again to continue.', persistent: true }),
   FORBIDDEN: (e) => ({ message: e.message || 'Insufficient permissions', description: 'Contact your team admin for access.' }),
   PLAN_LIMIT_EXCEEDED: (e) => {

@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import { AlertTriangle, Check, Loader2, Lock } from 'lucide-react';
+import { Check, Loader2, Lock } from 'lucide-react';
+import { InlineError } from '@/components/ui/inline-error';
 import { useSession } from 'next-auth/react';
 import { toast } from 'sonner';
 import { showErrorToast } from '@/lib/error-toast';
@@ -100,6 +101,7 @@ export function ProfileTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean)
       setSaveStatus('saved');
       setTimeout(() => setSaveStatus('idle'), 2000);
       toast.success(payload.name ? `Name updated to ${result.name}` : 'Profile updated', {
+        duration: 8000,
         action: payload.name ? {
           label: 'Undo',
           onClick: async () => {
@@ -172,12 +174,12 @@ export function ProfileTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean)
 
   if (fetchError) {
     return (
-      <div className="max-w-lg rounded-xl border border-edge bg-surface-secondary/30 p-8 text-center">
-        <AlertTriangle className="h-6 w-6 text-warning mx-auto mb-3" />
-        <p className="text-sm text-content-primary mb-1">Could not load your profile</p>
-        <p className="text-2xs text-content-tertiary mb-4">Check your connection and try again.</p>
-        <Button size="sm" onClick={loadProfile}>Retry</Button>
-      </div>
+      <InlineError
+        message="Could not load your profile"
+        detail="Check your connection and try again."
+        onRetry={loadProfile}
+        className="max-w-lg"
+      />
     );
   }
 

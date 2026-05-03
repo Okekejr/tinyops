@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { APPROVAL_ACTIONS } from '../constants/approval-actions';
 
 export const sendInvitationSchema = z.object({
   email: z.string().email('Must be a valid email address'),
@@ -24,12 +25,6 @@ export const acceptInvitationSchema = z.object({
 export const transferOwnershipSchema = z.object({
   newOwnerId: z.string().uuid('Something went wrong. Please try again.'),
 });
-
-const APPROVAL_ACTIONS = [
-  'enable_production_rule',
-  'delete_rule_with_history',
-  'edit_active_policy',
-] as const;
 
 export const updateApprovalSettingsSchema = z.object({
   requireApprovalFor: z.array(z.enum(APPROVAL_ACTIONS)),

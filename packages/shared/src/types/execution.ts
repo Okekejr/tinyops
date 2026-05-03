@@ -15,8 +15,8 @@ export interface Execution {
   actionResult?: unknown;
   error?: string;
   durationMs?: number;
-  startedAt: Date;
-  completedAt?: Date;
+  startedAt: string;
+  completedAt?: string;
 }
 
 export interface ConditionResult {
@@ -43,8 +43,8 @@ export interface PaginatedResponse<T> {
 export interface ExecutionFilters {
   ruleId?: string;
   status?: ExecutionStatus;
-  startDate?: Date;
-  endDate?: Date;
+  startDate?: string;
+  endDate?: string;
   page?: number;
   pageSize?: number;
 }

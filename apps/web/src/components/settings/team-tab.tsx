@@ -8,6 +8,7 @@ import { showErrorToast } from '@/lib/error-toast';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
+import { InlineError } from '@/components/ui/inline-error';
 import { apiClient } from '@/lib/api-client';
 import { MemberRow } from '@/components/team/member-row';
 import { InviteModal } from '@/components/team/invite-modal';
@@ -22,15 +23,20 @@ const APPROVAL_SETTINGS_OPTIONS = [
 function ApprovalSettingsSection() {
   const [settings, setSettings] = useState<{ requireApprovalFor: string[] }>({ requireApprovalFor: [] });
   const [loaded, setLoaded] = useState(false);
+  const [fetchError, setFetchError] = useState(false);
 
-  useEffect(() => {
+  const fetchSettings = useCallback(() => {
+    setFetchError(false);
+    setLoaded(false);
     apiClient.getApprovalSettings().then((data) => {
       if (data && Array.isArray((data as { requireApprovalFor?: string[] }).requireApprovalFor)) {
         setSettings({ requireApprovalFor: (data as { requireApprovalFor: string[] }).requireApprovalFor });
       }
       setLoaded(true);
-    }).catch((e) => { console.error(e); setLoaded(true); });
+    }).catch((e) => { console.error(e); setFetchError(true); setLoaded(true); });
   }, []);
+
+  useEffect(() => { fetchSettings(); }, [fetchSettings]);
 
   const toggle = async (key: string) => {
     const current = settings.requireApprovalFor;
@@ -47,6 +53,20 @@ function ApprovalSettingsSection() {
   };
 
   if (!loaded) return null;
+
+  if (fetchError) {
+    return (
+      <div className="space-y-3 mt-8 pt-6 border-t border-edge">
+        <h4 className="text-sm font-medium text-content-primary">Approval Settings</h4>
+        <InlineError
+          compact
+          message="Could not load approval settings."
+          onRetry={fetchSettings}
+          retrying={!loaded}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-3 mt-8 pt-6 border-t border-edge">
@@ -74,12 +94,15 @@ export function TeamTab() {
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [invitations, setInvitations] = useState<{ id: string; email: string; role: string; createdAt: string }[]>([]);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const currentUserId = session?.user?.id;
   const currentUserRole = (session as { user?: { orgRole?: string } })?.user?.orgRole ?? 'member';
   const canManage = currentUserRole === 'owner' || currentUserRole === 'admin';
 
   const fetchTeam = useCallback(() => {
+    setFetchError(false);
+    setLoading(true);
     Promise.all([
       apiClient.getTeamMembers(),
       canManage ? apiClient.getInvitations() : Promise.resolve([]),
@@ -88,7 +111,10 @@ export function TeamTab() {
         setMembers(m as TeamMember[]);
         setInvitations(inv as { id: string; email: string; role: string; createdAt: string }[]);
       })
-      .catch((e) => { console.error(e); })
+      .catch((e) => {
+        console.error(e);
+        setFetchError(true);
+      })
       .finally(() => setLoading(false));
   }, [canManage]);
 
@@ -159,6 +185,17 @@ export function TeamTab() {
           </div>
         ))}
       </div>
+    );
+  }
+
+  if (fetchError) {
+    return (
+      <InlineError
+        message="Could not load team members"
+        detail="Check your connection and try again."
+        onRetry={fetchTeam}
+        retrying={loading}
+      />
     );
   }
 
