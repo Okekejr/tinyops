@@ -1,13 +1,15 @@
 'use client';
 
-import { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { X, Activity, AlertTriangle, CheckCircle, Clock, ExternalLink } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
+import { useState, useEffect } from 'react';
+import { motion } from 'framer-motion';
+import { X, AlertTriangle, CheckCircle, Clock } from 'lucide-react';
+
+import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
 import { DependencyMap } from '@/components/integrations/dependency-map';
+import { apiClient } from '@/lib/api-client';
+import type { DependencyNode } from './dependency-map';
 import type { ProviderInfo } from '@/lib/integration-providers';
 
 interface HealthEvent {
@@ -21,7 +23,6 @@ interface HealthEvent {
 interface HealthDetailProps {
   provider: ProviderInfo;
   healthy: boolean | undefined;
-  dependencyCount: { rules: number; schedules: number };
   onClose: () => void;
 }
 
@@ -33,9 +34,44 @@ const MOCK_EVENTS: HealthEvent[] = [
   { id: '5', timestamp: '3 hours ago', eventType: 'webhook.received', status: 'failed', responseTime: 5000 },
 ];
 
-export function HealthDetail({ provider, healthy, dependencyCount, onClose }: HealthDetailProps) {
+export function HealthDetail({ provider, healthy, onClose }: HealthDetailProps) {
   const [timeRange, setTimeRange] = useState<'24h' | '7d' | '30d'>('7d');
-  const totalDeps = dependencyCount.rules + dependencyCount.schedules;
+  const [depDetails, setDepDetails] = useState<DependencyNode[] | null>(null);
+  const [depError, setDepError] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setDepDetails(null);
+    setDepError(false);
+    apiClient
+      .getIntegrationDependencyDetails(provider.id)
+      .then((data) => {
+        if (cancelled) return;
+        const nodes: DependencyNode[] = [];
+        data.rules.forEach((r) => {
+          const status: DependencyNode['status'] = 'active';
+          nodes.push({
+            id: r.id,
+            type: 'rule',
+            name: r.name,
+            href: `/rules/${r.id}`,
+            status,
+          });
+          if (r.hasSchedule) {
+            nodes.push({
+              id: `${r.id}-sched`,
+              type: 'schedule',
+              name: `${r.name} (schedule)`,
+              href: `/rules/${r.id}`,
+              status,
+            });
+          }
+        });
+        setDepDetails(nodes);
+      })
+      .catch(() => { if (!cancelled) setDepError(true); });
+    return () => { cancelled = true; };
+  }, [provider.id]);
 
   return (
     <motion.div
@@ -113,11 +149,21 @@ export function HealthDetail({ provider, healthy, dependencyCount, onClose }: He
           {/* Dependencies */}
           <div>
             <h4 className="text-xs font-medium text-content-primary mb-2">Dependencies</h4>
-            {totalDeps > 0 ? (
+            {depDetails === null ? (
+              <Skeleton width={180} height={12} />
+            ) : depDetails.filter((d) => d.type === 'rule').length > 0 ? (
               <p className="text-2xs text-content-tertiary">
-                Connected to <span className="text-content-secondary font-medium">{dependencyCount.rules} rules</span>
-                {dependencyCount.schedules > 0 && (
-                  <> and <span className="text-content-secondary font-medium">{dependencyCount.schedules} schedules</span></>
+                Connected to{' '}
+                <span className="text-content-secondary font-medium">
+                  {depDetails.filter((d) => d.type === 'rule').length} rules
+                </span>
+                {depDetails.filter((d) => d.type === 'schedule').length > 0 && (
+                  <>
+                    {' '}and{' '}
+                    <span className="text-content-secondary font-medium">
+                      {depDetails.filter((d) => d.type === 'schedule').length} schedules
+                    </span>
+                  </>
                 )}
               </p>
             ) : (
@@ -146,7 +192,7 @@ export function HealthDetail({ provider, healthy, dependencyCount, onClose }: He
           {/* Dependency map */}
           <div>
             <h4 className="text-xs font-medium text-content-primary mb-3">Dependency Map</h4>
-            <DependencyMap provider={provider} />
+            <DependencyMap provider={provider} dependencies={depDetails} error={depError} />
           </div>
         </div>
        </div>

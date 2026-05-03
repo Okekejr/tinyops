@@ -3,7 +3,7 @@
 import { Suspense, useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { apiClient } from '@/lib/api-client';
 import { useRepoContext } from '@/contexts/repo-context';
 import { ScopeBadge } from '@/components/dashboard/scope-badge';
@@ -124,9 +124,10 @@ function formatTimeAgo(dateStr: string | null): string {
 }
 
 function EmptyState() {
+  const prefersReducedMotion = useReducedMotion();
   return (
     <motion.div
-      initial={{ opacity: 0, scale: 0.96 }}
+      initial={prefersReducedMotion ? {} : { opacity: 0, scale: 0.96 }}
       animate={{ opacity: 1, scale: 1 }}
       transition={{ duration: 0.4, ease: [0.25, 0.46, 0.45, 0.94] }}
       className="flex flex-col items-center justify-center py-24"
@@ -238,6 +239,7 @@ function RulesPageContent() {
   const [error, setError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<RuleRow | null>(null);
   const { activeRepo: repoFilter, setRepo: updateRepoFilter } = useRepoContext();
+  const prefersReducedMotion = useReducedMotion();
 
   const [sortKey, setSortKey] = useState<'name' | 'lastRunAt' | 'lastStatus' | 'runCount'>(
     (searchParams.get('sort') as 'name' | 'lastRunAt' | 'lastStatus' | 'runCount') ?? 'name',
@@ -810,24 +812,39 @@ function RulesPageContent() {
         </div>
 
         {sorted.length === 0 && !loading && rules.length > 0 && (
-          <div className="flex flex-col items-center py-12 text-content-tertiary">
-            <p className="text-sm">
-              {repoFilter
-                ? `No rules targeting ${getChipLabel(repoFilter)}`
-                : `No rules matching “${search}”`}
+          <motion.div
+            initial={prefersReducedMotion ? {} : { opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.4, ease: [0.25, 0.46, 0.45, 0.94] }}
+            className="flex flex-col items-center py-16"
+          >
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-surface-tertiary mb-4">
+              <Search className="h-5 w-5 text-content-tertiary" />
+            </div>
+            <p className="text-sm font-medium text-content-secondary mb-1">
+              No rules match your filters
             </p>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                if (repoFilter) updateRepoFilter(null);
-                if (search) setSearch('');
-              }}
-              className="mt-2"
-            >
-              Clear {repoFilter && search ? 'filters' : repoFilter ? 'repo filter' : 'search'}
-            </Button>
-          </div>
+            <p className="text-xs text-content-tertiary text-center max-w-xs mb-6">
+              {repoFilter && search
+                ? `No rules in ${getChipLabel(repoFilter)} matching "${search}".`
+                : repoFilter
+                  ? `No rules target ${getChipLabel(repoFilter)} yet.`
+                  : `No rules matching "${search}". Try a different term or check spelling.`}
+            </p>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  if (repoFilter) updateRepoFilter(null);
+                  if (search) setSearch('');
+                }}
+              >
+                <X className="h-3.5 w-3.5" />
+                Clear {repoFilter && search ? 'filters' : repoFilter ? 'repo filter' : 'search'}
+              </Button>
+            </div>
+          </motion.div>
         )}
       </div>
 

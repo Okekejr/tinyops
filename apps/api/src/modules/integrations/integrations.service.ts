@@ -383,6 +383,49 @@ export class IntegrationsService implements IntegrationBridge {
     return { rules: rulesCount, schedules: schedulesCount };
   }
 
+  async getDependencyDetails(
+    orgId: string,
+    providerId: string,
+  ): Promise<{
+    rules: { id: string; name: string; mode: string; hasSchedule: boolean }[];
+    schedules: number;
+  }> {
+    const db = getDb();
+
+    const dependentRules = await db
+      .select({
+        id: rules.id,
+        name: rules.name,
+        mode: rules.mode,
+        scheduleGuard: rules.scheduleGuard,
+      })
+      .from(rules)
+      .where(
+        and(
+          eq(rules.orgId, orgId),
+          sql`${rules.mode} != 'disabled'`,
+          or(
+            sql`${rules.conditionConfig}->>'provider' = ${providerId}`,
+            sql`${rules.actionConfig}->>'provider' = ${providerId}`,
+          ),
+        ),
+      );
+
+    const schedulesCount = dependentRules.filter(
+      (r) => r.scheduleGuard != null,
+    ).length;
+
+    return {
+      rules: dependentRules.map((r) => ({
+        id: r.id,
+        name: r.name,
+        mode: r.mode ?? 'live',
+        hasSchedule: r.scheduleGuard != null,
+      })),
+      schedules: schedulesCount,
+    };
+  }
+
   private async enforceIntegrationLimit(orgId: string) {
     const db = getDb();
     const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
