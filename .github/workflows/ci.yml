@@ -30,7 +30,7 @@ jobs:
         run: pnpm turbo lint
 
       - name: Type Check
-        run: pnpm turbo build
+        run: pnpm turbo build --env-mode=loose
         env:
           SKIP_ENV_VALIDATION: 'true'
           NEXTAUTH_SECRET: ci-build-secret-for-type-check
