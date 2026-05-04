@@ -150,6 +150,29 @@ describe('NotificationsService', () => {
       expect(mockSuppression.isSuppressed).not.toHaveBeenCalled();
     });
 
+    it('does not apply quiet hours delay for system_alerts (DND exempt)', async () => {
+      queryResults = [
+        [{ id: 'notif-1' }],
+        [{ email: 'user@test.com', emailBouncedAt: null }],
+        [{ emailEnabled: true, emailFrequency: 'immediate' }],
+        [{ token: 'tok' }],
+        [{ token: 'tok' }],
+        [{ emailEnabled: true, emailFrequency: 'immediate' }],
+      ];
+
+      await service.notify({
+        ...baseParams,
+        category: 'system_alerts',
+        emailTemplateId: 'system-alert',
+        emailSubject: 'System degraded',
+      });
+
+      expect(mockEmailQueue.queueEmail).toHaveBeenCalledWith(
+        expect.objectContaining({ subject: 'System degraded' }),
+        { delay: 60_000 },
+      );
+    });
+
     it('continues with remaining recipients if one fails', async () => {
       const twoRecipients = {
         ...baseParams,
@@ -255,7 +278,13 @@ describe('NotificationsService', () => {
 
       const result = await service.getAllPreferences('u1', 'org1');
 
-      expect(result.length).toBe(10); // 10 categories in DEFAULT_PREFERENCES
+      expect(result.length).toBe(11);
+      expect(result.find((p) => p.category === 'system_alerts')).toEqual({
+        category: 'system_alerts',
+        emailEnabled: true,
+        emailFrequency: 'immediate',
+        mandatory: false,
+      });
       expect(result.find((p) => p.category === 'billing')).toEqual({
         category: 'billing',
         emailEnabled: true,

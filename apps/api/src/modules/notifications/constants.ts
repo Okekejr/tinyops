@@ -1,12 +1,13 @@
 export const MANDATORY_CATEGORIES = ['billing'];
 
-export const QUIET_HOURS_EXEMPT_CATEGORIES = ['billing', 'security', 'rule_alerts'];
+export const QUIET_HOURS_EXEMPT_CATEGORIES = ['billing', 'security', 'rule_alerts', 'system_alerts'];
 
 export const DEFAULT_PREFERENCES: Record<
   string,
   { emailEnabled: boolean; emailFrequency: string }
 > = {
   security: { emailEnabled: true, emailFrequency: 'immediate' },
+  system_alerts: { emailEnabled: true, emailFrequency: 'immediate' },
   billing: { emailEnabled: true, emailFrequency: 'immediate' },
   approvals: { emailEnabled: true, emailFrequency: 'immediate' },
   pr_health: { emailEnabled: true, emailFrequency: 'daily_digest' },

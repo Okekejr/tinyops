@@ -36,6 +36,7 @@ const CATEGORIES = [
   { id: 'billing', label: 'Billing' },
   { id: 'team_updates', label: 'Team' },
   { id: 'security', label: 'Security' },
+  { id: 'system_alerts', label: 'System Alerts' },
   { id: 'deploy_safety', label: 'Deploy Safety' },
   { id: 'integration_issues', label: 'Integrations' },
   { id: 'policy_violations', label: 'Policies' },
