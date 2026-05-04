@@ -33,6 +33,9 @@ jobs:
         run: pnpm turbo build
         env:
           SKIP_ENV_VALIDATION: 'true'
+          NEXTAUTH_SECRET: ci-build-secret-for-type-check
+          NEXTAUTH_URL: http://localhost:3000
+          NEXT_PUBLIC_API_URL: http://localhost:3001
 
   test:
     name: Test
