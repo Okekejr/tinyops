@@ -34,4 +34,12 @@ export type SendInvitationInput = z.infer<typeof sendInvitationSchema>;
 export type ChangeMemberRoleInput = z.infer<typeof changeMemberRoleSchema>;
 export type AcceptInvitationInput = z.infer<typeof acceptInvitationSchema>;
 export type TransferOwnershipInput = z.infer<typeof transferOwnershipSchema>;
+export const undoTransferSchema = z.object({
+  token: z
+    .string()
+    .length(64, 'Invalid undo token')
+    .regex(/^[a-f0-9]+$/, 'Invalid undo token'),
+});
+
 export type UpdateApprovalSettingsInput = z.infer<typeof updateApprovalSettingsSchema>;
+export type UndoTransferInput = z.infer<typeof undoTransferSchema>;

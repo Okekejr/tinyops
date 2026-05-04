@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect, useRef, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
   User,
@@ -41,10 +42,20 @@ const TAB_REDIRECTS: Record<string, string> = {
 };
 
 function SettingsContent() {
+  const searchParams = useSearchParams();
+  const exportParam = searchParams.get('export');
+
   const [activeTab, setActiveTab] = useTabSync<TabId>('profile', TAB_IDS, TAB_REDIRECTS);
   const [dirtyTabs, setDirtyTabs] = useState<Set<string>>(new Set());
   const [showDirtyWarning, setShowDirtyWarning] = useState<TabId | null>(null);
   const mobileTabsRef = useRef<HTMLDivElement>(null);
+
+  // Auto-switch to danger tab when export param is present
+  useEffect(() => {
+    if (exportParam) {
+      setActiveTab('danger');
+    }
+  }, [exportParam, setActiveTab]);
 
   const handleDirtyChange = useCallback((tabId: string, dirty: boolean) => {
     setDirtyTabs((prev) => {
@@ -175,7 +186,7 @@ function SettingsContent() {
             {activeTab === 'notifications' && <NotificationsTab />}
             {activeTab === 'security' && <SecurityTab />}
             {activeTab === 'api' && <ApiTab />}
-            {activeTab === 'danger' && <DangerTab />}
+            {activeTab === 'danger' && <DangerTab initialExportId={exportParam} />}
           </motion.div>
         </div>
       </div>

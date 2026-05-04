@@ -41,12 +41,21 @@ import { PasswordReset } from './templates/password-reset';
 import { OauthLoginHelp } from './templates/oauth-login-help';
 import { RuleExecution } from './templates/rule-execution';
 import { SystemAlert } from './templates/system-alert';
+import { TransferCompleteOldOwner } from './templates/transfer-complete-old-owner';
+import { TransferCompleteNewOwner } from './templates/transfer-complete-new-owner';
+import { TransferUndone } from './templates/transfer-undone';
+import { ExportReady } from './templates/export-ready';
+import { ExportFailed } from './templates/export-failed';
+import { ExportExpiryReminder } from './templates/export-expiry-reminder';
+import { TransferUndoReminder } from './templates/transfer-undo-reminder';
 
 export {
   Welcome, TeamInvitation, ApprovalRequest, PaymentFailed, PlanChange, DailyDigest,
   PrHealthDigest, ApprovalResponse, UsageLimit, RuleAlert, IntegrationIssue,
   CostGuardAlert, DeploySafetyAlert, PolicyViolation, PolicyEvaluationError, InvitationReminder, IntegrationRestored, ApprovalExpired, ApprovalReminder,
   NotificationTest, PasswordReset, OauthLoginHelp, RuleExecution, SystemAlert,
+  TransferCompleteOldOwner, TransferCompleteNewOwner, TransferUndone,
+  ExportReady, ExportFailed, ExportExpiryReminder, TransferUndoReminder,
 };
 export type { WelcomeProps } from './templates/welcome';
 export type { TeamInvitationProps } from './templates/team-invitation';
@@ -72,6 +81,13 @@ export type { PasswordResetProps } from './templates/password-reset';
 export type { OauthLoginHelpProps } from './templates/oauth-login-help';
 export type { RuleExecutionProps } from './templates/rule-execution';
 export type { SystemAlertProps } from './templates/system-alert';
+export type { TransferCompleteOldOwnerProps } from './templates/transfer-complete-old-owner';
+export type { TransferCompleteNewOwnerProps } from './templates/transfer-complete-new-owner';
+export type { TransferUndoneProps } from './templates/transfer-undone';
+export type { ExportReadyProps } from './templates/export-ready';
+export type { ExportFailedProps } from './templates/export-failed';
+export type { ExportExpiryReminderProps } from './templates/export-expiry-reminder';
+export type { TransferUndoReminderProps } from './templates/transfer-undo-reminder';
 
 export interface TemplateEntry {
   component: React.ComponentType<any>;
@@ -103,6 +119,13 @@ export const templates: Record<string, TemplateEntry> = {
   'oauth-login-help': { component: OauthLoginHelp, from: 'transactional' },
   'rule-execution': { component: RuleExecution, from: 'transactional' },
   'system-alert': { component: SystemAlert, from: 'transactional' },
+  'transfer-complete-old-owner': { component: TransferCompleteOldOwner, from: 'transactional' },
+  'transfer-complete-new-owner': { component: TransferCompleteNewOwner, from: 'transactional' },
+  'transfer-undone': { component: TransferUndone, from: 'transactional' },
+  'export-ready': { component: ExportReady, from: 'transactional' },
+  'export-failed': { component: ExportFailed, from: 'transactional' },
+  'export-expiry-reminder': { component: ExportExpiryReminder, from: 'transactional' },
+  'transfer-undo-reminder': { component: TransferUndoReminder, from: 'transactional' },
 };
 
 export type TemplateId = keyof typeof templates;

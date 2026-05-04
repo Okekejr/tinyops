@@ -2,11 +2,14 @@ import { Injectable } from '@nestjs/common';
 import {
   S3Client,
   PutObjectCommand,
+  GetObjectCommand,
   DeleteObjectCommand,
   HeadObjectCommand,
   ListObjectsV2Command,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { Upload } from '@aws-sdk/lib-storage';
+import { Readable } from 'node:stream';
 
 const AVATAR_KEY_REGEX = /^avatars\/[a-f0-9-]+\/\d+\.(webp|jpg|png)$/;
 
@@ -98,5 +101,45 @@ export class StorageService {
   validateAvatarKey(key: string, orgId: string): boolean {
     if (!AVATAR_KEY_REGEX.test(key)) return false;
     return key.startsWith(`avatars/${orgId}/`);
+  }
+
+  async generateDownloadUrl(key: string, expiresInSeconds = 3600): Promise<string> {
+    const command = new GetObjectCommand({
+      Bucket: this.bucket,
+      Key: key,
+    });
+    return getSignedUrl(this.client, command, { expiresIn: expiresInSeconds });
+  }
+
+  async uploadBuffer(key: string, buffer: Buffer, contentType: string): Promise<void> {
+    const command = new PutObjectCommand({
+      Bucket: this.bucket,
+      Key: key,
+      Body: buffer,
+      ContentType: contentType,
+    });
+    await this.client.send(command);
+  }
+
+  async uploadStream(key: string, stream: Readable, contentType: string): Promise<Upload> {
+    const upload = new Upload({
+      client: this.client,
+      params: {
+        Bucket: this.bucket,
+        Key: key,
+        Body: stream,
+        ContentType: contentType,
+      },
+      partSize: 5 * 1024 * 1024,
+    });
+    await upload.done();
+    return upload;
+  }
+
+  private static readonly EXPORT_KEY_REGEX = /^exports\/[a-f0-9-]+\/[a-f0-9-]+\.zip$/;
+
+  validateExportKey(key: string, orgId: string): boolean {
+    if (!StorageService.EXPORT_KEY_REGEX.test(key)) return false;
+    return key.startsWith(`exports/${orgId}/`);
   }
 }

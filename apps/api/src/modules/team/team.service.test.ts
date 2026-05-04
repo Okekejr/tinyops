@@ -56,6 +56,7 @@ vi.mock('@tinyops/db', () => ({
   teamInvitations: { id: 'id', orgId: 'orgId', email: 'email', role: 'role', invitedBy: 'invitedBy', token: 'token', status: 'status', expiresAt: 'expiresAt', acceptedAt: 'acceptedAt', createdAt: 'createdAt' },
   auditEvents: { id: 'id', orgId: 'orgId', actorId: 'actorId', action: 'action', resourceType: 'resourceType', resourceId: 'resourceId', resourceName: 'resourceName', metadata: 'metadata', createdAt: 'createdAt' },
   failedAuditEvents: { id: 'id', orgId: 'orgId', payload: 'payload', errorMessage: 'errorMessage', errorStack: 'errorStack', createdAt: 'createdAt' },
+  ownershipTransfers: { id: 'id', orgId: 'orgId', fromUserId: 'fromUserId', toUserId: 'toUserId', status: 'status', undoToken: 'undoToken', undoExpiresAt: 'undoExpiresAt', createdAt: 'createdAt', undoneAt: 'undoneAt' },
 }));
 
 vi.mock('drizzle-orm', () => ({
@@ -70,12 +71,22 @@ vi.mock('crypto', () => ({
   randomBytes: vi.fn(() => Buffer.from('a'.repeat(32))),
 }));
 
+vi.mock('../auth/guards/role-freshness.guard', () => ({
+  clearMembershipCache: vi.fn(),
+  RoleFreshnessGuard: vi.fn(),
+}));
+
+vi.mock('../billing/billing.service', () => ({
+  BillingService: vi.fn(),
+}));
+
 vi.stubEnv('EMAIL_API_KEY', 'test-key');
 vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.cc');
 vi.stubEnv('EMAIL_FROM', 'noreply@tinyops.cc');
 
 const mockAuditWriter = { write: vi.fn().mockResolvedValue(undefined) };
 const mockNotificationsService = { notify: vi.fn().mockResolvedValue(undefined) };
+const mockBillingService = { updateCustomerEmail: vi.fn().mockResolvedValue(undefined) };
 
 describe('TeamService', () => {
   let service: InstanceType<typeof import('./team.service').TeamService>;
@@ -91,7 +102,7 @@ describe('TeamService', () => {
     fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
 
     const mod = await import('./team.service');
-    service = new mod.TeamService(mockAuditWriter as never, mockNotificationsService as never);
+    service = new mod.TeamService(mockAuditWriter as never, mockNotificationsService as never, mockBillingService as never);
   });
 
   afterEach(() => {
@@ -574,11 +585,16 @@ describe('TeamService', () => {
         [], // tx: update org ownerId
         [], // tx: update new owner role to 'owner'
         [], // tx: update current owner role to 'admin'
+        [{ id: 'transfer-1' }], // tx: insert ownershipTransfers returning
+        [{ email: 'old@test.com', name: 'Old Owner' }], // select old owner user
+        [{ email: 'new@test.com', name: 'New Owner' }], // select new owner user
+        [{ name: 'Test Org' }], // select org name
       ];
 
       const result = await service.transferOwnership('org-1', 'u2', 'user-1');
 
       expect(result.success).toBe(true);
+      expect(result.transferId).toBe('transfer-1');
       expect(mockAuditWriter.write).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'team.member_role_changed',
@@ -609,12 +625,16 @@ describe('TeamService', () => {
         [], // tx: update org ownerId
         [], // tx: update new owner role
         [], // tx: update current owner role
+        [{ id: 'transfer-1' }], // tx: insert ownershipTransfers returning
+        [{ email: 'old@test.com', name: 'Old Owner' }], // select old owner user
+        [{ email: 'new@test.com', name: 'New Owner' }], // select new owner user
+        [{ name: 'Test Org' }], // select org name
       ];
 
       await service.transferOwnership('org-1', 'u2', 'user-1');
 
-      // All 4 queries consumed (1 lookup + 3 tx operations)
-      expect(queryIndex).toBeGreaterThanOrEqual(4);
+      // All 8 queries consumed (1 lookup + 4 tx operations + 3 post-tx selects)
+      expect(queryIndex).toBeGreaterThanOrEqual(8);
     });
   });
 

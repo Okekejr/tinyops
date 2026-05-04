@@ -5,7 +5,7 @@ const AUTH_PAGES = new Set(['/login', '/signup', '/forgot-password', '/reset-pas
 const PUBLIC_PAGES = new Set(['/', '/pricing', '/docs', '/terms', '/privacy']);
 
 function isPublicPage(pathname: string) {
-  return PUBLIC_PAGES.has(pathname) || pathname.startsWith('/api/');
+  return PUBLIC_PAGES.has(pathname) || pathname.startsWith('/api/') || pathname.startsWith('/transfer-undo');
 }
 
 export async function middleware(request: NextRequest) {

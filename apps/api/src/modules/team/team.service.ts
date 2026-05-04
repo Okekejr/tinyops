@@ -14,12 +14,15 @@ import {
   teamInvitations,
   auditEvents,
   failedAuditEvents,
+  ownershipTransfers,
 } from '@tinyops/db';
 import { eq, and, desc, sql, gt } from 'drizzle-orm';
 import { randomBytes } from 'crypto';
 import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { BillingService } from '../billing/billing.service';
+import { clearMembershipCache } from '../auth/guards/role-freshness.guard';
 import { appConfig } from '../../common/app-config';
 
 const INVITATION_EXPIRY_DAYS = 7;
@@ -30,6 +33,7 @@ export class TeamService {
   constructor(
     private readonly auditWriter: AuditWriterService,
     private readonly notificationsService: NotificationsService,
+    private readonly billingService: BillingService,
   ) {}
 
   async listMembers(orgId: string) {
@@ -416,7 +420,7 @@ export class TeamService {
     orgId: string,
     newOwnerId: string,
     currentOwnerId: string,
-  ) {
+  ): Promise<{ success: boolean; transferId: string }> {
     const db = getDb();
 
     const [newOwnerMember] = await db
@@ -430,6 +434,10 @@ export class TeamService {
     if (!newOwnerMember) throw new AppException({ code: 'NOT_FOUND', message: 'Target member not found', status: HttpStatus.NOT_FOUND, recoverable: false });
     if (newOwnerMember.role !== 'admin')
       throw new AppException({ code: 'FORBIDDEN', message: 'Can only transfer ownership to an admin', status: HttpStatus.FORBIDDEN, recoverable: false });
+
+    const undoToken = randomBytes(32).toString('hex');
+    const undoExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    let transferId: string = '';
 
     await db.transaction(async (tx) => {
       await tx
@@ -453,15 +461,243 @@ export class TeamService {
             eq(orgMembers.userId, currentOwnerId),
           ),
         );
+
+      const [transfer] = await tx
+        .insert(ownershipTransfers)
+        .values({
+          orgId,
+          fromUserId: currentOwnerId,
+          toUserId: newOwnerId,
+          status: 'completed',
+          undoToken,
+          undoExpiresAt,
+        })
+        .returning({ id: ownershipTransfers.id });
+      transferId = transfer.id;
     });
+
+    clearMembershipCache(currentOwnerId, orgId);
+    clearMembershipCache(newOwnerId, orgId);
+
+    const [oldOwnerUser] = await db
+      .select({ email: users.email, name: users.name })
+      .from(users)
+      .where(eq(users.id, currentOwnerId))
+      .limit(1);
+
+    const [newOwnerUser] = await db
+      .select({ email: users.email, name: users.name })
+      .from(users)
+      .where(eq(users.id, newOwnerId))
+      .limit(1);
+
+    const [org] = await db
+      .select({ name: organizations.name })
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1);
+
+    const undoUrl = `${appConfig.frontendUrl}/transfer-undo?token=${undoToken}`;
+
+    await this.notificationsService.notify({
+      orgId,
+      category: 'ownership_transfer',
+      title: `Ownership transferred to ${newOwnerUser?.name ?? newOwnerUser?.email ?? 'another admin'}`,
+      body: `You transferred ownership of ${org?.name ?? 'your organization'}. You are now an admin. You can undo this within 24 hours.`,
+      actionUrl: undoUrl,
+      resourceType: 'organization',
+      resourceId: orgId,
+      severity: 'warning',
+      recipients: [{ userId: currentOwnerId, email: oldOwnerUser?.email ?? '', role: 'admin', reason: 'owner' }],
+      emailTemplateId: 'transfer-complete-old-owner',
+      emailSubject: `Ownership of ${org?.name ?? 'your organization'} has been transferred`,
+      emailData: {
+        orgName: org?.name ?? 'your organization',
+        newOwnerName: newOwnerUser?.name ?? newOwnerUser?.email ?? 'another admin',
+        undoUrl,
+      },
+    });
+
+    await this.notificationsService.notify({
+      orgId,
+      category: 'ownership_transfer',
+      title: `You are now the owner of ${org?.name ?? 'this organization'}`,
+      body: `${oldOwnerUser?.name ?? oldOwnerUser?.email ?? 'The previous owner'} transferred ownership to you. You now have full control.`,
+      actionUrl: `${appConfig.frontendUrl}/settings?tab=danger`,
+      resourceType: 'organization',
+      resourceId: orgId,
+      severity: 'info',
+      recipients: [{ userId: newOwnerId, email: newOwnerUser?.email ?? '', role: 'owner', reason: 'new_owner' }],
+      emailTemplateId: 'transfer-complete-new-owner',
+      emailSubject: `You are now the owner of ${org?.name ?? 'this organization'} on TinyOps`,
+      emailData: {
+        orgName: org?.name ?? 'this organization',
+        oldOwnerName: oldOwnerUser?.name ?? oldOwnerUser?.email ?? 'The previous owner',
+        settingsUrl: `${appConfig.frontendUrl}/settings?tab=danger`,
+      },
+    });
+
+    await this.billingService.updateCustomerEmail(orgId, newOwnerUser?.email ?? '');
 
     await this.auditWriter.write({
       orgId, actorId: currentOwnerId, action: 'team.member_role_changed', resourceType: 'team',
       resourceId: newOwnerId, resourceName: null,
-      metadata: { type: 'ownership_transfer', before: { role: 'admin' }, after: { role: 'owner' } },
+      metadata: { type: 'ownership_transfer', transferId, before: { role: 'admin' }, after: { role: 'owner' } },
     });
 
-    return { success: true };
+    return { success: true, transferId };
+  }
+
+  async listAdmins(orgId: string) {
+    const db = getDb();
+    const rows = await db
+      .select({
+        userId: orgMembers.userId,
+        name: users.name,
+        email: users.email,
+        avatarUrl: users.avatarUrl,
+        memberSince: orgMembers.createdAt,
+      })
+      .from(orgMembers)
+      .innerJoin(users, eq(orgMembers.userId, users.id))
+      .where(and(eq(orgMembers.orgId, orgId), eq(orgMembers.role, 'admin')));
+
+    return {
+      admins: rows.map((r) => ({
+        userId: r.userId,
+        name: r.name ?? r.email,
+        email: r.email,
+        avatarUrl: r.avatarUrl,
+        memberSince: r.memberSince?.toISOString() ?? null,
+      })),
+    };
+  }
+
+  async undoTransfer(undoToken: string): Promise<{ success: boolean; orgName: string }> {
+    const db = getDb();
+
+    const [existing] = await db
+      .select()
+      .from(ownershipTransfers)
+      .where(eq(ownershipTransfers.undoToken, undoToken))
+      .limit(1);
+
+    if (!existing) throw new AppException({ code: 'NOT_FOUND', message: 'Invalid undo token', status: HttpStatus.BAD_REQUEST, recoverable: false });
+    if (existing.status === 'undone') throw new AppException({ code: 'CONFLICT', message: 'Transfer already reversed', status: HttpStatus.CONFLICT, recoverable: false });
+    if (existing.undoExpiresAt && existing.undoExpiresAt < new Date()) {
+      throw new AppException({ code: 'GONE', message: 'Undo window has expired', status: HttpStatus.GONE, recoverable: false });
+    }
+
+    const transfer = await db.transaction(async (tx) => {
+      const [claimed] = await tx
+        .update(ownershipTransfers)
+        .set({ status: 'undone', undoneAt: new Date() })
+        .where(
+          and(
+            eq(ownershipTransfers.id, existing.id),
+            eq(ownershipTransfers.status, 'completed'),
+          ),
+        )
+        .returning();
+
+      if (!claimed) throw new Error('Transfer already processed');
+
+      await tx
+        .update(organizations)
+        .set({ ownerId: claimed.fromUserId })
+        .where(eq(organizations.id, claimed.orgId));
+
+      await tx
+        .update(orgMembers)
+        .set({ role: 'owner' })
+        .where(
+          and(eq(orgMembers.orgId, claimed.orgId), eq(orgMembers.userId, claimed.fromUserId)),
+        );
+
+      await tx
+        .update(orgMembers)
+        .set({ role: 'admin' })
+        .where(
+          and(eq(orgMembers.orgId, claimed.orgId), eq(orgMembers.userId, claimed.toUserId)),
+        );
+
+      return claimed;
+    });
+
+    clearMembershipCache(transfer.fromUserId, transfer.orgId);
+    clearMembershipCache(transfer.toUserId, transfer.orgId);
+
+    const [org] = await db
+      .select({ name: organizations.name })
+      .from(organizations)
+      .where(eq(organizations.id, transfer.orgId))
+      .limit(1);
+
+    const [fromUser] = await db
+      .select({ email: users.email, name: users.name })
+      .from(users)
+      .where(eq(users.id, transfer.fromUserId))
+      .limit(1);
+
+    const [toUser] = await db
+      .select({ email: users.email, name: users.name })
+      .from(users)
+      .where(eq(users.id, transfer.toUserId))
+      .limit(1);
+
+    const orgName = org?.name ?? 'your organization';
+
+    await this.notificationsService.notify({
+      orgId: transfer.orgId,
+      category: 'ownership_transfer',
+      title: `Ownership transfer of ${orgName} has been reversed`,
+      body: `${fromUser?.name ?? fromUser?.email ?? 'The original owner'} is the owner again.`,
+      actionUrl: `${appConfig.frontendUrl}/settings?tab=danger`,
+      resourceType: 'organization',
+      resourceId: transfer.orgId,
+      severity: 'info',
+      recipients: [
+        { userId: transfer.fromUserId, email: fromUser?.email ?? '', role: 'owner', reason: 'owner' },
+        { userId: transfer.toUserId, email: toUser?.email ?? '', role: 'admin', reason: 'affected' },
+      ],
+      emailTemplateId: 'transfer-undone',
+      emailSubject: `Ownership transfer of ${orgName} has been reversed`,
+      emailData: { orgName, ownerName: fromUser?.name ?? fromUser?.email ?? 'The original owner' },
+    });
+
+    await this.billingService.updateCustomerEmail(transfer.orgId, fromUser?.email ?? '');
+
+    await this.auditWriter.write({
+      orgId: transfer.orgId, actorId: transfer.fromUserId, action: 'team.member_role_changed', resourceType: 'team',
+      resourceId: transfer.toUserId, resourceName: null,
+      metadata: { type: 'ownership_transfer_undo', transferId: transfer.id },
+    });
+
+    return { success: true, orgName };
+  }
+
+  async getUndoInfo(undoToken: string) {
+    const db = getDb();
+    const [transfer] = await db
+      .select()
+      .from(ownershipTransfers)
+      .where(eq(ownershipTransfers.undoToken, undoToken))
+      .limit(1);
+
+    if (!transfer) throw new AppException({ code: 'NOT_FOUND', message: 'Invalid undo token', status: HttpStatus.NOT_FOUND, recoverable: false });
+
+    const [fromUser] = await db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, transfer.fromUserId)).limit(1);
+    const [toUser] = await db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, transfer.toUserId)).limit(1);
+    const [org] = await db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, transfer.orgId)).limit(1);
+
+    return {
+      orgName: org?.name ?? 'Unknown organization',
+      fromUserName: fromUser?.name ?? fromUser?.email ?? 'Unknown',
+      toUserName: toUser?.name ?? toUser?.email ?? 'Unknown',
+      createdAt: transfer.createdAt?.toISOString() ?? '',
+      expiresAt: transfer.undoExpiresAt?.toISOString() ?? '',
+      status: transfer.status,
+    };
   }
 
   async getActivity(orgId: string, options: { since?: Date; pageSize?: number; filter?: string }) {

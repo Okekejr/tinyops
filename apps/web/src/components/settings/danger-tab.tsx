@@ -1,34 +1,46 @@
 'use client';
 
+import { useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
-import { Download, Crown, AlertTriangle, Trash2 } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { Crown, AlertTriangle, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { TransferOwnershipDialog } from './transfer-ownership-dialog';
+import { ExportCard } from './export-card';
+import { apiClient } from '@/lib/api-client';
 
-export function DangerTab() {
+interface DangerTabProps {
+  initialExportId?: string | null;
+}
+
+export function DangerTab({ initialExportId }: DangerTabProps) {
   const { data: session } = useSession();
+  const router = useRouter();
   const currentUserRole = (session as { user?: { orgRole?: string } })?.user?.orgRole ?? 'member';
   const isOwner = currentUserRole === 'owner';
+  const orgSlug = (session as { user?: { orgSlug?: string } })?.user?.orgSlug ?? '';
+  const orgName = (session as { user?: { orgName?: string } })?.user?.orgName ?? 'your organization';
+
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [adminCount, setAdminCount] = useState<number | null>(null);
+  const [adminFetchError, setAdminFetchError] = useState(false);
+
+  useEffect(() => {
+    if (!isOwner) return;
+    apiClient.listAdmins()
+      .then((data) => { setAdminCount(data.admins.length); setAdminFetchError(false); })
+      .catch(() => setAdminFetchError(true));
+  }, [isOwner]);
+
+  function handleTransferComplete() {
+    router.refresh();
+  }
 
   return (
     <div className="space-y-8 max-w-lg">
       {/* Export Data — separate from danger zone */}
-      <div className="rounded-xl border border-accent/20 bg-accent/[0.02] p-5">
-        <div className="flex items-start gap-3">
-          <Download className="h-5 w-5 text-accent shrink-0 mt-0.5" />
-          <div className="flex-1">
-            <h3 className="text-sm font-semibold text-content-primary mb-1">Export Your Data</h3>
-            <p className="text-xs text-content-tertiary mb-4">
-              Download a copy of your data before making any changes. Includes rules, execution logs, team members, and all settings.
-            </p>
-            <Badge variant="default" size="sm">Coming soon</Badge>
-            <p className="text-2xs text-content-tertiary mt-3">
-              Need your data sooner? Contact{' '}
-              <a href="mailto:hello@tinyops.cc" className="text-accent hover:underline">hello@tinyops.cc</a>
-              {' '}and we will export it for you.
-            </p>
-          </div>
-        </div>
-      </div>
+      <ExportCard userRole={currentUserRole} initialExportId={initialExportId} />
 
       {/* Danger zone separator */}
       <div className="border-t border-edge pt-2">
@@ -41,19 +53,35 @@ export function DangerTab() {
           <div className="flex items-start gap-3">
             <Crown className="h-5 w-5 text-danger shrink-0 mt-0.5" />
             <div className="flex-1">
-              <div className="flex items-center gap-2 mb-1">
-                <h4 className="text-sm font-semibold text-content-primary">Transfer Ownership</h4>
-                <Badge variant="default" size="sm">Coming soon</Badge>
-              </div>
+              <h4 className="text-sm font-semibold text-content-primary mb-1">Transfer Ownership</h4>
               <p className="text-xs text-content-tertiary mb-3">
                 Transfer this organization to another admin. You will become an admin after the transfer.
               </p>
-              <p className="text-2xs text-content-tertiary">
-                Need to transfer now? Contact{' '}
-                <a href="mailto:hello@tinyops.cc" className="text-accent hover:underline">hello@tinyops.cc</a>
+              {adminCount === null && !adminFetchError ? (
+                <div className="w-32 h-8 rounded bg-bg-raised animate-pulse" />
+              ) : (
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => setTransferOpen(true)}
+                  disabled={adminCount === 0 || adminFetchError}
+                  title={adminCount === 0 ? 'Promote a team member to admin first' : adminFetchError ? 'Unable to load admins. Please refresh.' : undefined}
+                >
+                  Transfer Ownership
+                </Button>
+              )}
+              <p className="text-2xs text-content-tertiary mt-2">
+                You can undo this within 24 hours. After that, only the new owner can transfer back.
               </p>
             </div>
           </div>
+          <TransferOwnershipDialog
+            open={transferOpen}
+            onClose={() => setTransferOpen(false)}
+            orgSlug={orgSlug}
+            orgName={orgName}
+            onTransferComplete={handleTransferComplete}
+          />
         </div>
       )}
 
@@ -98,9 +126,7 @@ export function DangerTab() {
               <div className="rounded-lg border border-warning/30 bg-warning/5 p-3 mb-3">
                 <p className="text-xs text-warning font-medium">You must transfer ownership before deleting your account.</p>
                 <p className="text-2xs text-warning/80 mt-1">
-                  Contact{' '}
-                  <a href="mailto:hello@tinyops.cc" className="underline">hello@tinyops.cc</a>
-                  {' '}for assistance with ownership transfer or account deletion.
+                  Use the Transfer Ownership option above to transfer before deleting.
                 </p>
               </div>
             )}

@@ -180,6 +180,12 @@ export class TeamController {
     );
   }
 
+  @Get('admins')
+  @Roles('owner')
+  async listAdmins(@Req() req: AuthenticatedRequest) {
+    return this.teamService.listAdmins(req.user.orgId);
+  }
+
   @Get('approval-settings')
   @Roles('owner', 'admin')
   async getApprovalSettings(@Req() req: AuthenticatedRequest) {

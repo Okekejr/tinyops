@@ -10,6 +10,10 @@ const log = rootLogger.child({ service: 'RoleFreshnessGuard' });
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const membershipCache = new Map<string, { role: string; checkedAt: number }>();
 
+export function clearMembershipCache(userId: string, orgId: string): void {
+  membershipCache.delete(`${userId}:${orgId}`);
+}
+
 @Injectable()
 export class RoleFreshnessGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {

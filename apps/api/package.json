@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1039.0",
+    "@aws-sdk/lib-storage": "^3.1042.0",
     "@aws-sdk/s3-request-presigner": "^3.1039.0",
     "@nestjs/bullmq": "^10.2.0",
     "@nestjs/common": "^10.3.0",
@@ -21,6 +22,8 @@
     "@tinyops/db": "workspace:*",
     "@tinyops/email": "workspace:*",
     "@tinyops/shared": "workspace:*",
+    "@types/archiver": "^7.0.0",
+    "archiver": "^7.0.1",
     "bcryptjs": "^2.4.3",
     "bullmq": "^5.0.0",
     "date-fns-tz": "^3.2.0",

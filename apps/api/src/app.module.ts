@@ -20,6 +20,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { ResendWebhookModule } from './modules/resend-webhook/resend-webhook.module';
 import { DeploySafetyModule } from './modules/deploy-safety/deploy-safety.module';
 import { SystemModule } from './modules/system/system.module';
+import { ExportModule } from './modules/export/export.module';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ScheduleModule } from '@nestjs/schedule';
 import { RedisModule } from './redis.module';
@@ -68,6 +69,7 @@ import { HealthController } from './health.controller';
     ResendWebhookModule,
     DeploySafetyModule,
     SystemModule,
+    ExportModule,
   ],
   controllers: [HealthController],
 })
