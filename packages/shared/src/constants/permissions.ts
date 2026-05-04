@@ -6,6 +6,7 @@ export const ROLE_PERMISSIONS: Record<OrgRole, {
   canEditAllRules: boolean;
   canDeleteRules: boolean;
   canToggleRules: boolean;
+  canManagePacks: boolean;
   canManageMembers: boolean;
   canManageOrg: boolean;
   canApprove: boolean;
@@ -19,6 +20,7 @@ export const ROLE_PERMISSIONS: Record<OrgRole, {
     canEditAllRules: true,
     canDeleteRules: true,
     canToggleRules: true,
+    canManagePacks: true,
     canManageMembers: true,
     canManageOrg: true,
     canApprove: true,
@@ -32,6 +34,7 @@ export const ROLE_PERMISSIONS: Record<OrgRole, {
     canEditAllRules: true,
     canDeleteRules: true,
     canToggleRules: true,
+    canManagePacks: true,
     canManageMembers: true,
     canManageOrg: true,
     canApprove: true,
@@ -45,6 +48,7 @@ export const ROLE_PERMISSIONS: Record<OrgRole, {
     canEditAllRules: false,
     canDeleteRules: false,
     canToggleRules: false,
+    canManagePacks: false,
     canManageMembers: false,
     canManageOrg: false,
     canApprove: false,

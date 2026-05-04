@@ -5,10 +5,12 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useRepoContext } from '@/contexts/repo-context';
 import { ScopeBadge } from '@/components/dashboard/scope-badge';
 import { motion } from 'framer-motion';
-import { TrendingUp, ArrowRight, AlertCircle, ShieldCheck } from 'lucide-react';
+import { TrendingUp, ArrowRight, AlertCircle, ShieldCheck, Lock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
 import { Settings } from 'lucide-react';
+import { usePermissions } from '@/hooks/use-permissions';
+import Link from 'next/link';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
 import { WidgetErrorBoundary } from '@/components/ui/widget-error-boundary';
 import { BudgetBar } from '@/components/ui/budget-bar';
@@ -43,6 +45,7 @@ interface PackStatusResponse {
 export default function CostGuardPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { canManagePacks } = usePermissions();
 
   const [loading, setLoading] = useState(true);
   const [packStatus, setPackStatus] = useState<PackStatusResponse | null>(null);
@@ -171,10 +174,22 @@ export default function CostGuardPage() {
             </details>
           )}
 
-          <Button size="lg" className="w-full" onClick={() => router.push(`/onboarding?pack=${COST_GUARD_PACK_ID}`)}>
-            Set up Cost Guard
-            <ArrowRight className="h-4 w-4" />
-          </Button>
+          {canManagePacks ? (
+            <Button size="lg" className="w-full" onClick={() => router.push(`/onboarding?pack=${COST_GUARD_PACK_ID}`)}>
+              Set up Cost Guard
+              <ArrowRight className="h-4 w-4" />
+            </Button>
+          ) : (
+            <div className="space-y-2">
+              <Button disabled className="w-full opacity-60 cursor-not-allowed" size="lg">
+                <Lock className="h-4 w-4" />
+                Your admin can enable this pack
+              </Button>
+              <Link href="/team" className="text-xs text-accent hover:underline block text-center">
+                View team roles
+              </Link>
+            </div>
+          )}
         </div>
       </PageTransition>
     );

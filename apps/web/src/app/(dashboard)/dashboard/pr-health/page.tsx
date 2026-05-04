@@ -3,8 +3,9 @@
 import { useEffect, useState, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ShieldCheck, ArrowRight, Check } from 'lucide-react';
+import { ShieldCheck, ArrowRight, Check, Lock } from 'lucide-react';
 import Link from 'next/link';
+import { usePermissions } from '@/hooks/use-permissions';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
 import { PageTransition } from '@/components/ui/motion';
@@ -40,6 +41,7 @@ const PR_HEALTH_PACK_ID = 'pr-health';
 export default function PrHealthPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { canManagePacks } = usePermissions();
   const [loading, setLoading] = useState(true);
   const [packStatus, setPackStatus] = useState<PackStatus | null>(null);
   const [healthScore, setHealthScore] = useState<HealthScore | null>(null);
@@ -253,14 +255,26 @@ export default function PrHealthPage() {
           <PackPreview />
 
           <div className="space-y-3">
-            <Button
-              size="lg"
-              className="w-full"
-              onClick={() => router.push('/pr-health/onboarding')}
-            >
-              Protect this repo in 30 seconds
-              <ArrowRight className="h-4 w-4" />
-            </Button>
+            {canManagePacks ? (
+              <Button
+                size="lg"
+                className="w-full"
+                onClick={() => router.push('/pr-health/onboarding')}
+              >
+                Protect this repo in 30 seconds
+                <ArrowRight className="h-4 w-4" />
+              </Button>
+            ) : (
+              <div className="space-y-2">
+                <Button disabled className="w-full opacity-60 cursor-not-allowed" size="lg">
+                  <Lock className="h-4 w-4" />
+                  Your admin can enable this pack
+                </Button>
+                <Link href="/team" className="text-xs text-accent hover:underline block text-center">
+                  View team roles
+                </Link>
+              </div>
+            )}
           </div>
         </div>
       </PageTransition>
@@ -295,7 +309,9 @@ export default function PrHealthPage() {
             monitoringBroken={packStatus?.monitoringStatus === 'broken'}
             onSwitchComplete={handleSwitchComplete}
             onUpgradeClick={() => setShowUpgradeModal(true)}
-            onNavigateToRecovery={() => router.push('/pr-health/onboarding?recover=true')}
+            onNavigateToRecovery={canManagePacks ? () => router.push('/pr-health/onboarding?recover=true') : undefined}
+            disabled={!canManagePacks}
+            disabledTooltip="Admin or owner role required to switch repos"
           />
         </div>
         <div className="flex items-center gap-3">
@@ -317,15 +333,16 @@ export default function PrHealthPage() {
           <PeriodToggle value={period} onChange={setPeriod} />
           <NotificationBell
             findings={findings}
-            onSnooze={handleSnooze}
-            onDismiss={handleDismiss}
+            onSnooze={canManagePacks ? handleSnooze : undefined}
+            onDismiss={canManagePacks ? handleDismiss : undefined}
           />
           <IconButton
             icon={<RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />}
-            label="Refresh scan"
+            label={!canManagePacks ? 'Admin or owner role required to refresh' : 'Refresh scan'}
             variant="ghost"
             onClick={handleRefresh}
-            disabled={refreshing}
+            disabled={refreshing || !canManagePacks}
+            className={!canManagePacks ? 'opacity-50 cursor-not-allowed' : undefined}
           />
           <IconButton
             icon={<Settings className="h-3.5 w-3.5" />}
@@ -356,7 +373,7 @@ export default function PrHealthPage() {
           degradedAt={packStatus.degradedAt}
           degradedReason={packStatus.degradedReason}
           recoveryAttempts={packStatus.recoveryAttempts}
-          onReactivate={() => router.push('/pr-health/onboarding?recover=true')}
+          onReactivate={canManagePacks ? () => router.push('/pr-health/onboarding?recover=true') : undefined}
         />
       )}
 
@@ -458,8 +475,8 @@ export default function PrHealthPage() {
                 key={f.id ?? `${f.prNumber}-${f.rule}`}
                 finding={f}
                 index={i}
-                onSnooze={handleSnooze}
-                onDismiss={handleDismiss}
+                onSnooze={canManagePacks ? handleSnooze : undefined}
+                onDismiss={canManagePacks ? handleDismiss : undefined}
               />
             ))}
           </div>

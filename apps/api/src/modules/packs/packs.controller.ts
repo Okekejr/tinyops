@@ -11,6 +11,10 @@ import {
 } from '@nestjs/common';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
+import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { Audit } from '../../common/interceptors/audit.interceptor';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { PacksService } from './packs.service';
 import { PACK_REGISTRY, notificationPreferencesSchema, type PlanType } from '@tinyops/shared';
@@ -47,6 +51,13 @@ export class PacksController {
   }
 
   @Post(':packId/activate')
+  @UseGuards(RoleFreshnessGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  @Audit({
+    action: 'pack.activated',
+    resourceType: 'pack',
+    getMetadata: (body) => ({ config: body }),
+  })
   async activate(
     @Req() req: AuthenticatedRequest,
     @Param('packId') packId: string,
@@ -68,6 +79,9 @@ export class PacksController {
   }
 
   @Post(':packId/deactivate')
+  @UseGuards(RoleFreshnessGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  @Audit({ action: 'pack.deactivated', resourceType: 'pack' })
   async deactivate(
     @Req() req: AuthenticatedRequest,
     @Param('packId') packId: string,
@@ -93,6 +107,9 @@ export class PacksController {
   }
 
   @Put(':packId/notification-preferences')
+  @UseGuards(RoleFreshnessGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  @Audit({ action: 'pack.notification_preferences_updated', resourceType: 'pack' })
   async updateNotificationPreferences(
     @Req() req: AuthenticatedRequest,
     @Param('packId') packId: string,

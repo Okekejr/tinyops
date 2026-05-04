@@ -2,6 +2,10 @@ import { Controller, Get, Post, Put, Param, Body, Query, UseGuards, Req, HttpSta
 import { z } from 'zod';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
+import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { Audit } from '../../common/interceptors/audit.interceptor';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { PrHealthService } from './pr-health.service';
 import type { PlanType } from '@tinyops/shared';
@@ -19,6 +23,13 @@ export class PrHealthController {
   ) {}
 
   @Post('switch-repo')
+  @UseGuards(RoleFreshnessGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  @Audit({
+    action: 'pr-health.repo_switched',
+    resourceType: 'pack',
+    getMetadata: (body) => ({ newRepo: (body as { newRepo?: string })?.newRepo }),
+  })
   async switchRepo(@Req() req: AuthenticatedRequest, @Body() body: { newRepo: string }) {
     const parsed = repoSchema.safeParse(body);
     if (!parsed.success) throw new AppException({ code: 'VALIDATION_FAILED', message: 'newRepo must be a valid owner/repo string', status: HttpStatus.BAD_REQUEST });
@@ -37,6 +48,13 @@ export class PrHealthController {
   }
 
   @Post('scan')
+  @UseGuards(RoleFreshnessGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  @Audit({
+    action: 'pr-health.scan_started',
+    resourceType: 'pack',
+    getMetadata: (body) => ({ repo: (body as { repo?: string })?.repo }),
+  })
   async scan(@Req() req: AuthenticatedRequest, @Body() body: { repo: string }) {
     const parsed = scanSchema.safeParse(body);
     if (!parsed.success) throw new AppException({ code: 'VALIDATION_FAILED', message: 'repo must be a valid owner/repo string', status: HttpStatus.BAD_REQUEST });
@@ -49,6 +67,13 @@ export class PrHealthController {
   }
 
   @Post('activate')
+  @UseGuards(RoleFreshnessGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  @Audit({
+    action: 'pr-health.activated',
+    resourceType: 'pack',
+    getMetadata: (body) => ({ repo: (body as { repo?: string })?.repo }),
+  })
   async activate(@Req() req: AuthenticatedRequest, @Body() body: { repo: string }) {
     if (!body.repo) throw new AppException({ code: 'VALIDATION_FAILED', message: 'repo is required', status: HttpStatus.BAD_REQUEST });
     const org = await this.organizationsService.findById(req.user.orgId);
@@ -56,6 +81,9 @@ export class PrHealthController {
   }
 
   @Post('deactivate')
+  @UseGuards(RoleFreshnessGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  @Audit({ action: 'pr-health.deactivated', resourceType: 'pack' })
   async deactivate(@Req() req: AuthenticatedRequest) {
     return this.prHealthService.deactivatePack(req.user.orgId);
   }
@@ -84,6 +112,9 @@ export class PrHealthController {
   }
 
   @Post('findings/:id/snooze')
+  @UseGuards(RoleFreshnessGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  @Audit({ action: 'pr-health.finding_snoozed', resourceType: 'finding' })
   async snooze(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: { days: number }) {
     if (!body.days || body.days < 1) throw new AppException({ code: 'VALIDATION_FAILED', message: 'days must be a positive number', status: HttpStatus.BAD_REQUEST });
     await this.prHealthService.snoozeFinding(req.user.orgId, id, body.days);
@@ -91,12 +122,22 @@ export class PrHealthController {
   }
 
   @Post('findings/:id/dismiss')
+  @UseGuards(RoleFreshnessGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  @Audit({ action: 'pr-health.finding_dismissed', resourceType: 'finding' })
   async dismiss(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     await this.prHealthService.dismissFinding(req.user.orgId, id);
     return { success: true };
   }
 
   @Put('rules/:ruleId/threshold')
+  @UseGuards(RoleFreshnessGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  @Audit({
+    action: 'pr-health.threshold_updated',
+    resourceType: 'rule',
+    getMetadata: (body) => ({ value: (body as { value?: number })?.value }),
+  })
   async updateThreshold(
     @Req() req: AuthenticatedRequest,
     @Param('ruleId') ruleId: string,

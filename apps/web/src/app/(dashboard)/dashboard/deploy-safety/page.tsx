@@ -2,14 +2,14 @@
 
 import { useEffect, useState, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useSession } from 'next-auth/react';
 import { useRepoContext } from '@/contexts/repo-context';
 import { ScopeBadge } from '@/components/dashboard/scope-badge';
 import { motion } from 'framer-motion';
-import { Rocket, ArrowRight, Settings, ShieldCheck } from 'lucide-react';
+import { Rocket, ArrowRight, Settings, ShieldCheck, Lock } from 'lucide-react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
+import { usePermissions } from '@/hooks/use-permissions';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
 import { WidgetErrorBoundary } from '@/components/ui/widget-error-boundary';
 import { MiniSparkline } from '@/components/ui/mini-sparkline';
@@ -158,9 +158,7 @@ function buildTimelineEvents(analytics: PackAnalytics | null): DeployEvent[] {
 export default function DeploySafetyPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { data: session } = useSession();
-  const userRole = (session as { user?: { orgRole?: string } })?.user?.orgRole ?? 'member';
-  const canManage = userRole === 'owner' || userRole === 'admin';
+  const { canManagePacks } = usePermissions();
 
   const [loading, setLoading] = useState(true);
   const [packStatus, setPackStatus] = useState<PackStatusResponse | null>(null);
@@ -344,10 +342,22 @@ export default function DeploySafetyPage() {
             </details>
           )}
 
-          <Button size="lg" className="w-full" onClick={() => router.push(`/onboarding?pack=${DEPLOY_SAFETY_PACK_ID}`)}>
-            Set up Deploy Safety
-            <ArrowRight className="h-4 w-4" />
-          </Button>
+          {canManagePacks ? (
+            <Button size="lg" className="w-full" onClick={() => router.push(`/onboarding?pack=${DEPLOY_SAFETY_PACK_ID}`)}>
+              Set up Deploy Safety
+              <ArrowRight className="h-4 w-4" />
+            </Button>
+          ) : (
+            <div className="space-y-2">
+              <Button disabled className="w-full opacity-60 cursor-not-allowed" size="lg">
+                <Lock className="h-4 w-4" />
+                Your admin can enable this pack
+              </Button>
+              <Link href="/team" className="text-xs text-accent hover:underline block text-center">
+                View team roles
+              </Link>
+            </div>
+          )}
         </div>
       </PageTransition>
     );
@@ -430,7 +440,7 @@ export default function DeploySafetyPage() {
               <RollbackButton
                 project={packConfig.vercelProject ?? null}
                 vercelConnected={deployStatus?.vercelConnected ?? false}
-                canManage={canManage}
+                canManage={canManagePacks}
                 latestDeploy={latestDeploy}
                 onRollbackComplete={() => refresh()}
               />

@@ -8,8 +8,8 @@ import { RULE_ACTIONS } from '@/lib/pr-health';
 interface AlertCardProps {
   finding: Finding;
   index: number;
-  onSnooze: (findingId: string) => void;
-  onDismiss: (findingId: string) => void;
+  onSnooze?: (findingId: string) => void;
+  onDismiss?: (findingId: string) => void;
 }
 
 export function AlertCard({ finding: f, index, onSnooze, onDismiss }: AlertCardProps) {
@@ -51,7 +51,7 @@ export function AlertCard({ finding: f, index, onSnooze, onDismiss }: AlertCardP
         >
           View PR
         </a>
-        {f.rule === 'stale_pr' && f.id && (
+        {onSnooze && f.rule === 'stale_pr' && f.id && (
           <button
             onClick={() => onSnooze(f.id!)}
             className="text-2xs text-content-tertiary hover:text-content-secondary"
@@ -59,7 +59,7 @@ export function AlertCard({ finding: f, index, onSnooze, onDismiss }: AlertCardP
             Snooze 3d
           </button>
         )}
-        {f.id && (
+        {onDismiss && f.id && (
           <button
             onClick={() => onDismiss(f.id!)}
             className="text-2xs text-content-tertiary hover:text-content-secondary"

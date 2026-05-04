@@ -3,8 +3,10 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Lock } from 'lucide-react';
+import Link from 'next/link';
 import { Button } from '@/components/ui/button';
+import { usePermissions } from '@/hooks/use-permissions';
 import { PageTransition } from '@/components/ui/motion';
 import { RuleConfigCard } from '@/components/pr-health/rule-config-card';
 import { ThresholdSlider } from '@/components/pr-health/threshold-slider';
@@ -28,6 +30,7 @@ interface RuleState {
 
 export default function PrHealthSettingsPage() {
   const router = useRouter();
+  const { canManagePacks } = usePermissions();
   const [loading, setLoading] = useState(true);
   const [packStatus, setPackStatus] = useState<PackStatus | null>(null);
   const [ruleStates, setRuleStates] = useState<RuleState[]>([]);
@@ -141,6 +144,16 @@ export default function PrHealthSettingsPage() {
         </p>
       </div>
 
+      {/* Lock notice for non-admins */}
+      {!canManagePacks && (
+        <div className="flex items-center gap-2 rounded-lg bg-accent/5 border border-accent/10 px-4 py-2.5">
+          <Lock className="h-3.5 w-3.5 text-accent/60" />
+          <span className="text-xs text-content-secondary">
+            Rule thresholds and toggles are read-only for your role. Ask an admin or owner to make changes.
+          </span>
+        </div>
+      )}
+
       {/* Rule Cards */}
       <div className="space-y-3">
         {ruleStates.map((rule) => (
@@ -150,7 +163,7 @@ export default function PrHealthSettingsPage() {
             description={rule.description}
             enabled={rule.enabled}
             status={rule.status}
-            onToggle={(enabled) => updateRule(rule.key, { enabled })}
+            onToggle={canManagePacks ? (enabled) => updateRule(rule.key, { enabled }) : undefined}
           >
             {rule.threshold !== null && rule.unit && rule.defaultThreshold !== null && (
               <div className="space-y-4">
@@ -164,7 +177,8 @@ export default function PrHealthSettingsPage() {
                     value={rule.threshold}
                     defaultValue={rule.defaultThreshold}
                     unit={rule.unit === 'days' ? 'd' : rule.unit === 'lines' ? ' lines' : 'h'}
-                    onChange={(v) => updateRule(rule.key, { threshold: v })}
+                    onChange={canManagePacks ? (v) => updateRule(rule.key, { threshold: v }) : undefined}
+                    disabled={!canManagePacks}
                   />
                 </div>
                 <p className="text-2xs text-content-tertiary">
@@ -196,37 +210,55 @@ export default function PrHealthSettingsPage() {
           onSave={async (prefs) => {
             await apiClient.updatePackNotificationPreferences('pr-health', prefs as unknown as Record<string, unknown>);
           }}
+          readOnly={!canManagePacks}
         />
       </div>
 
       {/* Deactivate */}
       <div className="border-t border-edge pt-6">
-        <Button
-          variant="danger"
-          size="sm"
-          onClick={handleDeactivate}
-          disabled={deactivating}
-        >
-          {deactivating ? 'Disabling...' : 'Disable PR Health Pack'}
-        </Button>
-        <p className="text-2xs text-content-tertiary mt-2">
-          This will remove all PR Health rules and stop monitoring.
-        </p>
+        {canManagePacks ? (
+          <>
+            <Button
+              variant="danger"
+              size="sm"
+              onClick={handleDeactivate}
+              disabled={deactivating}
+            >
+              {deactivating ? 'Disabling...' : 'Disable PR Health Pack'}
+            </Button>
+            <p className="text-2xs text-content-tertiary mt-2">
+              This will remove all PR Health rules and stop monitoring.
+            </p>
+          </>
+        ) : (
+          <div className="rounded-xl border border-edge bg-accent/[0.02] p-5">
+            <div className="flex items-center gap-2 mb-2">
+              <Lock className="h-4 w-4 text-accent/40" />
+              <p className="text-sm font-medium text-content-secondary">Pack management restricted</p>
+            </div>
+            <p className="text-xs text-content-tertiary">
+              Activating and deactivating packs requires the admin or owner role.
+            </p>
+            <Link href="/team" className="text-xs text-accent hover:underline mt-2 inline-block">
+              View team roles
+            </Link>
+          </div>
+        )}
       </div>
 
       {/* Sticky Save/Reset Footer */}
       <AnimatePresence>
-        {hasChanges && (
+        {hasChanges && canManagePacks && (
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 20 }}
             className="fixed bottom-0 left-[240px] right-0 border-t border-edge bg-surface-primary/95 backdrop-blur-sm px-6 py-4 flex items-center justify-end gap-3 z-20"
           >
-            <Button variant="ghost" size="sm" onClick={handleReset}>
+            <Button variant="ghost" size="sm" onClick={handleReset} disabled={!canManagePacks}>
               Reset to Defaults
             </Button>
-            <Button size="sm" onClick={handleSave} disabled={saving}>
+            <Button size="sm" onClick={handleSave} disabled={saving || !canManagePacks}>
               {saving ? 'Saving...' : 'Save Changes'}
             </Button>
           </motion.div>
