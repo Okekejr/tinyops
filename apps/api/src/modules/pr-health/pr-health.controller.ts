@@ -10,6 +10,8 @@ import { OrganizationsService } from '../organizations/organizations.service';
 import { PrHealthService } from './pr-health.service';
 import type { PlanType } from '@tinyops/shared';
 import { AppException } from '../../common/app-exception';
+import { snoozeFindingSchema, updateThresholdSchema } from '@tinyops/shared';
+import { validate } from '../../common/validate';
 
 const repoSchema = z.object({ newRepo: z.string().min(1).regex(/^[\w.-]+\/[\w.-]+$/) });
 const scanSchema = z.object({ repo: z.string().min(1).regex(/^[\w.-]+\/[\w.-]+$/) });
@@ -115,9 +117,9 @@ export class PrHealthController {
   @UseGuards(RoleFreshnessGuard, RolesGuard)
   @Roles('owner', 'admin')
   @Audit({ action: 'pr-health.finding_snoozed', resourceType: 'finding' })
-  async snooze(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: { days: number }) {
-    if (!body.days || body.days < 1) throw new AppException({ code: 'VALIDATION_FAILED', message: 'days must be a positive number', status: HttpStatus.BAD_REQUEST });
-    await this.prHealthService.snoozeFinding(req.user.orgId, id, body.days);
+  async snooze(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: Record<string, unknown>) {
+    const { days } = validate(snoozeFindingSchema, body);
+    await this.prHealthService.snoozeFinding(req.user.orgId, id, days);
     return { success: true };
   }
 
@@ -141,11 +143,9 @@ export class PrHealthController {
   async updateThreshold(
     @Req() req: AuthenticatedRequest,
     @Param('ruleId') ruleId: string,
-    @Body() body: { value: number },
+    @Body() body: Record<string, unknown>,
   ) {
-    if (body.value === undefined || body.value === null || body.value < 0) {
-      throw new AppException({ code: 'VALIDATION_FAILED', message: 'value must be a non-negative number', status: HttpStatus.BAD_REQUEST });
-    }
-    return this.prHealthService.updateRuleThreshold(req.user.orgId, ruleId, body.value);
+    const { value } = validate(updateThresholdSchema, body);
+    return this.prHealthService.updateRuleThreshold(req.user.orgId, ruleId, value);
   }
 }
