@@ -1,7 +1,8 @@
 import { getSession } from 'next-auth/react';
 import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, DashboardSummary, PackAnalytics, HeartbeatResponse, AnalyticsPeriod, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate, PolicySummary, DryRunResult, BulkAction, BulkActionResult, AuditEvent, TeamMember, OrgScanResult, ScanStatusResponse, SwitchStatusResponse, PrScanStatusResponse, ErrorCode, PolicyWebhookStatus, PolicyWebhookDelivery, PolicyWebhookDeliveryStats } from '@tinyops/shared';
+import { env } from '@/env';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+const API_URL = env.NEXT_PUBLIC_API_URL;
 
 type ConnectionListener = { onSuccess: () => void; onFailure: () => void };
 let connectionListener: ConnectionListener | null = null;

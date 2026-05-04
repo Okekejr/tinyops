@@ -35,7 +35,8 @@ function ResetPasswordForm() {
   const redirectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const router = useRouter();
   const searchParams = useSearchParams();
-  const token = searchParams.get('token');
+  const tokenRef = useRef(searchParams.get('token'));
+  const token = tokenRef.current;
 
   const passwordChecks = [
     { label: '8+ characters', met: password.length >= PASSWORD_MIN_LENGTH },
@@ -54,6 +55,14 @@ function ResetPasswordForm() {
       if (redirectTimer.current) clearTimeout(redirectTimer.current);
     };
   }, [success, redirectCancelled, router]);
+
+  useEffect(() => {
+    if (success && typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('token');
+      window.history.replaceState({}, '', url.toString());
+    }
+  }, [success]);
 
   const handleResend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -131,7 +140,7 @@ function ResetPasswordForm() {
       const res = await fetch('/api/auth/reset-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, password }),
+        body: JSON.stringify({ token: tokenRef.current, password }),
       });
 
       if (!res.ok) {

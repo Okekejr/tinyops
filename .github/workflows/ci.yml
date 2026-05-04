@@ -31,6 +31,11 @@ jobs:
 
       - name: Type Check
         run: pnpm turbo build
+        env:
+          SKIP_ENV_VALIDATION: 'true'
+          NEXTAUTH_SECRET: ci-build-secret-for-type-check
+          NEXTAUTH_URL: http://localhost:3000
+          NEXT_PUBLIC_API_URL: http://localhost:3001
 
   test:
     name: Test
@@ -76,7 +81,9 @@ jobs:
         env:
           DATABASE_URL: postgres://test:test@localhost:5432/tinyops_test
           REDIS_URL: redis://localhost:6379
-          NEXTAUTH_SECRET: ci-test-secret
+          NEXTAUTH_SECRET: ci-test-secret-that-is-long-enough
+          NEXTAUTH_URL: http://localhost:3000
+          NEXT_PUBLIC_API_URL: http://localhost:3001
           ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 
   test-critical:

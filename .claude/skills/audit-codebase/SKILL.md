@@ -35,14 +35,21 @@ This skill performs a comprehensive, evidence-based audit of the entire codebase
 
 ## How to Use
 
-Read the complete step-by-step guide in **[references/audit-guide.md](references/audit-guide.md)** which contains:
+**Step 0 (always first):** Silently discover the codebase — index all backend modules, frontend pages, frontend components, and shared packages. Then present an interactive menu showing the full codebase map with file counts, so the user can pick exactly what to audit.
 
+**Step 1+:** Read the complete step-by-step guide in **[references/audit-guide.md](references/audit-guide.md)** which contains:
+
+- **Discovery-first flow** — index the codebase and present a module map before asking what to audit
+- **Module-focused agent strategy** — one agent per module reads EVERY file in that module across all dimensions (not one agent per dimension skimming the whole codebase)
 - Depth levels (quick / standard / deep) and what each covers
-- 12 audit dimensions with specific checks for each (including best practices, security, UX logic, performance)
-- Parallel sub-agent spawning strategy for efficient scanning
+- 13 audit dimensions with specific checks for each (including best practices, security, UX logic, performance)
 - Evidence verification protocol (the "trust but verify" rules)
 - GitHub issue sync process (match, create, update)
 - Mandatory audit report structure and template
 - False positive prevention rules
 
 **Start by reading that reference file**, then follow the steps outlined there.
+
+### Key design principle
+
+One agent owns one module deeply. NOT one agent owns one dimension broadly. This prevents the "finds new things every run" problem — each module gets exhaustive coverage in a single pass.
