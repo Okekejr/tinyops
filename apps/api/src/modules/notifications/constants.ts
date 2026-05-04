@@ -17,4 +17,5 @@ export const DEFAULT_PREFERENCES: Record<
   integration_issues: { emailEnabled: true, emailFrequency: 'daily_digest' },
   policy_violations: { emailEnabled: true, emailFrequency: 'daily_digest' },
   team_updates: { emailEnabled: true, emailFrequency: 'daily_digest' },
+  product_updates: { emailEnabled: true, emailFrequency: 'immediate' },
 };
