@@ -313,6 +313,14 @@ html {
   50% { opacity: 0.4; }
 }
 
+@keyframes deletion-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.75; }
+}
+.deletion-progress-fill {
+  animation: deletion-pulse 3s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-spin,
   .animate-pulse,
@@ -322,7 +330,8 @@ html {
   .animate-float-delayed,
   .animate-progress-slide,
   .data-pulse,
-  .glow-breathe {
+  .glow-breathe,
+  .deletion-progress-fill {
     animation: none;
   }
 }
