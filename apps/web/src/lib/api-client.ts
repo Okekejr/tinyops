@@ -606,6 +606,10 @@ export const apiClient = {
     request<import('@tinyops/shared').ApprovalSummary>(`/api/approvals/${id}/retry`, {
       method: 'POST',
     }),
+  cancelApproval: (id: string) =>
+    request<import('@tinyops/shared').ApprovalSummary>(`/api/approvals/${id}/cancel`, {
+      method: 'POST',
+    }),
   getPendingApprovalCount: () =>
     request<{ count: number }>('/api/approvals/pending-count'),
 

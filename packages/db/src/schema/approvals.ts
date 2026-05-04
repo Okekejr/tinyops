@@ -30,6 +30,8 @@ export const approvals = pgTable(
     index('idx_approvals_org').on(table.orgId),
     index('idx_approvals_org_status').on(table.orgId, table.status),
     index('idx_approvals_rule').on(table.ruleId),
+    // idx_approvals_pending_expires is a partial index (WHERE status='pending')
+    // managed via raw SQL migration 0031, not expressible in Drizzle's index API.
   ],
 );
 

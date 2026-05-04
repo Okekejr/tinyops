@@ -4,7 +4,7 @@ export interface ApprovalSummary {
   ruleId: string;
   requestedBy: string;
   actionType: string;
-  status: 'pending' | 'approved' | 'denied' | 'expired' | 'approved_execution_failed';
+  status: 'pending' | 'approved' | 'denied' | 'expired' | 'cancelled' | 'approved_execution_failed';
   notes?: string | null;
   ruleSnapshot?: { name: string; mode?: string; yamlSource?: string } | null;
   expiresAt: string;

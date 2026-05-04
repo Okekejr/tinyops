@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -225,6 +226,8 @@ export default function RuleDetailPage() {
   } | null>(null);
   const [showApprovalModal, setShowApprovalModal] = useState(false);
   const { canEditRule, canDeleteRule, canToggleRule, canApprove } = usePermissions();
+  const { data: session } = useSession();
+  const currentUserId = (session as { user?: { id?: string } })?.user?.id;
   const [editGuard, setEditGuard] = useState({ duringBusinessHours: false, excludeFreezeWindows: false, daysOfWeek: [] as number[] });
   const [editTab, setEditTab] = useState<string>('visual');
   const [editValidationErrors, setEditValidationErrors] = useState<{ line: number; message: string }[]>([]);
@@ -315,6 +318,12 @@ export default function RuleDetailPage() {
   useEffect(() => {
     const tab = searchParams.get('tab');
     if (tab === 'activity') setActiveTab('activity');
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (searchParams.get('action') === 'request_approval') {
+      setShowApprovalModal(true);
+    }
   }, [searchParams]);
 
   useEffect(() => {
@@ -557,6 +566,7 @@ export default function RuleDetailPage() {
             approval={pendingApproval}
             ruleName={rule.name}
             canApprove={canApprove}
+            currentUserId={currentUserId}
             onResolved={() => {
               setPendingApproval(null);
               apiClient.getRule(ruleId).then((r) => setRule(r as unknown as RuleDetail));
