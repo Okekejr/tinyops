@@ -14,21 +14,85 @@ This audit produces findings that go directly into GitHub issues. A false positi
 
 ## Initial Setup
 
-When this skill is invoked, respond with:
+### Step 0: Discover the Codebase (ALWAYS run first)
+
+Before asking the user anything, **silently index the project structure** to build a module map. This runs automatically every time the skill is invoked.
+
+**Discovery procedure:**
+
+1. **Backend modules** — List all directories under `apps/api/src/modules/`. Each directory is a module. For each, count the number of `.ts` source files (excluding `.test.ts`, `.spec.ts`). Note which have a `.controller.ts` (API-facing) vs. service-only.
+
+2. **Frontend pages** — List all directories under `apps/web/src/app/`. Each `page.tsx` is a route. Group by route group (`(dashboard)`, `(auth)`, `(marketing)`, etc.).
+
+3. **Frontend components** — List all directories under `apps/web/src/components/`. Each directory is a component group. Count files per group.
+
+4. **Shared packages** — List directories under `packages/`. Note which have `src/validation/` (schemas), `src/schema/` (DB), etc.
+
+5. **Cross-cutting concerns** — Note `apps/api/src/common/` (guards, middleware, utils), `apps/web/src/lib/` (api-client, auth, hooks), `apps/web/src/hooks/`.
+
+**Then present the interactive menu:**
 
 ```
-I'm ready to audit the codebase. I can run at three depth levels:
+## Codebase Map
 
-- **quick** — Surface scan: TODOs, dead imports, obvious gaps, stub functions (~5 min)
-- **standard** — Feature completeness: API↔frontend wiring, schema consistency, missing validation (~15 min)
-- **deep** — Full trace: end-to-end flows, cross-module consistency, security patterns, data integrity (~30+ min)
+### Backend Modules (apps/api/src/modules/)
+| # | Module | Files | Has Controller | Has Tests |
+|---|--------|-------|----------------|-----------|
+| 1 | approvals | N | ✓ | ✓ |
+| 2 | auth | N | ✓ | ✓ |
+| ... | ... | ... | ... | ... |
 
-Which depth level would you like? Or describe a specific area to audit.
+### Frontend Pages (apps/web/src/app/)
+| # | Route Group | Pages |
+|---|-------------|-------|
+| 1 | (dashboard) | policies, rules, settings, ... |
+| 2 | (auth) | login, signup, forgot-password, ... |
+| ... | ... | ... |
+
+### Frontend Components (apps/web/src/components/)
+| # | Group | Files |
+|---|-------|-------|
+| 1 | settings | N |
+| 2 | rules | N |
+| ... | ... | ... |
+
+### Shared Packages
+| # | Package | Contents |
+|---|---------|----------|
+| 1 | db | Drizzle schema, migrations |
+| 2 | shared | Validation schemas, types |
+| ... | ... | ... |
+
+---
+
+**How would you like to audit?**
+
+- **Pick modules** — e.g. "audit approvals, notifications, and the settings components"
+- **Full sweep** — audit everything, module by module (I'll go through each one deeply)
+- **Backend only** / **Frontend only** — scope to one side
+- **Cross-cutting** — config, env vars, security headers, consistency across modules
+
+Depth levels:
+- **quick** — TODOs, dead imports, obvious gaps (~2 min per module)
+- **standard** — Validation, wiring, error handling, types (~5 min per module)
+- **deep** — Full trace: async flows, security, UX logic, tests (~10 min per module)
 ```
 
-Wait for the user's response. If they don't specify a depth, default to **standard**.
+Wait for the user's response. Default to **standard** depth if not specified.
 
-If the user specifies a focus area (e.g., "audit the billing module"), scope all steps to that area only.
+### Scoping rules based on user selection
+
+- **Specific modules selected** → Spawn one agent per module. Each agent runs ALL applicable dimensions (1-13) against that module only. This is the key difference from the old approach — one agent owns one module deeply, instead of one agent owning one dimension broadly.
+
+- **"Full sweep" selected** → Spawn agents in batches of 4-6 modules at a time. Complete one batch, report findings, then start the next batch. This prevents shallow coverage.
+
+- **"Backend only" / "Frontend only"** → Same as full sweep but scoped to one side.
+
+- **"Cross-cutting"** → Spawn dimension-specific agents for dimensions 4 (schema consistency), 6 (config/env), 8 (security), and 13 (cross-module consistency) across the full codebase.
+
+If the user specifies a focus area directly (e.g., "audit the billing module") without seeing the menu, skip the menu and go straight to auditing that area.
+
+If the user passes `deep` or another depth as an argument, still show the menu but pre-select the depth.
 
 ---
 
@@ -52,15 +116,43 @@ Before scanning, establish the baseline:
 
 Store the issue list — you'll cross-reference every finding against it.
 
-### Step 2: Spawn Parallel Audit Agents
+### Step 2: Spawn Audit Agents
 
-Spawn sub-agents for each audit dimension. **Run independent dimensions in parallel.**
+**Agent strategy depends on what the user selected in Step 0.**
 
-For **quick** depth, run dimensions 1-3 only.
-For **standard** depth, run dimensions 1-11.
-For **deep** depth, run all 13 dimensions.
+#### Strategy A: Module-focused agents (when user picks specific modules or "full sweep")
+
+Spawn **one agent per module/area**. Each agent audits its module across ALL applicable dimensions. This ensures deep, exhaustive coverage of each module instead of shallow passes across the whole codebase.
+
+**Per-module agent prompt template:**
+> You are auditing the `{module_name}` module in a NestJS + Next.js monorepo. Your scope is:
+> - Backend: `apps/api/src/modules/{module_name}/` (all files)
+> - Frontend: any pages/components that consume this module's API endpoints
+> - Shared: any validation schemas or types related to this module
+>
+> Run ALL of these checks against this module:
+> [Include the dimension checklist appropriate for the depth level]
+>
+> Read EVERY source file in the module. Do not sample — read them all.
+> For each file, check every dimension that applies.
+> Report findings with exact file:line, severity, and confidence.
+
+For **full sweep**, batch modules into groups of 4-6 and run each batch in parallel. Complete one batch before starting the next. After all module agents finish, run one final **cross-cutting agent** for dimensions 6 (config/env), 8 (security headers/CORS), and 13 (cross-module consistency).
+
+#### Strategy B: Dimension-focused agents (when user picks "cross-cutting")
+
+Spawn agents per dimension (the old approach), but only for the cross-cutting dimensions: 4, 6, 8, 13.
+
+#### Depth controls what checks each agent runs
+
+For **quick** depth — dimensions 1-3 only per module.
+For **standard** depth — dimensions 1-11 per module.
+For **deep** depth — all 13 dimensions per module.
+
+#### Agent requirements (all strategies)
 
 Each agent should:
+- **Read every source file** in its assigned scope (not sample — read them all)
 - Search broadly first (Glob + Grep), then Read specific files for confirmation
 - Report findings with **exact file paths and line numbers**
 - Classify each finding by severity
