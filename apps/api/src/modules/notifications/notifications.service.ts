@@ -5,6 +5,7 @@ import {
   notificationPreferences,
   unsubscribeTokens,
   users,
+  organizations,
 } from '@tinyops/db';
 import { eq, and, desc, isNull, sql, inArray, or, gte, ne } from 'drizzle-orm';
 import { randomBytes } from 'crypto';
@@ -460,6 +461,237 @@ export class NotificationsService {
         ),
       );
     return Number(result?.count ?? 0);
+  }
+
+  async getDigestStatus(
+    userId: string,
+    orgId: string,
+  ): Promise<{
+    lastSentAt: string | null;
+    nextScheduledHour: number;
+    hasDigestPreference: boolean;
+    pendingItemCount: number;
+    orgTimezone: string;
+    history: Array<{ sentAt: string; itemCount: number }>;
+  }> {
+    const db = getDb();
+    const DIGEST_CATEGORIES = [
+      'pr_health',
+      'rule_alerts',
+      'policy_violations',
+      'integration_issues',
+    ];
+
+    const [
+      [lastMarker],
+      digestPrefs,
+      [pendingResult],
+      [org],
+      historyRows,
+    ] = await Promise.all([
+      db
+        .select({ createdAt: notifications.createdAt })
+        .from(notifications)
+        .where(
+          and(
+            eq(notifications.userId, userId),
+            eq(notifications.orgId, orgId),
+            eq(notifications.category, '_digest_sent'),
+          ),
+        )
+        .orderBy(desc(notifications.createdAt))
+        .limit(1),
+
+      db
+        .select({ id: notificationPreferences.id })
+        .from(notificationPreferences)
+        .where(
+          and(
+            eq(notificationPreferences.userId, userId),
+            eq(notificationPreferences.orgId, orgId),
+            eq(notificationPreferences.emailFrequency, 'daily_digest'),
+          ),
+        )
+        .limit(1),
+
+      db
+        .select({ count: sql<number>`count(*)` })
+        .from(notifications)
+        .where(
+          and(
+            eq(notifications.userId, userId),
+            eq(notifications.orgId, orgId),
+            isNull(notifications.emailSentAt),
+            ne(notifications.category, '_digest_sent'),
+            inArray(notifications.category, DIGEST_CATEGORIES),
+          ),
+        ),
+
+      db
+        .select({ timezone: organizations.timezone })
+        .from(organizations)
+        .where(eq(organizations.id, orgId))
+        .limit(1),
+
+      db
+        .select({
+          createdAt: notifications.createdAt,
+          body: notifications.body,
+        })
+        .from(notifications)
+        .where(
+          and(
+            eq(notifications.userId, userId),
+            eq(notifications.orgId, orgId),
+            eq(notifications.category, '_digest_sent'),
+          ),
+        )
+        .orderBy(desc(notifications.createdAt))
+        .limit(5),
+    ]);
+
+    const defaultDigestCategories = Object.entries(DEFAULT_PREFERENCES)
+      .filter(([, pref]) => pref.emailFrequency === 'daily_digest')
+      .map(([cat]) => cat);
+
+    let hasDigestPreference: boolean;
+    if (digestPrefs.length > 0) {
+      hasDigestPreference = true;
+    } else {
+      const [overrideCount] = await db
+        .select({ count: sql<number>`count(*)` })
+        .from(notificationPreferences)
+        .where(
+          and(
+            eq(notificationPreferences.userId, userId),
+            eq(notificationPreferences.orgId, orgId),
+            inArray(notificationPreferences.category, defaultDigestCategories),
+            ne(notificationPreferences.emailFrequency, 'daily_digest'),
+          ),
+        );
+      hasDigestPreference = Number(overrideCount?.count ?? 0) < defaultDigestCategories.length;
+    }
+
+    const history = historyRows.map((row) => ({
+      sentAt: row.createdAt.toISOString(),
+      itemCount: parseInt(row.body.match(/^(\d+)/)?.[1] ?? '0', 10),
+    }));
+
+    const DIGEST_HOUR = 9;
+
+    return {
+      lastSentAt: lastMarker?.createdAt?.toISOString() ?? null,
+      nextScheduledHour: DIGEST_HOUR,
+      hasDigestPreference,
+      pendingItemCount: Number(pendingResult?.count ?? 0),
+      orgTimezone: org?.timezone ?? 'UTC',
+      history,
+    };
+  }
+
+  async sendTestDigest(
+    userId: string,
+    orgId: string,
+  ): Promise<{ sent: boolean; itemCount: number }> {
+    const db = getDb();
+    const DIGEST_CATEGORIES = [
+      'pr_health', 'rule_alerts', 'policy_violations', 'integration_issues',
+    ];
+
+    const [user] = await db
+      .select({ email: users.email, name: users.name, emailBouncedAt: users.emailBouncedAt })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+
+    if (!user || user.emailBouncedAt) return { sent: false, itemCount: 0 };
+
+    const pendingItems = await db
+      .select({
+        id: notifications.id,
+        category: notifications.category,
+        title: notifications.title,
+        body: notifications.body,
+        actionUrl: notifications.actionUrl,
+        createdAt: notifications.createdAt,
+      })
+      .from(notifications)
+      .where(
+        and(
+          eq(notifications.userId, userId),
+          eq(notifications.orgId, orgId),
+          isNull(notifications.emailSentAt),
+          ne(notifications.category, '_digest_sent'),
+          inArray(notifications.category, DIGEST_CATEGORIES),
+        ),
+      )
+      .orderBy(desc(notifications.createdAt))
+      .limit(100);
+
+    if (pendingItems.length === 0) {
+      return { sent: false, itemCount: 0 };
+    }
+
+    const CATEGORY_LABELS: Record<string, string> = {
+      pr_health: 'PR Health',
+      rule_alerts: 'Rule Alerts',
+      policy_violations: 'Policy Violations',
+      integration_issues: 'Integration Issues',
+    };
+
+    const sections: Array<{
+      category: string;
+      label: string;
+      items: Array<{ title: string; detail: string; url?: string }>;
+      overflowCount?: number;
+    }> = [];
+
+    for (const cat of DIGEST_CATEGORIES) {
+      const catItems = pendingItems.filter((i) => i.category === cat);
+      if (catItems.length === 0) continue;
+
+      const displayItems = catItems.slice(0, 20);
+      const overflow = catItems.length - displayItems.length;
+
+      sections.push({
+        category: cat,
+        label: CATEGORY_LABELS[cat] ?? cat,
+        items: displayItems.map((i) => ({
+          title: i.title,
+          detail: i.body,
+          url: i.actionUrl ?? undefined,
+        })),
+        overflowCount: overflow > 0 ? overflow : undefined,
+      });
+    }
+
+    if (sections.length === 0) return { sent: false, itemCount: 0 };
+
+    const unsubToken = await this.getOrCreateUnsubscribeToken(userId, orgId);
+    const now = new Date();
+
+    const [orgRow] = await db
+      .select({ timezone: organizations.timezone })
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1);
+    const orgTz = orgRow?.timezone ?? 'UTC';
+
+    await this.emailQueue.queueEmail({
+      to: user.email,
+      templateId: 'daily-digest',
+      data: {
+        firstName: user.name ?? user.email.split('@')[0],
+        date: now.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: orgTz }),
+        sections,
+        appUrl: appConfig.frontendUrl,
+      },
+      subject: 'TinyOps daily digest (test)',
+      notificationId: null,
+      unsubscribeUrl: `${appConfig.frontendUrl}/unsubscribe/${unsubToken}`,
+    });
+
+    return { sent: true, itemCount: pendingItems.length };
   }
 
   private async computeQuietHoursDelay(

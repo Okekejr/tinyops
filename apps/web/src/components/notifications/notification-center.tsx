@@ -14,7 +14,9 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useNotifications } from '@/hooks/use-notifications';
+import { apiClient } from '@/lib/api-client';
 import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatNextDigest } from '@/lib/format-digest-time';
 import { groupNotifications, groupByDate, type GroupedNotification } from '@/lib/group-notifications';
 
 const CATEGORY_FILTERS = [
@@ -53,6 +55,11 @@ export function NotificationCenter() {
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [bannerDismissed, setBannerDismissed] = useState(true);
   const [isRinging, setIsRinging] = useState(false);
+  const [digestInfo, setDigestInfo] = useState<{
+    nextScheduledHour: number;
+    orgTimezone: string;
+    pendingItemCount: number;
+  } | null>(null);
   const prevUnreadRef = useRef(0);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
@@ -85,6 +92,13 @@ export function NotificationCenter() {
   useEffect(() => {
     if (isOpen) {
       fetchNotifications({ limit: 60 });
+      apiClient.getDigestStatus()
+        .then((d) => setDigestInfo({
+          nextScheduledHour: d.nextScheduledHour,
+          orgTimezone: d.orgTimezone,
+          pendingItemCount: d.pendingItemCount,
+        }))
+        .catch(() => { /* non-critical */ });
     }
   }, [isOpen, fetchNotifications]);
 
@@ -270,7 +284,16 @@ export function NotificationCenter() {
                     <Check className="h-6 w-6 text-success mx-auto mb-2" />
                   </motion.div>
                   <p className="text-xs text-content-secondary">All caught up.</p>
-                  <p className="text-2xs text-content-tertiary mt-1">Next digest: tomorrow at 9:00 AM</p>
+                  {digestInfo ? (
+                    <p className="text-2xs text-content-tertiary mt-1">
+                      Next digest: {formatNextDigest(digestInfo.nextScheduledHour, digestInfo.orgTimezone)}
+                      {digestInfo.pendingItemCount > 0 && ` — ${digestInfo.pendingItemCount} items pending`}
+                    </p>
+                  ) : (
+                    <p className="text-2xs text-content-tertiary mt-1">
+                      Digest emails are sent each morning.
+                    </p>
+                  )}
                   <button
                     onClick={() => { setIsOpen(false); router.push('/settings?tab=notifications'); }}
                     className="text-2xs text-accent hover:underline mt-2 inline-flex items-center gap-1"

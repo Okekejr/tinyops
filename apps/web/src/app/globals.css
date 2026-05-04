@@ -308,6 +308,11 @@ html {
   animation: dataPulse 400ms ease-out;
 }
 
+@keyframes digest-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-spin,
   .animate-pulse,

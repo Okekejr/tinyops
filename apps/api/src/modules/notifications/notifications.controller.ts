@@ -9,6 +9,8 @@ import {
   Req,
   UseGuards,
   HttpStatus,
+  type OnModuleInit,
+  type OnModuleDestroy,
 } from '@nestjs/common';
 import { JwtGuard } from '../auth/guards/jwt.guard';
 import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
@@ -26,7 +28,7 @@ import { DEFAULT_PREFERENCES } from './constants';
 
 @Controller('api/notifications')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
-export class NotificationsController {
+export class NotificationsController implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly notificationsService: NotificationsService) {}
 
   @Post('test')
@@ -83,6 +85,57 @@ export class NotificationsController {
       data,
     );
     return { success: true };
+  }
+
+  @Get('digest-status')
+  async getDigestStatus(@Req() req: AuthenticatedRequest) {
+    return this.notificationsService.getDigestStatus(
+      req.user.userId,
+      req.user.orgId,
+    );
+  }
+
+  private testDigestTimestamps = new Map<string, number>();
+  private readonly TEST_DIGEST_WINDOW_MS = 300_000;
+  private cleanupInterval?: ReturnType<typeof setInterval>;
+
+  onModuleInit() {
+    this.cleanupInterval = setInterval(() => {
+      const now = Date.now();
+      for (const [key, ts] of this.testDigestTimestamps) {
+        if (now - ts > this.TEST_DIGEST_WINDOW_MS) {
+          this.testDigestTimestamps.delete(key);
+        }
+      }
+    }, 600_000);
+  }
+
+  onModuleDestroy() {
+    if (this.cleanupInterval) clearInterval(this.cleanupInterval);
+  }
+
+  @Post('send-test-digest')
+  async sendTestDigest(@Req() req: AuthenticatedRequest) {
+    const cacheKey = `test-digest:${req.user.userId}`;
+    const lastSent = this.testDigestTimestamps.get(cacheKey);
+    if (lastSent && Date.now() - lastSent < this.TEST_DIGEST_WINDOW_MS) {
+      throw new AppException({
+        code: 'RATE_LIMITED',
+        message: 'You can send one test digest every 5 minutes.',
+        status: HttpStatus.TOO_MANY_REQUESTS,
+      });
+    }
+
+    const result = await this.notificationsService.sendTestDigest(
+      req.user.userId,
+      req.user.orgId,
+    );
+
+    if (result.sent) {
+      this.testDigestTimestamps.set(cacheKey, Date.now());
+    }
+
+    return result;
   }
 
   @Get()
