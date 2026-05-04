@@ -17,7 +17,7 @@ const mockFreezeWindowService = {
   update: vi.fn().mockResolvedValue({ id: 'fw-1', name: 'Updated' }),
   delete: vi.fn(),
   endEarly: vi.fn(),
-  quickFreeze: vi.fn(),
+  quickFreeze: vi.fn().mockResolvedValue({ id: 'fw-2' }),
   getFreezeStatus: vi.fn(),
 };
 
@@ -63,6 +63,152 @@ describe('SchedulesController', () => {
     it('accepts empty update', async () => {
       await controller.updateFreezeWindow(mockReq, 'fw-1', {});
       expect(mockFreezeWindowService.update).toHaveBeenCalled();
+    });
+  });
+
+  describe('createFreezeWindow', () => {
+    const validInput = {
+      name: 'Holiday freeze',
+      startsAt: '2026-12-24T00:00:00Z',
+      endsAt: '2026-12-26T00:00:00Z',
+    };
+
+    it('accepts valid freeze window input', async () => {
+      await controller.createFreezeWindow(mockReq, validInput);
+      expect(mockFreezeWindowService.create).toHaveBeenCalledWith(
+        'org-1',
+        expect.objectContaining({ name: 'Holiday freeze' }),
+        'user-1',
+      );
+    });
+
+    it('rejects missing name', async () => {
+      await expect(
+        controller.createFreezeWindow(mockReq, { startsAt: '2026-12-24T00:00:00Z', endsAt: '2026-12-26T00:00:00Z' }),
+      ).rejects.toThrow(AppException);
+    });
+
+    it('rejects name exceeding 100 characters', async () => {
+      await expect(
+        controller.createFreezeWindow(mockReq, { ...validInput, name: 'a'.repeat(101) }),
+      ).rejects.toThrow(AppException);
+    });
+
+    it('rejects endsAt before startsAt', async () => {
+      await expect(
+        controller.createFreezeWindow(mockReq, {
+          ...validInput,
+          startsAt: '2026-12-26T00:00:00Z',
+          endsAt: '2026-12-24T00:00:00Z',
+        }),
+      ).rejects.toThrow(AppException);
+    });
+
+    it('rejects invalid datetime format for startsAt', async () => {
+      await expect(
+        controller.createFreezeWindow(mockReq, { ...validInput, startsAt: 'not-a-date' }),
+      ).rejects.toThrow(AppException);
+    });
+
+    it('rejects description exceeding 500 characters', async () => {
+      await expect(
+        controller.createFreezeWindow(mockReq, { ...validInput, description: 'a'.repeat(501) }),
+      ).rejects.toThrow(AppException);
+    });
+
+    it('accepts valid input with optional fields', async () => {
+      await controller.createFreezeWindow(mockReq, {
+        ...validInput,
+        description: 'A short desc',
+        isRecurring: true,
+        recurrenceRule: { frequency: 'weekly', daysOfWeek: [5, 6, 0, 1] },
+      });
+      expect(mockFreezeWindowService.create).toHaveBeenCalled();
+    });
+  });
+
+  describe('quickFreeze', () => {
+    it('accepts valid durationMinutes', async () => {
+      await controller.quickFreeze(mockReq, { durationMinutes: 60 });
+      expect(mockFreezeWindowService.quickFreeze).toHaveBeenCalledWith('org-1', 60, undefined, 'user-1');
+    });
+
+    it('accepts string durationMinutes via coercion', async () => {
+      await controller.quickFreeze(mockReq, { durationMinutes: '30' });
+      expect(mockFreezeWindowService.quickFreeze).toHaveBeenCalledWith('org-1', 30, undefined, 'user-1');
+    });
+
+    it('rejects durationMinutes of 0', async () => {
+      await expect(
+        controller.quickFreeze(mockReq, { durationMinutes: 0 }),
+      ).rejects.toThrow(AppException);
+    });
+
+    it('rejects negative durationMinutes', async () => {
+      await expect(
+        controller.quickFreeze(mockReq, { durationMinutes: -10 }),
+      ).rejects.toThrow(AppException);
+    });
+
+    it('rejects durationMinutes exceeding 43200', async () => {
+      await expect(
+        controller.quickFreeze(mockReq, { durationMinutes: 99999 }),
+      ).rejects.toThrow(AppException);
+    });
+
+    it('rejects NaN durationMinutes', async () => {
+      await expect(
+        controller.quickFreeze(mockReq, { durationMinutes: 'abc' }),
+      ).rejects.toThrow(AppException);
+    });
+
+    it('rejects reason exceeding 500 characters', async () => {
+      await expect(
+        controller.quickFreeze(mockReq, { durationMinutes: 60, reason: 'a'.repeat(501) }),
+      ).rejects.toThrow(AppException);
+    });
+
+    it('passes reason to service when provided', async () => {
+      await controller.quickFreeze(mockReq, { durationMinutes: 60, reason: 'Release deployment' });
+      expect(mockFreezeWindowService.quickFreeze).toHaveBeenCalledWith('org-1', 60, 'Release deployment', 'user-1');
+    });
+  });
+
+  describe('upsertBusinessHours', () => {
+    it('accepts valid schedule object', async () => {
+      await controller.upsertBusinessHours(mockReq, { schedule: { monday: { enabled: true } } });
+      expect(mockBusinessHoursService.upsert).toHaveBeenCalledWith('org-1', expect.objectContaining({ monday: { enabled: true } }));
+    });
+
+    it('rejects empty schedule object', async () => {
+      await expect(
+        controller.upsertBusinessHours(mockReq, { schedule: {} }),
+      ).rejects.toThrow(AppException);
+    });
+
+    it('rejects missing schedule field', async () => {
+      await expect(
+        controller.upsertBusinessHours(mockReq, {}),
+      ).rejects.toThrow(AppException);
+    });
+  });
+
+  describe('setTimezone', () => {
+    it('accepts valid IANA timezone', async () => {
+      await controller.setTimezone(mockReq, { timezone: 'America/New_York' });
+      expect(mockBusinessHoursService.setOrgTimezone).toHaveBeenCalledWith('org-1', 'America/New_York');
+    });
+
+    it('rejects invalid timezone string', async () => {
+      await expect(
+        controller.setTimezone(mockReq, { timezone: 'Not/A/Timezone' }),
+      ).rejects.toThrow(AppException);
+    });
+
+    it('rejects empty timezone', async () => {
+      await expect(
+        controller.setTimezone(mockReq, { timezone: '' }),
+      ).rejects.toThrow(AppException);
     });
   });
 });

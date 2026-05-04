@@ -11,16 +11,25 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
+import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { BusinessHoursService } from './business-hours.service';
 import { FreezeWindowService } from './freeze-window.service';
 import type { BusinessHoursSchedule } from '@tinyops/shared';
-import { updateFreezeWindowSchema } from '@tinyops/shared';
+import {
+  createFreezeWindowSchema,
+  updateFreezeWindowSchema,
+  quickFreezeSchema,
+  setTimezoneSchema,
+  businessHoursSchema,
+} from '@tinyops/shared';
 import { AppException } from '../../common/app-exception';
 import { validate } from '../../common/validate';
 
 @Controller('api/schedules')
-@UseGuards(JwtGuard, OrgGuard)
+@UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
 export class SchedulesController {
   constructor(
     private readonly businessHoursService: BusinessHoursService,
@@ -34,12 +43,13 @@ export class SchedulesController {
   }
 
   @Put('business-hours')
+  @Roles('owner', 'admin')
   async upsertBusinessHours(
     @Req() req: AuthenticatedRequest,
-    @Body() body: { schedule: BusinessHoursSchedule },
+    @Body() body: Record<string, unknown>,
   ) {
-    if (!body.schedule) throw new AppException({ code: 'VALIDATION_FAILED', message: 'schedule is required', status: HttpStatus.BAD_REQUEST });
-    return this.businessHoursService.upsert(req.user.orgId, body.schedule);
+    const { schedule } = validate(businessHoursSchema, body);
+    return this.businessHoursService.upsert(req.user.orgId, schedule as BusinessHoursSchedule);
   }
 
   @Get('business-hours/status')
@@ -55,17 +65,13 @@ export class SchedulesController {
   }
 
   @Put('timezone')
+  @Roles('owner', 'admin')
   async setTimezone(
     @Req() req: AuthenticatedRequest,
-    @Body() body: { timezone: string },
+    @Body() body: Record<string, unknown>,
   ) {
-    if (!body.timezone) throw new AppException({ code: 'VALIDATION_FAILED', message: 'timezone is required', status: HttpStatus.BAD_REQUEST });
-    try {
-      Intl.DateTimeFormat(undefined, { timeZone: body.timezone });
-    } catch {
-      throw new AppException({ code: 'VALIDATION_FAILED', message: `Invalid timezone: ${body.timezone}`, status: HttpStatus.BAD_REQUEST });
-    }
-    return this.businessHoursService.setOrgTimezone(req.user.orgId, body.timezone);
+    const { timezone } = validate(setTimezoneSchema, body);
+    return this.businessHoursService.setOrgTimezone(req.user.orgId, timezone);
   }
 
   @Get('freeze-windows')
@@ -74,13 +80,17 @@ export class SchedulesController {
   }
 
   @Post('freeze-windows')
+  @Roles('owner', 'admin')
   async createFreezeWindow(
     @Req() req: AuthenticatedRequest,
-    @Body() body: { name: string; description?: string; startsAt: string; endsAt: string; isRecurring?: boolean; recurrenceRule?: unknown },
+    @Body() body: Record<string, unknown>,
   ) {
-    if (!body.name) throw new AppException({ code: 'VALIDATION_FAILED', message: 'name is required', status: HttpStatus.BAD_REQUEST });
-    if (!body.startsAt || !body.endsAt) throw new AppException({ code: 'VALIDATION_FAILED', message: 'startsAt and endsAt are required', status: HttpStatus.BAD_REQUEST });
-    return this.freezeWindowService.create(req.user.orgId, body as Parameters<FreezeWindowService['create']>[1], req.user.userId);
+    const input = validate(createFreezeWindowSchema, body);
+    return this.freezeWindowService.create(
+      req.user.orgId,
+      input as Parameters<FreezeWindowService['create']>[1],
+      req.user.userId,
+    );
   }
 
   @Get('freeze-windows/status')
@@ -96,6 +106,7 @@ export class SchedulesController {
   }
 
   @Put('freeze-windows/:id')
+  @Roles('owner', 'admin')
   async updateFreezeWindow(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
@@ -106,6 +117,7 @@ export class SchedulesController {
   }
 
   @Delete('freeze-windows/:id')
+  @Roles('owner', 'admin')
   async deleteFreezeWindow(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     await this.freezeWindowService.delete(id, req.user.orgId);
     return { success: true };
@@ -117,17 +129,16 @@ export class SchedulesController {
   }
 
   @Post('freeze-windows/quick')
+  @Roles('owner', 'admin')
   async quickFreeze(
     @Req() req: AuthenticatedRequest,
-    @Body() body: { durationMinutes: number; reason?: string },
+    @Body() body: Record<string, unknown>,
   ) {
-    if (!body.durationMinutes || body.durationMinutes <= 0) {
-      throw new AppException({ code: 'VALIDATION_FAILED', message: 'durationMinutes must be a positive number', status: HttpStatus.BAD_REQUEST });
-    }
+    const { durationMinutes, reason } = validate(quickFreezeSchema, body);
     return this.freezeWindowService.quickFreeze(
       req.user.orgId,
-      body.durationMinutes,
-      body.reason,
+      durationMinutes,
+      reason,
       req.user.userId,
     );
   }

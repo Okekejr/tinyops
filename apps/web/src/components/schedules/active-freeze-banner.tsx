@@ -69,7 +69,7 @@ export function ActiveFreezeBanner() {
               View
             </Link>
             {confirming ? (
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5" aria-live="assertive">
                 <span className="text-2xs text-warning/70">Rules will resume immediately.</span>
                 <Button variant="danger" size="sm" onClick={handleEndEarly} disabled={ending}>
                   {ending ? 'Ending...' : 'Confirm'}
