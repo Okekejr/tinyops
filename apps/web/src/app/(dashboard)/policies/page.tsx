@@ -21,6 +21,7 @@ import { WebhookSecurityBanner } from '@/components/policies/webhook-security-ba
 import { GSAPReveal, GSAPStagger } from '@/components/motion/gsap-animations';
 import { KeyboardHelp } from '@/components/policies/keyboard-help';
 import { PolicyConstellation } from '@/components/policies/policy-constellation';
+import { usePermissions } from '@/hooks/use-permissions';
 import { apiClient, ApiError } from '@/lib/api-client';
 import { toast } from 'sonner';
 import { showErrorToast } from '@/lib/error-toast';
@@ -37,6 +38,9 @@ export default function PoliciesPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const reducedMotion = useReducedMotion();
+  const { canDeleteRule } = usePermissions();
+  const canDeleteRuleRef = useRef(canDeleteRule);
+  canDeleteRuleRef.current = canDeleteRule;
 
   const [policies, setPolicies] = useState<Policy[]>([]);
   const [summary, setSummary] = useState<PolicySummary | null>(null);
@@ -66,6 +70,7 @@ export default function PoliciesPage() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState(false);
+  const [deletingIds, setDeletingIds] = useState<Set<string>>(new Set());
   const [showKeyboardHelp, setShowKeyboardHelp] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const deletedPolicyCacheRef = useRef<Policy | null>(null);
@@ -108,10 +113,24 @@ export default function PoliciesPage() {
       if (e.key === ']' && !e.metaKey && !e.ctrlKey && totalPages > 1) {
         if (page < totalPages) { e.preventDefault(); setPage((p) => p + 1); }
       }
+      if (e.shiftKey && e.key === 'A' && policies.length > 0) {
+        e.preventDefault();
+        setSelectedIds(new Set(policies.map((p) => p.id)));
+        return;
+      }
+      if (e.key === 'Delete' && selectedIds.size > 0) {
+        e.preventDefault();
+        if (canDeleteRuleRef.current()) {
+          setBulkDeleteConfirm(true);
+        } else {
+          toast('Delete requires admin or owner role', { duration: 3000 });
+        }
+        return;
+      }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [router, selectedIds, query, page, totalPages]);
+  }, [router, selectedIds, query, page, totalPages, policies]);
 
   // URL state sync
   useEffect(() => {
@@ -237,7 +256,26 @@ export default function PoliciesPage() {
   useEffect(() => { refreshListRef.current = refreshList; }, [refreshList]);
 
   // Clear selections on page change
-  useEffect(() => { setSelectedIds(new Set()); }, [page]);
+  const prevPageRef = useRef(page);
+  useEffect(() => {
+    if (prevPageRef.current !== page) {
+      if (selectedIds.size > 0) {
+        setSelectedIds(new Set());
+        toast('Selection cleared', {
+          description: 'Bulk actions apply to the current page.',
+          duration: 3000,
+        });
+      }
+      prevPageRef.current = page;
+    }
+  }, [page, selectedIds.size]);
+
+  useEffect(() => {
+    if (!bulkDeleting) return;
+    const handler = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [bulkDeleting]);
 
   const checkGithubConnection = useCallback(() => {
     apiClient.getIntegrations().then((integrations) => {
@@ -430,20 +468,54 @@ export default function PoliciesPage() {
 
   const handleBulkDelete = async () => {
     setBulkDeleting(true);
+    setDeletingIds(new Set(selectedIds));
+    setBulkDeleteConfirm(false);
+    const deletingToast = toast.loading(`Deleting ${selectedIds.size} policies...`);
+
     try {
       const result = await apiClient.bulkPolicyAction([...selectedIds], 'delete');
-      setSelectedIds(new Set());
-      setBulkDeleteConfirm(false);
+      toast.dismiss(deletingToast);
       refreshListRef.current();
+
       if (result.failed > 0) {
-        toast.error(`${result.succeeded} deleted. ${result.failed} failed.`, { duration: 8000 });
+        const failedIds = new Set(result.errors?.map((err) => err.policyId) ?? []);
+        setSelectedIds(failedIds);
+
+        const failedNames = result.errors
+          ?.map((err) => {
+            const policy = policies.find((p) => p.id === err.policyId);
+            return policy?.name ?? err.policyId;
+          })
+          .slice(0, 5);
+        const remaining = (result.errors?.length ?? 0) - (failedNames?.length ?? 0);
+
+        toast.error(`${result.succeeded} deleted, ${result.failed} failed`, {
+          description: failedNames
+            ? `Failed: ${failedNames.join(', ')}${remaining > 0 ? ` +${remaining} more` : ''}`
+            : 'Some policies could not be deleted.',
+          duration: 8000,
+        });
       } else {
-        toast.success(`${result.succeeded} policies deleted`);
+        setSelectedIds(new Set());
+        // TODO: remove after 2026-06-03
+        if (typeof window !== 'undefined' && !localStorage.getItem('bulk-delete-fix-shown')) {
+          localStorage.setItem('bulk-delete-fix-shown', '1');
+          toast.success(`${result.succeeded} policies permanently deleted`, {
+            description: 'Bulk actions have been improved. Previous permission issues have been resolved.',
+            duration: 6000,
+          });
+        } else {
+          toast.success(`${result.succeeded} policies permanently deleted`, {
+            duration: 5000,
+          });
+        }
       }
     } catch (e) {
+      toast.dismiss(deletingToast);
       showErrorToast(e);
     } finally {
       setBulkDeleting(false);
+      setDeletingIds(new Set());
     }
   };
 
@@ -464,6 +536,7 @@ export default function PoliciesPage() {
   };
 
   const hasSelection = selectedIds.size > 0;
+  const deletingArray = useMemo(() => [...deletingIds], [deletingIds]);
 
   return (
     <PageTransition>
@@ -787,31 +860,7 @@ export default function PoliciesPage() {
           )}
         </>)}
 
-        {/* Bulk Action Bar */}
-        {hasSelection && (
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="flex items-center gap-3 rounded-xl border border-accent/20 bg-accent/[0.03] px-4 py-2.5 mb-4"
-          >
-            <label className="flex items-center gap-2 text-xs text-content-secondary cursor-pointer">
-              <input
-                type="checkbox"
-                checked={selectedIds.size === policies.length}
-                ref={(el) => { if (el) el.indeterminate = selectedIds.size > 0 && selectedIds.size < policies.length; }}
-                onChange={toggleSelectAll}
-                className="rounded"
-                aria-label={`Select all, ${selectedIds.size} selected`}
-              />
-              {selectedIds.size} selected
-            </label>
-            <div className="flex-1" />
-            <Button size="xs" variant="secondary" onClick={() => handleBulkAction('activate')}>Activate</Button>
-            <Button size="xs" variant="secondary" onClick={() => handleBulkAction('deactivate')}>Pause</Button>
-            <Button size="xs" variant="danger" onClick={() => setBulkDeleteConfirm(true)}>Delete</Button>
-            <Button size="xs" variant="ghost" onClick={() => setSelectedIds(new Set())}>Cancel</Button>
-          </motion.div>
-        )}
+        {/* Bulk Action Bar — moved to fixed floating bar below */}
 
         {/* Search No-Results State */}
         {!loading && policies.length === 0 && (summary?.total ?? 0) > 0 && (debouncedQuery || filter !== 'all') && (
@@ -873,7 +922,22 @@ export default function PoliciesPage() {
                           layout
                           initial={{ opacity: 0, y: 4 }}
                           animate={{ opacity: 1, y: 0, transition: { duration: 0.2 } }}
-                          exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.15, ease: 'easeIn' } }}
+                          exit={
+                            reducedMotion
+                              ? { opacity: 0 }
+                              : deletingIds.has(policy.id)
+                                ? {
+                                    opacity: 0,
+                                    y: 40,
+                                    scale: 0.92,
+                                    transition: {
+                                      duration: 0.35,
+                                      delay: Math.min(deletingArray.indexOf(policy.id) * 0.03, 0.45),
+                                      ease: [0.6, 0, 0.9, 0.4] as const,
+                                    },
+                                  }
+                                : { opacity: 0, scale: 0.98, transition: { duration: 0.15, ease: 'easeIn' } }
+                          }
                           transition={{ layout: { duration: 0.2, ease: 'easeInOut' } }}
                         >
                           <div className="flex items-start gap-2">
@@ -966,6 +1030,45 @@ export default function PoliciesPage() {
         </div>
       </div>
 
+      {/* Floating Bulk Action Bar */}
+      <AnimatePresence>
+        {hasSelection && (
+          <motion.div
+            initial={{ y: 20, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 20, opacity: 0 }}
+            transition={{ type: 'spring', damping: 25, stiffness: 400 }}
+            className="fixed bottom-6 left-1/2 z-40 flex max-w-lg -translate-x-1/2 items-center gap-3 rounded-xl border border-edge bg-surface-secondary px-5 py-3 shadow-lg"
+            aria-live="assertive"
+          >
+            <label className="flex items-center gap-2 text-xs text-content-secondary cursor-pointer">
+              <input
+                type="checkbox"
+                checked={selectedIds.size === policies.length}
+                ref={(el) => { if (el) el.indeterminate = selectedIds.size > 0 && selectedIds.size < policies.length; }}
+                onChange={toggleSelectAll}
+                className="rounded"
+                aria-label={`Select all, ${selectedIds.size} selected`}
+              />
+              {selectedIds.size} selected{query ? ' (filtered)' : ''}
+            </label>
+            <div className="h-4 w-px bg-edge" />
+            <Button size="xs" variant="secondary" onClick={() => handleBulkAction('activate')}>Activate</Button>
+            <Button size="xs" variant="secondary" onClick={() => handleBulkAction('deactivate')}>Pause</Button>
+            {canDeleteRule() ? (
+              <Button size="xs" variant="danger" onClick={() => setBulkDeleteConfirm(true)}>Delete</Button>
+            ) : (
+              <Tooltip content="Admin or owner role required">
+                <span className="inline-flex cursor-not-allowed">
+                  <Button size="xs" variant="danger" disabled aria-disabled="true">Delete</Button>
+                </span>
+              </Tooltip>
+            )}
+            <Button size="xs" variant="ghost" onClick={() => setSelectedIds(new Set())}>Cancel</Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Single Delete Confirmation */}
       <ConfirmationModal
         open={!!deleteTarget}
@@ -983,9 +1086,57 @@ export default function PoliciesPage() {
         onConfirm={handleBulkDelete}
         onCancel={() => setBulkDeleteConfirm(false)}
         title={`Delete ${selectedIds.size} policies?`}
-        description={`This cannot be undone. ${selectedIds.size} policies and their check history will be permanently removed.`}
+        description={
+          <div className="space-y-3">
+            <p className="text-sm text-content-secondary">
+              This cannot be undone. {selectedIds.size} policies and their evaluation history will be permanently removed.
+              Deletion begins immediately once confirmed and cannot be cancelled.
+            </p>
+            {(() => {
+              const selected = policies.filter((p) => selectedIds.has(p.id));
+              const visible = selected.slice(0, 5);
+              const remaining = selected.length - visible.length;
+              const activeCount = selected.filter((p) => p.isActive).length;
+              return (
+                <>
+                  <ul className="max-h-60 overflow-y-auto space-y-1.5 rounded-lg border border-edge bg-surface-primary/50 p-3">
+                    {visible.map((p) => (
+                      <li key={p.id} className="flex items-center gap-2 text-xs">
+                        <span
+                          className={cn(
+                            'h-1.5 w-1.5 shrink-0 rounded-full',
+                            p.isActive ? 'bg-success' : 'bg-content-tertiary',
+                          )}
+                        />
+                        <span className="break-words text-content-primary">{p.name}</span>
+                        {p.isActive && (
+                          <span className="ml-auto shrink-0 rounded bg-warning/10 px-1.5 py-0.5 text-[10px] font-medium text-warning">
+                            Active
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                    {remaining > 0 && (
+                      <li className="text-xs text-content-tertiary pt-1">
+                        and {remaining} more {remaining === 1 ? 'policy' : 'policies'}
+                      </li>
+                    )}
+                  </ul>
+                  {activeCount > 0 && (
+                    <p className="text-xs text-warning">
+                      {activeCount} active {activeCount === 1 ? 'policy' : 'policies'} will stop enforcing immediately.
+                    </p>
+                  )}
+                </>
+              );
+            })()}
+          </div>
+        }
         confirming={bulkDeleting}
+        confirmLabel={`Delete ${selectedIds.size} policies`}
+        confirmingLabel="Deleting..."
         icon={<Shield className="h-5 w-5 text-danger" />}
+        typeToConfirm={selectedIds.size >= 3 ? 'permanently delete' : undefined}
       />
 
       {/* Keyboard Help */}
@@ -999,6 +1150,8 @@ export default function PoliciesPage() {
               { keys: 'n', label: 'Create new policy' },
               { keys: '/', label: 'Focus search' },
               { keys: '[ / ]', label: 'Navigate pages' },
+              { keys: 'Shift + A', label: 'Select all policies' },
+              { keys: 'Del', label: 'Delete selected (admin/owner only)' },
               { keys: 'Esc', label: 'Clear selection or search' },
               { keys: '?', label: 'Toggle keyboard help' },
             ],

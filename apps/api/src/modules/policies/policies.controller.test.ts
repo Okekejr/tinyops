@@ -78,4 +78,56 @@ describe('PoliciesController', () => {
       ).rejects.toThrow(AppException);
     });
   });
+
+  describe('bulkAction', () => {
+    const validBody = { policyIds: ['p-1', 'p-2'], action: 'delete' as const };
+
+    it('owner can bulk delete', async () => {
+      const ownerReq = { user: { orgId: 'org-1', userId: 'user-1', orgRole: 'owner' } } as never;
+      mockPoliciesService.bulkAction.mockResolvedValue({ succeeded: 2, failed: 0 });
+      const result = await controller.bulkAction(ownerReq, validBody);
+      expect(mockPoliciesService.bulkAction).toHaveBeenCalledWith('org-1', ['p-1', 'p-2'], 'delete');
+      expect(result).toEqual({ succeeded: 2, failed: 0 });
+    });
+
+    it('admin can bulk delete', async () => {
+      mockPoliciesService.bulkAction.mockResolvedValue({ succeeded: 2, failed: 0 });
+      const result = await controller.bulkAction(mockReq, validBody);
+      expect(mockPoliciesService.bulkAction).toHaveBeenCalledWith('org-1', ['p-1', 'p-2'], 'delete');
+      expect(result).toEqual({ succeeded: 2, failed: 0 });
+    });
+
+    it('member cannot bulk delete', async () => {
+      const memberReq = { user: { orgId: 'org-1', userId: 'user-2', orgRole: 'member' } } as never;
+      await expect(controller.bulkAction(memberReq, validBody)).rejects.toThrow(
+        expect.objectContaining({ code: 'FORBIDDEN', message: expect.stringMatching(/requires the (.+) role/) }),
+      );
+    });
+
+    it('activate/deactivate bypasses role check for member', async () => {
+      const memberReq = { user: { orgId: 'org-1', userId: 'user-2', orgRole: 'member' } } as never;
+      mockPoliciesService.bulkAction.mockResolvedValue({ succeeded: 2, failed: 0 });
+      const result = await controller.bulkAction(memberReq, { policyIds: ['p-1', 'p-2'], action: 'activate' });
+      expect(result).toEqual({ succeeded: 2, failed: 0 });
+    });
+
+    it('rejects empty policyIds', async () => {
+      await expect(
+        controller.bulkAction(mockReq, { policyIds: [], action: 'delete' }),
+      ).rejects.toThrow(expect.objectContaining({ code: 'VALIDATION_FAILED' }));
+    });
+
+    it('rejects more than 50 policyIds', async () => {
+      const ids = Array.from({ length: 51 }, (_, i) => `p-${i}`);
+      await expect(
+        controller.bulkAction(mockReq, { policyIds: ids, action: 'delete' }),
+      ).rejects.toThrow(expect.objectContaining({ code: 'VALIDATION_FAILED' }));
+    });
+
+    it('rejects missing policyIds', async () => {
+      await expect(
+        controller.bulkAction(mockReq, { action: 'delete' } as any),
+      ).rejects.toThrow(expect.objectContaining({ code: 'VALIDATION_FAILED' }));
+    });
+  });
 });
