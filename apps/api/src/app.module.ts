@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { BullModule } from '@nestjs/bullmq';
 import { AuthModule } from './modules/auth/auth.module';
 import { RulesModule } from './modules/rules/rules.module';
@@ -20,12 +21,16 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { ResendWebhookModule } from './modules/resend-webhook/resend-webhook.module';
 import { DeploySafetyModule } from './modules/deploy-safety/deploy-safety.module';
 import { SystemModule } from './modules/system/system.module';
+import { AccountModule } from './modules/account/account.module';
+import { DeletionModule } from './modules/deletion/deletion.module';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ScheduleModule } from '@nestjs/schedule';
 import { RedisModule } from './redis.module';
 import { AuditModule } from './common/interceptors/audit.module';
 import { StorageModule } from './common/services/storage.module';
 import { HealthController } from './health.controller';
+import { JwtGuard } from './modules/auth/guards/jwt.guard';
+import { DeletionStatusGuard } from './modules/auth/guards/deletion-status.guard';
 
 @Module({
   imports: [
@@ -68,7 +73,13 @@ import { HealthController } from './health.controller';
     ResendWebhookModule,
     DeploySafetyModule,
     SystemModule,
+    AccountModule,
+    DeletionModule,
   ],
   controllers: [HealthController],
+  providers: [
+    { provide: APP_GUARD, useClass: JwtGuard },
+    { provide: APP_GUARD, useClass: DeletionStatusGuard },
+  ],
 })
 export class AppModule {}

@@ -34,6 +34,12 @@ export const organizations = pgTable('organizations', {
     commitStatusOnFailure: boolean;
     escalationThreshold: number;
   }>(),
+  deletionStatus: varchar('deletion_status', { length: 20 }).default('active').notNull(),
+  deletionRequestedAt: timestamp('deletion_requested_at', { withTimezone: true }),
+  deletionScheduledFor: timestamp('deletion_scheduled_for', { withTimezone: true }),
+  deletionRequestedBy: uuid('deletion_requested_by'),
+  deletionReason: varchar('deletion_reason', { length: 50 }),
+  deletionReasonDetail: text('deletion_reason_detail'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 });

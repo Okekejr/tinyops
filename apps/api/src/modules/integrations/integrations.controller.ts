@@ -6,6 +6,7 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { Audit } from '../../common/interceptors/audit.interceptor';
 import { IntegrationsService } from './integrations.service';
+import { Public } from '../auth/decorators/public.decorator';
 import { OrgScanService } from './org-scan.service';
 import { validate } from '../../common/validate';
 import { providerEnum, connectIntegrationSchema, listReposQuerySchema } from '@tinyops/shared';
@@ -75,11 +76,13 @@ export class IntegrationsController {
     return this.integrationsService.disconnect(req.user.orgId, provider);
   }
 
+  @Public()
   @Get(':provider/checks')
   getChecks(@Param('provider') provider: string) {
     return this.integrationsService.getChecks(provider);
   }
 
+  @Public()
   @Get(':provider/actions')
   getActions(@Param('provider') provider: string) {
     return this.integrationsService.getActions(provider);

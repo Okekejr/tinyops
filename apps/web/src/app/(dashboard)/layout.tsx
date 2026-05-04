@@ -3,6 +3,7 @@ import { Header } from '@/components/dashboard/header';
 import { PaymentBannerSlot } from '@/components/billing/payment-banner-slot';
 import { DowngradeModal } from '@/components/billing/downgrade-modal';
 import { ConnectionBanner } from '@/components/dashboard/connection-banner';
+import { DeletionBanner } from '@/components/layout/deletion-banner';
 import { DashboardContent } from '@/components/dashboard/dashboard-content';
 import { LoadingBar } from '@/components/dashboard/loading-bar';
 import { SidebarProvider } from '@/contexts/sidebar-context';
@@ -32,6 +33,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <Header />
             <LoadingBar />
             <ConnectionBanner />
+            <DeletionBanner />
             <PaymentBannerSlot />
             <DowngradeModal />
             <main className="px-8 py-8 relative">

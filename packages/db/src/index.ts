@@ -3,6 +3,7 @@ import postgres from 'postgres';
 import * as schema from './schema';
 
 export * from './schema';
+export { whereActive } from './helpers/soft-delete';
 
 const connectionString = process.env.DATABASE_URL;
 

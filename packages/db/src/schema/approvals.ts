@@ -14,8 +14,7 @@ export const approvals = pgTable(
       .references(() => rules.id, { onDelete: 'cascade' })
       .notNull(),
     requestedBy: uuid('requested_by')
-      .references(() => users.id)
-      .notNull(),
+      .references(() => users.id, { onDelete: 'set null' }),
     actionType: varchar('action_type', { length: 30 }).notNull(),
     status: varchar('status', { length: 20 }).notNull().default('pending'),
     notes: text('notes'),
@@ -23,7 +22,7 @@ export const approvals = pgTable(
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
     resolvedAt: timestamp('resolved_at', { withTimezone: true }),
-    resolvedBy: uuid('resolved_by').references(() => users.id),
+    resolvedBy: uuid('resolved_by').references(() => users.id, { onDelete: 'set null' }),
     executedAt: timestamp('executed_at', { withTimezone: true }),
   },
   (table) => [
@@ -43,8 +42,7 @@ export const approvalResponses = pgTable(
       .references(() => approvals.id, { onDelete: 'cascade' })
       .notNull(),
     responderId: uuid('responder_id')
-      .references(() => users.id)
-      .notNull(),
+      .references(() => users.id, { onDelete: 'set null' }),
     decision: varchar('decision', { length: 20 }).notNull(),
     comment: text('comment'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),

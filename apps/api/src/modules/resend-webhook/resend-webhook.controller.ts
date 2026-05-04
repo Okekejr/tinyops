@@ -1,8 +1,10 @@
 import { Controller, Post, Req, Res, HttpCode } from '@nestjs/common';
 import type { RawBodyRequest } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { Public } from '../auth/decorators/public.decorator';
 import { ResendWebhookService } from './resend-webhook.service';
 
+@Public()
 @Controller('webhooks/resend')
 export class ResendWebhookController {
   constructor(private readonly resendWebhookService: ResendWebhookService) {}

@@ -16,6 +16,7 @@ import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { Audit } from '../../common/interceptors/audit.interceptor';
+import { SkipDeletionCheck } from '../auth/decorators/skip-deletion-check.decorator';
 import { OrganizationsService } from './organizations.service';
 import { StorageService } from '../../common/services/storage.service';
 import { logger } from '../../common/logger';
@@ -168,6 +169,61 @@ export class OrganizationsController {
 
     await this.organizationsService.updateAvatarUrl(req.user.orgId, null);
     return { success: true };
+  }
+
+  @Get('stats')
+  @UseGuards(JwtGuard, OrgGuard)
+  async getStats(@Req() req: AuthenticatedRequest) {
+    return this.organizationsService.getOrgStats(req.user.orgId);
+  }
+
+  @Get('deletion-status')
+  @UseGuards(JwtGuard, OrgGuard)
+  async getDeletionStatus(@Req() req: AuthenticatedRequest) {
+    return this.organizationsService.getDeletionStatus(req.user.orgId);
+  }
+
+  @Post('delete')
+  @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
+  @Roles('owner')
+  @Audit({
+    action: 'org.deletion_initiated',
+    resourceType: 'organization',
+  })
+  async initiateDelete(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { confirmName?: string; reasons?: { slug: string; detail?: string } },
+  ) {
+    const org = await this.organizationsService.findById(req.user.orgId);
+    if (!org) {
+      throw new AppException({ code: 'NOT_FOUND', message: 'Organization not found', status: HttpStatus.NOT_FOUND });
+    }
+    if (!body.confirmName || body.confirmName.toLowerCase() !== org.slug.toLowerCase()) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'Confirmation name does not match organization slug',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+    const result = await this.organizationsService.initiateOrgDeletion(
+      req.user.orgId,
+      req.user.userId,
+      body.reasons,
+    );
+    return { ...result, message: 'Organization scheduled for deletion' };
+  }
+
+  @SkipDeletionCheck()
+  @Post('cancel-deletion')
+  @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
+  @Roles('owner')
+  @Audit({
+    action: 'org.deletion_cancelled',
+    resourceType: 'organization',
+  })
+  async cancelDeletion(@Req() req: AuthenticatedRequest) {
+    await this.organizationsService.cancelOrgDeletion(req.user.orgId, req.user.userId);
+    return { message: 'Organization deletion cancelled' };
   }
 
   @Get('check-slug')

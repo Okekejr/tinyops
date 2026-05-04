@@ -12,8 +12,7 @@ export const teamInvitations = pgTable(
     email: varchar('email', { length: 255 }).notNull(),
     role: varchar('role', { length: 20 }).notNull().default('member'),
     invitedBy: uuid('invited_by')
-      .references(() => users.id)
-      .notNull(),
+      .references(() => users.id, { onDelete: 'set null' }),
     token: varchar('token', { length: 64 }).notNull(),
     status: varchar('status', { length: 20 }).notNull().default('pending'),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
