@@ -12,6 +12,7 @@ const FACTOR_DEFS: { id: ScoreFactorId; label: string; description: string; base
   { id: 'enforcementStrength', label: 'Enforcement Strength', description: 'How strong are your enforcement levels?', baseMax: 20 },
   { id: 'passRate', label: 'Pass Rate', description: 'Are your rules actually catching issues?', baseMax: 15 },
   { id: 'policyDiversity', label: 'Policy Diversity', description: 'Do you use different types of policies?', baseMax: 10 },
+  { id: 'infrastructureHealth', label: 'Infrastructure Health', description: 'Are all infrastructure services operating normally?', baseMax: 6 },
 ];
 
 export interface RuleInput {
@@ -104,6 +105,7 @@ export function calculateProtectionScore(
     enforcementStrength: enforcementEarned,
     passRate: passRateEarned,
     policyDiversity: policyDiversityEarned,
+    infrastructureHealth: 6,
   };
 
   const scoreFactors: ScoreFactor[] = [];
@@ -186,6 +188,8 @@ function getFactorDetail(
       return earned >= max ? 'Pass rate meets target' : 'Pass rate below 95% target';
     case 'policyDiversity':
       return `${usedTypeCount} of ${KNOWN_POLICY_TYPES.length} policy types in use`;
+    case 'infrastructureHealth':
+      return earned >= max ? 'All infrastructure healthy' : 'Rate limiting using backup method';
   }
 }
 

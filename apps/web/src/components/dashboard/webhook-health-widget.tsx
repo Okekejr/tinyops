@@ -1,0 +1,85 @@
+'use client';
+
+import { usePoll } from '@/hooks/use-poll';
+import { apiClient } from '@/lib/api-client';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useSystemHealth } from '@/contexts/system-health-context';
+import type { WebhookHealthStats } from '@tinyops/shared';
+
+interface KpiProps {
+  label: string;
+  value: string | number;
+  tooltip?: string;
+}
+
+function Kpi({ label, value, tooltip }: KpiProps) {
+  return (
+    <div className="rounded-lg border border-edge bg-surface-primary px-3 py-2.5" title={tooltip}>
+      <p className="text-2xs text-content-tertiary mb-0.5">{label}</p>
+      <p className="text-lg font-semibold text-content-primary font-mono">{value}</p>
+    </div>
+  );
+}
+
+export function WebhookHealthWidget() {
+  const { data: stats, loading } = usePoll<WebhookHealthStats>(
+    () => apiClient.getWebhookHealthStats('7d'),
+    60_000,
+  );
+  const { data: healthData } = useSystemHealth();
+
+  if (loading && !stats) {
+    return (
+      <div className="rounded-xl border border-edge bg-surface-secondary p-5">
+        <p className="text-xs font-medium text-content-primary mb-3">Webhook Health</p>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Skeleton key={i} className="h-16 rounded-lg" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (!stats || stats.total === 0) {
+    return (
+      <div className="rounded-xl border border-edge bg-surface-secondary p-5">
+        <p className="text-xs font-medium text-content-primary mb-2">Webhook Health</p>
+        <p className="text-xs text-content-tertiary py-4 text-center">
+          No webhook rules configured. Create a webhook rule to see delivery statistics here.
+        </p>
+      </div>
+    );
+  }
+
+  const successRate = stats.total > 0 ? Math.round((stats.accepted / stats.total) * 100) : 0;
+  const rateLimitedTotal = stats.rateLimited + stats.throttledDegraded;
+  const isBackup = healthData?.rateLimiter === 'memory-fallback';
+
+  return (
+    <div className="rounded-xl border border-edge bg-surface-secondary p-5">
+      <div className="flex items-center justify-between mb-3">
+        <p className="text-xs font-medium text-content-primary">Webhook Health</p>
+        <span className="text-2xs text-content-tertiary">Last 7 days</span>
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3">
+        <Kpi label="Received" value={stats.total.toLocaleString()} />
+        <Kpi label="Accepted" value={`${successRate}%`} />
+        <Kpi label="Rate Limited" value={rateLimitedTotal} />
+        <Kpi
+          label="Avg Intake Latency"
+          value={stats.avgIntakeLatencyMs !== null ? `${stats.avgIntakeLatencyMs}ms` : '—'}
+          tooltip="Average time from webhook receipt to response, excludes downstream action execution"
+        />
+      </div>
+
+      <div className="flex items-center gap-2" role="status">
+        <span className={`h-1.5 w-1.5 rounded-full ${isBackup ? 'bg-status-warning motion-safe:animate-pulse' : 'bg-status-success'}`} />
+        <span className="text-2xs text-content-tertiary">
+          Rate Limiter: {isBackup ? 'Using backup method' : 'Active'}
+        </span>
+      </div>
+    </div>
+  );
+}

@@ -304,6 +304,14 @@ export class RulesService {
     return count;
   }
 
+  async updateRateLimit(id: string, orgId: string, webhookRateLimit: number | null) {
+    const db = getDb();
+    await db
+      .update(rules)
+      .set({ webhookRateLimit } as any)
+      .where(and(eq(rules.id, id), eq(rules.orgId, orgId)));
+  }
+
   async rotateWebhookSecret(id: string, orgId: string) {
     const existing = await this.findByIdAndOrg(id, orgId);
     if (!existing) throw new AppException({ code: 'NOT_FOUND', message: 'Rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });

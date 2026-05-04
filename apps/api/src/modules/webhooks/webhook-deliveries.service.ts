@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { getDb, webhookDeliveries } from '@tinyops/db';
-import { eq, desc, lt, sql } from 'drizzle-orm';
-import type { WebhookDeliveryStatus } from '@tinyops/shared';
+import { getDb, webhookDeliveries, rules } from '@tinyops/db';
+import { eq, desc, lt, sql, and, gte } from 'drizzle-orm';
+import type { WebhookDeliveryStatus, WebhookHealthStats } from '@tinyops/shared';
 
 export interface CreateDeliveryParams {
   ruleId: string;
@@ -82,6 +82,38 @@ export class WebhookDeliveriesService {
       .from(webhookDeliveries)
       .where(eq(webhookDeliveries.ruleId, ruleId));
     return row?.count ?? 0;
+  }
+
+  async getHealthStats(orgId: string, period: '24h' | '7d' | '30d'): Promise<WebhookHealthStats> {
+    const db = getDb();
+    const periodMs = { '24h': 86_400_000, '7d': 604_800_000, '30d': 2_592_000_000 }[period];
+    const since = new Date(Date.now() - periodMs);
+
+    const [row] = await db
+      .select({
+        total: sql<number>`count(*)::int`,
+        accepted: sql<number>`count(*) filter (where ${webhookDeliveries.status} = 'accepted')::int`,
+        rateLimited: sql<number>`count(*) filter (where ${webhookDeliveries.status} = 'rate_limited')::int`,
+        throttledDegraded: sql<number>`count(*) filter (where ${webhookDeliveries.status} = 'throttled_degraded')::int`,
+      })
+      .from(webhookDeliveries)
+      .innerJoin(rules, eq(rules.id, webhookDeliveries.ruleId))
+      .where(
+        and(
+          eq(rules.orgId, orgId),
+          eq(rules.triggerType, 'webhook'),
+          gte(webhookDeliveries.receivedAt, since),
+        ),
+      );
+
+    return {
+      total: row?.total ?? 0,
+      accepted: row?.accepted ?? 0,
+      rateLimited: row?.rateLimited ?? 0,
+      throttledDegraded: row?.throttledDegraded ?? 0,
+      avgIntakeLatencyMs: null,
+      period,
+    };
   }
 
   async linkExecution(deliveryId: string, executionId: string) {

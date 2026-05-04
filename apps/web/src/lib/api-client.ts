@@ -800,4 +800,15 @@ export const apiClient = {
       '/api/policy-webhooks/alert-config',
       { method: 'PUT', body: JSON.stringify(config) },
     ),
+
+  getSystemHealth: () =>
+    request<import('@tinyops/shared').SystemHealthResponse>('/api/system/health'),
+
+  getWebhookHealthStats: (period: string) =>
+    request<import('@tinyops/shared').WebhookHealthStats>(`/api/system/webhook-health-stats?period=${period}`),
+
+  getRateLimitStatus: (ruleId: string) =>
+    request<import('@tinyops/shared').RateLimitStatusResponse>(`/api/rules/${ruleId}/rate-limit/status`),
+  updateRuleRateLimit: (ruleId: string, limit: number | null) =>
+    request<{ ok: boolean }>(`/api/rules/${ruleId}/rate-limit`, { method: 'PUT', body: JSON.stringify({ webhookRateLimit: limit }) }),
 };

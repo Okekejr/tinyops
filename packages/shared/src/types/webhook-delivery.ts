@@ -2,8 +2,18 @@ export type WebhookDeliveryStatus =
   | 'accepted'
   | 'rejected'
   | 'rate_limited'
+  | 'throttled_degraded'
   | 'disabled'
   | 'duplicate';
+
+export interface WebhookHealthStats {
+  total: number;
+  accepted: number;
+  rateLimited: number;
+  throttledDegraded: number;
+  avgIntakeLatencyMs: number | null;
+  period: string;
+}
 
 export interface WebhookDelivery {
   id: string;

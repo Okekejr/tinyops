@@ -1,8 +1,8 @@
 export const PLAN_LIMITS = {
-  free: { maxRules: 5, maxExecutionsPerDay: 100, integrations: 2, minPollIntervalMin: 15, maxProtectedRepos: 1, maxPolicies: 2, maxTeamMembers: 1 },
-  pro: { maxRules: 50, maxExecutionsPerDay: 5000, integrations: 10, minPollIntervalMin: 5, maxProtectedRepos: 10, maxPolicies: 20, maxTeamMembers: 3 },
-  team: { maxRules: -1, maxExecutionsPerDay: 25000, integrations: -1, minPollIntervalMin: 1, maxProtectedRepos: -1, maxPolicies: -1, maxTeamMembers: -1 },
-  business: { maxRules: -1, maxExecutionsPerDay: -1, integrations: -1, minPollIntervalMin: 1, maxProtectedRepos: -1, maxPolicies: -1, maxTeamMembers: -1 },
+  free: { maxRules: 5, maxExecutionsPerDay: 100, integrations: 2, minPollIntervalMin: 15, maxProtectedRepos: 1, maxPolicies: 2, maxTeamMembers: 1, maxWebhookRatePerMinute: 30 },
+  pro: { maxRules: 50, maxExecutionsPerDay: 5000, integrations: 10, minPollIntervalMin: 5, maxProtectedRepos: 10, maxPolicies: 20, maxTeamMembers: 3, maxWebhookRatePerMinute: 120 },
+  team: { maxRules: -1, maxExecutionsPerDay: 25000, integrations: -1, minPollIntervalMin: 1, maxProtectedRepos: -1, maxPolicies: -1, maxTeamMembers: -1, maxWebhookRatePerMinute: 300 },
+  business: { maxRules: -1, maxExecutionsPerDay: -1, integrations: -1, minPollIntervalMin: 1, maxProtectedRepos: -1, maxPolicies: -1, maxTeamMembers: -1, maxWebhookRatePerMinute: -1 },
 } as const;
 
 // Keep in sync with Stripe price IDs. Base monthly prices for dunning email display only.

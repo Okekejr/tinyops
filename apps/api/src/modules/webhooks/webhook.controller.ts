@@ -39,6 +39,10 @@ export class WebhookController {
       sourceIp: ip,
     });
 
+    for (const [key, value] of Object.entries(result.headers)) {
+      res.setHeader(key, value);
+    }
+
     return res.status(result.statusCode).json(result.body);
   }
 }

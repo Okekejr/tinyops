@@ -28,7 +28,7 @@ const deliveriesService = {
 };
 
 const rateLimiter = {
-  checkLimit: vi.fn().mockResolvedValue({ allowed: true, remaining: 119, retryAfterSeconds: 0 }),
+  checkLimit: vi.fn().mockResolvedValue({ allowed: true, remaining: 119, retryAfterSeconds: 0, mode: 'redis' }),
 };
 
 const executionsService = {
@@ -53,6 +53,7 @@ function createService(): WebhookService {
 function validRule(overrides: Record<string, unknown> = {}) {
   return {
     id: 'rule-1',
+    orgId: 'org-1',
     webhookSecret: 'secret-abc',
     previousWebhookSecret: null,
     previousSecretExpiresAt: null,
@@ -366,20 +367,49 @@ describe('WebhookService', () => {
   // Rate Limiting
   // ========================================
   describe('receiveWebhook — rate limiting', () => {
-    it('returns 429 with retryAfterSeconds when rate limit exceeded', async () => {
-      rateLimiter.checkLimit.mockResolvedValue({ allowed: false, remaining: 0, retryAfterSeconds: 30 });
+    it('returns 429 with retryAfterSeconds when rate limit exceeded (redis mode)', async () => {
+      rateLimiter.checkLimit.mockResolvedValue({ allowed: false, remaining: 0, retryAfterSeconds: 30, mode: 'redis' });
       const result = await service.receiveWebhook(baseParams());
       expect(result.statusCode).toBe(429);
       expect(result.body.error).toBe('Rate limit exceeded');
       expect(result.body.retryAfter).toBe(30);
-      expect(rateLimiter.checkLimit).toHaveBeenCalledWith('rule-1');
+      expect(result.body.degraded).toBe(false);
+      expect(result.headers['Retry-After']).toBe('30');
+      expect(result.headers['X-RateLimit-Limit']).toBe('60');
+      expect(result.headers['X-RateLimit-Remaining']).toBe('0');
+      expect(result.headers['X-RateLimit-Reset']).toBeDefined();
+      expect(rateLimiter.checkLimit).toHaveBeenCalledWith('rule-1', 60, 'org-1');
+    });
+
+    it('returns 429 with degraded=true and throttled_degraded status in fallback mode', async () => {
+      rateLimiter.checkLimit.mockResolvedValue({ allowed: false, remaining: 0, retryAfterSeconds: 45, mode: 'memory-fallback' });
+      const result = await service.receiveWebhook(baseParams());
+      expect(result.statusCode).toBe(429);
+      expect(result.body.error).toContain('safe to retry');
+      expect(result.body.degraded).toBe(true);
+      expect(deliveriesService.create).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'throttled_degraded', statusCode: 429 }),
+      );
     });
 
     it('proceeds to dedup check when under rate limit', async () => {
-      rateLimiter.checkLimit.mockResolvedValue({ allowed: true, remaining: 119, retryAfterSeconds: 0 });
+      rateLimiter.checkLimit.mockResolvedValue({ allowed: true, remaining: 119, retryAfterSeconds: 0, mode: 'redis' });
       const result = await service.receiveWebhook(baseParams());
       expect(result.statusCode).toBe(200);
       expect(executionsService.findByIdempotencyKey).toHaveBeenCalled();
+    });
+
+    it('includes rate limit headers on successful 200 response', async () => {
+      const result = await service.receiveWebhook(baseParams());
+      expect(result.statusCode).toBe(200);
+      expect(result.headers['X-RateLimit-Limit']).toBe('60');
+      expect(result.headers['X-RateLimit-Remaining']).toBeDefined();
+      expect(result.headers['X-RateLimit-Reset']).toBeDefined();
+    });
+
+    it('does not include X-RateLimit-Mode on public responses', async () => {
+      const result = await service.receiveWebhook(baseParams());
+      expect(result.headers['X-RateLimit-Mode']).toBeUndefined();
     });
   });
 
@@ -430,12 +460,13 @@ describe('WebhookService', () => {
       );
     });
 
-    it('returns 503 when rulesQueue is null', async () => {
-      // Create a fresh service without setting queue
+    it('returns 503 with Retry-After header when rulesQueue is null', async () => {
       const freshService = createService();
       const result = await freshService.receiveWebhook(baseParams());
       expect(result.statusCode).toBe(503);
       expect(result.body.error).toBe('Service temporarily unavailable');
+      expect(result.body.retryAfter).toBe(30);
+      expect(result.headers['Retry-After']).toBe('30');
       expect(deliveriesService.create).toHaveBeenCalledWith(
         expect.objectContaining({ status: 'rejected', statusCode: 503, rejectReason: 'Queue not available' }),
       );

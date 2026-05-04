@@ -49,6 +49,7 @@ const CHANGE_EXPLANATIONS: Record<ScoreFactorId, { up: string; down: string }> =
   enforcementStrength: { up: 'Score improved with stronger enforcement levels', down: 'Score decreased due to weaker enforcement' },
   passRate: { up: 'Your pass rate improved', down: 'Score decreased due to lower pass rate' },
   policyDiversity: { up: 'Score increased with more policy types', down: 'Score decreased due to fewer policy types' },
+  infrastructureHealth: { up: 'Infrastructure health restored — rate limiting back to full operation.', down: 'Score decreased because rate limiting is temporarily using a backup method.' },
 };
 
 export function ProtectionScore({
@@ -61,6 +62,8 @@ export function ProtectionScore({
   loading,
   lastSuccessAt,
 }: ProtectionScoreProps) {
+  const protectionLevel = score;
+
   const [breakdownOpen, setBreakdownOpen] = useState(false);
   const hasAnimated = useRef(false);
   const [showDelta, setShowDelta] = useState(false);
@@ -200,7 +203,10 @@ export function ProtectionScore({
         transition={{ type: 'spring', stiffness: 200, damping: 20 }}
         className={cn(
           'rounded-xl border border-edge bg-surface-secondary p-5 transition-shadow relative overflow-hidden',
-          score >= 80 && 'glow-accent',
+          protectionLevel >= 90 ? 'glow-accent'
+            : protectionLevel >= 70 ? 'shadow-[0_0_20px_rgb(var(--status-warning)/0.15)]'
+            : protectionLevel < 50 ? 'shadow-[0_0_20px_rgb(var(--status-danger)/0.18)]'
+            : '',
           score < 50 && 'bg-danger/[0.02]',
         )}
       >

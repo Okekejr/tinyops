@@ -9,6 +9,8 @@ export interface SystemAlertProps {
   title: string;
   body: string;
   appUrl: string;
+  severity?: 'danger' | 'warning' | 'success';
+  alertType?: string;
   unsubscribeUrl?: string | null;
 }
 
@@ -16,22 +18,31 @@ export function SystemAlert({
   title,
   body,
   appUrl,
+  severity = 'danger',
+  alertType,
   unsubscribeUrl,
 }: SystemAlertProps) {
+  const isWebhookAlert = alertType?.includes('webhook');
+  const ctaHref = isWebhookAlert ? `${appUrl}/settings#webhooks` : `${appUrl}/dashboard/pr-health`;
+  const ctaLabel = isWebhookAlert ? 'View Webhook Settings' : 'View PR Health';
+  const isRecovery = severity === 'success';
+  const alertBoxSeverity = isRecovery ? 'info' as const : severity === 'warning' ? 'warning' as const : 'danger' as const;
+  const alertTitle = severity === 'warning' ? 'System update' : isRecovery ? 'Resolved' : 'Action required';
+
   return (
     <Layout
       preview={title}
       unsubscribeUrl={unsubscribeUrl}
       category="system alerts"
     >
-      <StatusIndicator status="danger" label="System alert" />
+      <StatusIndicator status={isRecovery ? 'success' : severity} label="System alert" />
       <Text style={text.h1}>{title}</Text>
 
-      <AlertBox severity="danger" title="Action required">
+      <AlertBox severity={alertBoxSeverity} title={alertTitle}>
         {body}
       </AlertBox>
 
-      <CtaButton href={`${appUrl}/dashboard/pr-health`}>View PR Health</CtaButton>
+      <CtaButton href={ctaHref}>{ctaLabel}</CtaButton>
     </Layout>
   );
 }

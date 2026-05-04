@@ -42,7 +42,7 @@ export interface ZoneTrend {
   issuesCaught: number;
 }
 
-export type ScoreFactorId = 'activeRules' | 'repoCoverage' | 'enforcementStrength' | 'passRate' | 'policyDiversity';
+export type ScoreFactorId = 'activeRules' | 'repoCoverage' | 'enforcementStrength' | 'passRate' | 'policyDiversity' | 'infrastructureHealth';
 
 export interface ScoreFactor {
   id: ScoreFactorId;

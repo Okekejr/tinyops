@@ -26,6 +26,7 @@ import { ActionService } from '../engine/action.service';
 import { ExecutionsService } from '../executions/executions.service';
 import { WebhookDeliveriesService } from '../webhooks/webhook-deliveries.service';
 import { WebhookService } from '../webhooks/webhook.service';
+import { WebhookRateLimiter } from '../webhooks/webhook-rate-limiter';
 import { z } from 'zod';
 import type { PlanType, ConditionConfig, RuleMode } from '@tinyops/shared';
 import { validate } from '../../common/validate';
@@ -48,6 +49,7 @@ export class RulesController {
     private readonly executionsService: ExecutionsService,
     private readonly deliveriesService: WebhookDeliveriesService,
     private readonly webhookService: WebhookService,
+    private readonly rateLimiter: WebhookRateLimiter,
   ) {}
 
   @Post()
@@ -189,6 +191,49 @@ export class RulesController {
     if (!rule) throw new AppException({ code: 'NOT_FOUND', message: 'Rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });
     const lastReceivedAt = await this.deliveriesService.getLastReceivedAt(id);
     return { lastReceivedAt: lastReceivedAt?.toISOString() ?? null };
+  }
+
+  @Get(':id/rate-limit/status')
+  async getRateLimitStatus(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ) {
+    const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);
+    if (!rule) throw new AppException({ code: 'NOT_FOUND', message: 'Rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });
+    const limit = (rule as any).webhookRateLimit ?? 60;
+    return {
+      ruleId: id,
+      mode: this.rateLimiter.getMode(),
+      limit,
+      current: null,
+      remaining: null,
+      resetsAt: null,
+    };
+  }
+
+  @Put(':id/rate-limit')
+  @Roles('owner', 'admin')
+  async updateRateLimit(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: { webhookRateLimit: number | null },
+  ) {
+    const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);
+    if (!rule) throw new AppException({ code: 'NOT_FOUND', message: 'Rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });
+    if (body.webhookRateLimit !== null && (typeof body.webhookRateLimit !== 'number' || body.webhookRateLimit < 1)) {
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'Rate limit must be a positive integer or null', status: HttpStatus.BAD_REQUEST, recoverable: true });
+    }
+    const org = await this.organizationsService.findById(req.user.orgId);
+    if (org && body.webhookRateLimit !== null) {
+      const { PLAN_LIMITS } = await import('@tinyops/shared');
+      const planLimits = PLAN_LIMITS[org.plan as keyof typeof PLAN_LIMITS];
+      const planMax = planLimits?.maxWebhookRatePerMinute ?? 60;
+      if (planMax !== -1 && body.webhookRateLimit > planMax) {
+        throw new AppException({ code: 'PLAN_LIMIT_EXCEEDED', message: `Your plan allows up to ${planMax} requests/min`, status: HttpStatus.FORBIDDEN, recoverable: true });
+      }
+    }
+    await this.rulesService.updateRateLimit(id, req.user.orgId, body.webhookRateLimit);
+    return { ok: true };
   }
 
   @Post(':id/rotate-secret')
