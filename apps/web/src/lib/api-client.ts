@@ -562,10 +562,75 @@ export const apiClient = {
   removeMember: (memberId: string) =>
     request<{ success: boolean }>(`/api/team/members/${memberId}`, { method: 'DELETE' }),
   transferOwnership: (newOwnerId: string) =>
-    request<{ success: boolean }>('/api/team/transfer-ownership', {
+    request<{ success: boolean; transferId: string }>('/api/team/transfer-ownership', {
       method: 'POST',
       body: JSON.stringify({ newOwnerId }),
     }),
+  listAdmins: () =>
+    request<{
+      admins: Array<{
+        userId: string;
+        name: string;
+        email: string;
+        avatarUrl: string | null;
+        memberSince: string | null;
+      }>;
+    }>('/api/team/admins'),
+  getUndoInfo: (token: string) =>
+    request<{
+      orgName: string;
+      fromUserName: string;
+      toUserName: string;
+      createdAt: string;
+      expiresAt: string;
+      status: string;
+    }>('/api/team/transfer-undo-info', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    }),
+  undoTransfer: (token: string) =>
+    request<{ success: boolean; orgName: string }>('/api/team/transfer-undo', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    }),
+  requestExport: (includes: string[]) =>
+    request<{ exportId: string; status: string }>('/api/export/request', {
+      method: 'POST',
+      body: JSON.stringify({ includes }),
+    }),
+  getExportStatus: (exportId: string) =>
+    request<{
+      status: string;
+      progress: number;
+      currentStep: string | null;
+      fileName: string | null;
+      fileSize: number | null;
+      expiresAt: string | null;
+      error: string | null;
+    }>(`/api/export/status/${exportId}`),
+  getExportDownloadUrl: (exportId: string) =>
+    request<{ url: string; fileName: string; expiresAt: string }>(`/api/export/download/${exportId}`),
+  getExportHistory: () =>
+    request<{
+      exports: Array<{
+        id: string;
+        status: string;
+        includes: string[];
+        fileSize: number | null;
+        fileName: string | null;
+        expiresAt: string | null;
+        createdAt: string;
+        completedAt: string | null;
+      }>;
+    }>('/api/export/history'),
+  getExportPreview: () =>
+    request<{
+      items: Array<{ key: string; label: string; count: number; estimatedSize: number }>;
+    }>('/api/export/preview'),
+  getExportRateLimit: () =>
+    request<{ limited: boolean; nextAvailableAt: string | null }>('/api/export/rate-limit'),
+  cancelExport: (exportId: string) =>
+    request<{ success: boolean }>(`/api/export/cancel/${exportId}`, { method: 'POST' }),
   getApprovalSettings: () =>
     request<Record<string, unknown> | null>('/api/team/approval-settings'),
   updateApprovalSettings: (settings: Record<string, unknown>) =>

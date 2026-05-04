@@ -21,6 +21,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { ResendWebhookModule } from './modules/resend-webhook/resend-webhook.module';
 import { DeploySafetyModule } from './modules/deploy-safety/deploy-safety.module';
 import { SystemModule } from './modules/system/system.module';
+import { ExportModule } from './modules/export/export.module';
 import { AccountModule } from './modules/account/account.module';
 import { DeletionModule } from './modules/deletion/deletion.module';
 import { EventEmitterModule } from '@nestjs/event-emitter';
@@ -73,6 +74,7 @@ import { DeletionStatusGuard } from './modules/auth/guards/deletion-status.guard
     ResendWebhookModule,
     DeploySafetyModule,
     SystemModule,
+    ExportModule,
     AccountModule,
     DeletionModule,
   ],

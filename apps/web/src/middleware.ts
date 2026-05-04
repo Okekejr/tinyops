@@ -6,7 +6,7 @@ const PUBLIC_PAGES = new Set(['/', '/pricing', '/docs', '/terms', '/privacy']);
 const PUBLIC_PREFIXES = ['/changelog'];
 
 function isPublicPage(pathname: string) {
-  return PUBLIC_PAGES.has(pathname) || pathname.startsWith('/api/') || PUBLIC_PREFIXES.some((p) => pathname.startsWith(p));
+  return PUBLIC_PAGES.has(pathname) || pathname.startsWith('/api/') || pathname.startsWith('/transfer-undo') || PUBLIC_PREFIXES.some((p) => pathname.startsWith(p));
 }
 
 export async function middleware(request: NextRequest) {

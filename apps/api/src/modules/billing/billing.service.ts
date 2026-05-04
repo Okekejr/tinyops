@@ -113,6 +113,23 @@ export class BillingService implements OnModuleInit {
     return { url: session.url };
   }
 
+  async updateCustomerEmail(orgId: string, newEmail: string): Promise<void> {
+    if (!isStripeConfigured()) return;
+    const db = getDb();
+    const [org] = await db
+      .select({ stripeCustomerId: organizations.stripeCustomerId })
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1);
+    if (!org?.stripeCustomerId) return;
+    try {
+      const stripe = getStripe();
+      await stripe.customers.update(org.stripeCustomerId, { email: newEmail });
+    } catch (err) {
+      log.warn({ err, orgId }, 'Failed to update Stripe customer email — non-blocking');
+    }
+  }
+
   async getUsage(orgId: string) {
     const db = getDb();
 

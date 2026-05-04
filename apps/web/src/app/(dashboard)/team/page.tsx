@@ -108,7 +108,7 @@ export default function TeamPage() {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
-  const [confirmAction, setConfirmAction] = useState<{ type: 'remove' | 'transfer'; member: { id: string; name?: string | null } } | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{ type: 'remove'; member: { id: string; name?: string | null } } | null>(null);
   const [confirming, setConfirming] = useState(false);
 
   const pendingRef = useRef<HTMLDivElement>(null);
@@ -199,9 +199,8 @@ export default function TeamPage() {
     setConfirmAction({ type: 'remove', member: { id: memberId, name: member?.name } });
   };
 
-  const handleTransferClick = (memberId: string) => {
-    const member = members.find((m) => m.id === memberId);
-    setConfirmAction({ type: 'transfer', member: { id: memberId, name: member?.name } });
+  const handleTransferClick = (_memberId: string) => {
+    router.push('/settings?tab=danger');
   };
 
   const handleConfirmAction = async () => {
@@ -211,10 +210,6 @@ export default function TeamPage() {
       if (confirmAction.type === 'remove') {
         await apiClient.removeMember(confirmAction.member.id);
         toast.success('Member removed');
-      } else {
-        const member = members.find((m) => m.id === confirmAction.member.id);
-        await apiClient.transferOwnership(member?.userId ?? confirmAction.member.id);
-        toast.success('Ownership transferred');
       }
       fetchTeam();
     } catch (e) {
@@ -408,18 +403,10 @@ export default function TeamPage() {
         open={!!confirmAction}
         onConfirm={handleConfirmAction}
         onCancel={() => setConfirmAction(null)}
-        title={
-          confirmAction?.type === 'remove'
-            ? 'Remove member?'
-            : 'Transfer ownership?'
-        }
-        description={
-          confirmAction?.type === 'remove'
-            ? `${confirmAction.member.name ?? 'This member'} will lose access to all rules and configurations.`
-            : `${confirmAction?.member.name ?? 'This member'} will become the owner and you will become an admin.`
-        }
-        confirmLabel={confirmAction?.type === 'remove' ? 'Remove' : 'Transfer'}
-        confirmingLabel={confirmAction?.type === 'remove' ? 'Removing...' : 'Transferring...'}
+        title="Remove member?"
+        description={`${confirmAction?.member.name ?? 'This member'} will lose access to all rules and configurations.`}
+        confirmLabel="Remove"
+        confirmingLabel="Removing..."
         confirming={confirming}
       />
     </PageTransition>

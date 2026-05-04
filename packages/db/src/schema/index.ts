@@ -20,4 +20,6 @@ export { notifications } from './notifications';
 export { unsubscribeTokens } from './unsubscribe-tokens';
 export { policyWebhookDeliveries } from './policy-webhook-deliveries';
 export { packSettings } from './pack-settings';
+export { dataExports } from './data-exports';
+export { ownershipTransfers } from './ownership-transfers';
 export { deletionRequests } from './deletion-requests';
