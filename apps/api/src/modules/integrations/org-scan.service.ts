@@ -21,12 +21,14 @@ interface OrgScanState {
   completedAt?: number;
 }
 
+type ActiveScanPhase = Exclude<ScanPhase, 'complete' | 'failed'>;
+
 @Injectable()
 export class OrgScanService implements OnModuleDestroy {
   private static readonly PROGRESS_FLUSH_MS = 1000;
   private readonly scanResultCache: RedisStateStore<CacheEntry>;
   private readonly scanState: RedisStateStore<OrgScanState>;
-  private inProgress = new Set<string>();
+  private inProgress = new Map<string, { phase: ActiveScanPhase; progress: OrgScanState['progress'] }>();
 
   async getScanState(orgId: string): Promise<ScanStatusResponse> {
     const state = await this.scanState.get(orgId);
@@ -38,6 +40,16 @@ export class OrgScanService implements OnModuleDestroy {
         progress: state.progress,
         result: state.result,
         error: state.error,
+      };
+    }
+
+    const activeState = this.inProgress.get(orgId);
+    if (activeState) {
+      return {
+        scanId: orgId,
+        status: 'running',
+        phase: activeState.phase,
+        progress: activeState.progress,
       };
     }
 
@@ -53,7 +65,7 @@ export class OrgScanService implements OnModuleDestroy {
           currentRepo: '',
           recentRepos: [],
         },
-        result: { ...cached.result, cachedAt: new Date(cached.expiresAt - 5 * 60 * 1000).toISOString() },
+        result: { ...cached.result, cachedAt: new Date(cached.expiresAt - 10 * 60 * 1000).toISOString() },
       };
     }
 
@@ -68,7 +80,7 @@ export class OrgScanService implements OnModuleDestroy {
     const cached = await this.scanResultCache.get(orgId);
     if (cached) {
       return {
-        lastScanAt: new Date(cached.expiresAt - 5 * 60 * 1000).toISOString(),
+        lastScanAt: new Date(cached.expiresAt - 10 * 60 * 1000).toISOString(),
         repoCount: cached.result.summary.totalRepos,
       };
     }
@@ -79,8 +91,15 @@ export class OrgScanService implements OnModuleDestroy {
     @Inject('REDIS') private readonly redis: IORedis | null,
     private readonly integrationsService: IntegrationsService,
   ) {
-    this.scanResultCache = new RedisStateStore<CacheEntry>(redis, 'org-scan-cache', 300);
-    this.scanState = new RedisStateStore<OrgScanState>(redis, 'org-scan-state', 120);
+    this.scanResultCache = new RedisStateStore<CacheEntry>(redis, 'org-scan-cache', 600);
+    this.scanState = new RedisStateStore<OrgScanState>(redis, 'org-scan-state', 300);
+  }
+
+  private updateScanState(orgId: string, state: OrgScanState): Promise<void> {
+    if (this.inProgress.has(orgId) && state.phase !== 'complete' && state.phase !== 'failed') {
+      this.inProgress.set(orgId, { phase: state.phase, progress: state.progress });
+    }
+    return this.scanState.set(orgId, state);
   }
 
   onModuleDestroy(): void {
@@ -99,8 +118,8 @@ export class OrgScanService implements OnModuleDestroy {
       return { scanId: orgId, status: 'running' };
     }
 
-    this.inProgress.add(orgId);
-    await this.scanState.set(orgId, {
+    this.inProgress.set(orgId, { phase: 'connecting', progress: null });
+    await this.updateScanState(orgId, {
       scanId: orgId,
       status: 'running',
       phase: 'connecting',
@@ -109,7 +128,7 @@ export class OrgScanService implements OnModuleDestroy {
 
     this.executeScan(orgId)
       .then(async (result) => {
-        await this.scanResultCache.set(orgId, { result, expiresAt: Date.now() + 5 * 60 * 1000 });
+        await this.scanResultCache.set(orgId, { result, expiresAt: Date.now() + 10 * 60 * 1000 });
         await this.scanState.set(orgId, {
           scanId: orgId,
           status: 'completed',
@@ -148,7 +167,7 @@ export class OrgScanService implements OnModuleDestroy {
       throw new Error('Invalid GitHub credentials — token is missing');
     }
 
-    await this.scanState.set(orgId, {
+    await this.updateScanState(orgId, {
       scanId: orgId,
       status: 'running',
       phase: 'discovering',
@@ -160,12 +179,18 @@ export class OrgScanService implements OnModuleDestroy {
     while (allRepos.length < 100) {
       const { repos, hasMore } = await provider.listRepos(creds, { page, perPage: 100 });
       allRepos = allRepos.concat(repos);
+      await this.updateScanState(orgId, {
+        scanId: orgId,
+        status: 'running',
+        phase: 'discovering',
+        progress: { total: allRepos.length, scanned: 0, currentRepo: '', recentRepos: [] },
+      });
       if (!hasMore || allRepos.length >= 100) break;
       page++;
     }
     allRepos = allRepos.slice(0, 100);
 
-    await this.scanState.set(orgId, {
+    await this.updateScanState(orgId, {
       scanId: orgId,
       status: 'running',
       phase: 'scanning',
@@ -198,7 +223,7 @@ export class OrgScanService implements OnModuleDestroy {
       const now = Date.now();
       if (now - lastFlushAt >= OrgScanService.PROGRESS_FLUSH_MS) {
         lastFlushAt = now;
-        this.scanState.set(orgId, {
+        this.updateScanState(orgId, {
           scanId: orgId,
           status: 'running',
           phase: 'scanning',
@@ -375,7 +400,14 @@ export class OrgScanService implements OnModuleDestroy {
       await Promise.allSettled(batch.map(scanRepo));
     }
 
-    await this.scanState.set(orgId, {
+    await this.updateScanState(orgId, {
+      scanId: orgId,
+      status: 'running',
+      phase: 'scanning',
+      progress: { total: allRepos.length, scanned: reposScanned, currentRepo, recentRepos: [...recentRepos] },
+    });
+
+    await this.updateScanState(orgId, {
       scanId: orgId,
       status: 'running',
       phase: 'analyzing',

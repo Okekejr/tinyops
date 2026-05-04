@@ -1,5 +1,12 @@
 import { z } from 'zod';
 
+export const YAML_UNSAFE_PATTERN = /[\n"#]|:\s/;
+
+export const DEPLOY_SAFETY_DEFAULTS = {
+  delayMinutes: 5,
+  deployBranch: 'main',
+} as const;
+
 export const testHealthSchema = z.object({
   url: z.string().url('Must be a valid URL').refine(
     (u) => {
@@ -18,10 +25,13 @@ export const deploySafetyConfigSchema = z.object({
     (v) => (v === '' ? undefined : v),
     z.string().url().refine((u) => { try { return new URL(u).protocol === 'https:'; } catch { return false; } }, { message: 'Health URL must use HTTPS' }).optional(),
   ),
-  checkDelayMinutes: z.coerce.number().int().min(1).max(30).optional(),
+  delayMinutes: z.coerce.number().int().min(1).max(30).optional(),
   deployBranch: z.string().max(255).optional(),
-  vercelProjectName: z.string().max(255).optional(),
-});
+  vercelProject: z.string().max(255).optional(),
+  slackChannel: z.string().max(255).optional(),
+}).strict();
+
+export type DeploySafetyConfigInput = z.infer<typeof deploySafetyConfigSchema>;
 
 export const triggerRollbackSchema = z.object({
   project: z.string().regex(

@@ -12,10 +12,13 @@ import { RuleConfigCard } from '@/components/pr-health/rule-config-card';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { StatusPulse } from '@/components/ui/status-pulse';
 import { apiClient } from '@/lib/api-client';
-import { DEPLOY_SAFETY_PACK_ID, DEPLOY_SAFETY_RULES } from '@tinyops/shared';
+import { DEPLOY_SAFETY_PACK_ID, DEPLOY_SAFETY_RULES, deploySafetyConfigSchema, DEPLOY_SAFETY_DEFAULTS, YAML_UNSAFE_PATTERN } from '@tinyops/shared';
 import { NotificationPreferences } from '@/components/dashboard/notification-preferences';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
+import { showErrorToast } from '@/lib/error-toast';
+import { useSidebar } from '@/contexts/sidebar-context';
+import { cn } from '@/lib/utils';
 
 interface RuleState {
   key: string;
@@ -31,6 +34,7 @@ interface DeploySafetyConfig {
   vercelProject?: string;
   delayMinutes?: number;
   deployBranch?: string;
+  slackChannel?: string;
 }
 
 interface TestResult {
@@ -44,17 +48,32 @@ interface TestResult {
 export default function DeploySafetySettingsPage() {
   const router = useRouter();
   const { canManagePacks } = usePermissions();
+  const { collapsed } = useSidebar();
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [ruleStates, setRuleStates] = useState<RuleState[]>([]);
   const [deactivating, setDeactivating] = useState(false);
 
   const [config, setConfig] = useState<DeploySafetyConfig>({});
+  const [initialConfig, setInitialConfig] = useState<DeploySafetyConfig>({});
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
   const [configDirty, setConfigDirty] = useState(false);
+  const configDirtyRef = useRef(false);
   const [urlError, setUrlError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const autoDismissTimer = useRef<ReturnType<typeof setTimeout>>();
+
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
+  const [pendingNavigateTo, setPendingNavigateTo] = useState<string | null>(null);
+
+  const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
+  const [lastSavedLabel, setLastSavedLabel] = useState('');
+  const [showSavedPulse, setShowSavedPulse] = useState(false);
+
+  useEffect(() => { configDirtyRef.current = configDirty; }, [configDirty]);
 
   const validateHealthUrl = (url: string) => {
     if (!url) { setUrlError(''); return; }
@@ -69,6 +88,38 @@ export default function DeploySafetySettingsPage() {
       setUrlError('Enter a valid HTTPS URL (e.g. https://your-app.vercel.app/api/health)');
     }
   };
+
+  const validateStringField = (field: string, value: string) => {
+    if (value && YAML_UNSAFE_PATTERN.test(value)) {
+      setFieldErrors(prev => ({ ...prev, [field]: 'Cannot contain newlines, quotes, or # characters' }));
+    } else if (value && value.length > 255) {
+      setFieldErrors(prev => ({ ...prev, [field]: 'Must be 255 characters or fewer' }));
+    } else {
+      setFieldErrors(prev => { const { [field]: _, ...rest } = prev; return rest; });
+    }
+  };
+
+  const validateConfig = useCallback((data: DeploySafetyConfig): boolean => {
+    const result = deploySafetyConfigSchema.safeParse(data);
+    if (!result.success) {
+      const errors: Record<string, string> = {};
+      for (const issue of result.error.issues) {
+        const path = issue.path.join('.');
+        if (!errors[path]) errors[path] = issue.message;
+      }
+      setFieldErrors(errors);
+      requestAnimationFrame(() => {
+        const firstError = document.querySelector('[aria-invalid="true"]');
+        if (firstError) {
+          firstError.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          (firstError as HTMLElement).focus();
+        }
+      });
+      return false;
+    }
+    setFieldErrors({});
+    return true;
+  }, []);
 
   useEffect(() => {
     loadSettings();
@@ -95,8 +146,14 @@ export default function DeploySafetySettingsPage() {
       });
       setRuleStates(states);
       setConfig(packConfig ?? {});
+      setInitialConfig(packConfig ?? {});
+      setLoadError(false);
     } catch {
-      // Failed to load
+      setLoadError(true);
+      toast.error('Failed to load settings. Your changes may overwrite existing config.', {
+        action: { label: 'Retry', onClick: () => loadSettings() },
+        duration: Infinity,
+      });
     } finally {
       setLoading(false);
     }
@@ -108,19 +165,46 @@ export default function DeploySafetySettingsPage() {
     if (field === 'healthUrl') setTestResult(null);
   }, []);
 
-  const handleSaveConfig = async () => {
+  const handleSaveConfig = useCallback(async () => {
+    if (savingRef.current) return;
+    if (!validateConfig(config)) return;
+
+    savingRef.current = true;
     setSaving(true);
     try {
-      await apiClient.updateDeploySafetyConfig(config as Record<string, unknown>);
-      toast.success('Settings saved');
+      const response = await apiClient.updateDeploySafetyConfig(config as Record<string, unknown>);
+      const returned = response.config;
+
+      const sentKeys = Object.keys(config).filter(k => {
+        const v = config[k as keyof DeploySafetyConfig];
+        return v !== undefined && v !== null && v !== '';
+      });
+      const droppedKeys = sentKeys.filter(k => {
+        const returnedVal = returned[k];
+        return returnedVal === undefined || returnedVal === null;
+      });
+
+      if (droppedKeys.length > 0) {
+        toast.warning('Some settings may not have saved correctly', {
+          description: `Affected fields: ${droppedKeys.join(', ')}. Please try saving again.`,
+        });
+      } else {
+        toast.success('Deploy monitoring updated');
+      }
+
+      const serverConfig = returned as DeploySafetyConfig;
+      setConfig(serverConfig);
+      setInitialConfig(serverConfig);
       setConfigDirty(false);
+      setLastSavedAt(new Date());
+      setShowSavedPulse(true);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to save settings';
-      toast.error(message);
+      showErrorToast(err, { onRetry: handleSaveConfig });
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
-  };
+  }, [config, validateConfig]);
 
   const handleTestEndpoint = async () => {
     if (!config.healthUrl) return;
@@ -144,6 +228,20 @@ export default function DeploySafetySettingsPage() {
     }
   };
 
+  const handleDiscardChanges = () => {
+    setConfig(initialConfig);
+    setConfigDirty(false);
+    setFieldErrors({});
+    setUrlError('');
+    setTestResult(null);
+    setShowDiscardConfirm(false);
+    if (pendingNavigateTo) {
+      const target = pendingNavigateTo;
+      setPendingNavigateTo(null);
+      router.push(target);
+    }
+  };
+
   const handleDeactivate = async () => {
     setDeactivating(true);
     try {
@@ -154,6 +252,64 @@ export default function DeploySafetySettingsPage() {
       setDeactivating(false);
     }
   };
+
+  // Browser close/refresh guard
+  useEffect(() => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (configDirty) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [configDirty]);
+
+  // Sidebar navigation guard — intercept pushState for Next.js client-side nav
+  useEffect(() => {
+    const originalPushState = window.history.pushState.bind(window.history);
+    window.history.pushState = function (...args: Parameters<typeof originalPushState>) {
+      if (configDirtyRef.current && !window.confirm('You have unsaved changes. Discard and leave?')) {
+        return;
+      }
+      return originalPushState(...args);
+    };
+    return () => { window.history.pushState = originalPushState; };
+  }, []);
+
+  // Keyboard shortcut: Cmd+S / Ctrl+S
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 's') {
+        e.preventDefault();
+        if (configDirty && !saving && !testing) handleSaveConfig();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [configDirty, saving, testing, handleSaveConfig]);
+
+  // Last saved label auto-update
+  useEffect(() => {
+    if (!lastSavedAt) return;
+    const update = () => {
+      const seconds = Math.floor((Date.now() - lastSavedAt.getTime()) / 1000);
+      let newLabel: string;
+      if (seconds < 60) newLabel = 'just now';
+      else if (seconds < 3600) newLabel = `${Math.floor(seconds / 60)}m ago`;
+      else newLabel = `${Math.floor(seconds / 3600)}h ago`;
+      setLastSavedLabel(prev => prev === newLabel ? prev : newLabel);
+    };
+    update();
+    const id = setInterval(update, 15_000);
+    return () => clearInterval(id);
+  }, [lastSavedAt]);
+
+  // Stop pulse after 5 seconds
+  useEffect(() => {
+    if (!showSavedPulse) return;
+    const id = setTimeout(() => setShowSavedPulse(false), 5000);
+    return () => clearTimeout(id);
+  }, [showSavedPulse]);
 
   if (loading) {
     return (
@@ -168,10 +324,17 @@ export default function DeploySafetySettingsPage() {
   }
 
   return (
-    <PageTransition className="space-y-6">
+    <PageTransition className="space-y-6 pb-24">
       <div className="flex items-center gap-3">
         <button
-          onClick={() => router.push('/dashboard/deploy-safety')}
+          onClick={() => {
+            if (configDirty) {
+              setPendingNavigateTo('/dashboard/deploy-safety');
+              setShowDiscardConfirm(true);
+              return;
+            }
+            router.push('/dashboard/deploy-safety');
+          }}
           className="flex items-center gap-1.5 text-sm text-content-tertiary hover:text-content-secondary transition-colors"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -210,6 +373,15 @@ export default function DeploySafetySettingsPage() {
           <div className="flex items-center gap-2">
             <h3 className="text-sm font-semibold text-content-primary">Deployment Monitoring</h3>
             <InfoTooltip text="Configure health checks and rollback settings. We'll ping your health URL after each deploy to your configured branch. If it returns non-2xx 3 times, you'll get a Slack alert." />
+            {lastSavedAt && !configDirty && (
+              <span className="flex items-center gap-1.5 text-2xs text-success">
+                <span className={cn(
+                  'h-1.5 w-1.5 rounded-full bg-success',
+                  showSavedPulse && 'animate-pulse motion-reduce:animate-none',
+                )} />
+                Saved {lastSavedLabel}
+              </span>
+            )}
           </div>
           {!canManagePacks && (
             <p className="text-xs text-content-tertiary flex items-center gap-1.5 mb-3">
@@ -242,7 +414,7 @@ export default function DeploySafetySettingsPage() {
                 variant="secondary"
                 size="sm"
                 onClick={handleTestEndpoint}
-                disabled={testing || !config.healthUrl || !!urlError}
+                disabled={testing || saving || !config.healthUrl || !!urlError}
               >
                 {testing ? (
                   <>
@@ -304,11 +476,28 @@ export default function DeploySafetySettingsPage() {
               type="number"
               min={1}
               max={30}
-              value={config.delayMinutes ?? 5}
-              onChange={(e) => updateField('delayMinutes', parseInt(e.target.value, 10) || 5)}
+              value={config.delayMinutes ?? DEPLOY_SAFETY_DEFAULTS.delayMinutes}
+              onChange={(e) => {
+                updateField('delayMinutes', parseInt(e.target.value, 10) || DEPLOY_SAFETY_DEFAULTS.delayMinutes);
+                if (fieldErrors.delayMinutes) setFieldErrors(prev => { const { delayMinutes, ...rest } = prev; return rest; });
+              }}
+              onBlur={(e) => {
+                const val = parseInt(e.target.value, 10);
+                if (isNaN(val) || val < 1 || val > 30) {
+                  setFieldErrors(prev => ({ ...prev, delayMinutes: 'Must be between 1 and 30 minutes' }));
+                }
+              }}
               disabled={!canManagePacks}
-              className="w-24 rounded-md border border-edge bg-bg-base px-3 py-2 text-sm text-content-primary focus:outline-none focus:border-accent/50 focus:ring-1 focus:ring-accent/20"
+              aria-invalid={!!fieldErrors.delayMinutes}
+              aria-describedby={fieldErrors.delayMinutes ? 'delay-error' : undefined}
+              className={cn(
+                'w-24 rounded-md border bg-bg-base px-3 py-2 text-sm text-content-primary focus:outline-none focus:border-accent/50 focus:ring-1 focus:ring-accent/20',
+                fieldErrors.delayMinutes ? 'border-danger' : 'border-edge',
+              )}
             />
+            {fieldErrors.delayMinutes && (
+              <p id="delay-error" className="text-2xs text-danger mt-1">{fieldErrors.delayMinutes}</p>
+            )}
             <p className="text-2xs text-content-tertiary">Wait this many minutes after a deploy before checking health (1-30).</p>
           </div>
 
@@ -317,12 +506,24 @@ export default function DeploySafetySettingsPage() {
             <label className="text-xs font-medium text-content-secondary">Deploy branch</label>
             <input
               type="text"
-              value={config.deployBranch ?? 'main'}
-              onChange={(e) => updateField('deployBranch', e.target.value)}
+              value={config.deployBranch ?? DEPLOY_SAFETY_DEFAULTS.deployBranch}
+              onChange={(e) => {
+                updateField('deployBranch', e.target.value);
+                if (fieldErrors.deployBranch) setFieldErrors(prev => { const { deployBranch, ...rest } = prev; return rest; });
+              }}
+              onBlur={(e) => validateStringField('deployBranch', e.target.value)}
               disabled={!canManagePacks}
               placeholder="main"
-              className="w-48 rounded-md border border-edge bg-bg-base px-3 py-2 text-sm text-content-primary placeholder:text-content-placeholder focus:outline-none focus:border-accent/50 focus:ring-1 focus:ring-accent/20"
+              aria-invalid={!!fieldErrors.deployBranch}
+              aria-describedby={fieldErrors.deployBranch ? 'branch-error' : undefined}
+              className={cn(
+                'w-48 rounded-md border bg-bg-base px-3 py-2 text-sm text-content-primary placeholder:text-content-placeholder focus:outline-none focus:border-accent/50 focus:ring-1 focus:ring-accent/20',
+                fieldErrors.deployBranch ? 'border-danger' : 'border-edge',
+              )}
             />
+            {fieldErrors.deployBranch && (
+              <p id="branch-error" className="text-2xs text-danger mt-1">{fieldErrors.deployBranch}</p>
+            )}
             <p className="text-2xs text-content-tertiary">Health checks only run for deploys to this branch, not preview deployments.</p>
           </div>
 
@@ -332,36 +533,26 @@ export default function DeploySafetySettingsPage() {
             <input
               type="text"
               value={config.vercelProject ?? ''}
-              onChange={(e) => updateField('vercelProject', e.target.value)}
+              onChange={(e) => {
+                updateField('vercelProject', e.target.value);
+                if (fieldErrors.vercelProject) setFieldErrors(prev => { const { vercelProject, ...rest } = prev; return rest; });
+              }}
+              onBlur={(e) => validateStringField('vercelProject', e.target.value)}
               disabled={!canManagePacks}
               placeholder="my-project"
-              className="w-64 rounded-md border border-edge bg-bg-base px-3 py-2 text-sm text-content-primary placeholder:text-content-placeholder focus:outline-none focus:border-accent/50 focus:ring-1 focus:ring-accent/20"
+              aria-invalid={!!fieldErrors.vercelProject}
+              aria-describedby={fieldErrors.vercelProject ? 'project-error' : undefined}
+              className={cn(
+                'w-64 rounded-md border bg-bg-base px-3 py-2 text-sm text-content-primary placeholder:text-content-placeholder focus:outline-none focus:border-accent/50 focus:ring-1 focus:ring-accent/20',
+                fieldErrors.vercelProject ? 'border-danger' : 'border-edge',
+              )}
             />
+            {fieldErrors.vercelProject && (
+              <p id="project-error" className="text-2xs text-danger mt-1">{fieldErrors.vercelProject}</p>
+            )}
             <p className="text-2xs text-content-tertiary">
               Find this in your Vercel dashboard → Project Settings. Used for rollback and deployment status.
             </p>
-          </div>
-
-          {/* Save */}
-          <div className="flex items-center gap-3 pt-2">
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={handleSaveConfig}
-              disabled={saving || !configDirty || !canManagePacks}
-            >
-              {saving ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Saving...
-                </>
-              ) : (
-                'Save Settings'
-              )}
-            </Button>
-            {configDirty && (
-              <span className="text-2xs text-warning">Unsaved changes</span>
-            )}
           </div>
         </div>
       </div>
@@ -415,6 +606,69 @@ export default function DeploySafetySettingsPage() {
           </div>
         )}
       </div>
+
+      {/* Sticky Save Bar */}
+      <AnimatePresence>
+        {configDirty && canManagePacks && (
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 20 }}
+            className={cn(
+              'fixed bottom-0 right-0 border-t border-edge bg-surface-primary/95 backdrop-blur-sm px-6 py-4 flex items-center justify-between z-20',
+              collapsed ? 'lg:left-12' : 'lg:left-[240px]',
+              'max-lg:left-0',
+            )}
+            role="region"
+            aria-label="Unsaved changes"
+          >
+            <span className="text-sm text-warning font-medium" aria-live="polite">Unsaved changes</span>
+            <div className="flex items-center gap-3">
+              <Button variant="ghost" size="sm" onClick={() => setShowDiscardConfirm(true)} disabled={saving}>
+                Discard changes
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={handleSaveConfig}
+                disabled={saving || testing || loadError || Object.keys(fieldErrors).length > 0}
+              >
+                {saving ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Saving...
+                  </>
+                ) : (
+                  'Save Settings'
+                )}
+              </Button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Discard confirmation */}
+      {showDiscardConfirm && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm"
+          onClick={(e) => { if (e.target === e.currentTarget) { setShowDiscardConfirm(false); setPendingNavigateTo(null); } }}
+          onKeyDown={(e) => { if (e.key === 'Escape') { setShowDiscardConfirm(false); setPendingNavigateTo(null); } }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="discard-dialog-title"
+            className="bg-surface-primary border border-edge rounded-xl p-6 max-w-sm mx-4 space-y-4 shadow-xl"
+          >
+            <h3 id="discard-dialog-title" className="text-sm font-semibold text-content-primary">Discard unsaved changes?</h3>
+            <p className="text-sm text-content-tertiary">Your edits will be reverted to the last saved state.</p>
+            <div className="flex justify-end gap-3">
+              <Button variant="ghost" size="sm" onClick={() => { setShowDiscardConfirm(false); setPendingNavigateTo(null); }} autoFocus>Cancel</Button>
+              <Button variant="danger" size="sm" onClick={handleDiscardChanges}>Discard</Button>
+            </div>
+          </div>
+        </div>
+      )}
     </PageTransition>
   );
 }

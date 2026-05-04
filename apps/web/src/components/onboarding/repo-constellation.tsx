@@ -14,6 +14,7 @@ interface RepoConstellationProps {
   nodes: RepoNode[];
   maxVisible?: number;
   className?: string;
+  reconnecting?: boolean;
 }
 
 const goldenAngle = Math.PI * (3 - Math.sqrt(5));
@@ -35,7 +36,7 @@ const statusColor: Record<RepoNode['status'], string> = {
   partial: 'rgb(234 179 8)',
 };
 
-export function RepoConstellation({ nodes, maxVisible = 20, className }: RepoConstellationProps) {
+export function RepoConstellation({ nodes, maxVisible = 20, className, reconnecting = false }: RepoConstellationProps) {
   const shouldReduceMotion = useReducedMotion();
   const visibleNodes = nodes.slice(0, maxVisible);
   const overflowCount = Math.max(0, nodes.length - maxVisible);
@@ -69,14 +70,18 @@ export function RepoConstellation({ nodes, maxVisible = 20, className }: RepoCon
               initial={shouldReduceMotion ? { opacity: 1 } : { scale: 0, opacity: 0 }}
               animate={{
                 scale: node.status === 'scanning' && !shouldReduceMotion ? [1, 1.3, 1] : 1,
-                opacity: 1,
+                opacity: reconnecting
+                  ? (shouldReduceMotion ? 0.7 : [0.5, 1, 0.5])
+                  : 1,
                 fill: statusColor[node.status],
               }}
               transition={{
                 scale: node.status === 'scanning'
                   ? { repeat: Infinity, duration: 1.5, ease: 'easeInOut' }
                   : { type: 'spring', stiffness: 300, damping: 20 },
-                opacity: shouldReduceMotion ? { duration: 0 } : { duration: 0.3, delay: i * 0.05 },
+                opacity: reconnecting && !shouldReduceMotion
+                  ? { repeat: Infinity, duration: 2, ease: 'easeInOut' }
+                  : shouldReduceMotion ? { duration: 0 } : { duration: 0.3, delay: i * 0.05 },
                 fill: { duration: 0.6, delay: i * 0.03 },
               }}
             >

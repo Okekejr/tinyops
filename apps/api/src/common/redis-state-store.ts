@@ -9,9 +9,12 @@ import { logger } from './logger';
  * Dual-write: set() always writes to both Redis and fallback so a transient Redis GET
  * failure still returns data from the fallback.
  *
- * TTL invariant: scan state TTL (120s) must exceed SCAN_TIMEOUT_MS (90s) plus a buffer.
- * Each SETEX refreshes the TTL from the time of write, so throttled progress writes
- * act as implicit TTL refreshes.
+ * TTL invariant: org-scan state TTL (300s) must exceed expected wall time for 100-repo
+ * scans (~3 min). Heartbeat writes in gap phases ensure TTL refreshes during longer scans.
+ * Each SETEX refreshes the TTL from the time of write.
+ * Note: get() deletes the fallback when Redis returns null (TTL expired). The fallback
+ * only protects against Redis connection failures, not TTL expiry. Service-layer
+ * inProgress fallback provides the TTL-expiry safety net.
  */
 export class RedisStateStore<T> {
   private readonly fallback = new Map<string, { data: T; expiresAt: number }>();

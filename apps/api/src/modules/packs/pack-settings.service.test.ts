@@ -83,10 +83,39 @@ describe('PackSettingsService', () => {
   });
 
   describe('updateConfig', () => {
-    it('upserts config for orgId and packId', async () => {
-      setQueryResults([[]]);
+    it('returns merged config on upsert', async () => {
+      setQueryResults([[], []]); // getConfig read (empty) + insert write
       const svc = new PackSettingsService();
-      await expect(svc.updateConfig('org-1', 'deploy-safety', { healthUrl: 'https://app.com' })).resolves.toBeUndefined();
+      const result = await svc.updateConfig('org-1', 'deploy-safety', { healthUrl: 'https://app.com' });
+      expect(result).toMatchObject({ healthUrl: 'https://app.com' });
+    });
+
+    it('merges incoming fields with existing config', async () => {
+      setQueryResults([[{ config: { slackChannel: 'deploys' } }], []]); // existing + write
+      const svc = new PackSettingsService();
+      const result = await svc.updateConfig('org-1', 'deploy-safety', { delayMinutes: 10 });
+      expect(result).toMatchObject({ slackChannel: 'deploys', delayMinutes: 10 });
+    });
+
+    it('overwrites fields that are in the incoming payload', async () => {
+      setQueryResults([[{ config: { delayMinutes: 5 } }], []]);
+      const svc = new PackSettingsService();
+      const result = await svc.updateConfig('org-1', 'deploy-safety', { delayMinutes: 15 });
+      expect(result.delayMinutes).toBe(15);
+    });
+
+    it('ignores undefined values in incoming payload', async () => {
+      setQueryResults([[{ config: { healthUrl: 'https://app.com' } }], []]);
+      const svc = new PackSettingsService();
+      const result = await svc.updateConfig('org-1', 'deploy-safety', { healthUrl: undefined, delayMinutes: 10 });
+      expect(result).toMatchObject({ healthUrl: 'https://app.com', delayMinutes: 10 });
+    });
+
+    it('handles first-time write with no existing config', async () => {
+      setQueryResults([[], []]); // empty getConfig + insert
+      const svc = new PackSettingsService();
+      const result = await svc.updateConfig('org-new', 'deploy-safety', { delayMinutes: 10 });
+      expect(result).toMatchObject({ delayMinutes: 10 });
     });
   });
 });
