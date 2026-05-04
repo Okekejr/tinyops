@@ -66,7 +66,10 @@ vi.mock('@tinyops/db', () => {
       token: 'token', userId: 'user_id', orgId: 'org_id',
     },
     users: {
-      id: 'id', email: 'email', emailBouncedAt: 'email_bounced_at',
+      id: 'id', email: 'email', name: 'name', emailBouncedAt: 'email_bounced_at',
+    },
+    organizations: {
+      id: 'id', timezone: 'timezone',
     },
   };
 });
@@ -148,6 +151,29 @@ describe('NotificationsService', () => {
       await service.notify(baseParams);
 
       expect(mockSuppression.isSuppressed).not.toHaveBeenCalled();
+    });
+
+    it('does not apply quiet hours delay for system_alerts (DND exempt)', async () => {
+      queryResults = [
+        [{ id: 'notif-1' }],
+        [{ email: 'user@test.com', emailBouncedAt: null }],
+        [{ emailEnabled: true, emailFrequency: 'immediate' }],
+        [{ token: 'tok' }],
+        [{ token: 'tok' }],
+        [{ emailEnabled: true, emailFrequency: 'immediate' }],
+      ];
+
+      await service.notify({
+        ...baseParams,
+        category: 'system_alerts',
+        emailTemplateId: 'system-alert',
+        emailSubject: 'System degraded',
+      });
+
+      expect(mockEmailQueue.queueEmail).toHaveBeenCalledWith(
+        expect.objectContaining({ subject: 'System degraded' }),
+        { delay: 60_000 },
+      );
     });
 
     it('continues with remaining recipients if one fails', async () => {
@@ -255,7 +281,13 @@ describe('NotificationsService', () => {
 
       const result = await service.getAllPreferences('u1', 'org1');
 
-      expect(result.length).toBe(10); // 10 categories in DEFAULT_PREFERENCES
+      expect(result.length).toBe(11);
+      expect(result.find((p) => p.category === 'system_alerts')).toEqual({
+        category: 'system_alerts',
+        emailEnabled: true,
+        emailFrequency: 'immediate',
+        mandatory: false,
+      });
       expect(result.find((p) => p.category === 'billing')).toEqual({
         category: 'billing',
         emailEnabled: true,
@@ -395,6 +427,176 @@ describe('NotificationsService', () => {
       const token = await service.getOrCreateUnsubscribeToken('u1', 'org1');
 
       expect(token).toBe('abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890');
+    });
+  });
+
+  describe('getDigestStatus()', () => {
+    // Mock resolution order: queries using .limit() resolve synchronously
+    // in chain-creation order. The count query (pendingResult) has no .limit()
+    // and resolves asynchronously via .then(). Order of queryResults consumption:
+    // [0] lastMarker(.limit), [1] digestPrefs(.limit), [2] org(.limit),
+    // [3] historyRows(.limit), [4] pendingResult(.then),
+    // [5] overrideCount(.limit) — only if digestPrefs is empty
+
+    it('returns last sent time and history when digest markers exist', async () => {
+      const sentDate = new Date('2026-05-03T14:00:00Z');
+      queryResults = [
+        [{ createdAt: sentDate }],          // 0: lastMarker
+        [{ id: 'pref-1' }],                 // 1: digestPrefs
+        [{ timezone: 'America/New_York' }], // 2: org
+        [                                    // 3: historyRows
+          { createdAt: sentDate, body: '5 items' },
+          { createdAt: new Date('2026-05-02T14:00:00Z'), body: '3 items' },
+        ],
+        [{ count: 3 }],                     // 4: pendingResult (async via .then)
+      ];
+
+      const result = await service.getDigestStatus('u1', 'org1');
+
+      expect(result.lastSentAt).toBe(sentDate.toISOString());
+      expect(result.hasDigestPreference).toBe(true);
+      expect(result.pendingItemCount).toBe(3);
+      expect(result.orgTimezone).toBe('America/New_York');
+      expect(result.nextScheduledHour).toBe(9);
+      expect(result.history).toHaveLength(2);
+      expect(result.history[0]).toEqual({ sentAt: sentDate.toISOString(), itemCount: 5 });
+      expect(result.history[1]).toEqual({ sentAt: new Date('2026-05-02T14:00:00Z').toISOString(), itemCount: 3 });
+    });
+
+    it('returns null lastSentAt when no markers exist', async () => {
+      queryResults = [
+        [],                    // 0: lastMarker
+        [{ id: 'p1' }],       // 1: digestPrefs
+        [{ timezone: 'UTC' }],// 2: org
+        [],                    // 3: historyRows
+        [{ count: 0 }],       // 4: pendingResult
+      ];
+
+      const result = await service.getDigestStatus('u1', 'org1');
+
+      expect(result.lastSentAt).toBeNull();
+      expect(result.history).toEqual([]);
+    });
+
+    it('returns hasDigestPreference true from explicit preferences', async () => {
+      queryResults = [
+        [],                    // 0: lastMarker
+        [{ id: 'p1' }],       // 1: digestPrefs — explicit daily_digest
+        [{ timezone: 'UTC' }],// 2: org
+        [],                    // 3: history
+        [{ count: 0 }],       // 4: pendingResult
+      ];
+
+      const result = await service.getDigestStatus('u1', 'org1');
+
+      expect(result.hasDigestPreference).toBe(true);
+    });
+
+    it('returns hasDigestPreference true when defaults are still active', async () => {
+      queryResults = [
+        [],                    // 0: lastMarker
+        [],                    // 1: digestPrefs — empty
+        [{ timezone: 'UTC' }],// 2: org
+        [],                    // 3: history
+        [{ count: 0 }],       // 4: pendingResult
+        [{ count: 2 }],       // 5: override count — only 2 of 5 overridden
+      ];
+
+      const result = await service.getDigestStatus('u1', 'org1');
+
+      expect(result.hasDigestPreference).toBe(true);
+    });
+
+    it('returns hasDigestPreference false when all defaults overridden', async () => {
+      queryResults = [
+        [],                    // 0: lastMarker
+        [],                    // 1: digestPrefs — empty
+        [{ timezone: 'UTC' }],// 2: org
+        [],                    // 3: history
+        [{ count: 0 }],       // 4: pendingResult
+        [{ count: 5 }],       // 5: override count — all 5 overridden
+      ];
+
+      const result = await service.getDigestStatus('u1', 'org1');
+
+      expect(result.hasDigestPreference).toBe(false);
+    });
+
+    it('returns correct pending item count', async () => {
+      queryResults = [
+        [],                    // 0: lastMarker
+        [{ id: 'p1' }],       // 1: digestPrefs
+        [{ timezone: 'UTC' }],// 2: org
+        [],                    // 3: history
+        [{ count: 12 }],      // 4: pendingResult — 12 pending
+      ];
+
+      const result = await service.getDigestStatus('u1', 'org1');
+
+      expect(result.pendingItemCount).toBe(12);
+    });
+
+    it('returns UTC when org not found', async () => {
+      queryResults = [
+        [],              // 0: lastMarker
+        [{ id: 'p1' }], // 1: digestPrefs
+        [],              // 2: org — not found
+        [],              // 3: history
+        [{ count: 0 }], // 4: pendingResult
+      ];
+
+      const result = await service.getDigestStatus('u1', 'org1');
+
+      expect(result.orgTimezone).toBe('UTC');
+    });
+  });
+
+  describe('sendTestDigest()', () => {
+    it('returns sent: false when user not found', async () => {
+      queryResults = [
+        [],  // user lookup — not found
+      ];
+
+      const result = await service.sendTestDigest('u1', 'org1');
+
+      expect(result).toEqual({ sent: false, itemCount: 0 });
+      expect(mockEmailQueue.queueEmail).not.toHaveBeenCalled();
+    });
+
+    it('returns sent: false when no pending items', async () => {
+      queryResults = [
+        [{ email: 'test@example.com', name: 'Test' }],  // user found
+        [],  // no pending items
+      ];
+
+      const result = await service.sendTestDigest('u1', 'org1');
+
+      expect(result).toEqual({ sent: false, itemCount: 0 });
+      expect(mockEmailQueue.queueEmail).not.toHaveBeenCalled();
+    });
+
+    it('queues email and returns sent: true with pending items', async () => {
+      queryResults = [
+        [{ email: 'test@example.com', name: 'Test User' }],  // user
+        [  // pending items
+          { id: 'n1', category: 'pr_health', title: 'Stale PR', body: 'PR #5 is stale', actionUrl: '/prs/5', createdAt: new Date() },
+          { id: 'n2', category: 'rule_alerts', title: 'Rule failed', body: 'Rule X failed', actionUrl: '/rules/1', createdAt: new Date() },
+        ],
+        [{ token: 'unsub-tok' }],        // getOrCreateUnsubscribeToken — existing
+        [{ timezone: 'America/Chicago' }], // org timezone
+      ];
+
+      const result = await service.sendTestDigest('u1', 'org1');
+
+      expect(result).toEqual({ sent: true, itemCount: 2 });
+      expect(mockEmailQueue.queueEmail).toHaveBeenCalledTimes(1);
+      const callArgs = mockEmailQueue.queueEmail.mock.calls[0][0];
+      expect(callArgs.to).toBe('test@example.com');
+      expect(callArgs.templateId).toBe('daily-digest');
+      expect(callArgs.subject).toBe('TinyOps daily digest (test)');
+      expect(callArgs.data.sections).toHaveLength(2);
+      expect(callArgs.data.sections[0].label).toBe('PR Health');
+      expect(callArgs.data.sections[0].items[0].detail).toBe('PR #5 is stale');
     });
   });
 });

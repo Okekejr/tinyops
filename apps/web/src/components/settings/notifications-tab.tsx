@@ -2,14 +2,16 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import { Check, Loader2, Lock, Send, AlertTriangle, ChevronDown, ChevronRight, Moon, Clock } from 'lucide-react';
+import { Check, Loader2, Lock, Send, AlertTriangle, ChevronDown, ChevronRight, Moon } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
+import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Toggle } from '@/components/ui/toggle';
 import { InlineError } from '@/components/ui/inline-error';
 import { Skeleton } from '@/components/ui/skeleton';
-import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatScheduledTime } from '@/lib/format-digest-time';
+import { DigestStatusCard } from './digest-status-card';
 
 interface Preference {
   category: string;
@@ -29,6 +31,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   integration_issues: 'Integration issues',
   policy_violations: 'Policy violations',
   team_updates: 'Team updates',
+  system_alerts: 'System alerts',
 };
 
 const FREQUENCY_OPTIONS = [
@@ -54,9 +57,12 @@ const CATEGORY_DESCRIPTIONS: Record<string, string> = {
   integration_issues: 'GitHub/provider connection failures',
   policy_violations: 'Enforcement policy violations and blocks',
   team_updates: 'Team member changes and activity',
+  system_alerts: 'Infrastructure health, monitoring failures, and service degradation',
 };
 
-const NEEDS_DESCRIPTION = new Set(['pr_health', 'cost_guard', 'deploy_safety', 'policy_violations']);
+const NEEDS_DESCRIPTION = new Set(['pr_health', 'cost_guard', 'deploy_safety', 'policy_violations', 'system_alerts']);
+
+const DND_EXEMPT_NONMANDATORY = new Set(['security', 'rule_alerts', 'system_alerts']);
 
 const HOUR_OPTIONS = Array.from({ length: 24 }, (_, i) => {
   const label = i === 0 ? '12 AM' : i < 12 ? `${i} AM` : i === 12 ? '12 PM' : `${i - 12} PM`;
@@ -91,16 +97,25 @@ export function NotificationsTab() {
 
   const [digestStatus, setDigestStatus] = useState<{
     lastSentAt: string | null;
+    nextScheduledHour: number;
     hasDigestPreference: boolean;
+    pendingItemCount: number;
+    orgTimezone: string;
+    history: Array<{ sentAt: string; itemCount: number }>;
   } | null>(null);
   const [digestStatusLoading, setDigestStatusLoading] = useState(true);
+  const [digestStatusError, setDigestStatusError] = useState(false);
+  const [digestStatusRetrying, setDigestStatusRetrying] = useState(false);
+  const digestStatusErrorRef = useRef(false);
+  const [sendingTestDigest, setSendingTestDigest] = useState(false);
+  const [testDigestCooldown, setTestDigestCooldown] = useState(false);
 
   const [quietHours, setQuietHours] = useState<QuietHoursValue>({
     enabled: false,
     start: '21',
     end: '8',
     timezone: typeof window !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : 'UTC',
-    exceptions: ['billing', 'security', 'rule_alerts'],
+    exceptions: ['billing', 'security', 'rule_alerts', 'system_alerts'],
   });
   const [quietHoursSaving, setQuietHoursSaving] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [quietHoursLoadError, setQuietHoursLoadError] = useState(false);
@@ -119,17 +134,30 @@ export function NotificationsTab() {
     }
   }, []);
 
-  useEffect(() => {
-    fetchPreferences();
+  const fetchDigestStatus = useCallback(() => {
+    if (digestStatusErrorRef.current) setDigestStatusRetrying(true);
+    setDigestStatusLoading(true);
     apiClient
       .getDigestStatus()
-      .then(setDigestStatus)
-      .catch(() => {
-        // intentional: digest status is non-critical
-        void 0;
+      .then((data) => {
+        setDigestStatus(data);
+        setDigestStatusError(false);
+        digestStatusErrorRef.current = false;
       })
-      .finally(() => setDigestStatusLoading(false));
-  }, [fetchPreferences]);
+      .catch(() => {
+        setDigestStatusError(true);
+        digestStatusErrorRef.current = true;
+      })
+      .finally(() => {
+        setDigestStatusLoading(false);
+        setDigestStatusRetrying(false);
+      });
+  }, []);
+
+  useEffect(() => {
+    fetchPreferences();
+    fetchDigestStatus();
+  }, [fetchPreferences, fetchDigestStatus]);
 
   useEffect(() => {
     return () => {
@@ -145,7 +173,7 @@ export function NotificationsTab() {
         start: data.start,
         end: data.end,
         timezone: data.timezone,
-        exceptions: ['billing', 'security', 'rule_alerts'],
+        exceptions: ['billing', 'security', 'rule_alerts', 'system_alerts'],
       };
       setQuietHours(loaded);
       lastSavedQuietHours.current = loaded;
@@ -185,6 +213,20 @@ export function NotificationsTab() {
             : p,
         ),
       );
+      const hadDigestBefore = preferences.some(
+        (p) => p.emailFrequency === 'daily_digest' && p.category !== category,
+      );
+      if (
+        updates.emailFrequency === 'daily_digest' &&
+        !hadDigestBefore &&
+        digestStatus?.orgTimezone
+      ) {
+        toast('Daily digest enabled', {
+          description: `You'll receive a bundled summary at ${formatScheduledTime(digestStatus.nextScheduledHour, digestStatus.orgTimezone)}. All alerts in this category from the past 24 hours will be included.`,
+          duration: 6000,
+        });
+        fetchDigestStatus();
+      }
       setSaving((s) => ({ ...s, [category]: 'saved' }));
       setTimeout(() => setSaving((s) => ({ ...s, [category]: undefined as unknown as 'saving' })), 1500);
     } catch (err) {
@@ -239,6 +281,31 @@ export function NotificationsTab() {
     }
   };
 
+  const sendTestDigest = async () => {
+    if (testDigestCooldown) return;
+    setSendingTestDigest(true);
+    try {
+      const result = await apiClient.sendTestDigest();
+      if (result.sent) {
+        toast.success(
+          `Test digest sent with ${result.itemCount} items. Check your email (and spam folder) within a few minutes.`,
+        );
+        setTestDigestCooldown(true);
+        setTimeout(() => setTestDigestCooldown(false), 30000);
+      } else {
+        toast('Digest setup is working', {
+          description: 'No new alerts yet. Items will queue as they arrive and send in your next morning digest.',
+          duration: 6000,
+        });
+      }
+      fetchDigestStatus();
+    } catch {
+      toast.error('Could not send test digest. Try again.');
+    } finally {
+      setSendingTestDigest(false);
+    }
+  };
+
   const getDisplayFrequency = (pref: Preference): string => {
     if (!pref.emailEnabled) return 'off';
     return pref.emailFrequency;
@@ -283,20 +350,16 @@ export function NotificationsTab() {
       )}
 
       {/* Digest status */}
-      {digestStatusLoading ? (
-        <Skeleton className="h-4 w-64 mb-4" />
-      ) : digestStatus && (
-        <div className="flex items-center gap-2 text-xs text-content-tertiary mb-4">
-          <Clock className="h-3.5 w-3.5" />
-          {digestStatus.lastSentAt ? (
-            <span>Last digest delivered: {formatRelativeTime(digestStatus.lastSentAt)}</span>
-          ) : digestStatus.hasDigestPreference ? (
-            <span>Your first digest is scheduled for 9 AM in your org timezone. Check back after that.</span>
-          ) : (
-            <span>No categories set to daily digest. Change a category&apos;s email frequency above to enable.</span>
-          )}
-        </div>
-      )}
+      <DigestStatusCard
+        data={digestStatus}
+        loading={digestStatusLoading}
+        error={digestStatusError}
+        retrying={digestStatusRetrying}
+        onRetry={fetchDigestStatus}
+        onSendTest={sendTestDigest}
+        sendingTest={sendingTestDigest}
+        testDigestCooldown={testDigestCooldown}
+      />
 
       {/* Warning if zero categories emailed */}
       {preferences.length > 0 && preferences.every((p) => !p.emailEnabled || p.mandatory) && (
@@ -329,7 +392,10 @@ export function NotificationsTab() {
                     </span>
                   )}
                 </span>
-                {pref.mandatory && <Lock className="w-3 h-3 text-content-tertiary" />}
+                {pref.mandatory && <span title="Required — cannot be disabled"><Lock className="w-3 h-3 text-content-tertiary" /></span>}
+                {DND_EXEMPT_NONMANDATORY.has(pref.category) && !pref.mandatory && (
+                  <span className="text-2xs text-content-tertiary/60 ml-1.5">(bypasses DND)</span>
+                )}
                 {saving[pref.category] === 'saving' && <Loader2 className="w-3 h-3 text-content-tertiary animate-spin" />}
                 {saving[pref.category] === 'saved' && (
                   <motion.span
@@ -353,7 +419,7 @@ export function NotificationsTab() {
                     className="h-7 px-1.5 rounded-md bg-surface-tertiary border border-edge/50 text-2xs text-content-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:ring-offset-2 focus-visible:ring-offset-surface-primary sm:min-h-0 min-h-[44px]"
                   >
                     {FREQUENCY_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                      <option key={opt.value} value={opt.value} title={opt.value === 'daily_digest' ? 'All alerts in this category bundled into one morning email' : undefined}>{opt.label}</option>
                     ))}
                   </select>
                 )}
@@ -385,7 +451,10 @@ export function NotificationsTab() {
                   <span className="text-sm font-medium text-content-primary">
                     {CATEGORY_LABELS[pref.category] ?? pref.category}
                   </span>
-                  {pref.mandatory && <Lock className="w-3 h-3 text-content-tertiary" />}
+                  {pref.mandatory && <span title="Required — cannot be disabled"><Lock className="w-3 h-3 text-content-tertiary" /></span>}
+                  {DND_EXEMPT_NONMANDATORY.has(pref.category) && !pref.mandatory && (
+                    <span className="text-2xs text-content-tertiary/60">(bypasses DND)</span>
+                  )}
                   {saving[pref.category] === 'saved' && <Check className="w-3 h-3 text-success" />}
                 </div>
                 {isExpanded ? <ChevronDown className="h-3.5 w-3.5 text-content-tertiary" /> : <ChevronRight className="h-3.5 w-3.5 text-content-tertiary" />}
@@ -434,7 +503,10 @@ export function NotificationsTab() {
       </div>
 
       <p className="text-2xs text-content-tertiary mt-3 px-4">
-        Daily digest categories are bundled into one summary email each morning (UTC).
+        Daily digest categories are bundled into one summary email each morning
+        {digestStatus?.orgTimezone
+          ? ` at ${formatScheduledTime(digestStatus.nextScheduledHour, digestStatus.orgTimezone)}`
+          : ''}.
       </p>
 
       {/* Quiet Hours */}
@@ -594,13 +666,14 @@ function QuietHoursSection({
                       { id: 'billing', label: 'Billing' },
                       { id: 'security', label: 'Security' },
                       { id: 'rule_alerts', label: 'Rule alerts' },
+                      { id: 'system_alerts', label: 'System alerts' },
                     ].map((cat) => (
                       <span
                         key={cat.id}
                         className="px-3.5 py-2.5 rounded-full text-2xs font-medium bg-surface-tertiary text-content-tertiary border border-edge/30"
                       >
                         {cat.label}
-                        <Lock className="w-2 h-2 ml-1 inline" />
+                        <span title="Always delivers during quiet hours"><Lock className="w-2 h-2 ml-1 inline" /></span>
                       </span>
                     ))}
                   </div>

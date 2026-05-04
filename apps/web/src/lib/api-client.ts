@@ -744,7 +744,18 @@ export const apiClient = {
       lastSentAt: string | null;
       nextScheduledHour: number;
       hasDigestPreference: boolean;
+      pendingItemCount: number;
+      orgTimezone: string;
+      history: Array<{
+        sentAt: string;
+        itemCount: number;
+      }>;
     }>('/api/notifications/digest-status'),
+
+  sendTestDigest: () =>
+    request<{ sent: boolean; itemCount: number }>('/api/notifications/send-test-digest', {
+      method: 'POST',
+    }),
 
   getNotificationPreferences: () =>
     request<

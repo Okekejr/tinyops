@@ -20,6 +20,7 @@ import {
 import { useNotifications } from '@/hooks/use-notifications';
 import { apiClient } from '@/lib/api-client';
 import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatScheduledTime } from '@/lib/format-digest-time';
 import { groupNotifications, groupByDate, type GroupedNotification } from '@/lib/group-notifications';
 import { PageTransition, timing } from '@/components/ui/motion';
 import { PageHeader } from '@/components/ui/page-header';
@@ -36,6 +37,7 @@ const CATEGORIES = [
   { id: 'billing', label: 'Billing' },
   { id: 'team_updates', label: 'Team' },
   { id: 'security', label: 'Security' },
+  { id: 'system_alerts', label: 'System Alerts' },
   { id: 'deploy_safety', label: 'Deploy Safety' },
   { id: 'integration_issues', label: 'Integrations' },
   { id: 'policy_violations', label: 'Policies' },
@@ -71,13 +73,17 @@ export default function NotificationsPage() {
   const reducedMotion = useReducedMotion();
   const [digestStatus, setDigestStatus] = useState<{
     lastSentAt: string | null;
+    nextScheduledHour: number;
     hasDigestPreference: boolean;
+    pendingItemCount: number;
+    orgTimezone: string;
+    history: Array<{ sentAt: string; itemCount: number }>;
   } | null>(null);
+  const [digestStatusError, setDigestStatusError] = useState(false);
 
   useEffect(() => {
     apiClient.getDigestStatus().then(setDigestStatus).catch(() => {
-      // intentional: digest status is non-critical, silently degrade
-      void 0;
+      setDigestStatusError(true);
     });
     setShortcutsSeen(!!localStorage.getItem('tinyops:notification-shortcuts-seen'));
   }, []);
@@ -364,15 +370,31 @@ export default function NotificationsPage() {
               <p className="text-sm text-content-secondary">
                 {unreadOnly ? 'No unread notifications.' : 'All caught up.'}
               </p>
-              {digestStatus && (
+              {digestStatus ? (
                 <p className="text-xs text-content-tertiary mt-1">
                   {digestStatus.lastSentAt
                     ? `Last digest: ${formatRelativeTime(digestStatus.lastSentAt)}`
                     : digestStatus.hasDigestPreference
-                      ? 'Your first digest is scheduled for 9 AM in your org timezone.'
+                      ? `Your first digest is scheduled for ${formatScheduledTime(digestStatus.nextScheduledHour, digestStatus.orgTimezone)}.`
                       : null}
+                  {digestStatus.pendingItemCount > 0 && digestStatus.hasDigestPreference && (
+                    <> — {digestStatus.pendingItemCount} items pending</>
+                  )}
                 </p>
-              )}
+              ) : digestStatusError ? (
+                <p className="text-xs text-content-tertiary mt-1">
+                  Could not load digest status.{' '}
+                  <button
+                    onClick={() => {
+                      setDigestStatusError(false);
+                      apiClient.getDigestStatus().then(setDigestStatus).catch(() => setDigestStatusError(true));
+                    }}
+                    className="text-accent hover:underline"
+                  >
+                    Retry
+                  </button>
+                </p>
+              ) : null}
               <button
                 onClick={() => router.push('/settings?tab=notifications')}
                 className="text-xs text-accent hover:underline mt-3 inline-flex items-center gap-1"
