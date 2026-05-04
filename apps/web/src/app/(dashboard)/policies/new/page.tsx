@@ -19,7 +19,8 @@ import { ENFORCEMENT_LABELS } from '@/lib/policy-labels';
 import { apiClient, ApiError } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import { generatePolicyName } from '@tinyops/shared';
-import type { PolicyTemplate, Policy, DryRunResult, Operator } from '@tinyops/shared';
+import type { PolicyTemplate, Policy, DryRunResult, Operator, EnforcementLevel } from '@tinyops/shared';
+import { ConditionBreakdown } from '@/components/policies/simulation-panel';
 
 const steps = [
   { id: 1, label: 'Type', description: 'What kind of policy?' },
@@ -41,6 +42,45 @@ function humanizeFieldPath(path: string): string {
   const repoMatch = path.match(/^repos\.(\d+)$/);
   if (repoMatch) return `Repository ${Number(repoMatch[1]) + 1}`;
   return path;
+}
+
+function PostCreationResultRow({
+  result,
+  enforcementLevel,
+}: {
+  result: DryRunResult['results'][number];
+  enforcementLevel: EnforcementLevel;
+}) {
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <button
+      type="button"
+      onClick={() => !result.passed && setExpanded(!expanded)}
+      className={cn(
+        'w-full text-left flex flex-col rounded-lg border px-3 py-2 text-xs transition-colors',
+        'focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1',
+        result.passed ? 'border-edge' : 'border-danger/30 hover:bg-danger/[0.02]',
+      )}
+    >
+      <div className="flex items-center gap-2">
+        {result.passed ? <Check className="h-3 w-3 text-success shrink-0" /> : <X className="h-3 w-3 text-danger shrink-0" />}
+        <span className="text-content-primary truncate">{result.repo}</span>
+        <span className="text-content-tertiary">#{result.prNumber}</span>
+        <span className="ml-auto shrink-0">
+          {!result.passed && enforcementLevel === 'block' && (
+            <span className="text-2xs text-danger bg-danger/10 rounded-full px-1.5 py-0.5">would block merge</span>
+          )}
+          {result.wouldHaveBlocked && (
+            <span className="text-2xs text-warning bg-warning/10 rounded-full px-1.5 py-0.5">would block</span>
+          )}
+        </span>
+      </div>
+      {expanded && !result.passed && (
+        <ConditionBreakdown conditions={result.conditionResults} />
+      )}
+    </button>
+  );
 }
 
 export default function NewPolicyPage() {
@@ -316,17 +356,7 @@ export default function NewPolicyPage() {
               )}
               <div className="space-y-1">
                 {dryRunResults.results.map((r, i) => (
-                  <div key={i} className={cn(
-                    'flex items-center gap-2 rounded-lg border px-3 py-2 text-xs',
-                    r.passed ? 'border-edge' : 'border-danger/30',
-                  )}>
-                    {r.passed ? <Check className="h-3 w-3 text-success shrink-0" /> : <X className="h-3 w-3 text-danger shrink-0" />}
-                    <span className="text-content-primary truncate">{r.repo}</span>
-                    <span className="text-content-tertiary">#{r.prNumber}</span>
-                    {r.wouldHaveBlocked && (
-                      <span className="text-2xs text-warning bg-warning/10 rounded-full px-1.5 py-0.5 shrink-0">would block</span>
-                    )}
-                  </div>
+                  <PostCreationResultRow key={i} result={r} enforcementLevel={createdPolicy!.enforcementLevel as EnforcementLevel} />
                 ))}
               </div>
               {dryRunResults.results.length === 0 && (
@@ -335,13 +365,9 @@ export default function NewPolicyPage() {
                 </p>
               )}
               {dryRunResults.results.length > 0 && (
-                <button
-                  onClick={handleDryRun}
-                  disabled={dryRunning}
-                  className="text-xs text-accent hover:text-accent-muted transition-colors mt-3"
-                >
+                <Button variant="ghost" size="sm" onClick={handleDryRun} disabled={dryRunning} loading={dryRunning}>
                   Run again
-                </button>
+                </Button>
               )}
             </div>
           )}

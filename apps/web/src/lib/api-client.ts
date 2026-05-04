@@ -446,10 +446,10 @@ export const apiClient = {
   getPolicyEvaluations: (id: string, page = 1, pageSize = 20) =>
     request<PolicyEvaluation[]>(`/api/policies/${id}/evaluations?page=${page}&pageSize=${pageSize}`),
   getPolicyTemplates: () => request<PolicyTemplate[]>('/api/policies/templates'),
-  testEvaluatePolicy: (id: string, limit = 10) =>
+  testEvaluatePolicy: (id: string, limit = 10, state: 'open' | 'merged' = 'open') =>
     request<DryRunResult>(`/api/policies/${id}/test-evaluate`, {
       method: 'POST',
-      body: JSON.stringify({ limit }),
+      body: JSON.stringify({ limit, state }),
     }),
   duplicatePolicy: (id: string, name?: string) =>
     request<Policy>(`/api/policies/${id}/duplicate`, {

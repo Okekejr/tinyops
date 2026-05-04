@@ -1,6 +1,6 @@
 import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult, ValidateCredentialsResult } from '@tinyops/shared';
 
-export type ProviderContext = { repo?: string; channel?: string; prNumber?: number; sha?: string };
+export type ProviderContext = { repo?: string; channel?: string; prNumber?: number; sha?: string; state?: 'open' | 'merged' };
 
 export class HttpError extends Error {
   constructor(public readonly status: number, message: string) {

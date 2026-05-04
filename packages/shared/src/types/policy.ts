@@ -70,6 +70,11 @@ export interface DryRunResult {
     passed: boolean;
     conditionResults: ConditionEvalResult[];
     wouldHaveBlocked: boolean;
+    dataConfidence?: {
+      total: number;
+      available: number;
+      failed: Array<{ key: string; error: string }>;
+    };
   }>;
   summary: { total: number; passed: number; failed: number; wouldHaveBlocked: number };
   timeout?: boolean;

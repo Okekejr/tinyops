@@ -173,11 +173,12 @@ export class PoliciesController {
     @Param('id') id: string,
     @Body() body: Record<string, unknown>,
   ) {
-    const { limit } = validate(z.object({
+    const { limit, state } = validate(z.object({
       limit: z.number().int().min(1).max(20).optional().default(10),
+      state: z.enum(['open', 'merged']).optional().default('open'),
     }), body);
     await this.policiesService.findById(id, req.user.orgId);
-    return this.enforcementService.dryRunPolicy(req.user.orgId, id, limit);
+    return this.enforcementService.dryRunPolicy(req.user.orgId, id, limit, state);
   }
 
   @Post(':id/duplicate')

@@ -41,13 +41,13 @@ import type { Policy, PolicyEvaluation, PolicyConditionGroup, PromotionProgress 
 
 type PolicyDetail = Policy & { readyToPromote: boolean; promotionProgress: PromotionProgressType | null };
 
-function EvaluationRow({ evaluation, isObserveMode }: { evaluation: PolicyEvaluation; isObserveMode: boolean }) {
+function EvaluationRow({ evaluation, isSubBlockLevel }: { evaluation: PolicyEvaluation; isSubBlockLevel: boolean }) {
   const router = useRouter();
   const [expanded, setExpanded] = useState(false);
   const isError = evaluation.status === 'error' || evaluation.status === 'timeout';
   const isSkipped = evaluation.status === 'circuit_breaker_skip';
   const isNormal = evaluation.status === 'evaluated';
-  const wouldBlock = isObserveMode && !evaluation.passed && isNormal;
+  const wouldBlock = isSubBlockLevel && !evaluation.passed && isNormal;
   const hasUnavailableData = evaluation.conditionResults?.some((r) => r.dataUnavailable);
   const unavailableCount = evaluation.conditionResults?.filter((r) => r.dataUnavailable).length ?? 0;
   const totalConditions = evaluation.conditionResults?.length ?? 0;
@@ -185,6 +185,8 @@ export default function PolicyDetailPage() {
   const [dryRunning, setDryRunning] = useState(false);
   const [dryRunResults, setDryRunResults] = useState<Awaited<ReturnType<typeof apiClient.testEvaluatePolicy>> | null>(null);
   const [showSimulation, setShowSimulation] = useState(false);
+  const [prState, setPrState] = useState<'open' | 'merged'>('open');
+  const currentRequestRef = useRef(0);
   const [knownRepos, setKnownRepos] = useState<string[]>([]);
   const [reposFetchFailed, setReposFetchFailed] = useState(false);
   const [showStaleConfirm, setShowStaleConfirm] = useState(false);
@@ -229,7 +231,7 @@ export default function PolicyDetailPage() {
 
   const health = useMemo(() => policy ? computeHealth(policy) : null, [policy]);
 
-  const isObserveMode = policy?.enforcementLevel === 'advisory';
+  const isSubBlockLevel = policy?.enforcementLevel === 'advisory' || policy?.enforcementLevel === 'warn';
 
   const summary = useMemo(() => {
     const counts = { passed: 0, failed: 0, errors: 0, skipped: 0 };
@@ -241,7 +243,7 @@ export default function PolicyDetailPage() {
     return counts;
   }, [evaluations]);
 
-  const wouldHaveBlockedCount = isObserveMode
+  const wouldHaveBlockedCount = isSubBlockLevel
     ? evaluations.filter((e) => e.status === 'evaluated' && !e.passed).length
     : 0;
 
@@ -301,6 +303,7 @@ export default function PolicyDetailPage() {
       const fresh = await apiClient.getPolicy(id);
       setPolicy(fresh as PolicyDetail);
       setLastModified(fresh.updatedAt);
+      setShowPromotionPreview(false);
     } catch (e) {
       showErrorToast(e);
     } finally {
@@ -404,18 +407,33 @@ export default function PolicyDetailPage() {
     setShowPromotionPreview(true);
   };
 
-  const handleDryRun = async () => {
+  const handleDryRun = async (stateOverride?: 'open' | 'merged') => {
     if (dryRunning) return;
     setShowSimulation(true);
     setDryRunning(true);
     setDryRunResults(null);
     try {
-      const result = await apiClient.testEvaluatePolicy(id);
+      const result = await apiClient.testEvaluatePolicy(id, 10, stateOverride ?? prState);
       setDryRunResults(result);
     } catch {
       // Panel shows inline error state with retry + integrations link
     } finally {
       setDryRunning(false);
+    }
+  };
+
+  const handlePrStateChange = async (newState: 'open' | 'merged') => {
+    setPrState(newState);
+    setDryRunResults(null);
+    setDryRunning(true);
+    const requestId = ++currentRequestRef.current;
+    try {
+      const result = await apiClient.testEvaluatePolicy(id, 10, newState);
+      if (currentRequestRef.current === requestId) setDryRunResults(result);
+    } catch {
+      // Panel shows inline error state
+    } finally {
+      if (currentRequestRef.current === requestId) setDryRunning(false);
     }
   };
 
@@ -522,9 +540,10 @@ export default function PolicyDetailPage() {
                 </Button>
               </Tooltip>
               <Tooltip content="Test this policy against recent PRs (t)">
-                <Button variant="secondary" size="sm" onClick={handleDryRun} disabled={dryRunning} loading={dryRunning}>
+                <Button variant="secondary" size="sm" onClick={() => handleDryRun()} disabled={dryRunning} loading={dryRunning}>
                   <Play className="h-3.5 w-3.5" />
                   Simulate
+                  <kbd className="ml-1.5 text-2xs text-content-tertiary bg-surface-secondary rounded px-1 py-0.5 font-mono">T</kbd>
                 </Button>
               </Tooltip>
               <button
@@ -586,7 +605,7 @@ export default function PolicyDetailPage() {
             daysRequired={policy.promotionProgress.daysRequired}
             evaluationCount={policy.promotionProgress.evaluationCount}
             evaluationsRequired={policy.promotionProgress.evaluationsRequired}
-            onSimulate={handleDryRun}
+            onSimulate={() => handleDryRun()}
           />
         )}
 
@@ -731,53 +750,88 @@ export default function PolicyDetailPage() {
         )}
 
         {/* Promotion Impact Preview Dialog */}
-        {showPromotionPreview && policy && (
-          <motion.div
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="rounded-xl border border-accent/30 bg-surface-secondary/50 px-4 py-4 mb-6"
-          >
-            <div className="flex items-center gap-2 mb-3">
-              <Badge variant="default">{ENFORCEMENT_LABELS[policy.enforcementLevel] ?? policy.enforcementLevel}</Badge>
-              <span className="text-content-tertiary">→</span>
-              <Badge variant="default">
-                {policy.enforcementLevel === 'advisory' ? 'Warn' : 'Require'}
-              </Badge>
-            </div>
-            <p className="text-xs text-content-secondary mb-1">
-              In the last 7 days, this policy evaluated {policy.evaluationCount} PRs.
-            </p>
-            {recentFailures.length > 0 && (
-              <>
-                <p className="text-xs text-content-secondary mb-2">
-                  Of those, {summary.failed} failed. At the new level, these PRs would have been{' '}
-                  {policy.enforcementLevel === 'advisory' ? 'warned about' : 'blocked'}.
-                </p>
-                <div className="space-y-1 mb-3">
-                  {recentFailures.map((e) => (
-                    <div key={e.id} className="flex items-center gap-2 text-2xs text-content-tertiary">
-                      <X className="h-3 w-3 text-danger shrink-0" />
-                      <span>{e.repo}</span>
-                      <span>#{e.prNumber}</span>
-                      <span className="text-content-tertiary">{formatRelative(e.evaluatedAt)}</span>
-                    </div>
-                  ))}
+        {showPromotionPreview && policy && (() => {
+          const nextLevel = policy.enforcementLevel === 'advisory' ? 'warn' : 'block';
+          const hasSimulated = dryRunResults !== null;
+          return (
+            <motion.div
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="rounded-xl border border-accent/30 bg-surface-secondary/50 px-4 py-4 mb-6"
+            >
+              <div className="flex items-center gap-2 mb-3">
+                <Badge variant="default">{ENFORCEMENT_LABELS[policy.enforcementLevel] ?? policy.enforcementLevel}</Badge>
+                <span className="text-content-tertiary">→</span>
+                <Badge variant="default">
+                  {policy.enforcementLevel === 'advisory' ? 'Warn' : 'Require'}
+                </Badge>
+              </div>
+              <p className="text-xs text-content-secondary mb-1">
+                In the last {Math.floor(policy.promotionProgress?.daysSinceAdvisory ?? 0)} days, this policy evaluated{' '}
+                {policy.evaluationCount ?? 0} PRs.
+              </p>
+              {recentFailures.length > 0 && (
+                <>
+                  <p className="text-xs text-content-secondary mb-2">
+                    Of those, {summary.failed} failed. At the new level, these PRs would have been{' '}
+                    {policy.enforcementLevel === 'advisory' ? 'warned about' : 'blocked'}.
+                  </p>
+                  <div className="space-y-1 mb-3">
+                    {recentFailures.map((e) => (
+                      <div key={e.id} className="flex items-center gap-2 text-2xs text-content-tertiary">
+                        <X className="h-3 w-3 text-danger shrink-0" />
+                        <span>{e.repo}</span>
+                        <span>#{e.prNumber}</span>
+                        <span className="text-content-tertiary">{formatRelative(e.evaluatedAt)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+              {!hasSimulated && (
+                <div className="flex items-center gap-2 text-2xs text-content-tertiary mb-2">
+                  <AlertCircle className="h-3 w-3 shrink-0" />
+                  <span>
+                    {nextLevel === 'block'
+                      ? 'We recommend running a simulation before promoting to Require.'
+                      : 'You haven\'t run a simulation recently.'}
+                  </span>
+                  <button onClick={() => handleDryRun()} className="text-accent hover:text-accent-muted transition-colors">
+                    Simulate first
+                  </button>
                 </div>
-              </>
-            )}
-            <div className="flex items-center gap-2">
-              <Button size="sm" onClick={handlePromote} disabled={promoting} loading={promoting}>
-                {promoting ? 'Promoting...' : 'Promote now'}
-              </Button>
-              <Button size="sm" variant="secondary" onClick={() => { setShowPromotionPreview(false); setPromotionDismissed(true); }}>
-                Remind me later
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => setShowPromotionPreview(false)}>
-                Cancel
-              </Button>
-            </div>
-          </motion.div>
-        )}
+              )}
+              {nextLevel === 'block' && (
+                <p id="promote-block-warning" className="text-xs text-content-tertiary mb-2">
+                  PRs that fail this policy will be blocked from merging.
+                </p>
+              )}
+              {nextLevel === 'warn' && (
+                <p id="promote-warn-info" className="text-xs text-content-tertiary mb-2">
+                  Failing PRs will receive a warning comment.
+                </p>
+              )}
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant={nextLevel === 'block' ? 'danger' : 'primary'}
+                  onClick={handlePromote}
+                  disabled={promoting}
+                  loading={promoting}
+                  aria-describedby={nextLevel === 'block' ? 'promote-block-warning' : 'promote-warn-info'}
+                >
+                  {promoting ? 'Promoting...' : `Promote to ${nextLevel === 'block' ? 'Require' : 'Warn'}`}
+                </Button>
+                <Button size="sm" variant="secondary" onClick={() => { setShowPromotionPreview(false); setPromotionDismissed(true); }}>
+                  Remind me later
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setShowPromotionPreview(false)}>
+                  Cancel
+                </Button>
+              </div>
+            </motion.div>
+          );
+        })()}
 
         {/* Tabs */}
         <Tabs
@@ -919,10 +973,13 @@ export default function PolicyDetailPage() {
           {activeTab === 'evaluations' && (
             <div className="space-y-2">
               {/* Observe mode summary */}
-              {isObserveMode && wouldHaveBlockedCount > 0 && evaluations.length > 0 && (
+              {isSubBlockLevel && wouldHaveBlockedCount > 0 && evaluations.length > 0 && (
                 <div className="rounded-lg bg-warning/5 border border-warning/20 px-3 py-2 mb-2">
                   <p className="text-xs text-content-secondary">
-                    In observe mode, <span className="font-medium text-warning">{wouldHaveBlockedCount}</span> of {summary.failed} failed checks would have blocked PRs at the Require level.
+                    {policy?.enforcementLevel === 'advisory'
+                      ? <>In observe mode, <span className="font-medium text-warning">{wouldHaveBlockedCount}</span> of {summary.failed} failed checks would have blocked PRs at the Require level.</>
+                      : <>At warn level, <span className="font-medium text-warning">{wouldHaveBlockedCount}</span> of {summary.failed} failed checks would block PRs if promoted to Require.</>
+                    }
                   </p>
                 </div>
               )}
@@ -969,14 +1026,14 @@ export default function PolicyDetailPage() {
                   <p className="text-xs text-content-tertiary mt-1 mb-4">
                     This policy will evaluate the next time a PR is pushed to {repoSummary}.
                   </p>
-                  <Button variant="secondary" size="sm" onClick={handleDryRun} disabled={dryRunning} loading={dryRunning}>
+                  <Button variant="secondary" size="sm" onClick={() => handleDryRun()} disabled={dryRunning} loading={dryRunning}>
                     <Play className="h-3.5 w-3.5" />
                     Simulate against recent PRs
                   </Button>
                 </div>
               ) : (
                 evaluations.map((e) => (
-                  <EvaluationRow key={e.id} evaluation={e} isObserveMode={isObserveMode} />
+                  <EvaluationRow key={e.id} evaluation={e} isSubBlockLevel={isSubBlockLevel} />
                 ))
               )}
             </div>
@@ -1033,12 +1090,14 @@ export default function PolicyDetailPage() {
           repos={repos}
           results={dryRunResults}
           isRunning={dryRunning}
-          onRerun={handleDryRun}
+          onRerun={() => handleDryRun()}
           onEditConditions={() => {
             setShowSimulation(false);
             startEditing();
             setActiveTab('overview');
           }}
+          prState={prState}
+          onPrStateChange={handlePrStateChange}
         />
 
         {/* Screen reader announcements */}
