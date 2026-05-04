@@ -48,6 +48,7 @@ import { ExportReady } from './templates/export-ready';
 import { ExportFailed } from './templates/export-failed';
 import { ExportExpiryReminder } from './templates/export-expiry-reminder';
 import { TransferUndoReminder } from './templates/transfer-undo-reminder';
+import { ProductUpdate } from './templates/product-update';
 import { OrgDeletionInitiated } from './templates/org-deletion-initiated';
 import { OrgDeletionCancelled } from './templates/org-deletion-cancelled';
 import { AccountDeletionConfirm } from './templates/account-deletion-confirm';
@@ -58,7 +59,7 @@ export {
   Welcome, TeamInvitation, ApprovalRequest, PaymentFailed, PlanChange, DailyDigest,
   PrHealthDigest, ApprovalResponse, UsageLimit, RuleAlert, IntegrationIssue,
   CostGuardAlert, DeploySafetyAlert, PolicyViolation, PolicyEvaluationError, InvitationReminder, IntegrationRestored, ApprovalExpired, ApprovalReminder,
-  NotificationTest, PasswordReset, OauthLoginHelp, RuleExecution, SystemAlert,
+  NotificationTest, PasswordReset, OauthLoginHelp, RuleExecution, SystemAlert, ProductUpdate,
   TransferCompleteOldOwner, TransferCompleteNewOwner, TransferUndone,
   ExportReady, ExportFailed, ExportExpiryReminder, TransferUndoReminder,
   OrgDeletionInitiated, OrgDeletionCancelled, AccountDeletionConfirm, AccountDeletionComplete, OwnershipTransferred,
@@ -94,6 +95,7 @@ export type { ExportReadyProps } from './templates/export-ready';
 export type { ExportFailedProps } from './templates/export-failed';
 export type { ExportExpiryReminderProps } from './templates/export-expiry-reminder';
 export type { TransferUndoReminderProps } from './templates/transfer-undo-reminder';
+export type { ProductUpdateProps } from './templates/product-update';
 export type { OrgDeletionInitiatedProps } from './templates/org-deletion-initiated';
 export type { OrgDeletionCancelledProps } from './templates/org-deletion-cancelled';
 export type { AccountDeletionConfirmProps } from './templates/account-deletion-confirm';
@@ -137,6 +139,7 @@ export const templates: Record<string, TemplateEntry> = {
   'export-failed': { component: ExportFailed, from: 'transactional' },
   'export-expiry-reminder': { component: ExportExpiryReminder, from: 'transactional' },
   'transfer-undo-reminder': { component: TransferUndoReminder, from: 'transactional' },
+  'product-update': { component: ProductUpdate, from: 'transactional' },
   'org-deletion-initiated': { component: OrgDeletionInitiated, from: 'transactional' },
   'org-deletion-cancelled': { component: OrgDeletionCancelled, from: 'transactional' },
   'account-deletion-confirm': { component: AccountDeletionConfirm, from: 'transactional' },

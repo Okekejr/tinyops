@@ -18,4 +18,5 @@ export const DEFAULT_PREFERENCES: Record<
   policy_violations: { emailEnabled: true, emailFrequency: 'daily_digest' },
   team_updates: { emailEnabled: true, emailFrequency: 'daily_digest' },
   ownership_transfer: { emailEnabled: true, emailFrequency: 'immediate' },
+  product_updates: { emailEnabled: true, emailFrequency: 'immediate' },
 };

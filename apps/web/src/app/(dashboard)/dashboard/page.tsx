@@ -35,6 +35,7 @@ import { QuickStartContext } from '@/components/dashboard/quick-start-context';
 import { ProtectionPulse } from '@/components/dashboard/protection-pulse';
 import { ProtectionReport } from '@/components/dashboard/protection-report';
 import { FeedbackLink } from '@/components/dashboard/feedback-link';
+import { AnnouncementBanner } from '@/components/dashboard/announcement-banner';
 import type { PackCategory, UsageSummary, DashboardSummary, DashboardAnalytics, HeartbeatResponse } from '@tinyops/shared';
 
 const STORAGE_KEY = 'tinyops-period';
@@ -178,6 +179,7 @@ export default function DashboardPage() {
           </div>
         </div>
 
+        <AnnouncementBanner />
         <ScopeBadge />
 
         <StaleDataBanner

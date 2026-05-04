@@ -61,16 +61,19 @@ export const env = createEnv({
   skipValidation: process.env.SKIP_ENV_VALIDATION === 'true',
 });
 
-if (
-  (env.GITHUB_CLIENT_ID && !env.GITHUB_CLIENT_SECRET) ||
-  (!env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET)
-) {
-  throw new Error(
-    '[TinyOps] GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET must both be set or both be empty.\n' +
-    'Create a GitHub OAuth App at https://github.com/settings/developers'
-  );
+if (typeof window === 'undefined') {
+  if (
+    (env.GITHUB_CLIENT_ID && !env.GITHUB_CLIENT_SECRET) ||
+    (!env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET)
+  ) {
+    throw new Error(
+      '[TinyOps] GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET must both be set or both be empty.\n' +
+      'Create a GitHub OAuth App at https://github.com/settings/developers'
+    );
+  }
 }
 
 export function isGitHubOAuthConfigured(): boolean {
+  if (typeof window !== 'undefined') return false;
   return !!(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET);
 }
