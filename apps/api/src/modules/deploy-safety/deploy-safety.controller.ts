@@ -42,8 +42,8 @@ export class DeploySafetyController {
     @Body() body: DeploySafetyConfig,
   ) {
     const config = validate(deploySafetyConfigSchema, body);
-    await this.deploySafetyService.updatePackConfig(req.user.orgId, config);
-    return { success: true };
+    const persisted = await this.deploySafetyService.updatePackConfig(req.user.orgId, config);
+    return { success: true, config: persisted };
   }
 
   @Post('test-health')

@@ -8,12 +8,11 @@ import { HealthCheckService } from './health-check.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
 import { AppException } from '../../common/app-exception';
-import { DEPLOY_SAFETY_PACK_ID } from '@tinyops/shared';
+import { DEPLOY_SAFETY_PACK_ID, YAML_UNSAFE_PATTERN } from '@tinyops/shared';
 import { logger as rootLogger } from '../../common/logger';
 
 const log = rootLogger.child({ service: 'DeploySafetyService' });
 
-const YAML_UNSAFE_PATTERN = /[\n"#]|:\s/;
 const ROLLBACK_RATE_KEY_PREFIX = 'rollback:rate:';
 const ROLLBACK_COOLDOWN_SECONDS = 300;
 
@@ -83,7 +82,7 @@ export class DeploySafetyService {
     return this.packSettingsService.getConfig<DeploySafetyConfig>(orgId, DEPLOY_SAFETY_PACK_ID);
   }
 
-  async updatePackConfig(orgId: string, config: DeploySafetyConfig): Promise<void> {
+  async updatePackConfig(orgId: string, config: DeploySafetyConfig): Promise<Record<string, unknown>> {
     if (config.healthUrl) {
       await this.healthCheckService.validateUrl(config.healthUrl);
     }
@@ -108,7 +107,7 @@ export class DeploySafetyService {
       }
     }
 
-    await this.packSettingsService.updateConfig(orgId, DEPLOY_SAFETY_PACK_ID, config as Record<string, unknown>);
+    return this.packSettingsService.updateConfig(orgId, DEPLOY_SAFETY_PACK_ID, config as Record<string, unknown>);
   }
 
   async triggerRollback(orgId: string, project: string, userId: string): Promise<{
