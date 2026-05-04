@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import { apiClient } from '@/lib/api-client';
 import { useRulesData } from '@/hooks/use-rules-data';
+import { usePermissions } from '@/hooks/use-permissions';
 import { toast } from 'sonner';
 import { showErrorToast } from '@/lib/error-toast';
 import { cn } from '@/lib/utils';
@@ -50,8 +51,12 @@ export function FreezeWindowList({ initialShowForm }: { initialShowForm?: boolea
   const [menuOpen, setMenuOpen] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<FreezeWindow | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [editTarget, setEditTarget] = useState<FreezeWindow | null>(null);
+  const [endEarlyTarget, setEndEarlyTarget] = useState<FreezeWindow | null>(null);
+  const [endingEarly, setEndingEarly] = useState(false);
   const [orgTimezone, setOrgTimezone] = useState('UTC');
 
+  const { canManageOrg } = usePermissions();
   const { ruleMap } = useRulesData();
   const affectedRuleCount = Array.from(ruleMap.values()).filter((r) => {
     const guard = r.scheduleGuard as Record<string, unknown> | null;
@@ -73,15 +78,48 @@ export function FreezeWindowList({ initialShowForm }: { initialShowForm?: boolea
 
   useEffect(() => { refresh(); }, []);
 
-  const handleEndEarly = async (id: string) => {
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(null);
+    };
+    const clickHandler = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest('[role="menu"]') && !(e.target as HTMLElement).closest('[data-menu-trigger]')) {
+        setMenuOpen(null);
+      }
+    };
+    document.addEventListener('keydown', handler);
+    document.addEventListener('mousedown', clickHandler);
+    return () => {
+      document.removeEventListener('keydown', handler);
+      document.removeEventListener('mousedown', clickHandler);
+    };
+  }, [menuOpen]);
+
+  useEffect(() => {
+    if (!showQuickFreeze) return;
+    const handler = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest('[role="dialog"]') && !(e.target as HTMLElement).closest('[data-quick-freeze-trigger]')) {
+        setShowQuickFreeze(false);
+      }
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [showQuickFreeze]);
+
+  const confirmEndEarly = async () => {
+    if (!endEarlyTarget) return;
+    setEndingEarly(true);
     try {
-      await apiClient.endFreezeWindowEarly(id);
+      await apiClient.endFreezeWindowEarly(endEarlyTarget.id);
       toast.success('Freeze window ended.');
+      setEndEarlyTarget(null);
       refresh();
     } catch (e) {
       showErrorToast(e);
+    } finally {
+      setEndingEarly(false);
     }
-    setMenuOpen(null);
   };
 
   const confirmDelete = async () => {
@@ -111,22 +149,26 @@ export function FreezeWindowList({ initialShowForm }: { initialShowForm?: boolea
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <Button size="sm" onClick={() => setShowForm(true)}>
-          <Plus className="h-3.5 w-3.5" /> New Freeze Window
-        </Button>
-        <div className="relative">
-          <Button size="sm" variant="secondary" onClick={() => setShowQuickFreeze(!showQuickFreeze)}>
-            <Zap className="h-3.5 w-3.5" /> Quick Freeze
+      {canManageOrg ? (
+        <div className="flex items-center gap-2">
+          <Button size="sm" onClick={() => setShowForm(true)}>
+            <Plus className="h-3.5 w-3.5" /> New Freeze Window
           </Button>
-          {showQuickFreeze && (
-            <QuickFreezePopover
-              onClose={() => setShowQuickFreeze(false)}
-              onCreated={() => { setShowQuickFreeze(false); refresh(); }}
-            />
-          )}
+          <div className="relative">
+            <Button size="sm" variant="secondary" onClick={() => setShowQuickFreeze(!showQuickFreeze)} data-quick-freeze-trigger>
+              <Zap className="h-3.5 w-3.5" /> Quick Freeze
+            </Button>
+            {showQuickFreeze && (
+              <QuickFreezePopover
+                onClose={() => setShowQuickFreeze(false)}
+                onCreated={() => { setShowQuickFreeze(false); refresh(); }}
+              />
+            )}
+          </div>
         </div>
-      </div>
+      ) : (
+        <p className="text-2xs text-content-tertiary">Only admins and owners can manage freeze windows.</p>
+      )}
 
       {windows.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-center">
@@ -181,25 +223,48 @@ export function FreezeWindowList({ initialShowForm }: { initialShowForm?: boolea
                       <button
                         onClick={() => setMenuOpen(menuOpen === w.id ? null : w.id)}
                         className="p-1 rounded hover:bg-surface-tertiary text-content-tertiary"
+                        data-menu-trigger
+                        aria-expanded={menuOpen === w.id}
+                        aria-haspopup="menu"
                       >
                         <MoreVertical className="h-4 w-4" />
                       </button>
                       {menuOpen === w.id && (
-                        <div className="absolute right-0 top-8 z-10 w-36 rounded-lg border border-edge bg-surface-secondary py-1 shadow-lg">
+                        <div
+                          className="absolute right-0 top-8 z-10 w-36 rounded-lg border border-edge bg-surface-secondary py-1 shadow-lg"
+                          role="menu"
+                          aria-label="Freeze window actions"
+                        >
                           {status === 'active' && (
                             <button
-                              onClick={() => handleEndEarly(w.id)}
+                              role="menuitem"
+                              tabIndex={0}
+                              onClick={() => { setEndEarlyTarget(w); setMenuOpen(null); }}
                               className="w-full px-3 py-1.5 text-left text-xs text-warning hover:bg-surface-tertiary"
                             >
                               End Early
                             </button>
                           )}
-                          <button
-                            onClick={() => { setDeleteTarget(w); setMenuOpen(null); }}
-                            className="w-full px-3 py-1.5 text-left text-xs text-danger hover:bg-surface-tertiary"
-                          >
-                            Delete
-                          </button>
+                          {canManageOrg && (status === 'scheduled' || status === 'active') && (
+                            <button
+                              role="menuitem"
+                              tabIndex={0}
+                              onClick={() => { setEditTarget(w); setMenuOpen(null); }}
+                              className="w-full px-3 py-1.5 text-left text-xs text-content-secondary hover:bg-surface-tertiary"
+                            >
+                              Edit
+                            </button>
+                          )}
+                          {canManageOrg && (
+                            <button
+                              role="menuitem"
+                              tabIndex={0}
+                              onClick={() => { setDeleteTarget(w); setMenuOpen(null); }}
+                              className="w-full px-3 py-1.5 text-left text-xs text-danger hover:bg-surface-tertiary"
+                            >
+                              Delete
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -225,10 +290,25 @@ export function FreezeWindowList({ initialShowForm }: { initialShowForm?: boolea
         icon={<Trash2 className="h-5 w-5 text-danger" />}
       />
 
-      {showForm && (
+      <ConfirmationModal
+        open={!!endEarlyTarget}
+        onConfirm={confirmEndEarly}
+        onCancel={() => setEndEarlyTarget(null)}
+        title={`End "${endEarlyTarget?.name}" early?`}
+        description={`This will immediately resume normal rule execution. ${affectedRuleCount} rule${affectedRuleCount !== 1 ? 's' : ''} will become active again.`}
+        confirmLabel="End Freeze"
+        confirmingLabel="Ending..."
+        confirming={endingEarly}
+        variant="warning"
+        icon={<Clock className="h-5 w-5 text-warning" />}
+        subtext={null}
+      />
+
+      {(showForm || editTarget) && (
         <FreezeWindowForm
-          onClose={() => setShowForm(false)}
-          onCreated={() => { setShowForm(false); refresh(); }}
+          onClose={() => { setShowForm(false); setEditTarget(null); }}
+          onCreated={() => { setShowForm(false); setEditTarget(null); refresh(); }}
+          editWindow={editTarget}
         />
       )}
     </div>
