@@ -41,3 +41,4 @@ export * from './validation/integration-schema';
 export * from './validation/schedule-schema';
 export * from './validation/auth-schema';
 export * from './validation/controller-schemas';
+export * from './types/system-health';

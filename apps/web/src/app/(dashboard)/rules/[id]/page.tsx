@@ -24,6 +24,7 @@ import {
   Webhook,
 } from 'lucide-react';
 import { FullPageError } from '@/components/ui/full-page-error';
+import { DegradedModeBanner } from '@/components/webhooks/degraded-mode-banner';
 import { InlineError } from '@/components/ui/inline-error';
 import { StaleDataBanner } from '@/components/ui/stale-indicator';
 import { Button } from '@/components/ui/button';
@@ -33,6 +34,8 @@ import { SimulationSummary } from '@/components/rules/simulation-summary';
 import { ShadowEmptyState } from '@/components/rules/shadow-empty-state';
 import { WebhookUrlDisplay } from '@/components/rules/webhook-url-display';
 import { WebhookDeliveryLog } from '@/components/rules/webhook-delivery-log';
+import { RateLimitGauge } from '@/components/rules/rate-limit-gauge';
+import { RateLimitConfig } from '@/components/rules/rate-limit-config';
 import { WebhookPayloadExplorer } from '@/components/rules/webhook-payload-explorer';
 import { WebhookListeningIndicator } from '@/components/rules/webhook-listening-indicator';
 import { TimeConstraintsEditor } from '@/components/rule-builder/time-constraints-editor';
@@ -484,6 +487,7 @@ export default function RuleDetailPage() {
   return (
     <PageTransition>
       <div className="max-w-3xl mx-auto">
+        <DegradedModeBanner />
         <div className="flex items-center gap-3 mb-8">
           <Link href="/rules">
             <button className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-surface-tertiary transition-colors">
@@ -828,6 +832,13 @@ export default function RuleDetailPage() {
               <WebhookPayloadExplorer payload={latestDelivery.requestBody} receivedAt={latestDelivery.receivedAt} />
             )}
 
+            <RateLimitConfig
+              ruleId={rule.id}
+              currentLimit={(rule as any).webhookRateLimit ?? null}
+              planDefault={60}
+              planMax={300}
+            />
+            <RateLimitGauge ruleId={rule.id} />
             <WebhookDeliveryLog ruleId={rule.id} />
           </div>
         ) : (

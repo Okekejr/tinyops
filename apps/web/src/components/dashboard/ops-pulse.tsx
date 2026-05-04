@@ -9,6 +9,7 @@ import { apiClient } from '@/lib/api-client';
 import { useRulesData } from '@/hooks/use-rules-data';
 import { cn } from '@/lib/utils';
 import { formatRelative } from '@/lib/format-time';
+import { useSystemHealth } from '@/contexts/system-health-context';
 
 interface RecentFailure {
   id: string;
@@ -31,6 +32,9 @@ interface OpsPulseProps {
 export function OpsPulse({ className, collapsed }: OpsPulseProps) {
   const prefersReducedMotion = useReducedMotion();
   const { getName } = useRulesData();
+  const systemHealth = useSystemHealth();
+  const infraDegraded = systemHealth.data?.rateLimiter === 'memory-fallback';
+  const infraUnavailable = systemHealth.isStale;
   const [health, setHealth] = useState<'healthy' | 'attention' | 'critical' | null>(null);
   const [recentFailures, setRecentFailures] = useState<RecentFailure[]>([]);
   const [showPopover, setShowPopover] = useState(false);
@@ -104,10 +108,17 @@ export function OpsPulse({ className, collapsed }: OpsPulseProps) {
 
   if (health === null && !error) return null;
 
-  const pulseStatus = error ? 'inactive' : health === 'critical' ? 'critical' : health === 'attention' ? 'warning' : 'active';
-  const label = error
-    ? 'Could not check system health'
+  const pulseStatus = error && infraUnavailable ? 'inactive'
+    : health === 'critical' ? 'critical'
+    : infraDegraded ? 'warning'
+    : error ? 'inactive'
+    : health === 'attention' ? 'warning'
+    : 'active';
+  const label = error && infraUnavailable
+    ? 'Unable to check system health. Your webhooks may still be processing normally.'
     : health === 'critical' ? 'Multiple recent failures'
+    : infraDegraded ? 'System using backup method'
+    : error ? 'Could not check system health'
     : health === 'attention' ? 'Recent failure detected'
     : 'All systems healthy';
 
@@ -116,6 +127,7 @@ export function OpsPulse({ className, collapsed }: OpsPulseProps) {
       <Tooltip content={label} side="right">
         <button
           type="button"
+          aria-label={label}
           onClick={() => setShowPopover(!showPopover)}
           className={cn('flex items-center justify-center w-full py-2', className)}
         >
@@ -146,6 +158,17 @@ export function OpsPulse({ className, collapsed }: OpsPulseProps) {
             className="absolute bottom-full left-0 mb-2 w-72 rounded-xl border border-edge bg-surface-primary p-4 shadow-xl z-50"
           >
             <p className="text-xs font-medium text-content-primary mb-3">Ops Pulse</p>
+
+            {infraDegraded && (
+              <div className="rounded-lg bg-warning/5 border border-warning/20 px-3 py-2 mb-3">
+                <p className="text-2xs font-medium text-content-primary">
+                  System using backup method
+                </p>
+                <p className="text-2xs text-content-secondary mt-0.5">
+                  Rate limit enforcement is temporarily approximate. Your webhooks continue processing. This resolves automatically.
+                </p>
+              </div>
+            )}
 
             {sinceLastVisit && sinceLastVisit.failureCount > 0 && (
               <div className="rounded-lg bg-warning/5 border border-warning/20 px-3 py-2 mb-3">

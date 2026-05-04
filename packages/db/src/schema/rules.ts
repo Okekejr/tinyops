@@ -44,6 +44,7 @@ export const rules = pgTable(
     createdBy: uuid('created_by').references(() => users.id),
     updatedBy: uuid('updated_by').references(() => users.id),
     disabledByDowngrade: boolean('disabled_by_downgrade').default(false).notNull(),
+    webhookRateLimit: integer('webhook_rate_limit'),
     previousMode: varchar('previous_mode', { length: 10 }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),

@@ -29,6 +29,7 @@ import { SuggestedProtections } from '@/components/dashboard/suggested-protectio
 import { EmptyDashboard } from '@/components/dashboard/empty-dashboard';
 import { DashboardReveal } from '@/components/dashboard/dashboard-reveal';
 import { EvaluationHealthWidget } from '@/components/dashboard/evaluation-health-widget';
+import { WebhookHealthWidget } from '@/components/dashboard/webhook-health-widget';
 import { WelcomeBanner } from '@/components/dashboard/welcome-banner';
 import { QuickStartContext } from '@/components/dashboard/quick-start-context';
 import { ProtectionPulse } from '@/components/dashboard/protection-pulse';
@@ -263,6 +264,13 @@ export default function DashboardPage() {
                 loading={loading}
               />
             )}
+
+            {/* Webhook Health */}
+            <div className="col-span-full">
+              <WidgetErrorBoundary>
+                <WebhookHealthWidget />
+              </WidgetErrorBoundary>
+            </div>
 
             {/* Protection Pulse */}
             {analytics && zones.length > 0 && (

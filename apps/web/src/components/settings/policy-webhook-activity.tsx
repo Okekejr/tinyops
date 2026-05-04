@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Tooltip } from '@/components/ui/tooltip';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
+import { DegradedModeBanner } from '@/components/webhooks/degraded-mode-banner';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
 import type { PolicyWebhookDelivery, PolicyWebhookDeliveryStats, EvaluationAttempt } from '@tinyops/shared';
@@ -29,7 +30,8 @@ const REJECT_HELP: Record<string, string> = {
   payload_too_large: 'The webhook payload exceeded the 256KB limit.',
   decryption_error: 'Internal configuration error. Contact your TinyOps administrator.',
   evaluation_failed: 'Policy check failed after 3 retries. This usually means your GitHub integration needs attention. Check your GitHub connection and verify repository permissions.',
-  queue_failed: 'Could not queue the policy check. This usually means Redis is temporarily unavailable. The check will be attempted on the next webhook.',
+  queue_failed: 'Could not queue the policy check. This usually resolves within minutes. The check will be attempted on the next webhook.',
+  'Rate limit enforced via fallback (Redis unavailable)': 'This delivery was temporarily slowed due to a brief system update. No action needed.',
 };
 
 type BadgeVariant = 'default' | 'accent' | 'success' | 'warning' | 'danger';
@@ -197,6 +199,7 @@ export function PolicyWebhookActivity() {
 
   return (
     <div className="space-y-6">
+      <DegradedModeBanner />
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <KpiCard label="Deliveries" value={stats?.total ?? 0} />
         <KpiCard
@@ -232,6 +235,7 @@ export function PolicyWebhookActivity() {
                 <option value="accepted">Accepted</option>
                 <option value="rejected">Rejected</option>
                 <option value="rate_limited">Rate Limited</option>
+                <option value="throttled_degraded">Throttled (System)</option>
                 <option value="duplicate">Duplicate</option>
               </optgroup>
               <optgroup label="Check">

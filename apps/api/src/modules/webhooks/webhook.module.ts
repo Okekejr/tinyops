@@ -10,6 +10,6 @@ import { ExecutionsModule } from '../executions/executions.module';
   imports: [forwardRef(() => RulesModule), ExecutionsModule],
   controllers: [WebhookController],
   providers: [WebhookService, WebhookDeliveriesService, WebhookRateLimiter],
-  exports: [WebhookService, WebhookDeliveriesService],
+  exports: [WebhookService, WebhookDeliveriesService, WebhookRateLimiter],
 })
 export class WebhookModule {}

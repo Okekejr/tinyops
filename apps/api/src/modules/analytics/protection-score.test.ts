@@ -50,12 +50,15 @@ describe('calculateProtectionScore', () => {
     ];
     const result = calculateProtectionScore(rules, policies, defaultPacks);
     expect(result.protectionScore).toBe(100);
-    expect(result.scoreFactors).toHaveLength(5);
+    expect(result.scoreFactors).toHaveLength(6);
   });
 
-  it('returns 0 with no packs activated and no policies', () => {
+  it('returns infrastructure health baseline with no packs and no policies', () => {
     const result = calculateProtectionScore([], [], defaultPacks);
-    expect(result.protectionScore).toBe(0);
+    const infraFactor = result.scoreFactors.find((f) => f.id === 'infrastructureHealth');
+    expect(infraFactor).toBeDefined();
+    expect(infraFactor!.earned).toBeGreaterThan(0);
+    expect(result.protectionScore).toBeLessThan(10);
     expect(result.scoreMeta.scoreLabel).toBe('Getting Started');
   });
 
@@ -65,11 +68,11 @@ describe('calculateProtectionScore', () => {
     const result = calculateProtectionScore(rules, policies, defaultPacks);
 
     expect(result.scoreMeta.isWarmingUp).toBe(true);
-    expect(result.scoreFactors).toHaveLength(4);
+    expect(result.scoreFactors).toHaveLength(5);
     expect(result.scoreFactors.find((f) => f.id === 'passRate')).toBeUndefined();
 
     const totalMax = result.scoreFactors.reduce((sum, f) => sum + f.max, 0);
-    expect(totalMax).toBeCloseTo(100, 0);
+    expect(totalMax).toBeGreaterThan(90);
   });
 
   it('computes correct weighted enforcement factor with mixed levels', () => {

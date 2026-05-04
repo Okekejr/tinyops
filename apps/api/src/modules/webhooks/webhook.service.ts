@@ -21,6 +21,7 @@ interface ReceiveWebhookParams {
 
 export interface WebhookResponse {
   statusCode: number;
+  headers: Record<string, string>;
   body: Record<string, unknown>;
 }
 
@@ -67,6 +68,7 @@ export class WebhookService {
       });
       return {
         statusCode: 415,
+        headers: {},
         body: {
           error:
             'Unsupported content type. Send application/json or application/x-www-form-urlencoded',
@@ -83,6 +85,7 @@ export class WebhookService {
       });
       return {
         statusCode: 413,
+        headers: {},
         body: { error: 'Payload too large', maxBytes: MAX_PAYLOAD_BYTES },
       };
     }
@@ -97,6 +100,7 @@ export class WebhookService {
       });
       return {
         statusCode: 401,
+        headers: {},
         body: {
           error: 'Unauthorized. Verify the X-Webhook-Secret header value.',
           header: 'X-Webhook-Secret',
@@ -121,6 +125,7 @@ export class WebhookService {
       });
       return {
         statusCode: 401,
+        headers: {},
         body: {
           error: 'Unauthorized. Verify the X-Webhook-Secret header value.',
           header: 'X-Webhook-Secret',
@@ -143,6 +148,7 @@ export class WebhookService {
         });
         return {
           statusCode: 401,
+          headers: {},
           body: {
             error: 'Missing signature. HMAC verification is enabled for this rule.',
             headers: ['X-Signature-256', 'X-Hub-Signature-256', 'Stripe-Signature'],
@@ -168,6 +174,7 @@ export class WebhookService {
         });
         return {
           statusCode: 401,
+          headers: {},
           body: { error: 'Invalid signature. HMAC verification failed.' },
         };
       }
@@ -182,6 +189,7 @@ export class WebhookService {
       });
       return {
         statusCode: 200,
+        headers: {},
         body: {
           ok: true,
           processed: false,
@@ -190,19 +198,32 @@ export class WebhookService {
       };
     }
 
-    const rateCheck = await this.rateLimiter.checkLimit(ruleId);
+    const maxPerMinute = (rule as any).webhookRateLimit ?? 60;
+    const rateCheck = await this.rateLimiter.checkLimit(ruleId, maxPerMinute, rule.orgId);
     if (!rateCheck.allowed) {
+      const status = rateCheck.mode === 'memory-fallback' ? 'throttled_degraded' : 'rate_limited';
       await this.deliveriesService.create({
         ...baseDelivery,
-        status: 'rate_limited',
+        status,
         statusCode: 429,
-        rejectReason: `Rate limit exceeded (${rateCheck.remaining} remaining)`,
+        rejectReason: rateCheck.mode === 'memory-fallback'
+          ? 'Rate limit enforced via fallback (Redis unavailable)'
+          : `Rate limit exceeded (${rateCheck.remaining} remaining)`,
       });
       return {
         statusCode: 429,
+        headers: {
+          'Retry-After': String(rateCheck.retryAfterSeconds),
+          'X-RateLimit-Limit': maxPerMinute === -1 ? 'unlimited' : String(maxPerMinute),
+          'X-RateLimit-Remaining': '0',
+          'X-RateLimit-Reset': String(Math.ceil(Date.now() / 1000) + rateCheck.retryAfterSeconds),
+        },
         body: {
-          error: 'Rate limit exceeded',
+          error: rateCheck.mode === 'memory-fallback'
+            ? 'Rate limit temporarily enforced with reduced precision. Your request is safe to retry.'
+            : 'Rate limit exceeded',
           retryAfter: rateCheck.retryAfterSeconds,
+          degraded: rateCheck.mode === 'memory-fallback',
         },
       };
     }
@@ -218,6 +239,7 @@ export class WebhookService {
       });
       return {
         statusCode: 200,
+        headers: {},
         body: { ok: true, processed: false, reason: 'Duplicate delivery' },
       };
     }
@@ -231,7 +253,10 @@ export class WebhookService {
       });
       return {
         statusCode: 503,
-        body: { error: 'Service temporarily unavailable' },
+        headers: {
+          'Retry-After': '30',
+        },
+        body: { error: 'Service temporarily unavailable', retryAfter: 30 },
       };
     }
 
@@ -255,6 +280,11 @@ export class WebhookService {
 
     return {
       statusCode: 200,
+      headers: {
+        'X-RateLimit-Limit': maxPerMinute === -1 ? 'unlimited' : String(maxPerMinute),
+        'X-RateLimit-Remaining': String(rateCheck.remaining),
+        'X-RateLimit-Reset': String(Math.ceil(Date.now() / 1000) + 60),
+      },
       body: { ok: true, processed: result.processed, deliveryId: delivery.id },
     };
   }

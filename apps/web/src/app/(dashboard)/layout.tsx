@@ -12,6 +12,7 @@ import { RulesDataProvider } from '@/hooks/use-rules-data';
 import { DashboardShortcuts } from '@/components/dashboard/dashboard-shortcuts';
 import { RepoTransitionOverlay } from '@/components/dashboard/repo-transition-overlay';
 import { ConnectionStatusProvider } from '@/components/providers/connection-status-provider';
+import { SystemHealthProvider } from '@/contexts/system-health-context';
 import { ConnectionWiring } from '@/components/providers/connection-wiring';
 import { Providers } from './providers';
 import { Toaster } from 'sonner';
@@ -23,6 +24,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <CommandPaletteProvider>
       <RepoProvider>
       <RulesDataProvider>
+      <SystemHealthProvider>
       <SidebarProvider>
         <div className="min-h-screen bg-surface-primary">
           <Sidebar />
@@ -40,6 +42,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </div>
         <DashboardShortcuts />
       </SidebarProvider>
+      </SystemHealthProvider>
       </RulesDataProvider>
       </RepoProvider>
       </CommandPaletteProvider>

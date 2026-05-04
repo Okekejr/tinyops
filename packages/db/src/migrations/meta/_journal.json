@@ -211,6 +211,13 @@
       "when": 1777837661247,
       "tag": "0029_exotic_dracula",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1777920699416,
+      "tag": "0030_tough_blackheart",
+      "breakpoints": true
     }
   ]
 }

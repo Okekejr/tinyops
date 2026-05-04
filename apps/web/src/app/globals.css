@@ -373,3 +373,10 @@ html {
 @media (prefers-reduced-motion: reduce) {
   .score-pulse { animation: none; opacity: 0; }
 }
+
+.rate-gauge-fill {
+  transition: width 200ms ease-in-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rate-gauge-fill { transition: none; }
+}

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { CheckCircle, XCircle, Clock, MinusCircle, Copy, ChevronDown, Loader2 } from 'lucide-react';
+import { CheckCircle, XCircle, Clock, MinusCircle, Copy, ChevronDown, Loader2, AlertTriangle } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
 import { Badge } from '@/components/ui/badge';
 import { CopyButton } from '@/components/ui/copy-button';
@@ -14,6 +14,7 @@ const statusConfig: Record<string, { icon: typeof CheckCircle; badge: 'success' 
   accepted: { icon: CheckCircle, badge: 'success', label: 'Accepted' },
   rejected: { icon: XCircle, badge: 'danger', label: 'Rejected' },
   rate_limited: { icon: Clock, badge: 'warning', label: 'Rate Limited', helpText: 'This rule is receiving too many webhooks. Consider reducing webhook frequency.' },
+  throttled_degraded: { icon: AlertTriangle, badge: 'warning', label: 'Throttled (System)', helpText: 'This delivery was temporarily slowed due to a brief system update. Your webhook was still received. No action needed — this resolves automatically.' },
   disabled: { icon: MinusCircle, badge: 'default', label: 'Disabled', helpText: 'Enable this rule to start processing webhooks.' },
   duplicate: { icon: Copy, badge: 'default', label: 'Duplicate', helpText: 'This webhook was already processed. Your service may be retrying — TinyOps handled it correctly.' },
 };
