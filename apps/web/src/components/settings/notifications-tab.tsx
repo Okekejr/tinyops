@@ -163,6 +163,7 @@ export function NotificationsTab() {
     setSaving((s) => ({ ...s, [category]: 'saving' }));
     try {
       const effectiveUpdates = { ...updates };
+      // "Off" is a UI-only value — API uses emailEnabled:false, not emailFrequency:'off'
       if (updates.emailFrequency === 'off') {
         effectiveUpdates.emailEnabled = false;
         effectiveUpdates.emailFrequency = 'immediate';

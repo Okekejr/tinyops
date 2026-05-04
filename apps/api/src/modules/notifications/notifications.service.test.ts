@@ -331,6 +331,34 @@ describe('NotificationsService', () => {
     });
   });
 
+  describe('markCategoryRead()', () => {
+    it('returns { updated: 0 } when no unread in category', async () => {
+      queryResults = [[]];
+
+      const result = await service.markCategoryRead('u1', 'org1', 'rule_alerts');
+
+      expect(result).toEqual({ updated: 0 });
+    });
+
+    it('returns count of updated rows', async () => {
+      queryResults = [[{ id: 'n1' }, { id: 'n2' }, { id: 'n3' }]];
+
+      const result = await service.markCategoryRead('u1', 'org1', 'rule_alerts');
+
+      expect(result).toEqual({ updated: 3 });
+      expect(updatedSets.length).toBeGreaterThan(0);
+    });
+
+    it('sets readAt on matched rows', async () => {
+      queryResults = [[{ id: 'n1' }]];
+
+      await service.markCategoryRead('u1', 'org1', 'pr_health');
+
+      expect(updatedSets[0]).toHaveProperty('readAt');
+      expect(updatedSets[0].readAt).toBeInstanceOf(Date);
+    });
+  });
+
   describe('getUnreadCount()', () => {
     it('returns count from DB', async () => {
       queryResults = [[{ count: 5 }]];

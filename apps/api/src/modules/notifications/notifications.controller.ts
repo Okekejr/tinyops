@@ -20,6 +20,9 @@ import { getDb, users } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
 import { NotificationsService } from './notifications.service';
 import { appConfig } from '../../common/app-config';
+import { validate } from '../../common/validate';
+import { userNotificationPreferenceSchema } from '@tinyops/shared';
+import { DEFAULT_PREFERENCES } from './constants';
 
 @Controller('api/notifications')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
@@ -161,6 +164,27 @@ export class NotificationsController {
     return { success: true };
   }
 
+  @Post('mark-category-read')
+  async markCategoryRead(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { category?: string },
+  ) {
+    const category = typeof body?.category === 'string' ? body.category : '';
+    if (!category || !Object.hasOwn(DEFAULT_PREFERENCES, category)) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'Invalid or missing category',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    return this.notificationsService.markCategoryRead(
+      req.user.userId,
+      req.user.orgId,
+      category,
+    );
+  }
+
   @Get('preferences')
   async getPreferences(@Req() req: AuthenticatedRequest) {
     return this.notificationsService.getAllPreferences(
@@ -173,13 +197,25 @@ export class NotificationsController {
   async updatePreference(
     @Req() req: AuthenticatedRequest,
     @Param('category') category: string,
-    @Body() body: { emailEnabled?: boolean; emailFrequency?: string },
+    @Body() body: Record<string, unknown>,
   ) {
+    if (!Object.hasOwn(DEFAULT_PREFERENCES, category)) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'Unknown notification category',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const data = validate(userNotificationPreferenceSchema, body);
     await this.notificationsService.updatePreference(
       req.user.userId,
       req.user.orgId,
       category,
-      body,
+      {
+        emailEnabled: data.emailEnabled,
+        emailFrequency: data.emailFrequency,
+      },
     );
     return { success: true };
   }

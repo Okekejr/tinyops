@@ -16,6 +16,5 @@ export type NotificationPreferencesInput = z.infer<typeof packNotificationPrefer
 
 export const userNotificationPreferenceSchema = z.object({
   emailEnabled: z.boolean().optional(),
-  emailFrequency: z.enum(['immediate', 'daily_digest', 'weekly', 'off']).optional(),
-  inAppEnabled: z.boolean().optional(),
+  emailFrequency: z.enum(['immediate', 'daily_digest']).optional(),
 });

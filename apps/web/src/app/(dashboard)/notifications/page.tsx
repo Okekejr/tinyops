@@ -66,6 +66,8 @@ export default function NotificationsPage() {
   const [focusedIndex, setFocusedIndex] = useState(-1);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [shortcutsSeen, setShortcutsSeen] = useState(true);
+  const [isMarkingCategory, setIsMarkingCategory] = useState(false);
+  const [ariaAnnouncement, setAriaAnnouncement] = useState('');
   const reducedMotion = useReducedMotion();
   const [digestStatus, setDigestStatus] = useState<{
     lastSentAt: string | null;
@@ -83,6 +85,13 @@ export default function NotificationsPage() {
   useEffect(() => {
     setFocusedIndex(-1);
   }, [page]);
+
+  useEffect(() => {
+    if (ariaAnnouncement) {
+      const t = setTimeout(() => setAriaAnnouncement(''), 3000);
+      return () => clearTimeout(t);
+    }
+  }, [ariaAnnouncement]);
 
   const {
     notifications,
@@ -283,8 +292,10 @@ export default function NotificationsPage() {
               variant="ghost"
               size="sm"
               className="text-xs text-content-tertiary"
+              disabled={isMarkingCategory}
               onClick={async () => {
                 const catLabel = CATEGORIES.find((c) => c.id === category)?.label ?? category;
+                setIsMarkingCategory(true);
                 try {
                   const { updated } = await apiClient.markCategoryRead(category);
                   fetchNotifications({
@@ -295,19 +306,27 @@ export default function NotificationsPage() {
                   });
                   if (updated > 0) {
                     toast.success(`${updated} ${catLabel} notifications marked as read`);
+                    setAriaAnnouncement(`${updated} ${catLabel} notifications marked as read`);
+                  } else {
+                    toast('Already all read', { duration: 2500 });
                   }
                 } catch {
                   toast.error(`Could not mark ${catLabel} as read. Try again.`);
+                } finally {
+                  setIsMarkingCategory(false);
                 }
               }}
             >
-              Mark all {CATEGORIES.find((c) => c.id === category)?.label} as read
+              {isMarkingCategory ? 'Marking...' : `Mark all ${CATEGORIES.find((c) => c.id === category)?.label} as read`}
             </Button>
           </div>
         )}
 
         <div className="sr-only" aria-live="polite" aria-atomic="true">
           {unreadCount} unread notifications
+        </div>
+        <div className="sr-only" aria-live="assertive" aria-atomic="true">
+          {ariaAnnouncement}
         </div>
 
         {/* Content */}

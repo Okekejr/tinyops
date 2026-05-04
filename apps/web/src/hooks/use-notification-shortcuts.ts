@@ -5,6 +5,19 @@ import { usePathname, useRouter } from 'next/navigation';
 import type { GroupedNotification } from '@/lib/group-notifications';
 import { toast } from 'sonner';
 
+const CATEGORY_LABELS: Record<string, string> = {
+  approvals: 'Approvals',
+  rule_alerts: 'Rule Alerts',
+  pr_health: 'PR Health',
+  billing: 'Billing',
+  team_updates: 'Team',
+  security: 'Security',
+  deploy_safety: 'Deploy Safety',
+  integration_issues: 'Integrations',
+  policy_violations: 'Policies',
+  cost_guard: 'Cost Guard',
+};
+
 export function useNotificationShortcuts({
   groups,
   focusedIndex,
@@ -34,6 +47,7 @@ export function useNotificationShortcuts({
   groupsRef.current = groups;
   const focusedRef = useRef(focusedIndex);
   focusedRef.current = focusedIndex;
+  const markingRef = useRef(false);
 
   useEffect(() => {
     if (!pathname.startsWith('/notifications')) return;
@@ -70,18 +84,34 @@ export function useNotificationShortcuts({
             const group = g[fi];
             if (group.hasUnread) {
               markRead(group.items.map((n) => n.id));
+            } else {
+              toast('Already read', { duration: 1500, id: 'already-read' });
             }
           }
           break;
         case 'R':
-          if (e.shiftKey && category !== 'all') {
+          if (e.shiftKey) {
             e.preventDefault();
             e.stopImmediatePropagation();
-            markCategoryRead(category)
-              .then(() => refetch())
-              .catch(() =>
-                toast.error('Could not mark category as read. Try again.'),
-              );
+            if (category === 'all') {
+              toast('Select a category to mark as read', { duration: 3000, id: 'category-read-hint' });
+            } else if (!markingRef.current) {
+              markingRef.current = true;
+              const catLabel = CATEGORY_LABELS[category] ?? category;
+              markCategoryRead(category)
+                .then(({ updated }) => {
+                  if (updated > 0) {
+                    toast.success(`${updated} ${catLabel} notifications marked as read`);
+                  } else {
+                    toast('Already all read', { duration: 2500, id: 'category-read-empty' });
+                  }
+                  refetch();
+                })
+                .catch(() =>
+                  toast.error('Could not mark category as read. Try again.'),
+                )
+                .finally(() => { markingRef.current = false; });
+            }
           }
           break;
         case 'Enter':

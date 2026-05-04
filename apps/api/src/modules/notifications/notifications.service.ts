@@ -424,6 +424,29 @@ export class NotificationsService {
       );
   }
 
+  async markCategoryRead(
+    userId: string,
+    orgId: string,
+    category: string,
+  ): Promise<{ updated: number }> {
+    const db = getDb();
+
+    const rows = await db
+      .update(notifications)
+      .set({ readAt: new Date() })
+      .where(
+        and(
+          eq(notifications.userId, userId),
+          eq(notifications.orgId, orgId),
+          eq(notifications.category, category),
+          isNull(notifications.readAt),
+        ),
+      )
+      .returning({ id: notifications.id });
+
+    return { updated: rows.length };
+  }
+
   async getUnreadCount(userId: string, orgId: string): Promise<number> {
     const db = getDb();
     const [result] = await db
