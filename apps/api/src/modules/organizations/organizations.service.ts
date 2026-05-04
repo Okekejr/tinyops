@@ -1,8 +1,30 @@
 import { Injectable, HttpStatus } from '@nestjs/common';
 import { AppException } from '../../common/app-exception';
-import { getDb, organizations, users, orgMembers } from '@tinyops/db';
-import { eq, and, ne, sql } from 'drizzle-orm';
+import { getDb, organizations, users, orgMembers, rules, executions, integrations, policies, deletionRequests } from '@tinyops/db';
+import { eq, and, ne, sql, count } from 'drizzle-orm';
 import type { PlanType } from '@tinyops/shared';
+import { BillingService } from '../billing/billing.service';
+import { EmailQueueService } from '../notifications/email-queue.service';
+import { AuditWriterService } from '../../common/services/audit-writer.service';
+import { appConfig } from '../../common/app-config';
+import { logger } from '../../common/logger';
+
+const log = logger.child({ service: 'OrganizationsService' });
+
+export interface OrgStats {
+  ruleCount: number;
+  executionCount: number;
+  integrationCount: number;
+  teamMemberCount: number;
+  policyCount: number;
+}
+
+export interface OrgDeletionStatus {
+  isPendingDeletion: boolean;
+  scheduledAt: string | null;
+  deletesAt: string | null;
+  initiatedBy: string | null;
+}
 
 export interface OrgWithOwner {
   id: string;
@@ -14,6 +36,11 @@ export interface OrgWithOwner {
 
 @Injectable()
 export class OrganizationsService {
+  constructor(
+    private readonly billingService: BillingService,
+    private readonly emailQueue: EmailQueueService,
+    private readonly auditWriter: AuditWriterService,
+  ) {}
   async findById(id: string) {
     const db = getDb();
     const [org] = await db.select().from(organizations).where(eq(organizations.id, id)).limit(1);
@@ -94,5 +121,190 @@ export class OrganizationsService {
       .update(organizations)
       .set({ notificationPreferences: prefs, updatedAt: new Date() })
       .where(eq(organizations.id, orgId));
+  }
+
+  async getOrgStats(orgId: string): Promise<OrgStats> {
+    const db = getDb();
+    const [ruleResult] = await db.select({ value: count() }).from(rules).where(eq(rules.orgId, orgId));
+    const [execResult] = await db.select({ value: count() }).from(executions).where(eq(executions.orgId, orgId));
+    const [intResult] = await db.select({ value: count() }).from(integrations).where(eq(integrations.orgId, orgId));
+    const [memberResult] = await db.select({ value: count() }).from(orgMembers).where(eq(orgMembers.orgId, orgId));
+    const [policyResult] = await db.select({ value: count() }).from(policies).where(eq(policies.orgId, orgId));
+    return {
+      ruleCount: ruleResult?.value ?? 0,
+      executionCount: execResult?.value ?? 0,
+      integrationCount: intResult?.value ?? 0,
+      teamMemberCount: memberResult?.value ?? 0,
+      policyCount: policyResult?.value ?? 0,
+    };
+  }
+
+  async getDeletionStatus(orgId: string): Promise<OrgDeletionStatus> {
+    const db = getDb();
+    const [org] = await db
+      .select({
+        deletionStatus: organizations.deletionStatus,
+        deletionRequestedAt: organizations.deletionRequestedAt,
+        deletionScheduledFor: organizations.deletionScheduledFor,
+        deletionRequestedBy: organizations.deletionRequestedBy,
+      })
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1);
+    if (!org) return { isPendingDeletion: false, scheduledAt: null, deletesAt: null, initiatedBy: null };
+    return {
+      isPendingDeletion: org.deletionStatus === 'pending_deletion',
+      scheduledAt: org.deletionRequestedAt?.toISOString() ?? null,
+      deletesAt: org.deletionScheduledFor?.toISOString() ?? null,
+      initiatedBy: org.deletionRequestedBy ?? null,
+    };
+  }
+
+  async initiateOrgDeletion(
+    orgId: string,
+    userId: string,
+    reasons?: { slug: string; detail?: string },
+  ): Promise<{ deletesAt: string }> {
+    const db = getDb();
+    const org = await this.findById(orgId);
+    if (!org) {
+      throw new AppException({ code: 'NOT_FOUND', message: 'Organization not found', status: HttpStatus.NOT_FOUND });
+    }
+    if (org.deletionStatus === 'pending_deletion') {
+      throw new AppException({ code: 'CONFLICT', message: 'Organization is already pending deletion', status: HttpStatus.CONFLICT });
+    }
+
+    await this.billingService.cancelSubscription(orgId);
+
+    const now = new Date();
+    const deletesAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+
+    await db.update(organizations).set({
+      deletionStatus: 'pending_deletion',
+      deletionRequestedAt: now,
+      deletionScheduledFor: deletesAt,
+      deletionRequestedBy: userId,
+      deletionReason: reasons?.slug ?? null,
+      deletionReasonDetail: reasons?.detail ?? null,
+      updatedAt: now,
+    }).where(eq(organizations.id, orgId));
+
+    await db.insert(deletionRequests).values({
+      entityType: 'organization',
+      entityId: orgId,
+      entityName: org.name,
+      reason: reasons?.slug ?? null,
+      reasonDetail: reasons?.detail ?? null,
+      requestedBy: userId,
+      requestedAt: now,
+      scheduledFor: deletesAt,
+      status: 'pending',
+    });
+
+    const members = await db
+      .select({ userId: orgMembers.userId })
+      .from(orgMembers)
+      .where(eq(orgMembers.orgId, orgId));
+
+    const [owner] = await db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, org.ownerId)).limit(1);
+    const appUrl = appConfig.frontendUrl;
+
+    for (const member of members) {
+      const [memberUser] = await db.select({ email: users.email, name: users.name }).from(users).where(eq(users.id, member.userId)).limit(1);
+      if (!memberUser) continue;
+
+      await this.emailQueue.queueEmail({
+        to: memberUser.email,
+        subject: `"${org.name}" is scheduled for deletion`,
+        templateId: 'org-deletion-initiated',
+        data: {
+          orgName: org.name,
+          ownerName: owner?.name ?? owner?.email ?? 'The owner',
+          ownerEmail: owner?.email ?? '',
+          deletionDate: deletesAt.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
+          settingsUrl: `${appUrl}/settings?tab=danger`,
+          isOwner: member.userId === org.ownerId,
+          recipientName: memberUser.name ?? memberUser.email.split('@')[0],
+        },
+        notificationId: null,
+      });
+    }
+
+    await this.auditWriter.write({
+      orgId,
+      actorId: userId,
+      action: 'org.deletion_initiated',
+      resourceType: 'organization',
+      resourceId: orgId,
+      resourceName: org.name,
+      metadata: { reason: reasons?.slug ?? null, scheduledFor: deletesAt.toISOString() },
+    });
+
+    return { deletesAt: deletesAt.toISOString() };
+  }
+
+  async cancelOrgDeletion(orgId: string, userId: string): Promise<void> {
+    const db = getDb();
+    const org = await this.findById(orgId);
+    if (!org) {
+      throw new AppException({ code: 'NOT_FOUND', message: 'Organization not found', status: HttpStatus.NOT_FOUND });
+    }
+    if (org.deletionStatus !== 'pending_deletion') {
+      throw new AppException({ code: 'CONFLICT', message: 'Organization is not pending deletion', status: HttpStatus.CONFLICT });
+    }
+
+    await db.update(organizations).set({
+      deletionStatus: 'active',
+      deletionRequestedAt: null,
+      deletionScheduledFor: null,
+      deletionRequestedBy: null,
+      deletionReason: null,
+      deletionReasonDetail: null,
+      updatedAt: new Date(),
+    }).where(eq(organizations.id, orgId));
+
+    await db.update(deletionRequests).set({
+      status: 'cancelled',
+      cancelledAt: new Date(),
+    }).where(and(
+      eq(deletionRequests.entityId, orgId),
+      eq(deletionRequests.entityType, 'organization'),
+      eq(deletionRequests.status, 'pending'),
+    ));
+
+    const members = await db
+      .select({ userId: orgMembers.userId })
+      .from(orgMembers)
+      .where(eq(orgMembers.orgId, orgId));
+
+    const [owner] = await db.select({ name: users.name }).from(users).where(eq(users.id, org.ownerId)).limit(1);
+    const appUrl = appConfig.frontendUrl;
+
+    for (const member of members) {
+      const [memberUser] = await db.select({ email: users.email }).from(users).where(eq(users.id, member.userId)).limit(1);
+      if (!memberUser) continue;
+
+      await this.emailQueue.queueEmail({
+        to: memberUser.email,
+        subject: `"${org.name}" deletion has been cancelled`,
+        templateId: 'org-deletion-cancelled',
+        data: {
+          orgName: org.name,
+          ownerName: owner?.name ?? 'The owner',
+          dashboardUrl: appUrl,
+        },
+        notificationId: null,
+      });
+    }
+
+    await this.auditWriter.write({
+      orgId,
+      actorId: userId,
+      action: 'org.deletion_cancelled',
+      resourceType: 'organization',
+      resourceId: orgId,
+      resourceName: org.name,
+      metadata: null,
+    });
   }
 }

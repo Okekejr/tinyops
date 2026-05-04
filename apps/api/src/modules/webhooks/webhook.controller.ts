@@ -10,8 +10,10 @@ import {
 } from '@nestjs/common';
 import type { RawBodyRequest } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { Public } from '../auth/decorators/public.decorator';
 import { WebhookService } from './webhook.service';
 
+@Public()
 @Controller('api/webhooks')
 export class WebhookController {
   constructor(private readonly webhookService: WebhookService) {}

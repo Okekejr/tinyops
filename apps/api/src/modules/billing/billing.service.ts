@@ -327,8 +327,22 @@ export class BillingService implements OnModuleInit {
       }
     }
 
-    // org reflects pre-update plan name for the email (intentional)
-    await this.sendDowngradeNotification(org, disabledCount);
+    if (org.deletionStatus === 'pending_deletion') {
+      log.info({ orgId: org.id }, 'Skipping downgrade notification — org is pending deletion');
+    } else {
+      await this.sendDowngradeNotification(org, disabledCount);
+    }
+  }
+
+  async cancelSubscription(orgId: string): Promise<void> {
+    const stripe = getStripe();
+    const db = getDb();
+    const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
+    if (!org?.stripeSubscriptionId) return;
+
+    await stripe.subscriptions.cancel(org.stripeSubscriptionId, {
+      invoice_now: true,
+    });
   }
 
   async handlePaymentFailed(invoice: Stripe.Invoice) {

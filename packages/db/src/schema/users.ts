@@ -9,6 +9,11 @@ export const users = pgTable('users', {
   githubId: varchar('github_id', { length: 100 }).unique(),
   emailBouncedAt: timestamp('email_bounced_at', { withTimezone: true }),
   emailSuppressionReason: varchar('email_suppression_reason', { length: 50 }),
+  deletionStatus: varchar('deletion_status', { length: 20 }).default('active').notNull(),
+  deletionRequestedAt: timestamp('deletion_requested_at', { withTimezone: true }),
+  deletionScheduledFor: timestamp('deletion_scheduled_for', { withTimezone: true }),
+  deletionConfirmToken: varchar('deletion_confirm_token', { length: 64 }),
+  deletionConfirmTokenExpiresAt: timestamp('deletion_confirm_token_expires_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 });

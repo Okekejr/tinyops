@@ -4,11 +4,18 @@ import { useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { Crown, AlertTriangle, Trash2 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { toast } from 'sonner';
+import { motion, AnimatePresence, presets } from '@/components/ui/motion';
 import { Button } from '@/components/ui/button';
+import { useApiCall } from '@/hooks/use-api-call';
+import { apiClient } from '@/lib/api-client';
+import { showErrorToast } from '@/lib/error-toast';
 import { TransferOwnershipDialog } from './transfer-ownership-dialog';
 import { ExportCard } from './export-card';
-import { apiClient } from '@/lib/api-client';
+import { DeleteOrganizationModal } from './delete-organization-modal';
+import { DeletionPendingCard } from './deletion-pending-card';
+import { DeleteAccountModal } from './delete-account-modal';
+import { AccountDeletionPendingCard } from './account-deletion-pending-card';
 
 interface DangerTabProps {
   initialExportId?: string | null;
@@ -22,9 +29,23 @@ export function DangerTab({ initialExportId }: DangerTabProps) {
   const orgSlug = (session as { user?: { orgSlug?: string } })?.user?.orgSlug ?? '';
   const orgName = (session as { user?: { orgName?: string } })?.user?.orgName ?? 'your organization';
 
+  const { data: orgProfile } = useApiCall(() => apiClient.getOrgProfile());
+  const { data: deletionStatus, setData: setDeletionStatus } = useApiCall(() => apiClient.getOrgDeletionStatus());
+  const { data: accountStatus, setData: setAccountStatus } = useApiCall(() => apiClient.getAccountDeletionStatus());
+
   const [transferOpen, setTransferOpen] = useState(false);
   const [adminCount, setAdminCount] = useState<number | null>(null);
   const [adminFetchError, setAdminFetchError] = useState(false);
+
+  const [deleteOrgOpen, setDeleteOrgOpen] = useState(false);
+  const [orgStats, setOrgStats] = useState<{
+    ruleCount: number; executionCount: number; integrationCount: number; teamMemberCount: number; policyCount: number;
+  } | null>(null);
+  const [loadingStats, setLoadingStats] = useState(false);
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
+
+  const isPending = deletionStatus?.isPendingDeletion === true;
+  const isAccountPending = accountStatus?.isPendingDeletion === true;
 
   useEffect(() => {
     if (!isOwner) return;
@@ -36,6 +57,19 @@ export function DangerTab({ initialExportId }: DangerTabProps) {
   function handleTransferComplete() {
     router.refresh();
   }
+
+  const handleDeleteOrgClick = async () => {
+    setLoadingStats(true);
+    try {
+      const stats = await apiClient.getOrgStats();
+      setOrgStats(stats);
+      setDeleteOrgOpen(true);
+    } catch (err) {
+      showErrorToast(err);
+    } finally {
+      setLoadingStats(false);
+    }
+  };
 
   return (
     <div className="space-y-8 max-w-lg">
@@ -78,65 +112,140 @@ export function DangerTab({ initialExportId }: DangerTabProps) {
           <TransferOwnershipDialog
             open={transferOpen}
             onClose={() => setTransferOpen(false)}
-            orgSlug={orgSlug}
-            orgName={orgName}
+            orgSlug={orgProfile?.slug ?? orgSlug}
+            orgName={orgProfile?.name ?? orgName}
             onTransferComplete={handleTransferComplete}
           />
         </div>
       )}
 
-      {/* Delete Organization */}
-      <div className="rounded-xl border border-danger/20 bg-danger/[0.02] p-5">
-        <div className="flex items-start gap-3">
-          <Trash2 className="h-5 w-5 text-danger shrink-0 mt-0.5" />
-          <div className="flex-1">
-            <div className="flex items-center gap-2 mb-1">
-              <h4 className="text-sm font-semibold text-content-primary">Delete Organization</h4>
-              <Badge variant="default" size="sm">Coming soon</Badge>
-            </div>
-            <p className="text-xs text-content-tertiary mb-3">This will permanently delete:</p>
-            <ul className="text-xs text-content-tertiary space-y-1 mb-3 list-disc pl-4">
-              <li>All rules and execution history</li>
-              <li>All integrations and configurations</li>
-              <li>All team member access</li>
-              <li>Your Stripe subscription will be cancelled automatically</li>
-            </ul>
-            <p className="text-xs text-content-secondary mb-3">Your personal account will NOT be deleted.</p>
-            <p className="text-2xs text-content-tertiary">
-              Need to delete your organization now? Contact{' '}
-              <a href="mailto:hello@tinyops.cc" className="text-accent hover:underline">hello@tinyops.cc</a>
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Delete Account */}
-      <div className="rounded-xl border border-danger/20 bg-danger/[0.02] p-5">
-        <div className="flex items-start gap-3">
-          <AlertTriangle className="h-5 w-5 text-danger shrink-0 mt-0.5" />
-          <div className="flex-1">
-            <div className="flex items-center gap-2 mb-1">
-              <h4 className="text-sm font-semibold text-content-primary">Delete Account</h4>
-              <Badge variant="default" size="sm">Coming soon</Badge>
-            </div>
-            <p className="text-xs text-content-tertiary mb-3">
-              Permanently delete your personal account and all associated data. This cannot be undone.
-            </p>
-            {isOwner && (
-              <div className="rounded-lg border border-warning/30 bg-warning/5 p-3 mb-3">
-                <p className="text-xs text-warning font-medium">You must transfer ownership before deleting your account.</p>
-                <p className="text-2xs text-warning/80 mt-1">
-                  Use the Transfer Ownership option above to transfer before deleting.
-                </p>
+      {/* Delete Organization — conditional on pending status */}
+      <AnimatePresence mode="wait">
+        {isPending && deletionStatus ? (
+          <motion.div key="pending" {...presets.fadeIn}>
+            <DeletionPendingCard
+              orgName={orgProfile?.name ?? 'Organization'}
+              scheduledAt={deletionStatus.scheduledAt!}
+              deletesAt={deletionStatus.deletesAt!}
+              isOwner={isOwner}
+              onCancelled={() => setDeletionStatus({
+                isPendingDeletion: false,
+                scheduledAt: null,
+                deletesAt: null,
+                initiatedBy: null,
+              })}
+            />
+          </motion.div>
+        ) : (
+          <motion.div key="active" {...presets.fadeIn}>
+            <div className="rounded-xl border border-danger/20 bg-danger/[0.02] p-5">
+              <div className="flex items-start gap-3">
+                <Trash2 className="h-5 w-5 text-danger shrink-0 mt-0.5" />
+                <div className="flex-1">
+                  <h4 className="text-sm font-semibold text-content-primary mb-1">Delete Organization</h4>
+                  <p className="text-xs text-content-tertiary mb-3">
+                    Permanently delete this organization and all associated data after a 30-day grace period.
+                  </p>
+                  <p className="text-2xs text-content-tertiary mb-3">
+                    A 30-day recovery window begins after confirmation.
+                  </p>
+                  {isOwner ? (
+                    <Button
+                      variant="danger-solid"
+                      size="sm"
+                      loading={loadingStats}
+                      onClick={handleDeleteOrgClick}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete Organization
+                    </Button>
+                  ) : (
+                    <Button variant="danger-solid" size="sm" disabled>
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete Organization
+                    </Button>
+                  )}
+                  {!isOwner && (
+                    <p className="text-2xs text-content-tertiary mt-2">
+                      Only organization owners can delete the organization.
+                    </p>
+                  )}
+                </div>
               </div>
-            )}
-            <p className="text-2xs text-content-tertiary">
-              Need to delete your account now? Contact{' '}
-              <a href="mailto:hello@tinyops.cc" className="text-accent hover:underline">hello@tinyops.cc</a>
-            </p>
-          </div>
-        </div>
-      </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Delete Account — conditional on pending status */}
+      <AnimatePresence mode="wait">
+        {isAccountPending && accountStatus ? (
+          <motion.div key="account-pending" {...presets.fadeIn}>
+            <AccountDeletionPendingCard
+              scheduledAt={accountStatus.scheduledAt!}
+              deletesAt={accountStatus.deletesAt!}
+              onCancelled={() => setAccountStatus({
+                isPendingDeletion: false,
+                scheduledAt: null,
+                deletesAt: null,
+                canDelete: accountStatus.canDelete,
+                blockingOrgs: accountStatus.blockingOrgs,
+              })}
+            />
+          </motion.div>
+        ) : (
+          <motion.div key="account-active" {...presets.fadeIn}>
+            <div className="rounded-xl border border-danger/20 bg-danger/[0.02] p-5">
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="h-5 w-5 text-danger shrink-0 mt-0.5" />
+                <div className="flex-1">
+                  <h4 className="text-sm font-semibold text-content-primary mb-1">Delete Account</h4>
+                  <p className="text-xs text-content-tertiary mb-3">
+                    Permanently delete your personal account and all associated data after a 30-day grace period.
+                  </p>
+                  <Button
+                    variant="danger-solid"
+                    size="sm"
+                    onClick={() => setDeleteAccountOpen(true)}
+                  >
+                    <AlertTriangle className="h-3.5 w-3.5" />
+                    Delete Account
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Delete Organization Modal */}
+      {orgProfile && (
+        <DeleteOrganizationModal
+          open={deleteOrgOpen}
+          onClose={() => setDeleteOrgOpen(false)}
+          orgName={orgProfile.name}
+          orgSlug={orgProfile.slug}
+          stats={orgStats}
+          onDeleted={(deletesAt) => {
+            setDeleteOrgOpen(false);
+            setDeletionStatus({
+              isPendingDeletion: true,
+              scheduledAt: new Date().toISOString(),
+              deletesAt,
+              initiatedBy: null,
+            });
+          }}
+        />
+      )}
+
+      {/* Delete Account Modal */}
+      <DeleteAccountModal
+        open={deleteAccountOpen}
+        onClose={() => setDeleteAccountOpen(false)}
+        canDelete={accountStatus?.canDelete ?? true}
+        blockingOrgs={accountStatus?.blockingOrgs ?? []}
+        onEmailSent={() => setDeleteAccountOpen(false)}
+      />
     </div>
   );
 }

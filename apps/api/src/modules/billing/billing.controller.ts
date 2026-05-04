@@ -18,6 +18,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { BillingService } from './billing.service';
 import { StripeWebhookService } from './stripe-webhook.service';
 import { AppException } from '../../common/app-exception';
+import { Public } from '../auth/decorators/public.decorator';
 import { logger as rootLogger } from '../../common/logger';
 
 const log = rootLogger.child({ service: 'BillingController' });
@@ -72,6 +73,7 @@ export class BillingController {
     return this.webhookService.getLastProcessedAt(req.user.orgId);
   }
 
+  @Public()
   @Post('webhooks/stripe')
   async handleWebhook(
     @Req() req: RawBodyRequest<Request>,

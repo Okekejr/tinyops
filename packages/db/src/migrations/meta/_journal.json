@@ -218,6 +218,13 @@
       "when": 1777920699416,
       "tag": "0030_tough_blackheart",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1777926315745,
+      "tag": "0031_dizzy_firebrand",
+      "breakpoints": true
     }
   ]
 }
