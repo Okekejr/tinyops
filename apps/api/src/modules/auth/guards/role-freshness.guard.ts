@@ -3,6 +3,9 @@ import { getDb, orgMembers } from '@tinyops/db';
 import { and, eq } from 'drizzle-orm';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { AppException } from '../../../common/app-exception';
+import { logger as rootLogger } from '../../../common/logger';
+
+const log = rootLogger.child({ service: 'RoleFreshnessGuard' });
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const membershipCache = new Map<string, { role: string; checkedAt: number }>();
@@ -23,12 +26,24 @@ export class RoleFreshnessGuard implements CanActivate {
       return true;
     }
 
-    const db = getDb();
-    const [member] = await db
-      .select({ role: orgMembers.role })
-      .from(orgMembers)
-      .where(and(eq(orgMembers.orgId, user.orgId), eq(orgMembers.userId, user.userId)))
-      .limit(1);
+    let member: { role: string } | undefined;
+    try {
+      const db = getDb();
+      [member] = await db
+        .select({ role: orgMembers.role })
+        .from(orgMembers)
+        .where(and(eq(orgMembers.orgId, user.orgId), eq(orgMembers.userId, user.userId)))
+        .limit(1);
+    } catch (err) {
+      log.warn({ err, userId: user.userId, orgId: user.orgId }, 'Role freshness DB query failed — denying access');
+      throw new AppException({
+        code: 'SERVICE_UNAVAILABLE',
+        message: 'Our systems are temporarily unable to verify your permissions. Please try again in a moment.',
+        status: HttpStatus.SERVICE_UNAVAILABLE,
+        recoverable: true,
+        recoveryHint: 'This is a transient infrastructure issue, not a problem with your account. Read-only operations still work. Please retry shortly.',
+      });
+    }
 
     if (!member) {
       membershipCache.delete(cacheKey);

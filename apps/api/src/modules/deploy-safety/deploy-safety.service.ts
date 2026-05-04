@@ -117,10 +117,14 @@ export class DeploySafetyService {
     error?: string;
   }> {
     if (this.redis) {
-      const rateKey = `${ROLLBACK_RATE_KEY_PREFIX}${orgId}`;
-      const acquired = await this.redis.set(rateKey, '1', 'EX', ROLLBACK_COOLDOWN_SECONDS, 'NX');
-      if (!acquired) {
-        return { success: false, error: 'A rollback was triggered recently. Please wait 5 minutes between rollback attempts.' };
+      try {
+        const rateKey = `${ROLLBACK_RATE_KEY_PREFIX}${orgId}`;
+        const acquired = await this.redis.set(rateKey, '1', 'EX', ROLLBACK_COOLDOWN_SECONDS, 'NX');
+        if (!acquired) {
+          return { success: false, error: 'A rollback was triggered recently. Please wait 5 minutes between rollback attempts.' };
+        }
+      } catch (err) {
+        log.warn({ err, orgId }, 'Redis rate-limit check failed — proceeding without rate limit');
       }
     }
 

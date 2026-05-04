@@ -39,6 +39,10 @@ vi.mock('drizzle-orm', () => ({
   and: () => 'and',
 }));
 
+vi.mock('../../../common/logger', () => ({
+  logger: { child: () => ({ warn: vi.fn() }) },
+}));
+
 function setQueryResults(results: unknown[][]) {
   queryResults = results;
   queryIndex = 0;
@@ -209,12 +213,65 @@ describe('RoleFreshnessGuard', () => {
   describe('failure modes', () => {
     const user = { userId: 'u1', orgId: 'o1', orgRole: 'member' };
 
-    it('propagates unhandled error when DB query throws (documents bug: no try/catch)', async () => {
-      // BUG: role-freshness.guard.ts has no try/catch around the DB query.
-      // If the DB is unreachable, this throws an unhandled error as a 500 instead of denying access.
+    it('throws SERVICE_UNAVAILABLE on write request when DB query fails', async () => {
       setQueryResults([new Error('ECONNREFUSED') as never]);
       const guard = new RoleFreshnessGuard();
-      await expect(guard.canActivate(createMockContext('GET', { ...user }))).rejects.toThrow('ECONNREFUSED');
+      await expect(guard.canActivate(createMockContext('POST', { ...user }))).rejects.toThrow(
+        'temporarily unable to verify your permissions',
+      );
+    });
+
+    it('throws SERVICE_UNAVAILABLE on read request with cold cache when DB is down', async () => {
+      setQueryResults([new Error('ECONNREFUSED') as never]);
+      const guard = new RoleFreshnessGuard();
+      await expect(guard.canActivate(createMockContext('GET', { ...user }))).rejects.toThrow(
+        'temporarily unable to verify your permissions',
+      );
+    });
+
+    it('throws with SERVICE_UNAVAILABLE error code (not raw DB error) on connection timeout', async () => {
+      setQueryResults([new Error('Connection terminated unexpectedly') as never]);
+      const guard = new RoleFreshnessGuard();
+      try {
+        await guard.canActivate(createMockContext('POST', { ...user }));
+        expect.unreachable('should have thrown');
+      } catch (e: unknown) {
+        expect((e as { code?: string }).code).toBe('SERVICE_UNAVAILABLE');
+      }
+    });
+
+    it('includes recoveryHint in the error response', async () => {
+      setQueryResults([new Error('ECONNREFUSED') as never]);
+      const guard = new RoleFreshnessGuard();
+      try {
+        await guard.canActivate(createMockContext('POST', { ...user }));
+        expect.unreachable('should have thrown');
+      } catch (e: unknown) {
+        expect((e as { recoveryHint?: string }).recoveryHint).toContain('transient infrastructure issue');
+      }
+    });
+
+    it('allows cached read requests even when DB is down', async () => {
+      setQueryResults([[{ role: 'admin' }]]);
+      const guard = new RoleFreshnessGuard();
+      await guard.canActivate(createMockContext('GET', { ...user }));
+
+      setQueryResults([new Error('ECONNREFUSED') as never]);
+      const userCopy = { ...user };
+      const result = await guard.canActivate(createMockContext('GET', userCopy));
+      expect(result).toBe(true);
+      expect(userCopy.orgRole).toBe('admin');
+    });
+
+    it('throws SERVICE_UNAVAILABLE on write request even when read cache exists', async () => {
+      setQueryResults([[{ role: 'admin' }]]);
+      const guard = new RoleFreshnessGuard();
+      await guard.canActivate(createMockContext('GET', { ...user }));
+
+      setQueryResults([new Error('ECONNREFUSED') as never]);
+      await expect(guard.canActivate(createMockContext('POST', { ...user }))).rejects.toThrow(
+        'temporarily unable to verify your permissions',
+      );
     });
   });
 
