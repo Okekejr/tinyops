@@ -25,7 +25,9 @@ export function SystemAlert({
   const isWebhookAlert = alertType?.includes('webhook');
   const ctaHref = isWebhookAlert ? `${appUrl}/settings#webhooks` : `${appUrl}/dashboard/pr-health`;
   const ctaLabel = isWebhookAlert ? 'View Webhook Settings' : 'View PR Health';
-  const alertTitle = severity === 'warning' ? 'System update' : severity === 'success' ? 'Resolved' : 'Action required';
+  const isRecovery = severity === 'success';
+  const alertBoxSeverity = isRecovery ? 'info' as const : severity === 'warning' ? 'warning' as const : 'danger' as const;
+  const alertTitle = severity === 'warning' ? 'System update' : isRecovery ? 'Resolved' : 'Action required';
 
   return (
     <Layout
@@ -33,10 +35,10 @@ export function SystemAlert({
       unsubscribeUrl={unsubscribeUrl}
       category="system alerts"
     >
-      <StatusIndicator status={severity === 'success' ? 'success' : severity} label="System alert" />
+      <StatusIndicator status={isRecovery ? 'success' : severity} label="System alert" />
       <Text style={text.h1}>{title}</Text>
 
-      <AlertBox severity={severity} title={alertTitle}>
+      <AlertBox severity={alertBoxSeverity} title={alertTitle}>
         {body}
       </AlertBox>
 
