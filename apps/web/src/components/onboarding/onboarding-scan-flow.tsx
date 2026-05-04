@@ -93,6 +93,7 @@ export function OnboardingScanFlow({ onBack, onComplete, onStepChange }: Onboard
   const [permissionsWarning, setPermissionsWarning] = useState('');
   const [showTroubleshooting, setShowTroubleshooting] = useState(false);
   const [showWhyToken, setShowWhyToken] = useState(false);
+  const [resumingScan, setResumingScan] = useState(false);
 
   useEffect(() => {
     try {
@@ -110,10 +111,42 @@ export function OnboardingScanFlow({ onBack, onComplete, onStepChange }: Onboard
     } catch {
       localStorage.removeItem(SCAN_CACHE_KEY);
     }
-    apiClient.checkIntegrationHealth('github')
-      .then(({ healthy }) => setStep(healthy ? 'scan' : 'connect'))
-      .catch(() => setStep('connect'));
+    if (!orgId) {
+      apiClient.checkIntegrationHealth('github')
+        .then(({ healthy }) => setStep(healthy ? 'scan' : 'connect'))
+        .catch(() => setStep('connect'));
+    }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!orgId) return;
+    if (step !== 'loading' && step !== 'scan' && step !== 'connect') return;
+
+    apiClient.pollScanState()
+      .then((scanStatus) => {
+        if (scanStatus.status === 'running') {
+          setResumingScan(true);
+          setStep('scan');
+        } else if (scanStatus.status === 'completed' && scanStatus.result) {
+          setScanResult(scanStatus.result);
+          if (scanStatus.result.suggestions.length === 0) {
+            setStep('all-clear');
+          } else {
+            fetchQuota();
+            setStep('suggestions');
+          }
+        } else {
+          apiClient.checkIntegrationHealth('github')
+            .then(({ healthy }) => setStep(healthy ? 'scan' : 'connect'))
+            .catch(() => setStep('connect'));
+        }
+      })
+      .catch(() => {
+        apiClient.checkIntegrationHealth('github')
+          .then(({ healthy }) => setStep(healthy ? 'scan' : 'connect'))
+          .catch(() => setStep('connect'));
+      });
+  }, [orgId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (scanResult && (step === 'suggestions' || step === 'all-clear')) {
@@ -414,6 +447,8 @@ export function OnboardingScanFlow({ onBack, onComplete, onStepChange }: Onboard
                 </div>
               )}
               <OrgScanReveal
+                orgId={orgId}
+                resuming={resumingScan}
                 onComplete={handleScanComplete}
                 onCancel={onBack}
               />

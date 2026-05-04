@@ -163,16 +163,43 @@ describe('OrgScanService', () => {
       expect(await service.getScanState('org-1')).toBeTruthy();
     });
 
-    it('retains completed state via Redis TTL (120s) after scan finishes', async () => {
+    it('retains completed state via result cache (600s) after scan state expires', async () => {
       mockListRepos.mockResolvedValueOnce({ repos: [], hasMore: false });
 
       await service.startScan('org-1');
       await vi.advanceTimersByTimeAsync(1000);
 
-      await vi.advanceTimersByTimeAsync(61_000);
+      await vi.advanceTimersByTimeAsync(350_000);
 
       const state = await service.getScanState('org-1');
       expect(state.status).toBe('completed');
+    });
+
+    it('state expires at 300s but result cache lasts until 600s', async () => {
+      mockListRepos.mockResolvedValueOnce({ repos: [], hasMore: false });
+
+      await service.startScan('org-1');
+      await vi.advanceTimersByTimeAsync(1000);
+
+      await vi.advanceTimersByTimeAsync(301_000);
+      const midState = await service.getScanState('org-1');
+      expect(midState.status).toBe('completed');
+
+      await vi.advanceTimersByTimeAsync(300_000);
+      const lateState = await service.getScanState('org-1');
+      expect(lateState.status).toBe('not_found');
+    });
+
+    it('returns running status with last-known phase via inProgress fallback when state expired', async () => {
+      mockListRepos.mockImplementation(() => new Promise(() => {}));
+
+      await service.startScan('org-1');
+
+      await vi.advanceTimersByTimeAsync(301_000);
+
+      const state = await service.getScanState('org-1');
+      expect(state.status).toBe('running');
+      expect(['connecting', 'discovering']).toContain(state.phase);
     });
   });
 
@@ -212,6 +239,35 @@ describe('OrgScanService', () => {
 
       const state = await service.getScanState('org-1');
       expect(state!.status).toBe('completed');
+    });
+  });
+
+  describe('TTL resilience', () => {
+    it('scan that takes >120s still completes successfully with 300s TTL', async () => {
+      const repos = Array.from({ length: 20 }, (_, i) => makeRepo(`repo-${i}`));
+      mockListRepos.mockResolvedValueOnce({ repos, hasMore: false });
+      globalFetch.mockImplementation(() => makeFetchResponse(false, 404));
+
+      await service.startScan('org-1');
+      await vi.advanceTimersByTimeAsync(130_000);
+
+      const state = await service.getScanState('org-1');
+      expect(state.status).not.toBe('not_found');
+    });
+
+    it('inProgress Map prevents duplicate scans for same org', async () => {
+      mockListRepos.mockImplementation(() => new Promise(() => {}));
+
+      const [r1, r2] = await Promise.all([
+        service.startScan('org-1'),
+        service.startScan('org-1'),
+      ]);
+
+      expect(r1.status).toBe('running');
+      expect(r2.status).toBe('running');
+
+      const state = await service.getScanState('org-1');
+      expect(state.status).toBe('running');
     });
   });
 
