@@ -85,18 +85,21 @@ vi.mock('../../common/logger', () => ({
 const mockFetchData = vi.fn();
 const mockExecuteAction = vi.fn();
 const mockFindByOrgAndRepo = vi.fn();
+const mockFindById = vi.fn();
 const mockUpdateStats = vi.fn();
 const mockIncrementErrorCount = vi.fn();
 const mockTripCircuitBreaker = vi.fn();
 const mockClearCircuitBreaker = vi.fn();
+const mockListRepos = vi.fn();
 
 function createIntegrationsService() {
-  return { fetchData: mockFetchData, executeAction: mockExecuteAction };
+  return { fetchData: mockFetchData, executeAction: mockExecuteAction, listRepos: mockListRepos };
 }
 
 function createPoliciesService() {
   return {
     findByOrgAndRepo: mockFindByOrgAndRepo,
+    findById: mockFindById,
     updateStats: mockUpdateStats,
     incrementErrorCount: mockIncrementErrorCount,
     tripCircuitBreaker: mockTripCircuitBreaker,
@@ -159,10 +162,12 @@ describe('EnforcementService', () => {
     mockFetchData.mockResolvedValue(200);
     mockExecuteAction.mockResolvedValue(undefined);
     mockFindByOrgAndRepo.mockResolvedValue([]);
+    mockFindById.mockResolvedValue(createPolicy());
     mockUpdateStats.mockResolvedValue(undefined);
     mockIncrementErrorCount.mockResolvedValue(undefined);
     mockTripCircuitBreaker.mockResolvedValue(undefined);
     mockClearCircuitBreaker.mockResolvedValue(undefined);
+    mockListRepos.mockResolvedValue({ repos: [{ fullName: 'org/repo' }] });
 
     conditionService = new ConditionService();
 
@@ -1009,6 +1014,196 @@ describe('EnforcementService', () => {
         (c: unknown[]) => (c[3] as Record<string, unknown>).state === 'failure',
       );
       expect((finalCall![3] as Record<string, string>).description).toContain('is empty');
+    });
+  });
+
+  // ─── dryRunPolicy ─────────────────────────────────────────────────────────
+
+  describe('dryRunPolicy', () => {
+    const prData = [
+      { number: 1, title: 'Fix auth', head: { sha: 'abc' }, draft: false, created_at: '2025-01-01', updated_at: '2025-01-01', user: { login: 'dev' }, html_url: '', additions: 100, deletions: 50, merged_at: null },
+    ];
+
+    function setupDryRun(overrides: Record<string, unknown> = {}) {
+      const policy = createPolicy({ repos: ['org/repo'], ...overrides });
+      mockFindById.mockResolvedValue(policy);
+      mockFetchData.mockResolvedValue(prData);
+      return policy;
+    }
+
+    it('returns wouldHaveBlocked=true for advisory + failed PR', async () => {
+      setupDryRun({ enforcementLevel: 'advisory' });
+      mockFetchData
+        .mockResolvedValueOnce(prData)
+        .mockResolvedValueOnce(750);
+
+      const result = await service.dryRunPolicy('org-1', 'policy-1', 5);
+
+      expect(result.results).toHaveLength(1);
+      expect(result.results[0].wouldHaveBlocked).toBe(true);
+    });
+
+    it('returns wouldHaveBlocked=true for warn + failed PR', async () => {
+      setupDryRun({ enforcementLevel: 'warn' });
+      mockFetchData
+        .mockResolvedValueOnce(prData)
+        .mockResolvedValueOnce(750);
+
+      const result = await service.dryRunPolicy('org-1', 'policy-1', 5);
+
+      expect(result.results[0].wouldHaveBlocked).toBe(true);
+    });
+
+    it('returns wouldHaveBlocked=false for block + failed PR', async () => {
+      setupDryRun({ enforcementLevel: 'block' });
+      mockFetchData
+        .mockResolvedValueOnce(prData)
+        .mockResolvedValueOnce(750);
+
+      const result = await service.dryRunPolicy('org-1', 'policy-1', 5);
+
+      expect(result.results[0].passed).toBe(false);
+      expect(result.results[0].wouldHaveBlocked).toBe(false);
+    });
+
+    it('returns wouldHaveBlocked=false for any level + passed PR', async () => {
+      setupDryRun({ enforcementLevel: 'advisory' });
+      mockFetchData
+        .mockResolvedValueOnce(prData)
+        .mockResolvedValueOnce(200);
+
+      const result = await service.dryRunPolicy('org-1', 'policy-1', 5);
+
+      expect(result.results[0].passed).toBe(true);
+      expect(result.results[0].wouldHaveBlocked).toBe(false);
+    });
+
+    it('counts summary.wouldHaveBlocked correctly', async () => {
+      const twoPrs = [
+        { number: 1, title: 'PR 1', head: { sha: 'a' }, draft: false, created_at: '2025-01-01', updated_at: '2025-01-01', user: { login: 'dev' }, html_url: '', additions: 10, deletions: 5, merged_at: null },
+        { number: 2, title: 'PR 2', head: { sha: 'b' }, draft: false, created_at: '2025-01-01', updated_at: '2025-01-01', user: { login: 'dev' }, html_url: '', additions: 10, deletions: 5, merged_at: null },
+        { number: 3, title: 'PR 3', head: { sha: 'c' }, draft: false, created_at: '2025-01-01', updated_at: '2025-01-01', user: { login: 'dev' }, html_url: '', additions: 10, deletions: 5, merged_at: null },
+      ];
+      setupDryRun({ enforcementLevel: 'advisory' });
+      mockFetchData
+        .mockResolvedValueOnce(twoPrs)
+        .mockResolvedValueOnce(750)  // PR 1 fails
+        .mockResolvedValueOnce(750)  // PR 2 fails
+        .mockResolvedValueOnce(200); // PR 3 passes
+
+      const result = await service.dryRunPolicy('org-1', 'policy-1', 5);
+
+      expect(result.summary.wouldHaveBlocked).toBe(2);
+      expect(result.summary.failed).toBe(2);
+      expect(result.summary.passed).toBe(1);
+    });
+
+    it('respects deadline timeout and returns partial results', async () => {
+      setupDryRun({ enforcementLevel: 'advisory' });
+      const now = vi.spyOn(Date, 'now');
+      now.mockReturnValueOnce(1000);    // line 373: deadline = 1000 + 10_000 = 11_000
+      now.mockReturnValueOnce(1000);    // line 379: repo loop check (1000 < 11000, ok)
+      now.mockReturnValueOnce(12000);   // line 399: PR eval loop check (12000 > 11000, timeout!)
+
+      mockFetchData.mockResolvedValueOnce(prData);
+
+      const result = await service.dryRunPolicy('org-1', 'policy-1', 5);
+
+      expect(result.timeout).toBe(true);
+      expect(result.results).toHaveLength(0);
+    });
+
+    it('clamps limit to max 20', async () => {
+      const manyPrs = Array.from({ length: 25 }, (_, i) => ({
+        number: i + 1, title: `PR ${i + 1}`, head: { sha: `sha${i}` }, draft: false,
+        created_at: '2025-01-01', updated_at: '2025-01-01', user: { login: 'dev' },
+        html_url: '', additions: 10, deletions: 5, merged_at: null,
+      }));
+      setupDryRun({ enforcementLevel: 'advisory' });
+      mockFetchData
+        .mockResolvedValueOnce(manyPrs)
+        .mockResolvedValue(200);
+
+      const result = await service.dryRunPolicy('org-1', 'policy-1', 50);
+
+      expect(result.results.length).toBeLessThanOrEqual(20);
+    });
+
+    it('gracefully handles fetch failure for a repo', async () => {
+      setupDryRun({ enforcementLevel: 'advisory', repos: ['org/repo-a', 'org/repo-b'] });
+      mockFetchData
+        .mockRejectedValueOnce(new Error('Network error'))  // repo-a fails
+        .mockResolvedValueOnce(prData)                       // repo-b succeeds
+        .mockResolvedValueOnce(200);                         // condition fetch
+
+      const result = await service.dryRunPolicy('org-1', 'policy-1', 5);
+
+      expect(result.results.length).toBeGreaterThan(0);
+    });
+
+    it('falls back to org repos when policy has empty repos array', async () => {
+      setupDryRun({ enforcementLevel: 'advisory', repos: [] });
+      mockListRepos.mockResolvedValue({ repos: [{ fullName: 'org/fallback-repo' }] });
+      mockFetchData
+        .mockResolvedValueOnce(prData)
+        .mockResolvedValueOnce(200);
+
+      await service.dryRunPolicy('org-1', 'policy-1', 5);
+
+      expect(mockListRepos).toHaveBeenCalledWith('org-1', 'github', { perPage: 100 });
+    });
+
+    it('returns full dataConfidence when all fetches succeed', async () => {
+      setupDryRun({ enforcementLevel: 'advisory' });
+      mockFetchData
+        .mockResolvedValueOnce(prData)
+        .mockResolvedValueOnce(200);
+
+      const result = await service.dryRunPolicy('org-1', 'policy-1', 5);
+
+      expect(result.results[0].dataConfidence).toEqual({
+        total: 1,
+        available: 1,
+        failed: [],
+      });
+    });
+
+    it('returns partial dataConfidence when a fetch fails', async () => {
+      const twoCheckPolicy = createPolicy({
+        enforcementLevel: 'advisory',
+        repos: ['org/repo'],
+        conditions: {
+          logic: 'and',
+          conditions: [
+            { provider: 'github', check: 'pr.lines_changed', operator: 'lt', value: 500 },
+            { provider: 'github', check: 'pr.reviewers', operator: 'gt', value: 1 },
+          ],
+        },
+      });
+      mockFindById.mockResolvedValue(twoCheckPolicy);
+      mockFetchData
+        .mockResolvedValueOnce(prData)
+        .mockResolvedValueOnce(200)
+        .mockRejectedValueOnce(new Error('Timeout'));
+
+      const result = await service.dryRunPolicy('org-1', 'policy-1', 5);
+
+      expect(result.results[0].dataConfidence!.total).toBe(2);
+      expect(result.results[0].dataConfidence!.available).toBe(1);
+      expect(result.results[0].dataConfidence!.failed).toHaveLength(1);
+      expect(result.results[0].dataConfidence!.failed[0].key).toBe('github:pr.reviewers');
+    });
+
+    it('returns zero dataConfidence when all fetches fail', async () => {
+      setupDryRun({ enforcementLevel: 'advisory' });
+      mockFetchData
+        .mockResolvedValueOnce(prData)
+        .mockRejectedValueOnce(new Error('Down'));
+
+      const result = await service.dryRunPolicy('org-1', 'policy-1', 5);
+
+      expect(result.results[0].dataConfidence!.available).toBe(0);
+      expect(result.results[0].dataConfidence!.failed).toHaveLength(1);
     });
   });
 });

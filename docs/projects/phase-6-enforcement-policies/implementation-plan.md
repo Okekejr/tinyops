@@ -309,7 +309,7 @@ Response: {
     sha: string;
     passed: boolean;
     conditionResults: ConditionEvalResult[];
-    wouldHaveBlocked: boolean;  // true if enforcement=block and failed
+    wouldHaveBlocked: boolean;  // true if evaluation failed AND enforcement is advisory/warn (hypothetical block on promotion)
   }>;
   summary: {
     total: number;

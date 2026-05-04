@@ -2,13 +2,14 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import { X, Check, AlertCircle, Clock, Play } from 'lucide-react';
+import { X, Check, AlertCircle, AlertTriangle, Clock, Play } from 'lucide-react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { timing, staggerContainer, staggerItem } from '@/components/ui/motion';
 import { cn } from '@/lib/utils';
+import { InfoTooltip } from '@/components/ui/info-tooltip';
 import type { DryRunResult, ConditionEvalResult, EnforcementLevel } from '@tinyops/shared';
 
 interface SimulationPanelProps {
@@ -22,6 +23,8 @@ interface SimulationPanelProps {
   isRunning: boolean;
   onRerun: () => void;
   onEditConditions: () => void;
+  prState?: 'open' | 'merged';
+  onPrStateChange?: (state: 'open' | 'merged') => void;
 }
 
 const STATUS_MESSAGES = ['Fetching recent PRs...', 'Evaluating conditions...', 'Compiling results...'];
@@ -34,7 +37,7 @@ function getRelativeMinutes(ts: number): string {
   return `${hours}h ago`;
 }
 
-function ConditionBreakdown({ conditions }: { conditions?: ConditionEvalResult[] }) {
+export function ConditionBreakdown({ conditions }: { conditions?: ConditionEvalResult[] }) {
   if (!conditions) return null;
   const failed = conditions.filter((c) => !c.passed);
   if (failed.length === 0) return null;
@@ -75,7 +78,7 @@ function SummaryCard({
       case 'warn':
         return `${failed} PR${failed === 1 ? '' : 's'} would show a warning`;
       case 'block':
-        return `${failed} PR${failed === 1 ? '' : 's'} would be blocked`;
+        return `${failed} PR${failed === 1 ? '' : 's'} would be blocked at merge`;
     }
   })();
 
@@ -110,7 +113,14 @@ function SummaryCard({
       </div>
 
       {allPass ? (
-        <p className="text-xs text-content-primary">All {total} PRs would pass this policy</p>
+        <>
+          <p className="text-xs text-content-primary">All {total} PRs would pass this policy</p>
+          {total >= 5 && (
+            <p className="text-2xs text-content-tertiary mt-1">
+              Tip: run against recently merged PRs to validate with a broader sample.
+            </p>
+          )}
+        </>
       ) : allFail ? (
         <p className="text-xs text-content-primary">Every recent PR would violate this policy. Review your conditions.</p>
       ) : (
@@ -124,6 +134,13 @@ function SummaryCard({
       {results.timeout && (
         <p className="text-2xs text-warning mt-2">Simulation timed out — some repos may have many PRs. Showing partial results.</p>
       )}
+
+      {results.results.some(r => r.dataConfidence && r.dataConfidence.available < r.dataConfidence.total) && (
+        <p className="text-2xs text-content-tertiary mt-1 flex items-center gap-1">
+          <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+          Some condition data was unavailable. Expand failing rows for details.
+        </p>
+      )}
     </div>
   );
 }
@@ -131,9 +148,11 @@ function SummaryCard({
 function ResultRow({
   result,
   defaultExpanded,
+  enforcementLevel,
 }: {
   result: DryRunResult['results'][number];
   defaultExpanded: boolean;
+  enforcementLevel: EnforcementLevel;
 }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
 
@@ -155,17 +174,35 @@ function ResultRow({
             <div className="flex items-center gap-2">
               <span className="text-xs font-medium text-content-primary">{result.repo}</span>
               <span className="text-2xs text-content-tertiary">#{result.prNumber}</span>
-              {result.wouldHaveBlocked && (
-                <span className="text-2xs font-medium text-warning bg-warning/10 rounded-full px-1.5 py-0.5">
-                  would block
-                </span>
-              )}
+              <span className="ml-auto shrink-0">
+                {!result.passed && enforcementLevel === 'block' && (
+                  <span className="text-2xs font-medium text-danger bg-danger/10 rounded-full px-1.5 py-0.5">
+                    would block merge
+                  </span>
+                )}
+                {result.wouldHaveBlocked && (
+                  <span className="text-2xs font-medium text-warning bg-warning/10 rounded-full px-1.5 py-0.5">
+                    would block
+                  </span>
+                )}
+              </span>
             </div>
             <p className="text-2xs text-content-tertiary truncate mt-0.5">{result.prTitle}</p>
           </div>
         </div>
         {expanded && !result.passed && (
-          <ConditionBreakdown conditions={result.conditionResults} />
+          <>
+            {result.dataConfidence && result.dataConfidence.available < result.dataConfidence.total && (
+              <div className="flex items-center gap-1 text-2xs text-warning/80 mt-2 mb-1">
+                <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span>
+                  {result.dataConfidence.available}/{result.dataConfidence.total} checks had data available
+                </span>
+                <InfoTooltip text={`Unavailable: ${result.dataConfidence.failed.map(f => f.key).join(', ')}`} />
+              </div>
+            )}
+            <ConditionBreakdown conditions={result.conditionResults} />
+          </>
         )}
       </button>
     </motion.div>
@@ -181,6 +218,8 @@ export function SimulationPanel({
   isRunning,
   onRerun,
   onEditConditions,
+  prState = 'open',
+  onPrStateChange,
 }: SimulationPanelProps) {
   const reducedMotion = useReducedMotion();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -372,6 +411,38 @@ export function SimulationPanel({
                 </button>
               </div>
 
+              {/* PR state toggle */}
+              {onPrStateChange && (
+                <div
+                  className="flex items-center gap-1 rounded-lg bg-surface-secondary p-0.5 mb-3"
+                  role="radiogroup"
+                  aria-label="PR state filter"
+                >
+                  <button
+                    role="radio"
+                    aria-checked={prState === 'open'}
+                    onClick={() => onPrStateChange('open')}
+                    className={cn(
+                      'text-2xs px-2 py-1 rounded-md transition-colors',
+                      prState === 'open' ? 'bg-surface-primary text-content-primary shadow-sm' : 'text-content-tertiary hover:text-content-secondary',
+                    )}
+                  >
+                    Open PRs
+                  </button>
+                  <button
+                    role="radio"
+                    aria-checked={prState === 'merged'}
+                    onClick={() => onPrStateChange('merged')}
+                    className={cn(
+                      'text-2xs px-2 py-1 rounded-md transition-colors',
+                      prState === 'merged' ? 'bg-surface-primary text-content-primary shadow-sm' : 'text-content-tertiary hover:text-content-secondary',
+                    )}
+                  >
+                    Recently merged
+                  </button>
+                </div>
+              )}
+
               {/* Running state */}
               {isRunning && (
                 <div className="space-y-3">
@@ -429,6 +500,12 @@ export function SimulationPanel({
                     <SummaryCard results={results} enforcementLevel={enforcementLevel} showGlow={showGlow} />
                   )}
 
+                  {prState === 'merged' && results.results.length > 0 && (
+                    <p className="text-2xs text-content-tertiary">
+                      Testing against {results.summary.total} recently merged PRs
+                    </p>
+                  )}
+
                   {/* Results list */}
                   {results.results.length > 0 ? (
                     <motion.div
@@ -444,7 +521,7 @@ export function SimulationPanel({
                         </p>
                       )}
                       {failingResults.map((r, i) => (
-                        <ResultRow key={`fail-${r.repo}-${r.prNumber}`} result={r} defaultExpanded />
+                        <ResultRow key={`fail-${r.repo}-${r.prNumber}`} result={r} defaultExpanded enforcementLevel={enforcementLevel} />
                       ))}
 
                       {/* Passing */}
@@ -458,6 +535,7 @@ export function SimulationPanel({
                           key={`pass-${r.repo}-${r.prNumber}`}
                           result={r}
                           defaultExpanded={allPass && passingResults.indexOf(r) < 3}
+                          enforcementLevel={enforcementLevel}
                         />
                       ))}
                       {hiddenPassingCount > 0 && !showAllPassing && (
@@ -478,10 +556,20 @@ export function SimulationPanel({
                       <Clock className="h-8 w-8 text-content-tertiary mx-auto mb-3" />
                       <p className="text-sm text-content-secondary">No recent PRs to test against</p>
                       <p className="text-xs text-content-tertiary mt-1">
-                        {repos.length > 0
-                          ? 'Push a PR to one of these repos, then simulate again.'
-                          : 'No open PRs found across your repositories. Push a PR, then simulate again.'}
+                        {prState === 'merged'
+                          ? 'No recently merged PRs found in these repos.'
+                          : repos.length > 0
+                            ? 'Push a PR to one of these repos, then simulate again.'
+                            : 'No open PRs found across your repositories. Push a PR, then simulate again.'}
                       </p>
+                      {prState !== 'merged' && onPrStateChange && (
+                        <button
+                          onClick={() => onPrStateChange('merged')}
+                          className="text-xs text-accent hover:text-accent-muted transition-colors mt-2"
+                        >
+                          Try testing against recently merged PRs instead
+                        </button>
+                      )}
                       {repos.length > 0 && (
                         <div className="flex flex-wrap gap-1.5 justify-center mt-3">
                           {repos.map((r) => (

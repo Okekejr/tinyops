@@ -3,7 +3,7 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { getDb, policyEvaluations } from '@tinyops/db';
 import { eq, and, gte, sql } from 'drizzle-orm';
-import type { EnforcementLevel, ConditionEvalResult, PolicyConditionGroup, ConditionConfig } from '@tinyops/shared';
+import type { EnforcementLevel, ConditionEvalResult, PolicyConditionGroup, ConditionConfig, DryRunResult } from '@tinyops/shared';
 import { ConditionService } from '../engine/condition.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { PoliciesService } from './policies.service';
@@ -351,19 +351,8 @@ export class EnforcementService {
     orgId: string,
     policyId: string,
     limit = 5,
-  ): Promise<{
-    results: Array<{
-      repo: string;
-      prNumber: number;
-      prTitle: string;
-      sha: string;
-      passed: boolean;
-      conditionResults: ConditionEvalResult[];
-      wouldHaveBlocked: boolean;
-    }>;
-    summary: { total: number; passed: number; failed: number; wouldHaveBlocked: number };
-    timeout?: boolean;
-  }> {
+    state: 'open' | 'merged' = 'open',
+  ): Promise<DryRunResult> {
     const policy = await this.policiesService.findById(policyId, orgId);
     const conditions = policy.conditions as unknown as PolicyConditionGroup;
     const repos = (policy.repos as string[]).length > 0
@@ -378,7 +367,7 @@ export class EnforcementService {
       if (allPrs.length >= clampedLimit) break;
       if (Date.now() > deadline) break;
       try {
-        const prs = await this.integrationsService.fetchData(orgId, 'github', 'repo.pull_requests', { repo }) as
+        const prs = await this.integrationsService.fetchData(orgId, 'github', 'repo.pull_requests', { repo, state }) as
           Array<{ number: number; title: string; head: { sha: string } }>;
         for (const pr of prs) {
           if (allPrs.length >= clampedLimit) break;
@@ -389,10 +378,7 @@ export class EnforcementService {
       }
     }
 
-    const results: Array<{
-      repo: string; prNumber: number; prTitle: string; sha: string;
-      passed: boolean; conditionResults: ConditionEvalResult[]; wouldHaveBlocked: boolean;
-    }> = [];
+    const results: DryRunResult['results'] = [];
     let timedOut = false;
 
     for (const pr of allPrs) {
@@ -405,6 +391,7 @@ export class EnforcementService {
         }
 
         const dataMap = new Map<string, unknown>();
+        const failedFetches: Array<{ key: string; error: string }> = [];
         await Promise.allSettled([...uniqueChecks].map(async (key) => {
           const [provider, check] = key.split(':');
           try {
@@ -413,8 +400,9 @@ export class EnforcementService {
               FETCH_TIMEOUT_MS,
             );
             dataMap.set(key, data);
-          } catch {
+          } catch (err) {
             dataMap.set(key, null);
+            failedFetches.push({ key, error: err instanceof Error ? err.message : 'Fetch failed' });
           }
         }));
 
@@ -426,7 +414,14 @@ export class EnforcementService {
           sha: pr.sha,
           passed,
           conditionResults,
+          // Hypothetical: true for advisory/warn failures (would block if promoted to Require).
+          // Block-level failures are already blocked — nothing hypothetical.
           wouldHaveBlocked: !passed && policy.enforcementLevel !== 'block',
+          dataConfidence: {
+            total: uniqueChecks.size,
+            available: uniqueChecks.size - failedFetches.length,
+            failed: failedFetches,
+          },
         });
       } catch (err) {
         log.warn({ repo: pr.repo, pr: pr.number, err }, 'Dry-run: evaluation failed for PR');

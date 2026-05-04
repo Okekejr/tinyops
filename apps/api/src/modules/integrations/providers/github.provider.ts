@@ -148,8 +148,13 @@ export class GitHubProvider extends BaseProvider {
         }
         case 'repo.pull_requests': {
           const repo = this.resolveRepo(creds, context);
-          const listPrs = await this.httpGet(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=100`, h) as Array<Record<string, unknown>>;
-          const nonDraft = listPrs.filter((pr) => !pr.draft);
+          const prState = context?.state === 'merged' ? 'closed' : 'open';
+          const sortParam = context?.state === 'merged' ? '&sort=updated&direction=desc' : '';
+          const listPrs = await this.httpGet(`https://api.github.com/repos/${repo}/pulls?state=${prState}&per_page=100${sortParam}`, h) as Array<Record<string, unknown>>;
+          const filtered = context?.state === 'merged'
+            ? listPrs.filter((pr) => pr.merged_at !== null)
+            : listPrs;
+          const nonDraft = filtered.filter((pr) => !pr.draft);
 
           // List endpoint omits additions/deletions — fetch individual PR details in batches
           const BATCH = 10;
