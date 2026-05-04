@@ -13,7 +13,7 @@ import type { ReactNode } from 'react';
 import { colors, fonts, hr as hrStyle, text as textStyles } from './styles';
 import { EmailLogo } from './logo';
 
-interface FrequencyOptions {
+export interface FrequencyOptions {
   current: 'immediate' | 'daily_digest';
   immediateUrl: string;
   digestUrl: string;
