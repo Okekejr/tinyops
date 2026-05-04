@@ -26,6 +26,7 @@ const CATEGORY_FILTERS = [
   { id: 'team_updates', label: 'Team' },
   { id: 'billing', label: 'Billing' },
   { id: 'security', label: 'Security' },
+  { id: 'system_alerts', label: 'System' },
   { id: 'pr_health', label: 'PR Health' },
   { id: 'cost_guard', label: 'Cost' },
   { id: 'deploy_safety', label: 'Deploys' },

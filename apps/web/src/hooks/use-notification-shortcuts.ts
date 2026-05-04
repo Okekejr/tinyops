@@ -16,6 +16,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   integration_issues: 'Integrations',
   policy_violations: 'Policies',
   cost_guard: 'Cost Guard',
+  system_alerts: 'System Alerts',
 };
 
 export function useNotificationShortcuts({

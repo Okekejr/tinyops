@@ -1,9 +1,9 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { useParams } from 'next/navigation';
+import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
+import { useParams, useSearchParams, useRouter } from 'next/navigation';
 import { Check, Loader2, AlertTriangle, Lock, Mail } from 'lucide-react';
-import { toast } from 'sonner';
+import { Toaster, toast } from 'sonner';
 import { Logo } from '@/components/brand/logo';
 import { env } from '@/env';
 
@@ -27,14 +27,43 @@ const CATEGORY_LABELS: Record<string, string> = {
   integration_issues: 'Integration issues',
   policy_violations: 'Policy violations',
   team_updates: 'Team updates',
+  system_alerts: 'System alerts',
 };
 
-export default function UnsubscribePage() {
+function UnsubscribePageInner() {
   const { token } = useParams<{ token: string }>();
+  const searchParams = useSearchParams();
+  const router = useRouter();
   const [preferences, setPreferences] = useState<Preference[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<Record<string, 'saving' | 'saved' | 'error'>>({});
+
+  const updatedParam = searchParams.get('updated');
+  const errorParam = searchParams.get('error');
+  const hasShownFeedback = useRef(false);
+
+  useEffect(() => {
+    if (hasShownFeedback.current) return;
+    if (!updatedParam && !errorParam) return;
+    hasShownFeedback.current = true;
+
+    if (updatedParam) {
+      const label = CATEGORY_LABELS[updatedParam] ?? updatedParam;
+      toast.success(`${label} preference updated`, { duration: 4000 });
+    }
+    if (errorParam === 'unknown_category') {
+      toast.error('This notification category could not be found. Manage your preferences below.', { duration: 6000 });
+    } else if (errorParam === 'invalid_frequency') {
+      toast.error('Invalid frequency option. Choose a preference below.', { duration: 6000 });
+    } else if (errorParam === 'mandatory') {
+      toast.error('This category cannot be changed — it is required for account security.', { duration: 6000 });
+    } else if (errorParam) {
+      toast.error('Something went wrong. You can manage your preferences below.', { duration: 6000 });
+    }
+
+    router.replace(`/unsubscribe/${token}`, { scroll: false });
+  }, [updatedParam, errorParam, router, token]);
 
   const fetchPreferences = useCallback(async () => {
     try {
@@ -74,8 +103,10 @@ export default function UnsubscribePage() {
         ),
       );
       setSaving((s) => ({ ...s, [category]: 'saved' }));
-      if (!currentEnabled) {
-        toast.success(`Email notifications re-enabled for ${category}. Changes take effect immediately.`, { duration: 3000 });
+      if (currentEnabled) {
+        toast.success(`${CATEGORY_LABELS[category] ?? category} emails turned off`, { duration: 3000 });
+      } else {
+        toast.success(`${CATEGORY_LABELS[category] ?? category} emails re-enabled`, { duration: 3000 });
       }
       setTimeout(() => setSaving((s) => ({ ...s, [category]: undefined as any })), 1500);
     } catch {
@@ -211,6 +242,9 @@ export default function UnsubscribePage() {
                   <Check className="w-3.5 h-3.5 text-success" />
                 )}
                 <button
+                  role="switch"
+                  aria-checked={pref.emailEnabled}
+                  aria-label={`Toggle ${CATEGORY_LABELS[pref.category] ?? pref.category} email notifications`}
                   disabled={pref.mandatory || saving[pref.category] === 'saving'}
                   onClick={() => toggleCategory(pref.category, pref.emailEnabled)}
                   className={`relative inline-flex h-6 w-10 shrink-0 rounded-full transition-colors duration-200 ${
@@ -260,6 +294,26 @@ export default function UnsubscribePage() {
           when logged in.
         </p>
       </div>
+      <Toaster
+        theme="dark"
+        position="top-center"
+        toastOptions={{
+          className: 'bg-surface-secondary border-edge text-content-primary text-sm',
+        }}
+      />
     </div>
+  );
+}
+
+export default function UnsubscribePage() {
+  return (
+    <Suspense fallback={
+      <div className="min-h-screen bg-surface-primary flex flex-col items-center justify-center">
+        <Loader2 className="w-5 h-5 animate-spin text-content-tertiary" />
+        <p className="mt-2 text-sm text-content-tertiary">Loading your preferences...</p>
+      </div>
+    }>
+      <UnsubscribePageInner />
+    </Suspense>
   );
 }
