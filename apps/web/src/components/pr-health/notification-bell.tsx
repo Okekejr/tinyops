@@ -8,8 +8,8 @@ import { RULE_ACTIONS } from '@/lib/pr-health';
 
 interface NotificationBellProps {
   findings: Finding[];
-  onSnooze: (findingId: string) => void;
-  onDismiss: (findingId: string) => void;
+  onSnooze?: (findingId: string) => void;
+  onDismiss?: (findingId: string) => void;
 }
 
 const LAST_READ_KEY = 'tinyops:pr-health:lastReadAt';
@@ -125,7 +125,7 @@ export function NotificationBell({ findings, onSnooze, onDismiss }: Notification
                             >
                               View
                             </a>
-                            {f.id && f.rule === 'stale_pr' && (
+                            {onSnooze && f.id && f.rule === 'stale_pr' && (
                               <button
                                 onClick={() => onSnooze(f.id!)}
                                 className="text-2xs text-content-tertiary hover:text-content-secondary"
@@ -133,7 +133,7 @@ export function NotificationBell({ findings, onSnooze, onDismiss }: Notification
                                 Snooze
                               </button>
                             )}
-                            {f.id && (
+                            {onDismiss && f.id && (
                               <button
                                 onClick={() => onDismiss(f.id!)}
                                 className="text-2xs text-content-tertiary hover:text-content-secondary"

@@ -10,7 +10,7 @@ interface MonitoringDegradedBannerProps {
   degradedReason: string | null;
   recoveryAttempts: number;
   maxRecoveryAttempts?: number;
-  onReactivate: () => void;
+  onReactivate?: () => void;
 }
 
 const DISMISS_STORAGE_KEY = 'tinyops:pr-health:degraded-dismissed';
@@ -82,9 +82,15 @@ export function MonitoringDegradedBanner({
             )}
           </div>
 
-          <Button size="sm" onClick={onReactivate}>
-            {exhaustedRecovery ? 'Re-activate monitoring' : 'Set up monitoring'}
-          </Button>
+          {onReactivate ? (
+            <Button size="sm" onClick={onReactivate}>
+              {exhaustedRecovery ? 'Re-activate monitoring' : 'Set up monitoring'}
+            </Button>
+          ) : (
+            <span className="text-xs text-content-tertiary shrink-0">
+              Ask your admin to re-activate monitoring
+            </span>
+          )}
           {canDismiss && (
             <button
               onClick={handleDismiss}

@@ -12,6 +12,8 @@ import {
   Lock,
   AlertCircle,
 } from 'lucide-react';
+import Link from 'next/link';
+import { usePermissions } from '@/hooks/use-permissions';
 import { Button } from '@/components/ui/button';
 import { apiClient } from '@/lib/api-client';
 import { RepoPickerCombobox } from '@/components/rule-builder/repo-picker';
@@ -32,6 +34,7 @@ export default function PrHealthOnboardingPage() {
 function PrHealthOnboardingContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { canManagePacks } = usePermissions();
   const isRecovery = searchParams.get('recover') === 'true';
   const [step, setStep] = useState(1);
   const [githubConnected, setGithubConnected] = useState(false);
@@ -85,6 +88,23 @@ function PrHealthOnboardingContent() {
 
   const totalSteps = 4;
   const progress = (step / totalSteps) * 100;
+
+  if (!canManagePacks) {
+    return (
+      <div className="min-h-screen bg-surface-primary flex items-center justify-center">
+        <div className="flex flex-col items-center justify-center py-16 text-center space-y-4">
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-surface-secondary">
+            <Lock className="h-5 w-5 text-content-tertiary" />
+          </div>
+          <div>
+            <h2 className="text-lg font-semibold text-content-primary">Pack activation requires admin access</h2>
+            <p className="text-sm text-content-tertiary mt-1">Ask your team admin to enable this pack, or request an admin role.</p>
+          </div>
+          <Link href="/team" className="text-sm text-accent hover:underline">View team roles</Link>
+        </div>
+      </div>
+    );
+  }
 
   if (checkingGithub) {
     return (

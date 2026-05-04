@@ -42,8 +42,8 @@ interface ProblemPickerProps {
 }
 
 export function ProblemPicker({ onSelectPack, onSelectCustom, onSelectScan, onSelectQuickStart }: ProblemPickerProps) {
-  const { role } = usePermissions();
-  const canScan = role === 'owner' || role === 'admin';
+  const { canManagePacks } = usePermissions();
+  const canScan = canManagePacks;
   const [packs, setPacks] = useState<PackWithStatus[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -169,6 +169,7 @@ export function ProblemPicker({ onSelectPack, onSelectCustom, onSelectScan, onSe
             onClick={() => onSelectPack(prHealth.id)}
             className="md:row-span-2"
             tall
+            disabled={!canManagePacks}
           />
         )}
         {/* Cost Guard */}
@@ -178,6 +179,7 @@ export function ProblemPicker({ onSelectPack, onSelectCustom, onSelectScan, onSe
             icon={categoryIcons['cost']}
             dotColor="bg-amber-400"
             onClick={() => onSelectPack(costGuard.id)}
+            disabled={!canManagePacks}
           />
         )}
         {/* Deploy Safety */}
@@ -187,6 +189,7 @@ export function ProblemPicker({ onSelectPack, onSelectCustom, onSelectScan, onSe
             icon={categoryIcons['deploy-safety']}
             dotColor="bg-blue-400"
             onClick={() => onSelectPack(deploySafety.id)}
+            disabled={!canManagePacks}
           />
         )}
       </GSAPStagger>
@@ -208,6 +211,7 @@ function PackCard({
   onClick,
   className,
   tall,
+  disabled,
 }: {
   pack: PackWithStatus;
   icon: typeof GitPullRequest;
@@ -215,17 +219,23 @@ function PackCard({
   onClick: () => void;
   className?: string;
   tall?: boolean;
+  disabled?: boolean;
 }) {
   const cat = CATEGORIES.find((c) => c.id === pack.category);
 
   return (
     <button
-      onClick={onClick}
+      onClick={disabled ? undefined : onClick}
+      disabled={disabled}
+      aria-label={`${pack.name}${disabled ? ' (Admin only)' : ''}`}
+      aria-disabled={disabled}
       className={cn(
-        'relative flex flex-col items-start rounded-2xl border p-4 text-left transition-all',
-        pack.activated
-          ? 'border-success/30 bg-success/5'
-          : 'border-edge bg-surface-secondary/20 hover:border-accent/20 hover:bg-surface-secondary/30',
+        'relative flex flex-col items-start rounded-2xl border p-4 text-left transition-all focus-visible:ring-2 focus-visible:ring-accent/30 focus-visible:outline-none',
+        disabled
+          ? 'border-edge bg-surface-secondary/30 opacity-60 cursor-not-allowed'
+          : pack.activated
+            ? 'border-success/30 bg-success/5'
+            : 'border-edge bg-surface-secondary/20 hover:border-accent/20 hover:bg-surface-secondary/30',
         className,
       )}
     >
@@ -234,10 +244,15 @@ function PackCard({
         <span className="text-xs font-medium text-content-primary">
           {cat?.label ?? pack.name}
         </span>
-        {pack.activated && (
+        {pack.activated && !disabled && (
           <span className="flex items-center gap-1 text-[9px] text-success font-medium ml-auto">
             <Check className="h-3 w-3" />
             Active
+          </span>
+        )}
+        {disabled && (
+          <span className="text-[9px] font-medium text-content-tertiary bg-surface-tertiary px-2 py-0.5 rounded-full ml-auto">
+            Admin only
           </span>
         )}
       </div>

@@ -9,7 +9,7 @@ interface RuleConfigCardProps {
   description: string;
   enabled: boolean;
   status: 'live' | 'coming_soon';
-  onToggle: (enabled: boolean) => void;
+  onToggle?: (enabled: boolean) => void;
   children: ReactNode;
 }
 
@@ -38,7 +38,7 @@ export function RuleConfigCard({ title, description, enabled, status, onToggle, 
             <Clock className="h-2.5 w-2.5" />
             Coming Soon
           </span>
-        ) : (
+        ) : onToggle ? (
           <button
             onClick={(e) => {
               e.stopPropagation();
@@ -54,7 +54,7 @@ export function RuleConfigCard({ title, description, enabled, status, onToggle, 
               className="block h-4 w-4 rounded-full bg-white shadow-sm"
             />
           </button>
-        )}
+        ) : null}
       </button>
 
       <AnimatePresence>

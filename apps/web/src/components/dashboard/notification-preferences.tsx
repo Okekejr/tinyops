@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import Link from 'next/link';
-import { Bell, Mail, MessageSquare, Monitor } from 'lucide-react';
+import { Bell, Lock, Mail, MessageSquare, Monitor } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export interface NotificationPrefs {
@@ -20,6 +20,7 @@ interface NotificationPreferencesProps {
   currentPreferences: NotificationPrefs;
   onSave: (prefs: NotificationPrefs) => Promise<void>;
   slackConnected?: boolean;
+  readOnly?: boolean;
 }
 
 const DEFAULT_PREFS: NotificationPrefs = {
@@ -42,6 +43,7 @@ export function NotificationPreferences({
   currentPreferences,
   onSave,
   slackConnected = false,
+  readOnly = false,
 }: NotificationPreferencesProps) {
   const [prefs, setPrefs] = useState<NotificationPrefs>(currentPreferences ?? DEFAULT_PREFS);
   const [saving, setSaving] = useState(false);
@@ -72,7 +74,11 @@ export function NotificationPreferences({
         <select
           value={prefs.threshold}
           onChange={(e) => update({ threshold: e.target.value as NotificationPrefs['threshold'] })}
-          className="w-full rounded-md border border-edge bg-surface-secondary px-3 py-1.5 text-sm text-content-primary focus:outline-none focus:ring-2 focus:ring-accent"
+          disabled={readOnly}
+          className={cn(
+            "w-full rounded-md border border-edge bg-surface-secondary px-3 py-1.5 text-sm text-content-primary focus:outline-none focus:ring-2 focus:ring-accent",
+            readOnly && "opacity-60 cursor-not-allowed",
+          )}
         >
           {thresholdOptions.map((opt) => (
             <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -89,6 +95,7 @@ export function NotificationPreferences({
           sublabel="Always active"
           enabled={true}
           alwaysOn
+          readOnly={readOnly}
         />
 
         {/* Email */}
@@ -98,6 +105,7 @@ export function NotificationPreferences({
           sublabel={prefs.emailEnabled ? 'Enabled' : 'Disabled'}
           enabled={prefs.emailEnabled}
           onChange={(v) => update({ emailEnabled: v, dashboardOnly: !v && !prefs.slackEnabled })}
+          readOnly={readOnly}
         />
 
         {/* Slack */}
@@ -108,6 +116,7 @@ export function NotificationPreferences({
             sublabel={prefs.slackEnabled ? prefs.slackChannel || 'Enabled' : 'Disabled'}
             enabled={prefs.slackEnabled}
             onChange={(v) => update({ slackEnabled: v, dashboardOnly: !v && !prefs.emailEnabled })}
+            readOnly={readOnly}
           />
         ) : (
           <div className="flex items-center justify-between rounded-lg border border-edge bg-surface-secondary/50 px-3 py-2.5">
@@ -122,13 +131,19 @@ export function NotificationPreferences({
         )}
       </div>
 
-      <button
-        onClick={handleSave}
-        disabled={saving}
-        className="text-xs text-accent hover:text-accent-muted transition-colors disabled:opacity-50"
-      >
-        {saving ? 'Saving...' : 'Save preferences'}
-      </button>
+      {readOnly ? (
+        <p className="text-xs text-content-tertiary flex items-center gap-1.5">
+          <Lock className="h-3.5 w-3.5" /> Notification settings are view-only for your role
+        </p>
+      ) : (
+        <button
+          onClick={handleSave}
+          disabled={saving}
+          className="text-xs text-accent hover:text-accent-muted transition-colors disabled:opacity-50"
+        >
+          {saving ? 'Saving...' : 'Save preferences'}
+        </button>
+      )}
     </div>
   );
 }
@@ -140,6 +155,7 @@ function ChannelToggle({
   enabled,
   onChange,
   alwaysOn,
+  readOnly,
 }: {
   icon: React.ReactNode;
   label: string;
@@ -147,9 +163,10 @@ function ChannelToggle({
   enabled: boolean;
   onChange?: (v: boolean) => void;
   alwaysOn?: boolean;
+  readOnly?: boolean;
 }) {
   return (
-    <div className="flex items-center justify-between rounded-lg border border-edge bg-surface-secondary px-3 py-2.5">
+    <div className={cn("flex items-center justify-between rounded-lg border border-edge bg-surface-secondary px-3 py-2.5", readOnly && "opacity-60")}>
       <div className="flex items-center gap-2">
         <span className="text-content-tertiary">{icon}</span>
         <div>
@@ -161,10 +178,12 @@ function ChannelToggle({
         <span className="text-2xs text-success font-medium">Always on</span>
       ) : (
         <button
-          onClick={() => onChange?.(!enabled)}
+          onClick={() => !readOnly && onChange?.(!enabled)}
+          disabled={readOnly}
           className={cn(
             'relative h-5 w-9 rounded-full transition-colors',
             enabled ? 'bg-accent' : 'bg-surface-tertiary',
+            readOnly && 'cursor-not-allowed',
           )}
           role="switch"
           aria-checked={enabled}

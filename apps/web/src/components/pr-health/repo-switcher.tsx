@@ -18,6 +18,8 @@ interface RepoSwitcherProps {
   onSwitchComplete: () => void;
   onUpgradeClick?: () => void;
   onNavigateToRecovery?: () => void;
+  disabled?: boolean;
+  disabledTooltip?: string;
 }
 
 const prefersReducedMotion =
@@ -35,6 +37,8 @@ export function RepoSwitcher({
   onSwitchComplete,
   onUpgradeClick,
   onNavigateToRecovery,
+  disabled,
+  disabledTooltip,
 }: RepoSwitcherProps) {
   const [open, setOpen] = useState(false);
   const [selectedRepo, setSelectedRepo] = useState<string | null>(null);
@@ -259,6 +263,26 @@ export function RepoSwitcher({
     : healthScore === null
       ? 'Loading health score'
       : `Health: ${healthScore}/100`;
+
+  if (disabled) {
+    return (
+      <div className="relative">
+        <div
+          className="flex items-center gap-2 rounded-lg px-2.5 py-2 -ml-2 min-h-[44px] opacity-60"
+          title={disabledTooltip}
+        >
+          <span
+            className={cn('h-2 w-2 rounded-full shrink-0 transition-colors duration-300', healthDotColor, healthDotPulse)}
+            aria-label={healthDotLabel}
+            title={healthDotLabel}
+          />
+          <span className="text-xs text-content-secondary truncate max-w-[200px]">
+            {currentRepo}
+          </span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div ref={containerRef} className="relative">

@@ -13,10 +13,13 @@ import {
   Triangle,
   Database,
   MessageSquare,
+  Lock,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { apiClient } from '@/lib/api-client';
+import { usePermissions } from '@/hooks/use-permissions';
 import { RepoPickerCombobox } from '@/components/rule-builder/repo-picker';
 import { PackScanReveal } from '@/components/onboarding/pack-scan-reveal';
 import { PACK_REGISTRY } from '@tinyops/shared';
@@ -45,6 +48,7 @@ interface PackOnboardingProps {
 export function PackOnboarding({ packId, onBack, initialState, isResuming: isResumingProp, onStepChange }: PackOnboardingProps) {
   const router = useRouter();
   const pack = PACK_REGISTRY[packId];
+  const { canManagePacks } = usePermissions();
 
   const { data: session } = useSession();
   const orgId = (session as { user?: { orgId?: string } })?.user?.orgId ?? '';
@@ -250,6 +254,21 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
   };
 
   const totalSteps = 4;
+
+  if (!canManagePacks) {
+    return (
+      <div className="flex flex-col items-center justify-center py-16 text-center space-y-4">
+        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-surface-secondary">
+          <Lock className="h-5 w-5 text-content-tertiary" />
+        </div>
+        <div>
+          <h2 className="text-lg font-semibold text-content-primary">Pack activation requires admin access</h2>
+          <p className="text-sm text-content-tertiary mt-1">Ask your team admin to enable this pack, or request an admin role.</p>
+        </div>
+        <Link href="/team" className="text-sm text-accent hover:underline">View team roles</Link>
+      </div>
+    );
+  }
 
   if (checkingIntegrations) {
     return (

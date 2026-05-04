@@ -3,8 +3,10 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, Loader2, X } from 'lucide-react';
+import { ArrowLeft, Loader2, Lock, X } from 'lucide-react';
+import Link from 'next/link';
 import { Button } from '@/components/ui/button';
+import { usePermissions } from '@/hooks/use-permissions';
 import { PageTransition } from '@/components/ui/motion';
 import { RuleConfigCard } from '@/components/pr-health/rule-config-card';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
@@ -45,6 +47,7 @@ interface TestResult {
 
 export default function DeploySafetySettingsPage() {
   const router = useRouter();
+  const { canManagePacks } = usePermissions();
   const { collapsed } = useSidebar();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -353,7 +356,7 @@ export default function DeploySafetySettingsPage() {
             description={rule.description}
             enabled={rule.enabled}
             status={rule.status}
-            onToggle={() => {}}
+            onToggle={canManagePacks ? () => {} : undefined}
           >
             <p className="text-xs text-content-tertiary">
               {rule.status === 'coming_soon'
@@ -380,6 +383,11 @@ export default function DeploySafetySettingsPage() {
               </span>
             )}
           </div>
+          {!canManagePacks && (
+            <p className="text-xs text-content-tertiary flex items-center gap-1.5 mb-3">
+              <Lock className="h-3.5 w-3.5 text-accent/40" /> Configuration is view-only for your role
+            </p>
+          )}
 
           {/* Health URL */}
           <div className="space-y-1.5">
@@ -392,6 +400,7 @@ export default function DeploySafetySettingsPage() {
                 if (urlError) setUrlError('');
               }}
               onBlur={(e) => validateHealthUrl(e.target.value)}
+              disabled={!canManagePacks}
               placeholder="https://your-app.vercel.app/api/health"
               className="w-full rounded-md border border-edge bg-bg-base px-3 py-2 text-sm text-content-primary placeholder:text-content-placeholder focus:outline-none focus:border-accent/50 focus:ring-1 focus:ring-accent/20"
             />
@@ -478,6 +487,7 @@ export default function DeploySafetySettingsPage() {
                   setFieldErrors(prev => ({ ...prev, delayMinutes: 'Must be between 1 and 30 minutes' }));
                 }
               }}
+              disabled={!canManagePacks}
               aria-invalid={!!fieldErrors.delayMinutes}
               aria-describedby={fieldErrors.delayMinutes ? 'delay-error' : undefined}
               className={cn(
@@ -502,6 +512,7 @@ export default function DeploySafetySettingsPage() {
                 if (fieldErrors.deployBranch) setFieldErrors(prev => { const { deployBranch, ...rest } = prev; return rest; });
               }}
               onBlur={(e) => validateStringField('deployBranch', e.target.value)}
+              disabled={!canManagePacks}
               placeholder="main"
               aria-invalid={!!fieldErrors.deployBranch}
               aria-describedby={fieldErrors.deployBranch ? 'branch-error' : undefined}
@@ -527,6 +538,7 @@ export default function DeploySafetySettingsPage() {
                 if (fieldErrors.vercelProject) setFieldErrors(prev => { const { vercelProject, ...rest } = prev; return rest; });
               }}
               onBlur={(e) => validateStringField('vercelProject', e.target.value)}
+              disabled={!canManagePacks}
               placeholder="my-project"
               aria-invalid={!!fieldErrors.vercelProject}
               aria-describedby={fieldErrors.vercelProject ? 'project-error' : undefined}
@@ -560,26 +572,44 @@ export default function DeploySafetySettingsPage() {
           onSave={async (prefs) => {
             await apiClient.updatePackNotificationPreferences('deploy-safety', prefs as unknown as Record<string, unknown>);
           }}
+          readOnly={!canManagePacks}
         />
       </div>
 
       <div className="border-t border-edge pt-6">
-        <Button
-          variant="danger"
-          size="sm"
-          onClick={handleDeactivate}
-          disabled={deactivating}
-        >
-          {deactivating ? 'Disabling...' : 'Disable Deploy Safety Pack'}
-        </Button>
-        <p className="text-2xs text-content-tertiary mt-2">
-          This will remove all Deploy Safety rules and stop monitoring. Your configuration settings will be preserved.
-        </p>
+        {canManagePacks ? (
+          <>
+            <Button
+              variant="danger"
+              size="sm"
+              onClick={handleDeactivate}
+              disabled={deactivating}
+            >
+              {deactivating ? 'Disabling...' : 'Disable Deploy Safety Pack'}
+            </Button>
+            <p className="text-2xs text-content-tertiary mt-2">
+              This will remove all Deploy Safety rules and stop monitoring. Your configuration settings will be preserved.
+            </p>
+          </>
+        ) : (
+          <div className="rounded-xl border border-edge bg-accent/[0.02] p-5">
+            <div className="flex items-center gap-2 mb-2">
+              <Lock className="h-4 w-4 text-accent/40" />
+              <p className="text-sm font-medium text-content-secondary">Pack management restricted</p>
+            </div>
+            <p className="text-xs text-content-tertiary">
+              Activating and deactivating packs requires the admin or owner role.
+            </p>
+            <Link href="/team" className="text-xs text-accent hover:underline mt-2 inline-block">
+              View team roles
+            </Link>
+          </div>
+        )}
       </div>
 
       {/* Sticky Save Bar */}
       <AnimatePresence>
-        {configDirty && (
+        {configDirty && canManagePacks && (
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
