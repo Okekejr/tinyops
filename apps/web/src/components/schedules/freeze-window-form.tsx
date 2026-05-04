@@ -67,7 +67,7 @@ export function FreezeWindowForm({ onClose, onCreated, editWindow }: Props) {
         return guard?.excludeFreezeWindows;
       }).length;
       setAffectedCount(count);
-    }).catch(() => {});
+    }).catch(() => { setOrgTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone); });
     return () => { cancelled = true; };
   }, []);
 
