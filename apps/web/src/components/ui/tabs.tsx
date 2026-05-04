@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 
 interface Tab {
   id: string;
-  label: string;
+  label: ReactNode;
 }
 
 type TabVariant = 'pills' | 'underline' | 'segment';

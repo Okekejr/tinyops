@@ -2,9 +2,10 @@
 
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { Check, AlertTriangle, ChevronDown, Trash2, X } from 'lucide-react';
+import { Check, AlertTriangle, ChevronDown, Trash2, X, TimerOff } from 'lucide-react';
 import Link from 'next/link';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { useSession } from 'next-auth/react';
 import { toast } from 'sonner';
 import { PageTransition } from '@/components/ui/motion';
 import { PageHeader } from '@/components/ui/page-header';
@@ -32,6 +33,8 @@ export default function ApprovalsPage() {
   const prefersReducedMotion = useReducedMotion();
   const permissions = usePermissions();
   const canApprove = permissions.canApprove ?? false;
+  const { data: session } = useSession();
+  const currentUserId = (session as { user?: { id?: string } })?.user?.id;
 
   const [activeIndex, setActiveIndex] = useState(0);
   const [hasInteracted, setHasInteracted] = useState(false);
@@ -78,7 +81,15 @@ export default function ApprovalsPage() {
   }, []);
 
   const { data, loading, setData, error, refresh, isStale, lastSuccessAt } = usePoll<PollData>(fetchApprovals, 15000);
-  const approvals = useMemo(() => data?.data ?? [], [data]);
+  const approvals = useMemo(() => {
+    const raw = data?.data ?? [];
+    const now = Date.now();
+    return [...raw]
+      .filter((a) => new Date(a.expiresAt).getTime() > now)
+      .sort((a, b) =>
+        new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime()
+      );
+  }, [data]);
 
   useEffect(() => {
     currentDataRef.current = approvals;
@@ -142,12 +153,14 @@ export default function ApprovalsPage() {
       apiClient.getApprovals('denied', { page: historyPage, pageSize: 25 }),
       apiClient.getApprovals('expired', { page: historyPage, pageSize: 25 }),
       apiClient.getApprovals('approved_execution_failed', { page: historyPage, pageSize: 25 }),
-    ]).then(([approved, denied, expired, executionFailed]) => {
+      apiClient.getApprovals('cancelled', { page: historyPage, pageSize: 25 }),
+    ]).then(([approved, denied, expired, executionFailed, cancelled]) => {
       const all = [
         ...(approved.data ?? []),
         ...(denied.data ?? []),
         ...(expired.data ?? []),
         ...(executionFailed.data ?? []),
+        ...(cancelled.data ?? []),
       ].sort((a, b) => {
           const bDate = new Date(b.resolvedAt ?? b.createdAt ?? 0).getTime();
           const aDate = new Date(a.resolvedAt ?? a.createdAt ?? 0).getTime();
@@ -156,7 +169,8 @@ export default function ApprovalsPage() {
       setHistory((prev) => historyPage === 1 ? all : [...prev, ...all]);
       setHasMoreHistory(
         approved.data.length === 25 || denied.data.length === 25 ||
-        expired.data.length === 25 || executionFailed.data.length === 25,
+        expired.data.length === 25 || executionFailed.data.length === 25 ||
+        cancelled.data.length === 25,
       );
     }).catch(() => setHistoryError(true))
     .finally(() => setHistoryLoading(false));
@@ -276,6 +290,14 @@ export default function ApprovalsPage() {
         toast.success(`"${removed.ruleSnapshot?.name || 'Request'}" approved`);
       }
     } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (msg.includes('expired') || msg.includes('not pending')) {
+        toast.info('This approval expired before your action could be processed.');
+        skipNextPollRef.current = false;
+        refresh();
+        actionInFlightRef.current = false;
+        return;
+      }
       setData(prev => {
         if (!prev) return prev;
         const copy = [...prev.data];
@@ -295,7 +317,7 @@ export default function ApprovalsPage() {
     } finally {
       actionInFlightRef.current = false;
     }
-  }, [approvals, activeIndex, setData, clearDenyState]);
+  }, [approvals, activeIndex, setData, clearDenyState, refresh]);
 
   const executeDeny = useCallback(async (approvalId: string) => {
     const index = approvals.findIndex(a => a.id === approvalId);
@@ -313,6 +335,14 @@ export default function ApprovalsPage() {
       await apiClient.denyRequest(approvalId);
       toast.success(`"${removed.ruleSnapshot?.name || 'Request'}" denied`);
     } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (msg.includes('expired') || msg.includes('not pending')) {
+        toast.info('This approval expired before your action could be processed.');
+        skipNextPollRef.current = false;
+        refresh();
+        actionInFlightRef.current = false;
+        return;
+      }
       setData(prev => {
         if (!prev) return prev;
         const copy = [...prev.data];
@@ -332,7 +362,7 @@ export default function ApprovalsPage() {
     } finally {
       actionInFlightRef.current = false;
     }
-  }, [approvals, setData]);
+  }, [approvals, setData, refresh]);
 
   const handleDeny = useCallback(() => {
     if (actionInFlightRef.current || approvals.length === 0) return;
@@ -417,6 +447,37 @@ export default function ApprovalsPage() {
     setContextOpenId((prev) => prev === current.id ? null : current.id);
   }, [approvals, activeIndex]);
 
+  const handleCancelApproval = useCallback(async () => {
+    if (actionInFlightRef.current || approvals.length === 0) return;
+    const approval = approvals[activeIndex];
+    if (!approval) return;
+
+    actionInFlightRef.current = true;
+    const index = activeIndex;
+    const removed = approval;
+    const filtered = approvals.filter(a => a.id !== removed.id);
+
+    setData({ data: filtered, page: 1, pageSize: 20 });
+    setActiveIndex(prev => Math.min(prev, Math.max(0, filtered.length - 1)));
+    skipNextPollRef.current = true;
+
+    try {
+      await apiClient.cancelApproval(removed.id);
+      toast.success('Request withdrawn');
+    } catch (e) {
+      setData(prev => {
+        if (!prev) return prev;
+        const copy = [...prev.data];
+        copy.splice(index, 0, removed);
+        return { ...prev, data: copy };
+      });
+      setActiveIndex(index);
+      showErrorToast(e);
+    } finally {
+      actionInFlightRef.current = false;
+    }
+  }, [approvals, activeIndex, setData]);
+
   useApprovalShortcuts({
     enabled: canApprove && !isHelpOpen,
     onApprove: guardedApprove,
@@ -436,6 +497,21 @@ export default function ApprovalsPage() {
 
   const isBatchSelecting = selectedApprovalIds.size > 0;
 
+  const hasUrgent = useMemo(() =>
+    canApprove && approvals.some((a) => {
+      const timeLeft = new Date(a.expiresAt).getTime() - Date.now();
+      return timeLeft > 0 && timeLeft < 1_800_000;
+    }),
+  [approvals, canApprove]);
+
+  const chipCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const item of history) {
+      counts[item.status] = (counts[item.status] ?? 0) + 1;
+    }
+    return counts;
+  }, [history]);
+
   const filteredHistory = statusFilter
     ? history.filter((a) => a.status === statusFilter)
     : history;
@@ -446,6 +522,7 @@ export default function ApprovalsPage() {
       return <Badge variant="warning">Action failed</Badge>;
     if (status === 'denied') return <Badge variant="danger">Denied</Badge>;
     if (status === 'expired') return <Badge variant="default">Expired</Badge>;
+    if (status === 'cancelled') return <Badge variant="default">Cancelled</Badge>;
     return <Badge variant="default">{status}</Badge>;
   };
 
@@ -469,7 +546,15 @@ export default function ApprovalsPage() {
           variant="underline"
           size="sm"
           tabs={[
-            { id: 'pending', label: `Pending (${approvals.length})` },
+            { id: 'pending', label: (
+              <span className="flex items-center gap-1">
+                Pending
+                <span className="tabular-nums">({approvals.length})</span>
+                {hasUrgent && (
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber-400" role="status" aria-label="Urgent approvals pending" />
+                )}
+              </span>
+            ) },
             { id: 'history', label: 'History' },
           ]}
           activeTab={activeTab}
@@ -586,8 +671,10 @@ export default function ApprovalsPage() {
                               confirmText={confirmText}
                               contextOpen={contextOpenId === approval.id}
                               onContextToggle={() => setContextOpenId((prev) => prev === approval.id ? null : approval.id)}
+                              currentUserId={currentUserId}
                               onApprove={handleApprove}
                               onDeny={handleDeny}
+                              onCancel={handleCancelApproval}
                               onSelect={() => handleCardSelect(i)}
                             />
                           </motion.div>
@@ -626,28 +713,71 @@ export default function ApprovalsPage() {
 
               {!historyError && filteredHistory.length === 0 && !historyLoading && (
                 <div className="flex flex-col items-center justify-center py-16 text-center">
-                  <p className="text-sm text-content-secondary">
-                    {statusFilter ? 'No matching approvals' : 'No approval history yet'}
-                  </p>
+                  {statusFilter === 'expired' ? (
+                    <>
+                      <div className="h-10 w-10 rounded-xl bg-emerald-500/10 flex items-center justify-center mb-3">
+                        <TimerOff className="h-5 w-5 text-emerald-400" />
+                      </div>
+                      <p className="text-sm font-medium text-content-primary">No expired approvals</p>
+                      <p className="text-xs text-content-tertiary mt-1">
+                        All requests are being reviewed within the time window.
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-sm text-content-secondary">
+                      {statusFilter ? 'No matching approvals' : 'No approval history yet'}
+                    </p>
+                  )}
                 </div>
               )}
 
-              {statusFilter && (
-                <div className="flex items-center gap-2 mb-3 text-xs text-content-secondary">
-                  <span>Showing: {statusFilter.replace(/_/g, ' ')}</span>
-                  <button
-                    className="text-accent underline"
-                    onClick={() => router.replace('/approvals?tab=history')}
-                  >
-                    Clear filter
-                  </button>
-                </div>
-              )}
+              <div role="group" aria-label="Filter by status" className="flex gap-1.5 mb-4 overflow-x-auto scrollbar-hide">
+                {[
+                  { id: 'all', label: 'All' },
+                  { id: 'approved', label: 'Approved', dot: 'bg-emerald-400' },
+                  { id: 'denied', label: 'Denied', dot: 'bg-red-400' },
+                  { id: 'expired', label: 'Expired', dot: 'bg-amber-400/70' },
+                  { id: 'cancelled', label: 'Cancelled', dot: 'bg-content-tertiary' },
+                  { id: 'approved_execution_failed', label: 'Failed', dot: 'bg-amber-400' },
+                ].map((chip) => {
+                  const count = chip.id === 'all' ? history.length : (chipCounts[chip.id] ?? 0);
+                  const isActive = statusFilter === chip.id || (chip.id === 'all' && !statusFilter);
+                  return (
+                    <button
+                      key={chip.id}
+                      aria-pressed={isActive}
+                      onClick={() => {
+                        const newStatus = chip.id === 'all' ? null : chip.id;
+                        router.replace(`/approvals?tab=history${newStatus ? `&status=${newStatus}` : ''}`);
+                      }}
+                      className={cn(
+                        'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-2xs font-medium whitespace-nowrap transition-colors',
+                        isActive
+                          ? 'bg-surface-tertiary text-content-primary'
+                          : 'text-content-tertiary hover:text-content-secondary',
+                      )}
+                    >
+                      {'dot' in chip && chip.dot && <span className={cn('h-1.5 w-1.5 rounded-full', chip.dot)} />}
+                      {chip.label}
+                      {count > 0 && (
+                        <span className="text-content-tertiary">
+                          ({count}{hasMoreHistory && chip.id !== 'all' ? '+' : ''})
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
 
               {filteredHistory.length > 0 && (
                 <div className="space-y-2">
                   {filteredHistory.map((item) => (
-                    <div key={item.id} className="rounded-xl border border-edge p-4 bg-surface-secondary/30">
+                    <div key={item.id} className={cn(
+                      'rounded-xl border p-4',
+                      item.status === 'expired'
+                        ? 'border-dashed border-edge/40 bg-surface-secondary/15'
+                        : 'border-edge bg-surface-secondary/30',
+                    )}>
                       <div className="flex items-start justify-between">
                         <div className="space-y-1">
                           <div className="flex items-center gap-2">
@@ -656,6 +786,11 @@ export default function ApprovalsPage() {
                             </span>
                             {historyDecisionBadge(item.status)}
                           </div>
+                          {item.status === 'expired' && (
+                            <p className="text-2xs text-content-tertiary mt-0.5">
+                              Closed automatically after 72h without a decision
+                            </p>
+                          )}
                           <p className="text-xs text-content-tertiary">
                             {item.actionType.replace(/_/g, ' ')}
                             {item.resolvedBy && members.get(item.resolvedBy) && (
@@ -669,6 +804,13 @@ export default function ApprovalsPage() {
                           )}
                         </div>
                         <div className="flex items-center gap-2 shrink-0 ml-4">
+                          {['expired', 'denied', 'cancelled'].includes(item.status) && item.ruleId && (
+                            <Link href={`/rules/${item.ruleId}?action=request_approval`}>
+                              <Button variant="ghost" size="sm" aria-label={`Submit a new approval request for ${item.ruleSnapshot?.name ?? 'this rule'}`}>
+                                Re-request
+                              </Button>
+                            </Link>
+                          )}
                           {item.status === 'approved_execution_failed' && (
                             <Button
                               variant="ghost"

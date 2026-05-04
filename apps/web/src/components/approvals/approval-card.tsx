@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Kbd } from '@/components/ui/kbd';
 import { cn } from '@/lib/utils';
 import { formatRelative } from '@/lib/format-time';
+import { ExpiryRing } from './expiry-ring';
 
 interface ApprovalCardProps {
   approval: {
@@ -30,10 +31,12 @@ interface ApprovalCardProps {
   isRolledBack: boolean;
   isExpired: boolean;
   confirmText: string;
+  currentUserId?: string;
   contextOpen?: boolean;
   onContextToggle?: () => void;
   onApprove: () => void;
   onDeny: () => void;
+  onCancel?: () => void;
   onSelect: () => void;
 }
 
@@ -66,10 +69,12 @@ export const ApprovalCard = forwardRef<HTMLLIElement, ApprovalCardProps>(
       isRolledBack,
       isExpired,
       confirmText,
+      currentUserId,
       contextOpen,
       onContextToggle,
       onApprove,
       onDeny,
+      onCancel,
       onSelect,
     },
     ref,
@@ -85,7 +90,7 @@ export const ApprovalCard = forwardRef<HTMLLIElement, ApprovalCardProps>(
         onClick={onSelect}
         aria-current={isActive ? 'true' : undefined}
         className={cn(
-          'rounded-xl border p-5 transition-all duration-150 cursor-pointer list-none',
+          'rounded-xl border p-5 transition-all duration-150 cursor-pointer list-none relative overflow-hidden',
           isConfirmingDeny
             ? 'border-warning/40 bg-warning/[0.03]'
             : isActive
@@ -95,6 +100,13 @@ export const ApprovalCard = forwardRef<HTMLLIElement, ApprovalCardProps>(
           isExpired && 'opacity-60',
         )}
       >
+        {urgency === 'critical' && (
+          <div className="absolute inset-0 rounded-xl bg-gradient-to-r from-red-500/[0.06] to-transparent pointer-events-none" />
+        )}
+        {urgency === 'warning' && (
+          <div className="absolute inset-0 rounded-xl bg-gradient-to-r from-amber-500/[0.05] to-transparent pointer-events-none" />
+        )}
+
         <div className="flex items-start justify-between">
           <div className="flex-1 min-w-0">
             <p className="text-sm font-medium text-content-primary">
@@ -123,10 +135,13 @@ export const ApprovalCard = forwardRef<HTMLLIElement, ApprovalCardProps>(
               <Badge variant="danger" size="sm">Expired</Badge>
             )}
             {urgency === 'normal' && (
-              <div className="flex items-center gap-1.5 text-2xs text-content-tertiary">
-                <Clock className="h-3 w-3" />
-                <span>{timeRemaining}</span>
-              </div>
+              <>
+                <ExpiryRing expiresAt={approval.expiresAt} className="hidden sm:block" />
+                <div className="flex items-center gap-1.5 text-2xs text-content-tertiary sm:hidden">
+                  <Clock className="h-3 w-3" />
+                  <span>{timeRemaining}</span>
+                </div>
+              </>
             )}
           </div>
         </div>
@@ -198,6 +213,17 @@ export const ApprovalCard = forwardRef<HTMLLIElement, ApprovalCardProps>(
         {isActive && isExpired && (
           <div className="mt-4 pt-4 border-t border-edge/50">
             <p className="text-xs text-content-tertiary">This approval has expired and can no longer be acted on.</p>
+          </div>
+        )}
+
+        {isActive && currentUserId === approval.requestedBy && !isExpired && (
+          <div className="mt-2">
+            <button
+              onClick={(e) => { e.stopPropagation(); onCancel?.(); }}
+              className="text-2xs text-content-tertiary hover:text-content-secondary transition-colors"
+            >
+              Withdraw this request
+            </button>
           </div>
         )}
       </li>

@@ -465,7 +465,7 @@ function ViolationDetailContent() {
                 <div className="rounded-lg bg-accent/5 border border-accent/20 p-4 text-center">
                   <p className="text-sm text-content-primary">Override requested</p>
                   <p className="text-xs text-content-tertiary mt-1">
-                    An admin must approve within 24 hours or this request will expire. You&apos;ll see the commit status update when approved.
+                    An admin must approve within 72 hours or this request will expire. You&apos;ll be notified when approved.
                   </p>
                   {userCanApprove && (
                     <p className="text-xs text-content-tertiary mt-2">

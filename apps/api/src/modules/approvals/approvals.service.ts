@@ -2,6 +2,7 @@ import {
   Injectable,
   HttpStatus,
 } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
 import { AppException } from '../../common/app-exception';
 import { logger } from '../../common/logger';
 
@@ -13,12 +14,13 @@ import {
   rules,
   orgMembers,
 } from '@tinyops/db';
-import { eq, and, desc, sql, lt } from 'drizzle-orm';
+import { eq, and, desc, sql, lt, gt } from 'drizzle-orm';
 import { RulesService } from '../rules/rules.service';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RecipientResolver } from '../notifications/recipient-resolver';
 import { appConfig } from '../../common/app-config';
+import { SYSTEM_USER_ID } from '@tinyops/shared';
 
 const APPROVAL_EXPIRY_HOURS = 72;
 
@@ -381,6 +383,7 @@ export class ApprovalsService {
           eq(approvals.ruleId, ruleId),
           eq(approvals.orgId, orgId),
           eq(approvals.status, 'pending'),
+          sql`${approvals.expiresAt} > now()`,
         ),
       )
       .limit(1);
@@ -396,11 +399,13 @@ export class ApprovalsService {
         and(
           eq(approvals.orgId, orgId),
           eq(approvals.status, 'pending'),
+          sql`${approvals.expiresAt} > now()`,
         ),
       );
     return count;
   }
 
+  @Cron('0 * * * *')
   async expirePendingApprovals() {
     const db = getDb();
     const expired = await db
@@ -413,7 +418,202 @@ export class ApprovalsService {
         ),
       )
       .returning();
+
+    if (expired.length === 0) return 0;
+
+    log.info({ count: expired.length }, 'Expired pending approvals');
+
+    const byOrg = new Map<string, typeof expired>();
+    for (const approval of expired) {
+      const list = byOrg.get(approval.orgId) ?? [];
+      list.push(approval);
+      byOrg.set(approval.orgId, list);
+    }
+
+    for (const [orgId, orgApprovals] of byOrg) {
+      const approverRecipients = await this.recipientResolver.resolve(orgId, 'approvals');
+
+      for (const approval of orgApprovals) {
+        const ruleName = (approval.ruleSnapshot as any)?.name ?? 'a rule';
+
+        this.auditWriter.write({
+          orgId,
+          actorId: SYSTEM_USER_ID,
+          action: 'approval.auto_expired',
+          resourceType: 'approval',
+          resourceId: approval.id,
+          resourceName: ruleName,
+          metadata: {
+            actionType: approval.actionType,
+            ruleId: approval.ruleId,
+            reason: 'expiry_timeout',
+            expiryHours: APPROVAL_EXPIRY_HOURS,
+          },
+        }).catch((error) => log.warn({ error: String(error), approvalId: approval.id }, 'Failed to write expiry audit'));
+
+        this.notificationsService.notify({
+          orgId,
+          category: 'approvals',
+          title: `Expired: ${ruleName}`,
+          body: `Your approval request did not receive a response within ${APPROVAL_EXPIRY_HOURS} hours and has been automatically closed.`,
+          actionUrl: `${appConfig.frontendUrl}/approvals?tab=history`,
+          resourceType: 'approval',
+          resourceId: approval.id,
+          severity: 'info',
+          recipients: [{ userId: approval.requestedBy, email: '', role: 'requester' }],
+          emailTemplateId: 'approval-expired',
+          emailSubject: `Expired: ${ruleName}`,
+          emailData: {
+            ruleName,
+            requestedAt: new Date(approval.createdAt ?? new Date()).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
+            expiredAt: new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
+            expiryHours: APPROVAL_EXPIRY_HOURS,
+            approvalId: approval.id,
+            appUrl: appConfig.frontendUrl,
+          },
+        }).catch((error) => log.warn({ error: String(error), approvalId: approval.id }, 'Failed to send expiry notification to requester'));
+      }
+
+      if (orgApprovals.length > 0) {
+        const names = orgApprovals.map((a) => (a.ruleSnapshot as any)?.name ?? 'a rule');
+        const body = orgApprovals.length === 1
+          ? `"${names[0]}" expired without a response.`
+          : `${orgApprovals.length} approval requests expired without a response: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}.`;
+
+        this.notificationsService.notify({
+          orgId,
+          category: 'approvals',
+          title: orgApprovals.length === 1 ? `Expired: ${names[0]}` : `${orgApprovals.length} approvals expired`,
+          body,
+          actionUrl: `${appConfig.frontendUrl}/approvals?tab=history&status=expired`,
+          resourceType: 'approval',
+          resourceId: orgApprovals[0].id,
+          severity: 'info',
+          recipients: approverRecipients,
+          suppressionKey: `approver-expiry-digest:${orgId}:${new Date().toISOString().slice(0, 13)}`,
+          suppressionWindowMs: 60 * 60 * 1000,
+        }).catch((error) => log.warn({ error: String(error), orgId }, 'Failed to send expiry digest to approvers'));
+      }
+    }
+
     return expired.length;
+  }
+
+  @Cron('30 * * * *')
+  async sendExpiryReminders() {
+    const db = getDb();
+    const now = new Date();
+    const twelveHoursFromNow = new Date(Date.now() + 12 * 60 * 60 * 1000);
+
+    const expiringSoon = await db
+      .select()
+      .from(approvals)
+      .where(
+        and(
+          eq(approvals.status, 'pending'),
+          gt(approvals.expiresAt, now),
+          lt(approvals.expiresAt, twelveHoursFromNow),
+        ),
+      );
+
+    if (expiringSoon.length === 0) return;
+
+    log.info({ count: expiringSoon.length }, 'Sending expiry reminder notifications');
+
+    const byOrg = new Map<string, typeof expiringSoon>();
+    for (const approval of expiringSoon) {
+      const list = byOrg.get(approval.orgId) ?? [];
+      list.push(approval);
+      byOrg.set(approval.orgId, list);
+    }
+
+    for (const [orgId, orgApprovals] of byOrg) {
+      const recipients = await this.recipientResolver.resolve(orgId, 'approvals');
+
+      for (const approval of orgApprovals) {
+        const ruleName = (approval.ruleSnapshot as any)?.name ?? 'a rule';
+        const hoursLeft = Math.max(1, Math.round(
+          (new Date(approval.expiresAt).getTime() - Date.now()) / 3_600_000
+        ));
+
+        this.notificationsService.notify({
+          orgId,
+          category: 'approvals',
+          title: `Expiring soon: ${ruleName}`,
+          body: `This approval request expires in ${hoursLeft} hours. Review it before it closes automatically.`,
+          actionUrl: `${appConfig.frontendUrl}/approvals`,
+          resourceType: 'approval',
+          resourceId: approval.id,
+          severity: 'warning',
+          recipients,
+          emailTemplateId: 'approval-reminder',
+          emailSubject: `Expiring soon: ${ruleName}`,
+          emailData: {
+            ruleName,
+            requestedAt: new Date(approval.createdAt ?? new Date()).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
+            hoursRemaining: hoursLeft,
+            approvalId: approval.id,
+            appUrl: appConfig.frontendUrl,
+          },
+          suppressionKey: `expiry-reminder:${approval.id}`,
+          suppressionWindowMs: 12 * 60 * 60 * 1000,
+        }).catch((error) => log.warn({ error: String(error), approvalId: approval.id }, 'Failed to send expiry reminder'));
+      }
+    }
+  }
+
+  async cancelApproval(approvalId: string, orgId: string, userId: string) {
+    const db = getDb();
+
+    const [cancelled] = await db
+      .update(approvals)
+      .set({
+        status: 'cancelled',
+        resolvedAt: new Date(),
+        resolvedBy: userId,
+      })
+      .where(
+        and(
+          eq(approvals.id, approvalId),
+          eq(approvals.orgId, orgId),
+          eq(approvals.status, 'pending'),
+          eq(approvals.requestedBy, userId),
+        ),
+      )
+      .returning();
+
+    if (!cancelled) {
+      const [existing] = await db
+        .select()
+        .from(approvals)
+        .where(and(eq(approvals.id, approvalId), eq(approvals.orgId, orgId)))
+        .limit(1);
+      if (!existing) throw new AppException({ code: 'NOT_FOUND', message: 'Approval not found', status: HttpStatus.NOT_FOUND, recoverable: false });
+      if (existing.requestedBy !== userId) throw new AppException({ code: 'FORBIDDEN', message: 'Only the requester can withdraw', status: HttpStatus.FORBIDDEN, recoverable: false });
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'Approval is not pending', status: HttpStatus.BAD_REQUEST });
+    }
+
+    const ruleName = (cancelled.ruleSnapshot as any)?.name ?? null;
+
+    await this.auditWriter.write({
+      orgId, actorId: userId, action: 'approval.cancelled', resourceType: 'approval',
+      resourceId: approvalId, resourceName: ruleName,
+      metadata: { actionType: cancelled.actionType, ruleId: cancelled.ruleId },
+    });
+
+    this.notificationsService.notify({
+      orgId,
+      category: 'approvals',
+      title: `Withdrawn: ${ruleName ?? 'Approval request'}`,
+      body: 'The requester withdrew this approval request.',
+      actionUrl: `${appConfig.frontendUrl}/approvals?tab=history`,
+      resourceType: 'approval',
+      resourceId: approvalId,
+      severity: 'info',
+      recipients: await this.recipientResolver.resolve(orgId, 'approvals'),
+    }).catch((error) => log.warn({ error: String(error), approvalId }, 'Failed to send cancel notification'));
+
+    return cancelled;
   }
 
   private async executeApprovedAction(approval: {

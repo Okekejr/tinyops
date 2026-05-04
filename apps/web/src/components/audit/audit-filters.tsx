@@ -31,6 +31,8 @@ const actionOptions = [
   { value: 'approval.requested', label: 'Approval Requested' },
   { value: 'approval.approved', label: 'Approved' },
   { value: 'approval.denied', label: 'Denied' },
+  { value: 'approval.auto_expired', label: 'Auto-expired' },
+  { value: 'approval.cancelled', label: 'Cancelled' },
   { value: 'team.member_invited', label: 'Member Invited' },
   { value: 'team.member_removed', label: 'Member Removed' },
   { value: 'team.member_role_changed', label: 'Role Changed' },

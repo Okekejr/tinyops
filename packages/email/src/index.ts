@@ -25,6 +25,8 @@ import { PlanChange } from './templates/plan-change';
 import { DailyDigest } from './templates/daily-digest';
 import { PrHealthDigest } from './templates/pr-health-digest';
 import { ApprovalResponse } from './templates/approval-response';
+import { ApprovalExpired } from './templates/approval-expired';
+import { ApprovalReminder } from './templates/approval-reminder';
 import { UsageLimit } from './templates/usage-limit';
 import { RuleAlert } from './templates/rule-alert';
 import { IntegrationIssue } from './templates/integration-issue';
@@ -43,7 +45,7 @@ import { SystemAlert } from './templates/system-alert';
 export {
   Welcome, TeamInvitation, ApprovalRequest, PaymentFailed, PlanChange, DailyDigest,
   PrHealthDigest, ApprovalResponse, UsageLimit, RuleAlert, IntegrationIssue,
-  CostGuardAlert, DeploySafetyAlert, PolicyViolation, PolicyEvaluationError, InvitationReminder, IntegrationRestored,
+  CostGuardAlert, DeploySafetyAlert, PolicyViolation, PolicyEvaluationError, InvitationReminder, IntegrationRestored, ApprovalExpired, ApprovalReminder,
   NotificationTest, PasswordReset, OauthLoginHelp, RuleExecution, SystemAlert,
 };
 export type { WelcomeProps } from './templates/welcome';
@@ -54,6 +56,8 @@ export type { PlanChangeProps } from './templates/plan-change';
 export type { DailyDigestProps, DigestSection } from './templates/daily-digest';
 export type { PrHealthDigestProps } from './templates/pr-health-digest';
 export type { ApprovalResponseProps } from './templates/approval-response';
+export type { ApprovalExpiredProps } from './templates/approval-expired';
+export type { ApprovalReminderProps } from './templates/approval-reminder';
 export type { UsageLimitProps } from './templates/usage-limit';
 export type { RuleAlertProps } from './templates/rule-alert';
 export type { IntegrationIssueProps } from './templates/integration-issue';
@@ -83,6 +87,8 @@ export const templates: Record<string, TemplateEntry> = {
   'daily-digest': { component: DailyDigest, from: 'transactional' },
   'pr-health-digest': { component: PrHealthDigest, from: 'transactional' },
   'approval-response': { component: ApprovalResponse, from: 'transactional' },
+  'approval-expired': { component: ApprovalExpired, from: 'transactional' },
+  'approval-reminder': { component: ApprovalReminder, from: 'transactional' },
   'usage-limit': { component: UsageLimit, from: 'transactional' },
   'rule-alert': { component: RuleAlert, from: 'transactional' },
   'integration-issue': { component: IntegrationIssue, from: 'transactional' },

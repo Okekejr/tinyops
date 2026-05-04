@@ -90,6 +90,10 @@ export function ApprovalModal({ open, onClose, ruleId, ruleName, actionType }: A
                   {submitting ? 'Requesting…' : 'Request Approval'}
                 </Button>
               </div>
+              <p className="text-2xs text-content-tertiary mt-3 text-center">
+                Reviewers have 72 hours to respond. If they don&apos;t, the request expires
+                and you can submit again. No changes are made to your rule.
+              </p>
             </motion.div>
           </div>
         </>

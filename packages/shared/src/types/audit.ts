@@ -1,7 +1,7 @@
 export type AuditAction =
   | 'rule.created' | 'rule.edited' | 'rule.deleted' | 'rule.toggled' | 'rule.tested' | 'rule.mode_changed'
   | 'policy.created' | 'policy.edited' | 'policy.deleted' | 'policy.activated' | 'policy.deactivated'
-  | 'approval.requested' | 'approval.approved' | 'approval.denied'
+  | 'approval.requested' | 'approval.approved' | 'approval.denied' | 'approval.auto_expired' | 'approval.cancelled'
   | 'team.member_invited' | 'team.member_removed' | 'team.member_role_changed'
   | 'integration.connected' | 'integration.disconnected'
   | 'freeze.created' | 'freeze.edited' | 'freeze.deleted';

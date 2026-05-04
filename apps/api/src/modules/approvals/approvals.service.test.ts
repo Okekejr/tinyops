@@ -3,14 +3,14 @@
  *
  * State Machine: pending -> processing -> approved | approved_execution_failed
  *                pending -> denied
- *                pending -> expired (via expirePendingApprovals, NOT WIRED to cron)
+ *                pending -> expired (via expirePendingApprovals, @Cron hourly)
+ *                pending -> cancelled (via cancelApproval, requester only)
  *
  * Concurrency: Atomic UPDATE...WHERE status='pending' prevents TOCTOU
  * Self-approval: FORBIDDEN (checked before atomic lock, uses immutable requestedBy field)
  * Expiry: 72h from creation (checked before atomic lock, uses immutable expiresAt field)
  *
  * Known gaps:
- * - expirePendingApprovals() has no cron trigger
  * - retryExecution uses identity UPDATE (no real concurrent guard)
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -83,6 +83,7 @@ vi.mock('drizzle-orm', () => ({
   desc: () => 'desc',
   sql: Object.assign((s: TemplateStringsArray, ..._v: unknown[]) => ({ strings: s }), { raw: (s: string) => s }),
   lt: () => 'lt',
+  gt: () => 'gt',
 }));
 
 vi.mock('../../common/logger', () => ({
@@ -569,11 +570,139 @@ describe('ApprovalsService', () => {
       expect(count).toBe(0);
     });
 
-    it('NOTE: does not send any notification to requester — documents missing user communication', async () => {
+    it('sends expiry notification to requester with severity info', async () => {
       queryResults = [[buildApproval({ status: 'expired' })]];
 
       await service.expirePendingApprovals();
+      expect(mockNotificationsService.notify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          severity: 'info',
+          emailTemplateId: 'approval-expired',
+          category: 'approvals',
+        }),
+      );
+    });
+
+    it('writes audit event with approval.auto_expired action', async () => {
+      queryResults = [[buildApproval({ status: 'expired' })]];
+
+      await service.expirePendingApprovals();
+      expect(mockAuditWriter.write).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'approval.auto_expired',
+          resourceType: 'approval',
+        }),
+      );
+    });
+
+    it('sends approver digest notification per org', async () => {
+      queryResults = [[buildApproval({ status: 'expired' })]];
+
+      await service.expirePendingApprovals();
+      const calls = mockNotificationsService.notify.mock.calls;
+      expect(calls.length).toBeGreaterThanOrEqual(2);
+      const approverCall = calls.find((c: any[]) => c[0]?.suppressionKey?.startsWith('approver-expiry-digest'));
+      expect(approverCall).toBeDefined();
+    });
+
+    it('does not send notifications when zero approvals expire', async () => {
+      queryResults = [[]];
+
+      await service.expirePendingApprovals();
       expect(mockNotificationsService.notify).not.toHaveBeenCalled();
+      expect(mockAuditWriter.write).not.toHaveBeenCalled();
+    });
+
+    it('continues sending notifications when one fails', async () => {
+      mockNotificationsService.notify.mockRejectedValueOnce(new Error('email down'));
+      queryResults = [[buildApproval({ status: 'expired' })]];
+
+      await expect(service.expirePendingApprovals()).resolves.toBe(1);
+    });
+  });
+
+  // ── sendExpiryReminders ──
+
+  describe('sendExpiryReminders', () => {
+    it('sends reminder notifications to resolved recipients for expiring approvals', async () => {
+      const expiring = buildApproval({
+        status: 'pending',
+        expiresAt: new Date(Date.now() + 6 * 60 * 60 * 1000),
+      });
+      queryResults = [[expiring]];
+
+      await service.sendExpiryReminders();
+      expect(mockNotificationsService.notify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          severity: 'warning',
+          emailTemplateId: 'approval-reminder',
+          suppressionKey: expect.stringContaining('expiry-reminder:'),
+        }),
+      );
+    });
+
+    it('does not send reminders when no approvals are expiring soon', async () => {
+      queryResults = [[]];
+
+      await service.sendExpiryReminders();
+      expect(mockNotificationsService.notify).not.toHaveBeenCalled();
+    });
+  });
+
+  // ── cancelApproval ──
+
+  describe('cancelApproval', () => {
+    it('atomically transitions pending → cancelled for the requester', async () => {
+      queryResults = [
+        [buildApproval({ status: 'cancelled' })],
+      ];
+
+      const result = await service.cancelApproval('approval-1', 'org-1', 'user-requester');
+      expect(result.status).toBe('cancelled');
+      expect(mockAuditWriter.write).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'approval.cancelled' }),
+      );
+    });
+
+    it('throws FORBIDDEN when userId does not match requestedBy', async () => {
+      queryResults = [
+        [],
+        [buildApproval({ requestedBy: 'other-user' })],
+      ];
+
+      await expect(service.cancelApproval('approval-1', 'org-1', 'user-requester'))
+        .rejects.toThrow('Only the requester can withdraw');
+    });
+
+    it('throws VALIDATION_FAILED when approval is not pending', async () => {
+      queryResults = [
+        [],
+        [buildApproval({ status: 'approved', requestedBy: 'user-requester' })],
+      ];
+
+      await expect(service.cancelApproval('approval-1', 'org-1', 'user-requester'))
+        .rejects.toThrow('Approval is not pending');
+    });
+
+    it('throws NOT_FOUND when approval does not exist', async () => {
+      queryResults = [[], []];
+
+      await expect(service.cancelApproval('missing', 'org-1', 'user-requester'))
+        .rejects.toThrow(AppException);
+    });
+
+    it('notifies approvers that request was withdrawn', async () => {
+      queryResults = [
+        [buildApproval({ status: 'cancelled' })],
+      ];
+
+      await service.cancelApproval('approval-1', 'org-1', 'user-requester');
+      expect(mockNotificationsService.notify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: expect.stringContaining('Withdrawn'),
+          severity: 'info',
+        }),
+      );
     });
   });
 

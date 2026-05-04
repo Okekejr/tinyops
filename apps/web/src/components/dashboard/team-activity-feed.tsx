@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import { Users, AlertCircle, RefreshCw, Check, X, ArrowUp, ChevronRight } from 'lucide-react';
+import { Users, AlertCircle, RefreshCw, Check, X, ArrowUp, ChevronRight, Settings } from 'lucide-react';
 import { toast } from 'sonner';
 import { showErrorToast } from '@/lib/error-toast';
 import Link from 'next/link';
@@ -23,7 +23,12 @@ function getActionDotColor(action: string): DotColor {
   if (action.includes('created') || action.includes('approved') || action.includes('activated') || action.includes('connected')) return 'success';
   if (action.includes('deleted') || action.includes('denied') || action.includes('deactivated') || action.includes('disconnected') || action.includes('removed')) return 'danger';
   if (action.includes('requested') || action.includes('pending')) return 'warning';
+  if (action.includes('expired')) return 'warning';
   return 'accent';
+}
+
+function isSystemActor(actorId: string | undefined): boolean {
+  return actorId === '00000000-0000-0000-0000-000000000001';
 }
 
 function formatActionVerb(action: string): string {
@@ -206,21 +211,29 @@ export function TeamActivityFeed({ canManageMembers, onInviteClick }: Props) {
                         transition={{ delay, duration: animDuration }}
                         className="relative flex items-start sm:items-center gap-3 py-2 px-2 rounded-lg hover:bg-surface-tertiary/50 transition-colors duration-150"
                         role="article"
-                        aria-label={`${event.actorName ?? 'Unknown'} ${formatActionVerb(event.action)} ${event.resourceName ?? ''}`}
+                        aria-label={`${isSystemActor(event.actorId) ? 'TinyOps automation' : (event.actorName ?? 'Unknown')} ${formatActionVerb(event.action)} ${event.resourceName ?? ''}`}
                       >
                         <div
                           className={cn(
                             'absolute -left-4 top-3.5 sm:top-1/2 sm:-translate-y-1/2 h-2 w-2 rounded-full border-2 border-surface-secondary z-10',
-                            dotColorClass[dotColor],
+                            isSystemActor(event.actorId)
+                              ? 'bg-transparent ring-1 ring-content-tertiary/30'
+                              : dotColorClass[dotColor],
                           )}
                           aria-hidden="true"
                         />
 
-                        <Avatar name={event.actorName} email={event.actorEmail} size="sm" />
+                        {isSystemActor(event.actorId) ? (
+                          <div className="h-7 w-7 rounded-full bg-surface-tertiary flex items-center justify-center shrink-0" title="Automated by TinyOps">
+                            <Settings className="h-3.5 w-3.5 text-content-tertiary" />
+                          </div>
+                        ) : (
+                          <Avatar name={event.actorName} email={event.actorEmail} size="sm" />
+                        )}
                         <div className="flex-1 min-w-0">
                           <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
                             <span className="text-xs font-medium text-content-primary">
-                              {event.actorName ?? event.actorEmail?.split('@')[0] ?? 'Unknown'}
+                              {isSystemActor(event.actorId) ? 'Automation' : (event.actorName ?? event.actorEmail?.split('@')[0] ?? 'Unknown')}
                             </span>
                             <span className="text-xs text-content-tertiary">
                               {formatActionVerb(event.action)}
