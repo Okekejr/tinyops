@@ -14,6 +14,7 @@ import { useUpgrade } from '@/hooks/use-upgrade';
 import { GracePeriodCard } from '@/components/billing/grace-period-card';
 import { PaymentRecoveryForm } from '@/components/billing/payment-recovery-form';
 import { RecoveryConfirmation } from '@/components/billing/recovery-confirmation';
+import { BillingSyncStatus } from '@/components/billing/billing-sync-status';
 import type { PlanType } from '@tinyops/shared';
 
 export function UsageMeter({ label, used, limit }: { label: string; used: number; limit: number | string }) {
@@ -96,6 +97,7 @@ export function BillingTab() {
   return (
     <div className="space-y-8">
       <RecoveryConfirmation />
+      {hasStripeCustomer && <BillingSyncStatus />}
       {(isPastDue || isUnpaid) && <GracePeriodCard />}
       {isUnpaid && <PaymentRecoveryForm />}
 

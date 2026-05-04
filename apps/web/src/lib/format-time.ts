@@ -7,6 +7,11 @@ function toDate(date: string | Date): Date {
   return typeof date === 'string' ? new Date(date) : date;
 }
 
+export function formatRelativeFromEpoch(epochMs: number | null | undefined): string | null {
+  if (!epochMs || epochMs <= 0) return null;
+  return formatRelative(new Date(epochMs));
+}
+
 export function formatRelative(date: string | Date): string {
   const d = toDate(date);
   if (isNaN(d.getTime())) return '—';

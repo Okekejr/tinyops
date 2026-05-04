@@ -2,18 +2,18 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { MoreHorizontal, Settings2, KeyRound, Activity, Unplug } from 'lucide-react';
+import { MoreHorizontal, Settings2, KeyRound, Activity, Unplug, RefreshCw } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { StatusPulse } from '@/components/ui/status-pulse';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
+import { formatRelativeFromEpoch } from '@/lib/format-time';
 import type { ProviderInfo } from '@/lib/integration-providers';
 
 interface HealthData {
   points: number[];
   eventsPerDay: number;
-  lastSync: string;
 }
 
 interface ConnectedCardProps {
@@ -24,9 +24,12 @@ interface ConnectedCardProps {
   username?: string;
   repoCount?: number;
   canManage: boolean;
+  checkedAt?: number;
+  isRefreshing?: boolean;
   onConfigure: () => void;
   onUpdateCredentials: () => void;
   onViewHealth: () => void;
+  onCheckNow?: () => void;
   onDisconnect: () => void;
 }
 
@@ -62,9 +65,12 @@ export function ConnectedCard({
   username,
   repoCount,
   canManage,
+  checkedAt,
+  isRefreshing,
   onConfigure,
   onUpdateCredentials,
   onViewHealth,
+  onCheckNow,
   onDisconnect,
 }: ConnectedCardProps) {
   const prefersReducedMotion = useReducedMotion();
@@ -112,8 +118,12 @@ export function ConnectedCard({
         </Badge>
       </div>
 
+      <span className="sr-only" aria-live="polite">
+        {provider.name} status: {statusLabel}
+      </span>
+
       {/* Health sparkline area */}
-      <div className="mb-3 h-8">
+      <div className="mb-3 h-8" title="Trend data is illustrative — real health history coming soon">
         {healthLoading ? (
           <Skeleton className="h-8 w-full rounded" />
         ) : healthData?.points ? (
@@ -125,10 +135,18 @@ export function ConnectedCard({
 
       {/* Metadata */}
       <div className="flex items-center gap-3 mb-4 text-2xs text-content-tertiary">
-        {healthData?.lastSync && <span>Last sync: {healthData.lastSync}</span>}
-        {healthData?.lastSync && healthData?.eventsPerDay > 0 && <span className="text-edge-secondary">&middot;</span>}
-        {healthData?.eventsPerDay ? <span>{healthData.eventsPerDay.toLocaleString()} events/day</span> : null}
-        {!healthData?.lastSync && !healthData?.eventsPerDay && (
+        {checkedAt ? (
+          <span>Verified {formatRelativeFromEpoch(checkedAt)}</span>
+        ) : healthStatus === undefined ? null : (
+          <span>Last verified: unknown</span>
+        )}
+        {healthData?.eventsPerDay ? (
+          <>
+            <span className="text-edge-secondary hidden sm:inline">&middot;</span>
+            <span className="hidden sm:inline">{healthData.eventsPerDay.toLocaleString()} events/day</span>
+          </>
+        ) : null}
+        {!checkedAt && healthStatus === undefined && (
           <>
             {provider.checksCount > 0 && <span>{provider.checksCount} checks</span>}
             {provider.checksCount > 0 && provider.actionsCount > 0 && <span className="text-edge-secondary">&middot;</span>}
@@ -167,6 +185,17 @@ export function ConnectedCard({
                 <Activity className="h-3.5 w-3.5" />
                 View Health
               </button>
+              {onCheckNow && (
+                <button
+                  onClick={() => { setMenuOpen(false); onCheckNow(); }}
+                  disabled={isRefreshing}
+                  className="flex w-full items-center gap-2 px-3 py-2.5 text-xs text-content-secondary hover:bg-surface-secondary transition-colors disabled:opacity-50"
+                  aria-label={`Refresh ${provider.name} health status`}
+                >
+                  <RefreshCw className={cn('h-3.5 w-3.5', isRefreshing && 'animate-spin')} />
+                  {isRefreshing ? 'Checking...' : 'Check Now'}
+                </button>
+              )}
               {canManage && (
                 <button
                   onClick={() => { setMenuOpen(false); onDisconnect(); }}

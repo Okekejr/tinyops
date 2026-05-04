@@ -211,7 +211,9 @@ export const apiClient = {
     );
   },
   checkIntegrationHealth: (provider: string) =>
-    request<{ healthy: boolean }>(`/api/integrations/${provider}/health`),
+    request<{ healthy: boolean; checkedAt: number }>(`/api/integrations/${provider}/health`),
+  forceCheckIntegrationHealth: (provider: string) =>
+    request<{ healthy: boolean; checkedAt: number }>(`/api/integrations/${provider}/health/check`, { method: 'POST' }),
   verifyIntegration: (provider: string) =>
     request<{ verified: boolean; provider: string }>(`/api/integrations/${provider}/verify`),
   getIntegrationDependencies: (provider: string) =>
@@ -261,6 +263,9 @@ export const apiClient = {
         teamMembers: { used: number; limit: number };
       };
     }>('/api/billing/status'),
+
+  getWebhookStatus: () =>
+    request<{ lastProcessedAt: number | null }>('/api/billing/webhook-status'),
 
   createPortalSession: () =>
     request<{ url: string }>('/api/billing/portal', { method: 'POST' }),

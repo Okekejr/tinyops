@@ -173,7 +173,10 @@ export function HealthDetail({ provider, healthy, onClose }: HealthDetailProps) 
 
           {/* Recent events */}
           <div>
-            <h4 className="text-xs font-medium text-content-primary mb-3">Recent Events</h4>
+            <div className="flex items-center gap-2 mb-3">
+              <h4 className="text-xs font-medium text-content-primary">Recent Events</h4>
+              <span className="text-2xs text-content-tertiary bg-surface-tertiary/50 px-1.5 py-0.5 rounded">Sample data</span>
+            </div>
             <div className="space-y-1">
               {MOCK_EVENTS.map((evt) => (
                 <div key={evt.id} className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-surface-tertiary/50 transition-colors">

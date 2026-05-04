@@ -109,6 +109,14 @@ export class IntegrationsController {
     return this.integrationsService.checkHealth(req.user.orgId, provider);
   }
 
+  @Post(':provider/health/check')
+  async forceCheckHealth(
+    @Req() req: AuthenticatedRequest,
+    @Param('provider') provider: string,
+  ) {
+    return this.integrationsService.forceCheckHealth(req.user.orgId, provider);
+  }
+
   @Get(':provider/verify')
   async verify(@Param('provider') provider: string, @Req() req: AuthenticatedRequest) {
     return this.integrationsService.verifyConnection(req.user.orgId, provider);

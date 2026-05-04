@@ -18,6 +18,9 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { BillingService } from './billing.service';
 import { StripeWebhookService } from './stripe-webhook.service';
 import { AppException } from '../../common/app-exception';
+import { logger as rootLogger } from '../../common/logger';
+
+const log = rootLogger.child({ service: 'BillingController' });
 
 @Controller('api/billing')
 export class BillingController {
@@ -63,6 +66,12 @@ export class BillingController {
     return this.billingService.markDowngradeNotified(req.user.orgId);
   }
 
+  @Get('webhook-status')
+  @UseGuards(JwtGuard, OrgGuard)
+  async getWebhookStatus(@Req() req: AuthenticatedRequest) {
+    return this.webhookService.getLastProcessedAt(req.user.orgId);
+  }
+
   @Post('webhooks/stripe')
   async handleWebhook(
     @Req() req: RawBodyRequest<Request>,
@@ -74,6 +83,17 @@ export class BillingController {
     if (!rawBody) throw new AppException({ code: 'VALIDATION_FAILED', message: 'Missing raw body', status: HttpStatus.BAD_REQUEST });
 
     const event = this.webhookService.verifyAndConstruct(rawBody, signature);
-    return this.webhookService.handleEvent(event);
+
+    try {
+      return await this.webhookService.handleEvent(event);
+    } catch (error) {
+      if (error instanceof AppException) throw error;
+      log.error({ error: String(error), eventId: event.id, eventType: event.type }, 'Stripe webhook handler failed — returning 503 for retry');
+      throw new AppException({
+        code: 'SERVICE_UNAVAILABLE',
+        message: 'Webhook processing failed, Stripe will retry',
+        status: HttpStatus.SERVICE_UNAVAILABLE,
+      });
+    }
   }
 }

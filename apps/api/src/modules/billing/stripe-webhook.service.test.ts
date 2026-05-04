@@ -35,7 +35,7 @@ describe('StripeWebhookService', () => {
     vi.clearAllMocks();
     billing = mockBillingService();
     const mod = await import('./stripe-webhook.service');
-    service = new mod.StripeWebhookService(billing as never);
+    service = new mod.StripeWebhookService(billing as never, null);
   });
 
   afterEach(() => {
@@ -155,6 +155,202 @@ describe('StripeWebhookService', () => {
       const event = makeEvent('invoice.payment_failed', { customer: 'cus_123' });
 
       await expect(service.handleEvent(event)).rejects.toThrow('DB write failed');
+    });
+  });
+
+  describe('dedup with Redis', () => {
+    it('uses atomic SET NX PX for dedup when Redis is available', async () => {
+      const mockRedis = { set: vi.fn().mockResolvedValue('OK'), del: vi.fn().mockResolvedValue(1) };
+      const mod = await import('./stripe-webhook.service');
+      const redisService = new mod.StripeWebhookService(billing as never, mockRedis as never);
+
+      const event = makeEvent('checkout.session.completed', {
+        metadata: { orgId: 'org1' }, subscription: 'sub_123', customer: 'cus_123',
+      }, 'evt_redis_test');
+
+      await redisService.handleEvent(event);
+
+      expect(mockRedis.set).toHaveBeenCalledWith(
+        'stripe-webhook:dedup:evt_redis_test',
+        '1',
+        'PX',
+        72 * 60 * 60 * 1000,
+        'NX',
+      );
+      expect(billing.handleCheckoutCompleted).toHaveBeenCalledOnce();
+    });
+
+    it('treats null SET result as duplicate', async () => {
+      const mockRedis = { set: vi.fn().mockResolvedValue(null) };
+      const mod = await import('./stripe-webhook.service');
+      const redisService = new mod.StripeWebhookService(billing as never, mockRedis as never);
+
+      const event = makeEvent('checkout.session.completed', {
+        metadata: { orgId: 'org1' },
+      }, 'evt_dup');
+
+      const result = await redisService.handleEvent(event);
+
+      expect(result.received).toBe(true);
+      expect(billing.handleCheckoutCompleted).not.toHaveBeenCalled();
+    });
+
+    it('falls back to in-memory when Redis throws', async () => {
+      const mockRedis = { set: vi.fn().mockRejectedValue(new Error('Redis down')) };
+      const mod = await import('./stripe-webhook.service');
+      const redisService = new mod.StripeWebhookService(billing as never, mockRedis as never);
+
+      const event = makeEvent('checkout.session.completed', {
+        metadata: { orgId: 'org1' },
+      });
+
+      const result = await redisService.handleEvent(event);
+
+      expect(result.received).toBe(true);
+      expect(billing.handleCheckoutCompleted).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('rollback on failure', () => {
+    it('unmarks the event in Redis when handler throws', async () => {
+      const mockRedis = {
+        set: vi.fn().mockResolvedValue('OK'),
+        del: vi.fn().mockResolvedValue(1),
+      };
+      const mod = await import('./stripe-webhook.service');
+      const redisService = new mod.StripeWebhookService(billing as never, mockRedis as never);
+      billing.handleCheckoutCompleted.mockRejectedValue(new Error('handler failed'));
+
+      const event = makeEvent('checkout.session.completed', {
+        metadata: { orgId: 'org1' },
+      }, 'evt_rollback');
+
+      await expect(redisService.handleEvent(event)).rejects.toThrow('handler failed');
+      expect(mockRedis.del).toHaveBeenCalledWith('stripe-webhook:dedup:evt_rollback');
+    });
+
+    it('allows retry after handler failure (in-memory fallback)', async () => {
+      billing.handleCheckoutCompleted
+        .mockRejectedValueOnce(new Error('transient'))
+        .mockResolvedValueOnce(undefined);
+
+      const event = makeEvent('checkout.session.completed', {
+        metadata: { orgId: 'org1' },
+      }, 'evt_retry');
+
+      await service.handleEvent(event).catch(() => void 0); // intentional: testing retry after failure
+      const result = await service.handleEvent(event);
+
+      expect(result.received).toBe(true);
+      expect(billing.handleCheckoutCompleted).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('fallback map bounds', () => {
+    it('evicts oldest entry when map reaches capacity', async () => {
+      const mod = await import('./stripe-webhook.service');
+      const svc = new mod.StripeWebhookService(billing as never, null);
+
+      for (let i = 0; i < 10_001; i++) {
+        const event = makeEvent('checkout.session.completed', {
+          metadata: { orgId: 'org1' },
+        }, `evt_${i}`);
+        await svc.handleEvent(event);
+      }
+
+      billing.handleCheckoutCompleted.mockClear();
+      const retryEvent = makeEvent('checkout.session.completed', {
+        metadata: { orgId: 'org1' },
+      }, 'evt_0');
+      await svc.handleEvent(retryEvent);
+      expect(billing.handleCheckoutCompleted).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('updateLastProcessedAt', () => {
+    it('stores per-org timestamp when Redis available and metadata has orgId', async () => {
+      const mockRedis = {
+        set: vi.fn().mockResolvedValue('OK'),
+        get: vi.fn().mockResolvedValue(null),
+      };
+      const mod = await import('./stripe-webhook.service');
+      const svc = new mod.StripeWebhookService(billing as never, mockRedis as never);
+
+      const event = makeEvent('checkout.session.completed', {
+        metadata: { orgId: 'org-123' },
+      });
+      await svc.handleEvent(event);
+
+      const lastProcessedCall = mockRedis.set.mock.calls.find(
+        (c: string[]) => c[0].startsWith('stripe-webhook:last-processed:'),
+      );
+      expect(lastProcessedCall).toBeDefined();
+      expect(lastProcessedCall![0]).toBe('stripe-webhook:last-processed:org-123');
+      expect(lastProcessedCall![2]).toBe('EX');
+      expect(lastProcessedCall![3]).toBe(30 * 24 * 60 * 60);
+    });
+
+    it('uses customer ID as fallback when metadata has no orgId', async () => {
+      const mockRedis = {
+        set: vi.fn().mockResolvedValue('OK'),
+        get: vi.fn().mockResolvedValue(null),
+      };
+      const mod = await import('./stripe-webhook.service');
+      const svc = new mod.StripeWebhookService(billing as never, mockRedis as never);
+
+      const event = makeEvent('customer.subscription.updated', {
+        customer: 'cus_abc',
+        items: { data: [{ price: { id: 'price_1' } }] },
+      });
+      await svc.handleEvent(event);
+
+      const lastProcessedCall = mockRedis.set.mock.calls.find(
+        (c: string[]) => c[0].startsWith('stripe-webhook:last-processed:'),
+      );
+      expect(lastProcessedCall).toBeDefined();
+      expect(lastProcessedCall![0]).toBe('stripe-webhook:last-processed:cus_abc');
+    });
+
+    it('is a no-op when Redis is null', async () => {
+      const event = makeEvent('checkout.session.completed', {
+        metadata: { orgId: 'org-1' },
+      });
+      await service.handleEvent(event);
+      // No throw, no Redis interaction
+    });
+  });
+
+  describe('getLastProcessedAt', () => {
+    it('returns stored timestamp when Redis key exists', async () => {
+      const now = Date.now();
+      const mockRedis = {
+        get: vi.fn().mockResolvedValue(now.toString()),
+        set: vi.fn().mockResolvedValue('OK'),
+      };
+      const mod = await import('./stripe-webhook.service');
+      const svc = new mod.StripeWebhookService(billing as never, mockRedis as never);
+
+      const result = await svc.getLastProcessedAt('org-1');
+
+      expect(result.lastProcessedAt).toBe(now);
+      expect(mockRedis.get).toHaveBeenCalledWith('stripe-webhook:last-processed:org-1');
+    });
+
+    it('returns null when Redis key does not exist', async () => {
+      const mockRedis = {
+        get: vi.fn().mockResolvedValue(null),
+        set: vi.fn().mockResolvedValue('OK'),
+      };
+      const mod = await import('./stripe-webhook.service');
+      const svc = new mod.StripeWebhookService(billing as never, mockRedis as never);
+
+      const result = await svc.getLastProcessedAt('org-1');
+      expect(result.lastProcessedAt).toBeNull();
+    });
+
+    it('returns null when Redis is unavailable', async () => {
+      const result = await service.getLastProcessedAt('org-1');
+      expect(result.lastProcessedAt).toBeNull();
     });
   });
 });
