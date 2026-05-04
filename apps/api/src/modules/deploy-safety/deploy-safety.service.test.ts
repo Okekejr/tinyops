@@ -237,12 +237,35 @@ describe('DeploySafetyService', () => {
       expect(mockExecuteAction).toHaveBeenCalled();
     });
 
-    it('propagates unhandled error when redis.set throws (documents bug: no try/catch around Redis call)', async () => {
-      // BUG: deploy-safety.service.ts:119-125 has no try/catch around redis.set
-      // If Redis is degraded, this throws an unhandled error as a 500
+    it('skips rate limiting and proceeds with rollback when redis.set throws', async () => {
       mockRedis!.set.mockRejectedValue(new Error('Redis connection timeout'));
       const svc = createService();
-      await expect(svc.triggerRollback('org-1', 'my-app', 'user-1')).rejects.toThrow('Redis connection timeout');
+      const result = await svc.triggerRollback('org-1', 'my-app', 'user-1');
+      expect(mockRedis!.set).toHaveBeenCalledOnce();
+      expect(result.success).toBe(true);
+      expect(mockExecuteAction).toHaveBeenCalledWith('org-1', 'vercel', 'rollback', { project: 'my-app' });
+    });
+
+    it('still writes audit log when rate limiting is bypassed due to Redis failure', async () => {
+      mockRedis!.set.mockRejectedValue(new Error('Redis connection timeout'));
+      const svc = createService();
+      await svc.triggerRollback('org-1', 'my-app', 'user-1');
+      expect(mockAuditWrite).toHaveBeenCalledWith(expect.objectContaining({
+        orgId: 'org-1',
+        action: 'rollback',
+        resourceId: 'my-app',
+      }));
+    });
+
+    it('still sends Slack notification when rate limiting is bypassed due to Redis failure', async () => {
+      mockRedis!.set.mockRejectedValue(new Error('Redis connection timeout'));
+      mockGetConfig.mockResolvedValue({ slackChannel: '#ops' });
+      const svc = createService();
+      await svc.triggerRollback('org-1', 'my-app', 'user-1');
+      expect(mockExecuteAction).toHaveBeenCalledTimes(2);
+      const slackCall = mockExecuteAction.mock.calls[1];
+      expect(slackCall[1]).toBe('slack');
+      expect(slackCall[2]).toBe('send_message');
     });
 
     it('calls integrationsService.executeAction with vercel rollback', async () => {

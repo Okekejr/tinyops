@@ -433,19 +433,46 @@ describe('IntegrationsService', () => {
       expect(result.healthy).toBe(false);
     });
 
-    it('documents bug: AbortController signal never passed to validateCredentials — timeout has no effect', async () => {
-      // BUG: integrations.service.ts:230-235 creates an AbortController with 3s timeout
-      // but never passes controller.signal to provider.validateCredentials().
-      // The abort fires into the void. validateCredentials runs unbounded.
-      // This test verifies the AbortController is created but its signal is NOT passed through.
+    it('returns healthy:false when validateCredentials exceeds 3s timeout', async () => {
       setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      mockValidateCredentials.mockImplementation(
+        () => new Promise((resolve) => setTimeout(() => resolve({ valid: true, enriched: {} }), 5000)),
+      );
+      vi.useFakeTimers();
+      try {
+        const svc = createService();
+        const promise = svc.checkHealth('org-1', 'github');
+        await vi.advanceTimersByTimeAsync(3001);
+        const result = await promise;
+        expect(result.healthy).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('returns healthy:true when validateCredentials completes within 3s', async () => {
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      mockValidateCredentials.mockResolvedValue({ valid: true, enriched: { token: 'ghp_test' } });
       const svc = createService();
       const result = await svc.checkHealth('org-1', 'github');
-      // If the signal were passed, validateCredentials would receive it as a parameter.
-      // Instead it receives just the credentials — no signal argument.
-      const callArgs = mockValidateCredentials.mock.calls[0];
-      expect(callArgs).toHaveLength(1); // only creds, no signal
       expect(result.healthy).toBe(true);
+    });
+
+    it('returns healthy:false when validateCredentials rejects after timeout wins race', async () => {
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      mockValidateCredentials.mockImplementation(
+        () => new Promise((_, reject) => setTimeout(() => reject(new Error('late failure')), 5000)),
+      );
+      vi.useFakeTimers();
+      try {
+        const svc = createService();
+        const promise = svc.checkHealth('org-1', 'github');
+        await vi.advanceTimersByTimeAsync(5001);
+        const result = await promise;
+        expect(result.healthy).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 

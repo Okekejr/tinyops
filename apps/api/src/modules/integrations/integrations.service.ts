@@ -227,13 +227,18 @@ export class IntegrationsService implements IntegrationBridge {
     try {
       const creds = await this.getCredentials(orgId, providerName);
       const provider = this.getProvider(providerName);
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 3000);
+      let timer: ReturnType<typeof setTimeout>;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Health check timed out')), 3000);
+      });
+      const validation = provider.validateCredentials(creds).catch(
+        () => ({ valid: false, enriched: {} }) as Awaited<ReturnType<typeof provider.validateCredentials>>,
+      );
       try {
-        const { valid } = await provider.validateCredentials(creds);
+        const { valid } = await Promise.race([validation, timeout]);
         healthy = valid;
       } finally {
-        clearTimeout(timer);
+        clearTimeout(timer!);
       }
     } catch {
       healthy = false;
