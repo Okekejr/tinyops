@@ -24,6 +24,8 @@ import { UpgradeModal } from '@/components/pr-health/upgrade-modal';
 import { TeamInvitePrompt } from '@/components/pr-health/team-invite-prompt';
 import { MonitoringDegradedBanner } from '@/components/pr-health/monitoring-degraded-banner';
 import { apiClient } from '@/lib/api-client';
+import { toast } from 'sonner';
+import { showErrorToast } from '@/lib/error-toast';
 import { usePoll } from '@/hooks/use-poll';
 import { useRepoContext } from '@/contexts/repo-context';
 import { ScopeBadge } from '@/components/dashboard/scope-badge';
@@ -52,6 +54,7 @@ export default function PrHealthPage() {
   const [switchedRepo, setSwitchedRepo] = useState<string | null>(null);
   const [scanInProgress, setScanInProgress] = useState(false);
   const [recoverySuccess, setRecoverySuccess] = useState(false);
+  const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
   const prevMonitoringStatusRef = useRef<string | undefined>();
 
   const [period, setPeriodState] = useState<Period>(() => {
@@ -184,14 +187,38 @@ export default function PrHealthPage() {
     }
   };
 
-  const handleSnooze = async (findingId: string) => {
-    await apiClient.snoozeFinding(findingId, 3);
-    setFindings((prev) => prev.filter((f) => f.id !== findingId));
+  const handleSnooze = async (findingId: string, days = 3) => {
+    if (pendingIds.has(findingId)) return;
+    const finding = findings.find((f) => f.id === findingId);
+    setPendingIds((prev) => new Set(prev).add(findingId));
+    try {
+      await apiClient.snoozeFinding(findingId, days);
+      setFindings((prev) => prev.filter((f) => f.id !== findingId));
+      toast.success(finding ? `PR #${finding.prNumber} snoozed for ${days}d` : `Snoozed for ${days}d`);
+    } catch (e) {
+      showErrorToast(e, {
+        onRetry: () => handleSnooze(findingId, days),
+      });
+    } finally {
+      setPendingIds((prev) => { const next = new Set(prev); next.delete(findingId); return next; });
+    }
   };
 
   const handleDismiss = async (findingId: string) => {
-    await apiClient.dismissFinding(findingId);
-    setFindings((prev) => prev.filter((f) => f.id !== findingId));
+    if (pendingIds.has(findingId)) return;
+    const finding = findings.find((f) => f.id === findingId);
+    setPendingIds((prev) => new Set(prev).add(findingId));
+    try {
+      await apiClient.dismissFinding(findingId);
+      setFindings((prev) => prev.filter((f) => f.id !== findingId));
+      toast.success(finding ? `PR #${finding.prNumber} dismissed` : 'Finding dismissed');
+    } catch (e) {
+      showErrorToast(e, {
+        onRetry: () => handleDismiss(findingId),
+      });
+    } finally {
+      setPendingIds((prev) => { const next = new Set(prev); next.delete(findingId); return next; });
+    }
   };
 
   async function handleSwitchComplete() {
@@ -335,6 +362,7 @@ export default function PrHealthPage() {
             findings={findings}
             onSnooze={canManagePacks ? handleSnooze : undefined}
             onDismiss={canManagePacks ? handleDismiss : undefined}
+            pendingIds={pendingIds}
           />
           <IconButton
             icon={<RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />}
@@ -477,6 +505,7 @@ export default function PrHealthPage() {
                 index={i}
                 onSnooze={canManagePacks ? handleSnooze : undefined}
                 onDismiss={canManagePacks ? handleDismiss : undefined}
+                pending={pendingIds.has(f.id ?? '')}
               />
             ))}
           </div>

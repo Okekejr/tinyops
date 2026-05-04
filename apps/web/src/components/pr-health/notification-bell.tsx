@@ -5,16 +5,18 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Bell, Check, AlertTriangle, ExternalLink } from 'lucide-react';
 import type { Finding } from '@/lib/pr-health';
 import { RULE_ACTIONS } from '@/lib/pr-health';
+import { SnoozePopover } from './snooze-popover';
 
 interface NotificationBellProps {
   findings: Finding[];
-  onSnooze?: (findingId: string) => void;
+  onSnooze?: (findingId: string, days: number) => void;
   onDismiss?: (findingId: string) => void;
+  pendingIds?: Set<string>;
 }
 
 const LAST_READ_KEY = 'tinyops:pr-health:lastReadAt';
 
-export function NotificationBell({ findings, onSnooze, onDismiss }: NotificationBellProps) {
+export function NotificationBell({ findings, onSnooze, onDismiss, pendingIds }: NotificationBellProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [lastReadAt, setLastReadAt] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
@@ -25,7 +27,10 @@ export function NotificationBell({ findings, onSnooze, onDismiss }: Notification
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (ref.current && !ref.current.contains(target)) {
+        const menu = (target as Element).closest?.('[role="menu"]');
+        if (menu) return;
         setIsOpen(false);
       }
     }
@@ -126,17 +131,16 @@ export function NotificationBell({ findings, onSnooze, onDismiss }: Notification
                               View
                             </a>
                             {onSnooze && f.id && f.rule === 'stale_pr' && (
-                              <button
-                                onClick={() => onSnooze(f.id!)}
-                                className="text-2xs text-content-tertiary hover:text-content-secondary"
-                              >
-                                Snooze
-                              </button>
+                              <SnoozePopover
+                                onSnooze={(days) => { setIsOpen(false); onSnooze(f.id!, days); }}
+                                disabled={pendingIds?.has(f.id)}
+                              />
                             )}
                             {onDismiss && f.id && (
                               <button
-                                onClick={() => onDismiss(f.id!)}
-                                className="text-2xs text-content-tertiary hover:text-content-secondary"
+                                onClick={() => { setIsOpen(false); onDismiss(f.id!); }}
+                                disabled={pendingIds?.has(f.id)}
+                                className="text-2xs text-content-tertiary hover:text-content-secondary disabled:opacity-40"
                               >
                                 Dismiss
                               </button>

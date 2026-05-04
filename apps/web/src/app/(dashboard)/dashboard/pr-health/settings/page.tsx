@@ -11,6 +11,8 @@ import { PageTransition } from '@/components/ui/motion';
 import { RuleConfigCard } from '@/components/pr-health/rule-config-card';
 import { ThresholdSlider } from '@/components/pr-health/threshold-slider';
 import { apiClient } from '@/lib/api-client';
+import { toast } from 'sonner';
+import { showErrorToast } from '@/lib/error-toast';
 import { PR_HEALTH_RULES } from '@tinyops/shared';
 import { NotificationPreferences } from '@/components/dashboard/notification-preferences';
 import type { PackStatus } from '@/lib/pr-health';
@@ -80,15 +82,25 @@ export default function PrHealthSettingsPage() {
 
   const handleSave = async () => {
     setSaving(true);
+    let savedCount = 0;
     try {
-      for (const rule of ruleStates) {
-        if (rule.status !== 'live' || !rule.ruleId || rule.threshold === null) continue;
-        if (rule.threshold === rule.defaultThreshold) continue;
-        await apiClient.updateRuleThreshold(rule.ruleId, rule.threshold);
+      const toSave = ruleStates.filter(
+        (r) => r.status === 'live' && r.ruleId && r.threshold !== null && r.threshold !== r.defaultThreshold,
+      );
+      for (const rule of toSave) {
+        await apiClient.updateRuleThreshold(rule.ruleId!, rule.threshold!);
+        savedCount++;
       }
       setHasChanges(false);
-    } catch {
-      // Save failed — changes remain dirty
+      toast.success('Thresholds saved');
+    } catch (e) {
+      if (savedCount > 0) {
+        toast.warning('Some thresholds saved, but an error occurred. Reloading current values...');
+        try { await loadSettings(); } catch { /* best-effort reload */ }
+        setHasChanges(false);
+      } else {
+        showErrorToast(e, { onRetry: handleSave });
+      }
     } finally {
       setSaving(false);
     }

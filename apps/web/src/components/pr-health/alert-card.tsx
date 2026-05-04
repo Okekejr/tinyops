@@ -4,15 +4,18 @@ import { motion } from 'framer-motion';
 import { AlertTriangle, ExternalLink } from 'lucide-react';
 import type { Finding } from '@/lib/pr-health';
 import { RULE_ACTIONS } from '@/lib/pr-health';
+import { SnoozePopover } from './snooze-popover';
+import { cn } from '@/lib/utils';
 
 interface AlertCardProps {
   finding: Finding;
   index: number;
-  onSnooze?: (findingId: string) => void;
+  onSnooze?: (findingId: string, days: number) => void;
   onDismiss?: (findingId: string) => void;
+  pending?: boolean;
 }
 
-export function AlertCard({ finding: f, index, onSnooze, onDismiss }: AlertCardProps) {
+export function AlertCard({ finding: f, index, onSnooze, onDismiss, pending }: AlertCardProps) {
   const actions = RULE_ACTIONS[f.rule];
 
   return (
@@ -20,7 +23,10 @@ export function AlertCard({ finding: f, index, onSnooze, onDismiss }: AlertCardP
       initial={{ opacity: 0, y: 4 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: index * 0.2, duration: 0.25 }}
-      className="flex items-start gap-3 py-3 border-b border-edge last:border-0"
+      className={cn(
+        "flex items-start gap-3 py-3 border-b border-edge last:border-0",
+        pending && "opacity-50 pointer-events-none",
+      )}
     >
       <AlertTriangle className="h-4 w-4 text-warning shrink-0 mt-0.5" />
       <div className="flex-1 min-w-0">
@@ -52,12 +58,10 @@ export function AlertCard({ finding: f, index, onSnooze, onDismiss }: AlertCardP
           View PR
         </a>
         {onSnooze && f.rule === 'stale_pr' && f.id && (
-          <button
-            onClick={() => onSnooze(f.id!)}
-            className="text-2xs text-content-tertiary hover:text-content-secondary"
-          >
-            Snooze 3d
-          </button>
+          <SnoozePopover
+            onSnooze={(days) => onSnooze(f.id!, days)}
+            disabled={pending}
+          />
         )}
         {onDismiss && f.id && (
           <button

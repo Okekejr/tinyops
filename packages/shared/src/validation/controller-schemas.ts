@@ -52,8 +52,16 @@ export const confirmAvatarSchema = z.object({
   ),
 });
 
+export const snoozeFindingSchema = z.object({
+  days: z.coerce.number({ invalid_type_error: 'Snooze duration must be a number' }).int('Snooze duration must be a whole number').min(1, 'Snooze duration must be at least 1 day').max(365, 'Snooze duration cannot exceed 1 year'),
+});
+
+export const updateThresholdSchema = z.object({
+  value: z.coerce.number({ invalid_type_error: 'Threshold must be a number' }).min(0, 'Threshold cannot be negative').max(10000, 'Threshold cannot exceed 10,000'),
+});
+
 export const rotateSecretSchema = z.object({
-  gracePeriodHours: z.coerce.number().min(1).max(168).catch(24),
+  gracePeriodHours: z.coerce.number({ invalid_type_error: 'Grace period must be a number' }).min(1, 'Grace period must be at least 1 hour').max(168, 'Grace period cannot exceed 168 hours (7 days)').default(24),
 });
 
 export const reEvaluateSchema = z.object({

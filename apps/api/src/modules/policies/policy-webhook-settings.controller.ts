@@ -21,6 +21,8 @@ import { AppException } from '../../common/app-exception';
 import { appConfig } from '../../common/app-config';
 import { PolicyWebhookService } from './policy-webhook.service';
 import { PolicyEvaluationQueueService } from './policy-evaluation-queue.service';
+import { validate } from '../../common/validate';
+import { rotateSecretSchema, reEvaluateSchema, alertConfigSchema } from '@tinyops/shared';
 
 @Controller('api/policy-webhooks')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
@@ -63,15 +65,14 @@ export class PolicyWebhookSettingsController {
   @Audit({ action: 'policy_webhook.secret_rotated', resourceType: 'organization' })
   async rotateSecret(
     @Req() req: AuthenticatedRequest,
-    @Body() body: { gracePeriodHours?: number },
+    @Body() body: Record<string, unknown>,
   ) {
-    const raw = Number(body.gracePeriodHours);
-    const hours = Number.isFinite(raw) && raw >= 1 && raw <= 168 ? raw : 24;
-    const result = await this.webhookService.rotateSecret(req.user.orgId, hours);
+    const { gracePeriodHours } = validate(rotateSecretSchema, body);
+    const result = await this.webhookService.rotateSecret(req.user.orgId, gracePeriodHours);
     return {
       newSecret: result.newSecret,
       previousSecretExpiresAt: result.oldSecretExpiresAt.toISOString(),
-      gracePeriodHours: hours,
+      gracePeriodHours,
     };
   }
 
@@ -146,12 +147,13 @@ export class PolicyWebhookSettingsController {
   @Audit({ action: 'policy_webhook.re_evaluate', resourceType: 'organization' })
   async reEvaluate(
     @Req() req: AuthenticatedRequest,
-    @Body() body: { repo?: string; prNumber?: number },
+    @Body() body: Record<string, unknown>,
   ) {
+    const data = validate(reEvaluateSchema, body);
     const count = await this.evalQueueService.queueReEvaluation(
       req.user.orgId,
-      body.repo,
-      body.prNumber,
+      data.repo,
+      data.prNumber,
     );
     return { ok: true, queued: count };
   }
@@ -173,13 +175,10 @@ export class PolicyWebhookSettingsController {
   @HttpCode(200)
   async updateAlertConfig(
     @Req() req: AuthenticatedRequest,
-    @Body() body: {
-      failureThreshold?: number;
-      commitStatusOnFailure?: boolean;
-      escalationThreshold?: number;
-    },
+    @Body() body: Record<string, unknown>,
   ) {
-    await this.webhookService.updateAlertConfig(req.user.orgId, body);
+    const data = validate(alertConfigSchema, body);
+    await this.webhookService.updateAlertConfig(req.user.orgId, data);
     return { ok: true };
   }
 }

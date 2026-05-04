@@ -7,6 +7,8 @@ import {
   markReadSchema,
   avatarPresignSchema,
   confirmAvatarSchema,
+  snoozeFindingSchema,
+  updateThresholdSchema,
   rotateSecretSchema,
   alertConfigSchema,
 } from './controller-schemas';
@@ -129,6 +131,85 @@ describe('confirmAvatarSchema', () => {
   });
 });
 
+describe('snoozeFindingSchema', () => {
+  it('accepts valid days', () => {
+    const result = snoozeFindingSchema.safeParse({ days: 3 });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.days).toBe(3);
+  });
+
+  it('coerces string to number', () => {
+    const result = snoozeFindingSchema.safeParse({ days: '7' });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.days).toBe(7);
+  });
+
+  it('rejects zero', () => {
+    expect(snoozeFindingSchema.safeParse({ days: 0 }).success).toBe(false);
+  });
+
+  it('rejects negative', () => {
+    expect(snoozeFindingSchema.safeParse({ days: -1 }).success).toBe(false);
+  });
+
+  it('rejects floats', () => {
+    expect(snoozeFindingSchema.safeParse({ days: 1.5 }).success).toBe(false);
+  });
+
+  it('rejects > 365', () => {
+    expect(snoozeFindingSchema.safeParse({ days: 400 }).success).toBe(false);
+  });
+
+  it('rejects missing days field', () => {
+    expect(snoozeFindingSchema.safeParse({}).success).toBe(false);
+  });
+
+  it('rejects null', () => {
+    expect(snoozeFindingSchema.safeParse({ days: null }).success).toBe(false);
+  });
+
+  it('rejects empty string', () => {
+    expect(snoozeFindingSchema.safeParse({ days: '' }).success).toBe(false);
+  });
+});
+
+describe('updateThresholdSchema', () => {
+  it('accepts valid value', () => {
+    const result = updateThresholdSchema.safeParse({ value: 5 });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.value).toBe(5);
+  });
+
+  it('accepts zero', () => {
+    const result = updateThresholdSchema.safeParse({ value: 0 });
+    expect(result.success).toBe(true);
+  });
+
+  it('coerces string to number', () => {
+    const result = updateThresholdSchema.safeParse({ value: '10' });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.value).toBe(10);
+  });
+
+  it('rejects negative', () => {
+    expect(updateThresholdSchema.safeParse({ value: -1 }).success).toBe(false);
+  });
+
+  it('rejects values above 10000', () => {
+    expect(updateThresholdSchema.safeParse({ value: 10001 }).success).toBe(false);
+  });
+
+  it('rejects missing value field', () => {
+    expect(updateThresholdSchema.safeParse({}).success).toBe(false);
+  });
+
+  it('coerces null to 0 (Number(null) === 0)', () => {
+    const result = updateThresholdSchema.safeParse({ value: null });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.value).toBe(0);
+  });
+});
+
 describe('rotateSecretSchema', () => {
   it('accepts valid hours', () => {
     const result = rotateSecretSchema.safeParse({ gracePeriodHours: 48 });
@@ -136,10 +217,23 @@ describe('rotateSecretSchema', () => {
     if (result.success) expect(result.data.gracePeriodHours).toBe(48);
   });
 
-  it('falls back for out-of-range values', () => {
-    const result = rotateSecretSchema.safeParse({ gracePeriodHours: 500 });
+  it('defaults to 24 when omitted', () => {
+    const result = rotateSecretSchema.safeParse({});
     expect(result.success).toBe(true);
     if (result.success) expect(result.data.gracePeriodHours).toBe(24);
+  });
+
+  it('rejects out-of-range values', () => {
+    expect(rotateSecretSchema.safeParse({ gracePeriodHours: 500 }).success).toBe(false);
+    expect(rotateSecretSchema.safeParse({ gracePeriodHours: 0 }).success).toBe(false);
+  });
+
+  it('rejects null (coerces to 0, fails min)', () => {
+    expect(rotateSecretSchema.safeParse({ gracePeriodHours: null }).success).toBe(false);
+  });
+
+  it('rejects non-numeric string', () => {
+    expect(rotateSecretSchema.safeParse({ gracePeriodHours: 'abc' }).success).toBe(false);
   });
 });
 
