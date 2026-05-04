@@ -72,7 +72,7 @@ export class ExportProcessor extends WorkerHost {
 
     const fileKey = `exports/${orgId}/${exportId}.zip`;
     const uploadPromise = this.storage.uploadStream(fileKey, passThrough, 'application/zip')
-      .catch(() => {});  // prevent unhandled rejection on cancel/abort; actual errors re-thrown below
+      .catch((err) => { log.debug({ err, exportId }, 'Upload stream rejected (expected during cancellation)'); });
 
     const fileSizes: Record<string, number> = {};
     let totalProgress = 0;
