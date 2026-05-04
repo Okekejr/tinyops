@@ -1,3 +1,4 @@
+import { env, isGitHubOAuthConfigured } from '@/env';
 import { AuthOptions } from 'next-auth';
 import { PASSWORD_MIN_LENGTH, validatePassword } from './auth-constants';
 import CredentialsProvider from 'next-auth/providers/credentials';
@@ -160,10 +161,12 @@ export const authOptions: AuthOptions = {
         };
       },
     }),
-    GitHubProvider({
-      clientId: process.env.GITHUB_CLIENT_ID ?? '',
-      clientSecret: process.env.GITHUB_CLIENT_SECRET ?? '',
-    }),
+    ...(isGitHubOAuthConfigured()
+      ? [GitHubProvider({
+          clientId: env.GITHUB_CLIENT_ID!,
+          clientSecret: env.GITHUB_CLIENT_SECRET!,
+        })]
+      : []),
   ],
   session: { strategy: 'jwt' },
   callbacks: {
@@ -220,7 +223,7 @@ export const authOptions: AuthOptions = {
       const jwt = await import('jsonwebtoken');
       session.accessToken = jwt.default.sign(
         { userId: token.userId, orgId: token.orgId, orgRole: token.orgRole },
-        process.env.NEXTAUTH_SECRET!,
+        env.NEXTAUTH_SECRET,
         { expiresIn: '24h' },
       );
 
@@ -230,5 +233,5 @@ export const authOptions: AuthOptions = {
   pages: {
     signIn: '/login',
   },
-  secret: process.env.NEXTAUTH_SECRET,
+  secret: env.NEXTAUTH_SECRET,
 };

@@ -5,8 +5,9 @@ import { useParams } from 'next/navigation';
 import { Check, Loader2, AlertTriangle, Lock, Mail } from 'lucide-react';
 import { toast } from 'sonner';
 import { Logo } from '@/components/brand/logo';
+import { env } from '@/env';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+const API_URL = env.NEXT_PUBLIC_API_URL;
 
 interface Preference {
   category: string;

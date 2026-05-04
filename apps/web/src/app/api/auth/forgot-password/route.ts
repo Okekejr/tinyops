@@ -4,6 +4,7 @@ import { createElement } from 'react';
 import { getDb, users, passwordResetTokens } from '@tinyops/db';
 import { sendEmail, PasswordReset, OauthLoginHelp } from '@tinyops/email';
 import { eq, and, gte } from 'drizzle-orm';
+import { env } from '@/env';
 
 const ipRequestMap = new Map<string, { count: number; resetAt: number }>();
 const IP_RATE_LIMIT = 10;
@@ -79,14 +80,14 @@ export async function POST(request: NextRequest) {
     if (recentTokens.length >= EMAIL_RATE_LIMIT) return;
 
     if (!user.passwordHash && user.githubId) {
-      const loginUrl = `${process.env.NEXTAUTH_URL || 'https://tinyops.cc'}/login`;
+      const loginUrl = `${env.NEXTAUTH_URL}/login`;
       await sendEmail({
         to: email,
         subject: 'Sign in to TinyOps',
         react: createElement(OauthLoginHelp, {
           provider: 'GitHub',
           loginUrl,
-          appUrl: process.env.NEXTAUTH_URL || 'https://tinyops.cc',
+          appUrl: env.NEXTAUTH_URL,
         }),
       });
       return;
@@ -118,7 +119,7 @@ export async function POST(request: NextRequest) {
         to: email,
         subject: 'Reset your TinyOps password',
         react: createElement(PasswordReset, {
-          resetUrl: `${process.env.NEXTAUTH_URL || 'https://tinyops.cc'}/reset-password?token=${token}`,
+          resetUrl: `${env.NEXTAUTH_URL}/reset-password?token=${token}`,
           expiresIn: '1 hour',
           userEmail: email,
         }),

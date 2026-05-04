@@ -10,6 +10,7 @@ function isPublicPage(pathname: string) {
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  // NEXTAUTH_SECRET is validated at startup by src/env.ts — guaranteed to be present
   const token = await getToken({ req: request, secret: process.env.NEXTAUTH_SECRET });
   const isAuthenticated = !!token;
 
