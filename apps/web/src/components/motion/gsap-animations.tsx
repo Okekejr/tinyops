@@ -223,6 +223,42 @@ export function GSAPGradientReveal({
   return <div ref={ref} className={className}>{children}</div>;
 }
 
+export function GSAPScrollProgress({
+  children,
+  className,
+}: {
+  children?: React.ReactNode;
+  className?: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+
+    if (prefersReducedMotion()) {
+      gsap.set(el, { scaleY: 1 });
+      return;
+    }
+
+    gsap.set(el, { scaleY: 0, transformOrigin: 'top' });
+    const tween = gsap.to(el, {
+      scaleY: 1,
+      ease: 'none',
+      scrollTrigger: {
+        trigger: el.parentElement,
+        start: 'top 80%',
+        end: 'bottom 20%',
+        scrub: true,
+      },
+    });
+
+    return () => { tween.scrollTrigger?.kill(); tween.kill(); };
+  }, []);
+
+  return <div ref={ref} className={className}>{children}</div>;
+}
+
 export function GSAPLineDraw({
   children,
   className,

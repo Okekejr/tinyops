@@ -24,6 +24,7 @@ import {
   ClipboardCheck,
   Users,
   BookOpen,
+  Sparkles,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useSession, signOut } from 'next-auth/react';
@@ -35,6 +36,7 @@ import { LogoMark } from '@/components/brand/logo';
 import { Tooltip } from '@/components/ui/tooltip';
 import { OpsPulse } from '@/components/dashboard/ops-pulse';
 import { useSidebar } from '@/contexts/sidebar-context';
+import { useChangelogStatus } from '@/hooks/use-changelog-status';
 
 interface NavItem {
   label: string;
@@ -185,6 +187,15 @@ export function Sidebar() {
     window.addEventListener('org-profile-updated', handler);
     return () => window.removeEventListener('org-profile-updated', handler);
   }, []);
+
+  const [latestEntryDate, setLatestEntryDate] = useState<string | null>(null);
+  useEffect(() => {
+    fetch('/api/changelog/latest')
+      .then((r) => r.json())
+      .then((data) => { if (data?.date) setLatestEntryDate(data.date); })
+      .catch(() => void 0); // intentional: sidebar unread dot is non-critical
+  }, []);
+  const { hasUnread: changelogUnread } = useChangelogStatus(latestEntryDate);
 
   const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   const isActive = (item: NavItem) => {
@@ -400,6 +411,17 @@ export function Sidebar() {
         {collapsed ? (
           <>
             <OpsPulse collapsed />
+            <Tooltip content="What's New" side="right">
+              <Link
+                href="/changelog"
+                className="relative flex w-full items-center justify-center rounded-lg px-1 py-2 text-xs text-content-tertiary hover:text-content-secondary transition-colors"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                {changelogUnread && (
+                  <div className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-accent z-10" />
+                )}
+              </Link>
+            </Tooltip>
             <Tooltip content="Docs" side="right">
               <a
                 href="https://docs.tinyops.cc"
@@ -422,6 +444,16 @@ export function Sidebar() {
         ) : (
           <>
             <OpsPulse collapsed={false} />
+            <Link
+              href="/changelog"
+              className="relative flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-content-tertiary hover:text-content-secondary transition-colors"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              What&apos;s New
+              {changelogUnread && (
+                <span className="absolute top-1.5 left-6 h-1.5 w-1.5 rounded-full bg-accent" />
+              )}
+            </Link>
             <a
               href="https://docs.tinyops.cc"
               target="_blank"

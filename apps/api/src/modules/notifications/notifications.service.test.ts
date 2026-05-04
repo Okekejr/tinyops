@@ -281,7 +281,7 @@ describe('NotificationsService', () => {
 
       const result = await service.getAllPreferences('u1', 'org1');
 
-      expect(result.length).toBe(11);
+      expect(result.length).toBe(12);
       expect(result.find((p) => p.category === 'system_alerts')).toEqual({
         category: 'system_alerts',
         emailEnabled: true,

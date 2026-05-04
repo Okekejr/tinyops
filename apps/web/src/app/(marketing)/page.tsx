@@ -1,19 +1,17 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
-import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Clock,
   ChevronDown,
   ArrowRight,
   Check,
-  Menu,
-  X,
   FileCode,
   Play,
-  Github,
 } from 'lucide-react';
+import { MarketingNav } from '@/components/marketing/marketing-nav';
+import { MarketingFooter } from '@/components/marketing/marketing-footer';
 import { RevealHeading } from '@/components/motion/reveal-heading';
 import { ScrollFadeIn, ScrollStaggerList, ScrollStaggerItem } from '@/components/motion/scroll-fade-in';
 import { GSAPReveal, GSAPStagger, GSAPCounter, GSAPGradientReveal } from '@/components/motion/gsap-animations';
@@ -27,6 +25,7 @@ import { IntegrationGrid } from '@/components/marketing/integration-grid';
 import { SecuritySection } from '@/components/marketing/security-section';
 import { BeforeAfter } from '@/components/marketing/before-after';
 import { CTABanner } from '@/components/marketing/cta-banner';
+import { LandingUpdates } from '@/components/marketing/landing-updates';
 import { Logo } from '@/components/brand/logo';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -337,156 +336,24 @@ function FAQ() {
 
 /* ============================== FOOTER ============================== */
 
-const footerLinks = {
-  Product: [
-    { label: 'Features', href: '#features' },
-    { label: 'Pricing', href: '#pricing' },
-    { label: 'How It Works', href: '#how-it-works' },
-    { label: 'Documentation', href: 'https://docs.tinyops.cc' },
-  ],
-  Company: [
-    { label: 'Terms', href: '/terms' },
-    { label: 'Privacy', href: '/privacy' },
-  ],
-};
+/* ============================== PAGE ============================== */
 
-function Footer() {
-  return (
-    <footer className="border-t border-edge/30 py-16 px-6">
-      <div className="max-w-6xl mx-auto">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-10 mb-12">
-          <div className="md:col-span-2">
-            <Logo size="sm" className="mb-4" />
-            <p className="text-xs text-content-tertiary max-w-xs leading-relaxed">
-              Policy enforcement and automation for engineering teams. Define trigger &rarr; condition &rarr; action rules across your dev stack.
-            </p>
-          </div>
-          {Object.entries(footerLinks).map(([title, links]) => (
-            <div key={title}>
-              <h4 className="text-xs font-semibold text-content-primary mb-3">{title}</h4>
-              <ul className="space-y-2">
-                {links.map((link) => (
-                  <li key={link.label}>
-                    <Link href={link.href} className="text-xs text-content-tertiary hover:text-content-secondary transition-colors">{link.label}</Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
-        <div className="flex flex-col md:flex-row items-center justify-between gap-4 pt-8 border-t border-edge/30">
-          <div className="flex items-center gap-4 text-2xs text-content-tertiary">
-            <div className="flex items-center gap-1.5">
-              <span className="flex h-2 w-2 rounded-full bg-accent" />
-              <span>Operational</span>
-            </div>
-            <span>&copy; 2026 TinyOps</span>
-          </div>
-          <a href="https://github.com/Okekejr/tinyops" target="_blank" rel="noopener noreferrer" className="text-content-tertiary hover:text-content-secondary transition-colors">
-            <Github className="h-4 w-4" />
-            <span className="sr-only">GitHub</span>
-          </a>
-        </div>
-      </div>
-    </footer>
-  );
-}
-
-/* ============================== NAV + PAGE ============================== */
-
-const navLinks = [
+const homeNavLinks = [
   { href: '#features', label: 'Features' },
   { href: '#how-it-works', label: 'How It Works' },
   { href: '#pricing', label: 'Pricing' },
+  { href: '/changelog', label: 'Changelog' },
   { href: 'https://docs.tinyops.cc', label: 'Docs' },
 ];
 
 export default function HomePage() {
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
-  const prefersReducedMotion = useReducedMotion();
-  const menuRef = useRef<HTMLElement>(null);
-  const hamburgerRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!mobileMenuOpen) return;
-    document.body.style.overflow = 'hidden';
-    const closeBtn = menuRef.current?.querySelector<HTMLButtonElement>('[aria-label="Close menu"]');
-    closeBtn?.focus();
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { setMobileMenuOpen(false); return; }
-      if (e.key === 'Tab' && menuRef.current) {
-        const focusable = menuRef.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input, [tabindex]:not([tabindex="-1"])');
-        if (focusable.length === 0) return;
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-      }
-    };
-    window.addEventListener('keydown', handler);
-    return () => { document.body.style.overflow = ''; window.removeEventListener('keydown', handler); hamburgerRef.current?.focus(); };
-  }, [mobileMenuOpen]);
-
-  useEffect(() => {
-    const handler = () => setScrolled(window.scrollY > 20);
-    window.addEventListener('scroll', handler, { passive: true });
-    return () => window.removeEventListener('scroll', handler);
-  }, []);
-
   return (
     <main className="min-h-screen bg-surface-primary">
       <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-[100] focus:rounded-lg focus:bg-accent focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-surface-primary">
         Skip to main content
       </a>
 
-      <nav className="fixed top-0 inset-x-0 z-50 pt-3 px-4 md:px-6">
-        <div className={cn(
-          'max-w-4xl mx-auto flex items-center justify-between h-14 px-5 rounded-2xl border backdrop-blur-md transition-all duration-300',
-          scrolled ? 'border-edge/60 bg-surface-primary/70 shadow-lg shadow-black/10' : 'border-edge/20 bg-surface-primary/30'
-        )}>
-          <Link href="/"><Logo size="sm" /></Link>
-          <div className="hidden md:flex items-center gap-1">
-            {navLinks.map((link) => (
-              <Link key={link.href} href={link.href} className="px-3 py-1.5 rounded-md text-sm text-content-tertiary hover:text-content-primary hover:bg-surface-secondary/50 transition-all">
-                {link.label}
-              </Link>
-            ))}
-          </div>
-          <div className="flex items-center gap-3">
-            <Link href="/login" className="hidden md:block text-sm text-content-secondary hover:text-content-primary transition-colors">Log In</Link>
-            <Link href="/signup" className="hidden md:block">
-              <Button size="sm" className="shadow-sm shadow-accent/10">Get Started</Button>
-            </Link>
-            <button ref={hamburgerRef} onClick={() => setMobileMenuOpen(true)} className="md:hidden flex h-9 w-9 items-center justify-center rounded-md hover:bg-surface-tertiary transition-colors" aria-label="Open navigation menu" aria-expanded={mobileMenuOpen}>
-              <Menu className="h-4 w-4 text-content-primary" />
-            </button>
-          </div>
-        </div>
-      </nav>
-
-      <AnimatePresence>
-        {mobileMenuOpen && (
-          <>
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="fixed inset-0 bg-surface-primary/60 backdrop-blur-sm z-50 md:hidden" onClick={() => setMobileMenuOpen(false)} aria-hidden="true" />
-            <motion.nav ref={menuRef} initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={prefersReducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 300, damping: 30 }} className="fixed top-0 right-0 bottom-0 w-72 bg-surface-primary border-l border-edge z-50 p-6 flex flex-col md:hidden" aria-label="Mobile navigation">
-              <div className="flex items-center justify-between mb-8">
-                <Logo size="xs" />
-                <button onClick={() => setMobileMenuOpen(false)} className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-surface-tertiary" aria-label="Close menu"><X className="h-4 w-4" /></button>
-              </div>
-              <div className="flex flex-col gap-1 flex-1">
-                {navLinks.map(link => (
-                  <Link key={link.href} href={link.href} onClick={() => setMobileMenuOpen(false)} className="flex items-center h-12 px-3 rounded-lg text-sm text-content-secondary hover:text-content-primary hover:bg-surface-secondary transition-colors">{link.label}</Link>
-                ))}
-              </div>
-              <div className="flex flex-col gap-3 pt-6 border-t border-edge">
-                <Link href="/login"><Button variant="ghost" className="w-full">Log In</Button></Link>
-                <Link href="/signup"><Button className="w-full">Get Started</Button></Link>
-              </div>
-            </motion.nav>
-          </>
-        )}
-      </AnimatePresence>
+      <MarketingNav links={homeNavLinks} />
 
       <Hero />
       <HeroStats />
@@ -497,11 +364,12 @@ export default function HomePage() {
       <OptimizeCards />
       <IntegrationGrid />
       <SecuritySection />
+      <LandingUpdates />
       <HowItWorks />
       <Pricing />
       <FAQ />
       <CTABanner />
-      <Footer />
+      <MarketingFooter />
     </main>
   );
 }
