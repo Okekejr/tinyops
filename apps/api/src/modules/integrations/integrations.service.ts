@@ -1,4 +1,5 @@
-import { Injectable, HttpStatus } from '@nestjs/common';
+import { Injectable, HttpStatus, Inject } from '@nestjs/common';
+import type IORedis from 'ioredis';
 import { logger } from '../../common/logger';
 
 const log = logger.child({ service: 'IntegrationsService' });
@@ -17,14 +18,18 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { RecipientResolver } from '../notifications/recipient-resolver';
 import { appConfig } from '../../common/app-config';
 
+const HEALTH_CACHE_TTL_MS = 10 * 60 * 1000;
+const MAX_HEALTH_FALLBACK_ENTRIES = 500;
+
 @Injectable()
 export class IntegrationsService implements IntegrationBridge {
   private providers: Map<string, BaseProvider> = new Map();
-  private healthCache: Map<string, { healthy: boolean; checkedAt: number }> = new Map();
+  private readonly healthFallback = new Map<string, { healthy: boolean; checkedAt: number }>();
 
   constructor(
     private readonly notificationsService: NotificationsService,
     private readonly recipientResolver: RecipientResolver,
+    @Inject('REDIS') private readonly redis: IORedis | null,
   ) {
     const providerInstances: BaseProvider[] = [
       new GitHubProvider(),
@@ -214,11 +219,21 @@ export class IntegrationsService implements IntegrationBridge {
     return provider.listRepos(creds, options);
   }
 
-  async checkHealth(orgId: string, providerName: string): Promise<{ healthy: boolean }> {
+  async forceCheckHealth(orgId: string, providerName: string): Promise<{ healthy: boolean; checkedAt: number }> {
     const cacheKey = `${orgId}:${providerName}`;
-    const cached = this.healthCache.get(cacheKey);
-    if (cached && Date.now() - cached.checkedAt < 10 * 60 * 1000) {
-      return { healthy: cached.healthy };
+    if (this.redis) {
+      try { await this.redis.del(`health:${cacheKey}`); } catch { /* best-effort */ }
+    }
+    this.healthFallback.delete(cacheKey);
+    return this.checkHealth(orgId, providerName);
+  }
+
+  async checkHealth(orgId: string, providerName: string): Promise<{ healthy: boolean; checkedAt: number }> {
+    const cacheKey = `${orgId}:${providerName}`;
+    const cached = await this.getCachedHealth(cacheKey);
+
+    if (cached?.fresh) {
+      return { healthy: cached.healthy, checkedAt: cached.checkedAt };
     }
 
     const wasHealthy = cached?.healthy;
@@ -244,7 +259,7 @@ export class IntegrationsService implements IntegrationBridge {
       healthy = false;
     }
 
-    this.healthCache.set(cacheKey, { healthy, checkedAt: Date.now() });
+    const checkedAt = await this.setCachedHealth(cacheKey, healthy);
 
     const displayName = providerName.charAt(0).toUpperCase() + providerName.slice(1);
 
@@ -296,7 +311,53 @@ export class IntegrationsService implements IntegrationBridge {
       }).catch((error) => log.warn({ error: String(error) }, 'Integration restored notification pipeline error'));
     }
 
-    return { healthy };
+    return { healthy, checkedAt };
+  }
+
+  private async getCachedHealth(cacheKey: string): Promise<{
+    healthy: boolean;
+    checkedAt: number;
+    fresh: boolean;
+  } | null> {
+    if (this.redis) {
+      try {
+        const raw = await this.redis.get(`health:${cacheKey}`);
+        if (raw) {
+          const parsed = JSON.parse(raw) as { healthy: boolean; checkedAt: number };
+          return { ...parsed, fresh: true };
+        }
+        return null;
+      } catch {
+        // Fall through to in-memory
+      }
+    }
+
+    const cached = this.healthFallback.get(cacheKey);
+    if (!cached) return null;
+
+    const fresh = Date.now() - cached.checkedAt < HEALTH_CACHE_TTL_MS;
+    return { healthy: cached.healthy, checkedAt: cached.checkedAt, fresh };
+  }
+
+  private async setCachedHealth(cacheKey: string, healthy: boolean): Promise<number> {
+    const checkedAt = Date.now();
+
+    if (this.redis) {
+      try {
+        const value = JSON.stringify({ healthy, checkedAt });
+        await this.redis.set(`health:${cacheKey}`, value, 'PX', HEALTH_CACHE_TTL_MS);
+        return checkedAt;
+      } catch {
+        // Fall through to in-memory
+      }
+    }
+
+    if (this.healthFallback.size >= MAX_HEALTH_FALLBACK_ENTRIES) {
+      const oldest = this.healthFallback.keys().next().value;
+      if (oldest) this.healthFallback.delete(oldest);
+    }
+    this.healthFallback.set(cacheKey, { healthy, checkedAt });
+    return checkedAt;
   }
 
   private async countAffectedRules(orgId: string, providerName: string): Promise<number> {

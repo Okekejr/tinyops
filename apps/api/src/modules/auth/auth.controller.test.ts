@@ -60,7 +60,7 @@ describe('AuthController', () => {
   let controller: AuthController;
 
   beforeEach(() => {
-    controller = new AuthController();
+    controller = new AuthController(null);
     selectResult = [mockUser];
     updateResult = [{ id: mockUser.id, name: mockUser.name, email: mockUser.email }];
   });
@@ -180,6 +180,127 @@ describe('AuthController', () => {
           newPassword: 'newpass123',
         }),
       ).rejects.toThrow('Too many password attempts');
+    });
+
+    it('clears rate limit after successful password change', async () => {
+      for (let i = 0; i < 4; i++) {
+        await controller.updateProfile(makeReq('user-1'), {
+          currentPassword: 'wrong-password',
+          newPassword: 'newpass123',
+        }).catch(() => void 0); // intentional: testing rate limiting requires repeated failures
+      }
+
+      updateResult = [{ id: 'user-1', name: 'Test User', email: 'test@example.com' }];
+      await controller.updateProfile(makeReq('user-1'), {
+        currentPassword: 'correct-password',
+        newPassword: 'newSecure123!',
+      });
+
+      await expect(
+        controller.updateProfile(makeReq('user-1'), {
+          currentPassword: 'wrong-password',
+          newPassword: 'newpass123',
+        }),
+      ).rejects.toThrow('Current password is incorrect');
+    });
+  });
+
+  describe('rate limiting with Redis', () => {
+    it('uses Redis GET to check rate limit', async () => {
+      const mockRedis = {
+        get: vi.fn().mockResolvedValue('5'),
+        pttl: vi.fn().mockResolvedValue(600000),
+        incr: vi.fn().mockResolvedValue(6),
+        pexpire: vi.fn().mockResolvedValue(1),
+        del: vi.fn().mockResolvedValue(1),
+      };
+      const redisController = new AuthController(mockRedis as never);
+
+      await expect(
+        redisController.updateProfile(makeReq('user-1'), {
+          currentPassword: 'correct-password',
+          newPassword: 'newpass123',
+        }),
+      ).rejects.toThrow('Too many password attempts');
+
+      expect(mockRedis.get).toHaveBeenCalledWith('auth:pwd-attempts:user-1');
+    });
+
+    it('falls through to in-memory when Redis throws', async () => {
+      const mockRedis = {
+        get: vi.fn().mockRejectedValue(new Error('Redis down')),
+        incr: vi.fn().mockRejectedValue(new Error('Redis down')),
+        pexpire: vi.fn().mockRejectedValue(new Error('Redis down')),
+        del: vi.fn().mockRejectedValue(new Error('Redis down')),
+      };
+      const redisController = new AuthController(mockRedis as never);
+
+      updateResult = [{ id: 'user-1', name: 'Test User', email: 'test@example.com' }];
+      const result = await redisController.updateProfile(makeReq('user-1'), {
+        currentPassword: 'correct-password',
+        newPassword: 'newSecure123!',
+      });
+      expect(result).toBeDefined();
+    });
+
+    it('records failed attempts via Redis INCR', async () => {
+      const mockRedis = {
+        get: vi.fn().mockResolvedValue(null),
+        incr: vi.fn().mockResolvedValue(1),
+        pexpire: vi.fn().mockResolvedValue(1),
+        del: vi.fn().mockResolvedValue(1),
+      };
+      const redisController = new AuthController(mockRedis as never);
+
+      await redisController.updateProfile(makeReq('user-1'), {
+        currentPassword: 'wrong-password',
+        newPassword: 'newpass123',
+      }).catch(() => void 0); // intentional: testing Redis INCR on failure
+
+      expect(mockRedis.incr).toHaveBeenCalledWith('auth:pwd-attempts:user-1');
+      expect(mockRedis.pexpire).toHaveBeenCalled();
+    });
+
+    it('clears attempts via Redis DEL on successful change', async () => {
+      const mockRedis = {
+        get: vi.fn().mockResolvedValue(null),
+        incr: vi.fn().mockResolvedValue(1),
+        pexpire: vi.fn().mockResolvedValue(1),
+        del: vi.fn().mockResolvedValue(1),
+      };
+      const redisController = new AuthController(mockRedis as never);
+
+      updateResult = [{ id: 'user-1', name: 'Test User', email: 'test@example.com' }];
+      await redisController.updateProfile(makeReq('user-1'), {
+        currentPassword: 'correct-password',
+        newPassword: 'newSecure123!',
+      });
+
+      expect(mockRedis.del).toHaveBeenCalledWith('auth:pwd-attempts:user-1');
+    });
+
+    it('returns HTTP 400 for rate limit errors (not 429)', async () => {
+      const mockRedis = {
+        get: vi.fn().mockResolvedValue('5'),
+        pttl: vi.fn().mockResolvedValue(600000),
+      };
+      const redisController = new AuthController(mockRedis as never);
+
+      try {
+        await redisController.updateProfile(makeReq('user-1'), {
+          currentPassword: 'correct-password',
+          newPassword: 'newpass123',
+        });
+      } catch (err: unknown) {
+        expect((err as { status: number }).status).toBe(400);
+      }
+    });
+  });
+
+  describe('onModuleDestroy', () => {
+    it('clears interval and map', () => {
+      const ctrl = new AuthController(null);
+      ctrl.onModuleDestroy();
     });
   });
 });

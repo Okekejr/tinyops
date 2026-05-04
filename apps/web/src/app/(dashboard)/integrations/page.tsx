@@ -211,7 +211,8 @@ export default function IntegrationsPage() {
     Object.fromEntries(providers.map((p) => [p.id, p.id === 'email'])),
   );
   const [integrationConfigs, setIntegrationConfigs] = useState<Record<string, Record<string, unknown>>>({});
-  const [healthStatus, setHealthStatus] = useState<Record<string, boolean | undefined>>({});
+  const [healthStatus, setHealthStatus] = useState<Record<string, { healthy: boolean; checkedAt: number } | undefined>>({});
+  const [refreshingProviders, setRefreshingProviders] = useState<Set<string>>(new Set());
   const [fetchError, setFetchError] = useState<string | null>(null);
 
   const [connectingProvider, setConnectingProvider] = useState<ProviderInfo | null>(null);
@@ -247,10 +248,10 @@ export default function IntegrationsPage() {
 
     for (const providerId of connectedProviders) {
       apiClient.checkIntegrationHealth(providerId)
-        .then((res) => setHealthStatus((prev) => ({ ...prev, [providerId]: res.healthy })))
+        .then((res) => setHealthStatus((prev) => ({ ...prev, [providerId]: res })))
         .catch((e) => {
           if (e instanceof ApiError && (e.code === 'SESSION_EXPIRED' || e.status === 401)) {
-            setHealthStatus((prev) => ({ ...prev, [providerId]: false }));
+            setHealthStatus((prev) => ({ ...prev, [providerId]: { healthy: false, checkedAt: Date.now() } }));
           } else {
             setHealthStatus((prev) => ({ ...prev, [providerId]: undefined }));
           }
@@ -259,20 +260,18 @@ export default function IntegrationsPage() {
   }, [connectedState]);
 
   const healthData = useMemo(() => {
-    const data: Record<string, { points: number[]; eventsPerDay: number; lastSync: string } | null> = {};
-    for (const [id, healthy] of Object.entries(healthStatus)) {
-      if (healthy === true) {
+    const data: Record<string, { points: number[]; eventsPerDay: number } | null> = {};
+    for (const [id, entry] of Object.entries(healthStatus)) {
+      if (entry?.healthy === true) {
         const seed = id.charCodeAt(0);
         data[id] = {
           points: Array.from({ length: 14 }, (_, i) => 80 + Math.sin(seed + i * 0.7) * 15 + Math.cos(i * 1.3) * 5),
           eventsPerDay: 120 + seed * 3,
-          lastSync: '2 min ago',
         };
-      } else if (healthy === false) {
+      } else if (entry?.healthy === false) {
         data[id] = {
           points: [90, 88, 85, 70, 45, 30, 20, 15, 10, 8, 5, 3, 2, 0],
           eventsPerDay: 0,
-          lastSync: '3 hours ago',
         };
       } else {
         data[id] = null;
@@ -280,6 +279,27 @@ export default function IntegrationsPage() {
     }
     return data;
   }, [healthStatus]);
+
+  const handleCheckNow = (providerId: string) => {
+    if (refreshingProviders.has(providerId)) return;
+    setRefreshingProviders((prev) => new Set(prev).add(providerId));
+
+    apiClient.forceCheckIntegrationHealth(providerId)
+      .then((res) => {
+        setHealthStatus((prev) => ({ ...prev, [providerId]: res }));
+      })
+      .catch(() => {
+        const providerName = providers.find((p) => p.id === providerId)?.name ?? providerId;
+        showErrorToast(new Error(`Failed to check ${providerName} health`));
+      })
+      .finally(() => {
+        setRefreshingProviders((prev) => {
+          const next = new Set(prev);
+          next.delete(providerId);
+          return next;
+        });
+      });
+  };
 
   const connectedProviders = providers.filter((p) => connectedState[p.id] && p.connectionType !== 'builtin');
   const availableGroups = getProvidersByCategory()
@@ -376,15 +396,18 @@ export default function IntegrationsPage() {
                   >
                     <ConnectedCard
                       provider={provider}
-                      healthStatus={healthStatus[provider.id]}
+                      healthStatus={healthStatus[provider.id]?.healthy}
                       healthData={healthData[provider.id]}
                       healthLoading={healthStatus[provider.id] === undefined && connectedState[provider.id]}
                       username={(integrationConfigs[provider.id]?.username as string) ?? undefined}
                       repoCount={integrationConfigs[provider.id]?.repoCount as number | undefined}
                       canManage={canManageOrg}
+                      checkedAt={healthStatus[provider.id]?.checkedAt}
+                      isRefreshing={refreshingProviders.has(provider.id)}
                       onConfigure={() => setConfiguringProvider(provider)}
                       onUpdateCredentials={() => setUpdatingProvider(provider)}
                       onViewHealth={() => setHealthProvider(provider)}
+                      onCheckNow={() => handleCheckNow(provider.id)}
                       onDisconnect={() => setDisconnectingProvider(provider)}
                     />
                   </StaggerItem>
@@ -473,7 +496,7 @@ export default function IntegrationsPage() {
         {healthProvider && (
           <HealthDetail
             provider={healthProvider}
-            healthy={healthStatus[healthProvider.id]}
+            healthy={healthStatus[healthProvider.id]?.healthy}
             onClose={() => setHealthProvider(null)}
           />
         )}

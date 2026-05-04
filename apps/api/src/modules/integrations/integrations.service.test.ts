@@ -179,6 +179,7 @@ function createService() {
   return new IntegrationsService(
     { notify: mockNotify } as never,
     { resolve: mockResolveRecipients } as never,
+    null,
   );
 }
 
@@ -473,6 +474,43 @@ describe('IntegrationsService', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it('returns checkedAt as a recent timestamp', async () => {
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      const svc = createService();
+      const before = Date.now();
+      const result = await svc.checkHealth('org-1', 'github');
+      expect(result.checkedAt).toBeTypeOf('number');
+      expect(result.checkedAt).toBeGreaterThanOrEqual(before);
+    });
+  });
+
+  describe('forceCheckHealth', () => {
+    it('bypasses cache and returns fresh result', async () => {
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      const svc = createService();
+      await svc.checkHealth('org-1', 'github');
+      expect(mockValidateCredentials).toHaveBeenCalledTimes(1);
+
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      await svc.forceCheckHealth('org-1', 'github');
+      expect(mockValidateCredentials).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not trigger transition notifications', async () => {
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      const svc = createService();
+      await svc.checkHealth('org-1', 'github');
+      await flushPromises();
+
+      mockNotify.mockClear();
+      mockValidateCredentials.mockResolvedValue({ valid: false, enriched: {} });
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      await svc.forceCheckHealth('org-1', 'github');
+      await flushPromises();
+
+      expect(mockNotify).not.toHaveBeenCalled();
     });
   });
 
