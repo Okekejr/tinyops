@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { Loader2, Trash2, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -19,6 +19,7 @@ interface ConfirmationModalProps {
   icon?: ReactNode;
   confirmIcon?: LucideIcon;
   subtext?: string | null;
+  typeToConfirm?: string;
 }
 
 export function ConfirmationModal({
@@ -34,15 +35,25 @@ export function ConfirmationModal({
   variant = 'danger',
   icon,
   confirmIcon: ConfirmIcon,
-  subtext = "We can’t recover this once it’s gone.",
+  subtext = "We can't recover this once it's gone.",
+  typeToConfirm,
 }: ConfirmationModalProps) {
   const cancelRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const shouldReduceMotion = useReducedMotion();
+  const [confirmInput, setConfirmInput] = useState('');
 
   useEffect(() => {
-    if (!open) return;
-    cancelRef.current?.focus();
+    if (!open) {
+      setConfirmInput('');
+      return;
+    }
+    if (typeToConfirm && inputRef.current) {
+      inputRef.current.focus();
+    } else {
+      cancelRef.current?.focus();
+    }
 
     const handler = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !confirming) {
@@ -50,7 +61,7 @@ export function ConfirmationModal({
         return;
       }
       if (e.key === 'Tab') {
-        const focusable = [cancelRef.current, confirmRef.current].filter(
+        const focusable = [cancelRef.current, inputRef.current, confirmRef.current].filter(
           Boolean,
         ) as HTMLElement[];
         const first = focusable[0];
@@ -66,7 +77,7 @@ export function ConfirmationModal({
     };
     document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);
-  }, [open, confirming, onCancel]);
+  }, [open, confirming, onCancel, typeToConfirm]);
 
   useEffect(() => {
     if (!open) return;
@@ -77,6 +88,7 @@ export function ConfirmationModal({
   }, [open]);
 
   const duration = shouldReduceMotion ? 0 : undefined;
+  const confirmDisabled = confirming || (!!typeToConfirm && confirmInput.toLowerCase() !== typeToConfirm.toLowerCase());
 
   return (
     <AnimatePresence>
@@ -118,8 +130,26 @@ export function ConfirmationModal({
             </h3>
             <div id="confirmation-modal-desc">
               {warning}
-              <p className="text-xs text-content-tertiary mb-1">{description}</p>
+              <div className="text-xs text-content-tertiary mb-1">{description}</div>
             </div>
+            {typeToConfirm && (
+              <div className="mt-4 space-y-2">
+                <p id="type-to-confirm-instruction" className="text-xs text-content-secondary">
+                  Type <span className="font-mono font-medium text-content-primary">{typeToConfirm}</span> to confirm
+                </p>
+                <input
+                  ref={inputRef}
+                  type="text"
+                  value={confirmInput}
+                  onChange={(e) => setConfirmInput(e.target.value)}
+                  className="w-full rounded-lg border border-edge bg-surface-primary px-3 py-2 text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent"
+                  placeholder={typeToConfirm}
+                  aria-describedby="type-to-confirm-instruction"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </div>
+            )}
             {subtext !== null && (
               <p className={`text-xs font-medium mb-6 ${variant === 'warning' ? 'text-warning/70' : 'text-danger/70'}`}>
                 {subtext}
@@ -140,7 +170,8 @@ export function ConfirmationModal({
                 variant={variant}
                 size="sm"
                 onClick={onConfirm}
-                disabled={confirming}
+                disabled={confirmDisabled}
+                aria-describedby={typeToConfirm ? 'type-to-confirm-instruction' : undefined}
               >
                 {confirming ? (
                   <>

@@ -95,8 +95,10 @@ export function formatError(error: unknown): FormattedError {
     }
     if (error.status === 403) {
       return {
-        message: 'Insufficient permissions',
-        description: 'Your role may have changed. Refresh the page to update your permissions, or contact your team admin.',
+        message: error.message || 'Insufficient permissions',
+        description: error.message
+          ? 'Contact your team admin for access.'
+          : 'Your role may have changed. Refresh the page to update your permissions, or contact your team admin.',
       };
     }
     if (error.status === 404) return { message: 'Resource not found.' };

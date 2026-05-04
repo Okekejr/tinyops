@@ -20,9 +20,12 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { Audit } from '../../common/interceptors/audit.interceptor';
 import { validate } from '../../common/validate';
 import { AppException } from '../../common/app-exception';
+import { logger as rootLogger } from '../../common/logger';
 import { PoliciesService } from './policies.service';
 import { EnforcementService } from './enforcement.service';
 import { POLICY_TEMPLATES, createPolicySchema, updatePolicySchema, policyConditionGroupSchema } from '@tinyops/shared';
+
+const log = rootLogger.child({ service: 'PoliciesController' });
 
 @Controller('api/policies')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
@@ -188,28 +191,40 @@ export class PoliciesController {
   }
 
   @Post('bulk-action')
+  @Audit({
+    action: 'policy.bulk_action',
+    resourceType: 'policy',
+    getMetadata: (body: unknown, _result: unknown) => {
+      const b = body as { policyIds: string[]; action: string };
+      return { policyIds: b.policyIds, bulkAction: b.action, count: b.policyIds.length };
+    },
+  })
   async bulkAction(
     @Req() req: AuthenticatedRequest,
-    @Body() body: { policyIds: string[]; action: 'activate' | 'deactivate' | 'delete' },
+    @Body() body: Record<string, unknown>,
   ) {
-    if (!body.policyIds?.length || body.policyIds.length > 50) {
-      throw new AppException({
-        code: 'VALIDATION_FAILED',
-        message: 'Provide between 1 and 50 policy IDs',
-        status: 400,
-      });
-    }
-    if (body.action === 'delete') {
-      const role = (req.user as unknown as Record<string, unknown>).role as string;
+    const { policyIds, action } = validate(
+      z.object({
+        policyIds: z.array(z.string()).min(1).max(50),
+        action: z.enum(['activate', 'deactivate', 'delete']),
+      }),
+      body,
+    );
+    if (action === 'delete') {
+      const role = req.user.orgRole;
       if (!['owner', 'admin'].includes(role)) {
+        log.warn(
+          { userId: req.user.userId, orgId: req.user.orgId, role, policyCount: policyIds.length },
+          'Bulk delete denied',
+        );
         throw new AppException({
           code: 'FORBIDDEN',
-          message: 'Only owners and admins can bulk delete policies',
+          message: 'This action requires the owner or admin role',
           status: 403,
         });
       }
     }
-    return this.policiesService.bulkAction(req.user.orgId, body.policyIds, body.action);
+    return this.policiesService.bulkAction(req.user.orgId, policyIds, action);
   }
 
   @Post('pause-all')
