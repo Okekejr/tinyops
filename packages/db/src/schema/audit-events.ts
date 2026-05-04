@@ -10,8 +10,7 @@ export const auditEvents = pgTable(
       .references(() => organizations.id, { onDelete: 'cascade' })
       .notNull(),
     actorId: uuid('actor_id')
-      .references(() => users.id)
-      .notNull(),
+      .references(() => users.id, { onDelete: 'set null' }),
     action: varchar('action', { length: 100 }).notNull(),
     resourceType: varchar('resource_type', { length: 30 }).notNull(),
     resourceId: uuid('resource_id'),

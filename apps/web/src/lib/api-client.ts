@@ -86,6 +86,49 @@ export const apiClient = {
       updatedAt: string;
     }>('/api/org/profile'),
 
+  getOrgStats: () =>
+    request<{ ruleCount: number; executionCount: number; integrationCount: number; teamMemberCount: number; policyCount: number }>('/api/org/stats'),
+
+  getOrgDeletionStatus: () =>
+    request<{ isPendingDeletion: boolean; scheduledAt: string | null; deletesAt: string | null; initiatedBy: string | null }>('/api/org/deletion-status'),
+
+  initiateOrgDeletion: (confirmName: string, reasons?: { slug: string; detail?: string }) =>
+    request<{ deletesAt: string; message: string }>('/api/org/delete', {
+      method: 'POST',
+      body: JSON.stringify({ confirmName, reasons }),
+    }),
+
+  cancelOrgDeletion: () =>
+    request<{ message: string }>('/api/org/cancel-deletion', {
+      method: 'POST',
+    }),
+
+  getAccountDeletionStatus: () =>
+    request<{
+      isPendingDeletion: boolean;
+      scheduledAt: string | null;
+      deletesAt: string | null;
+      canDelete: boolean;
+      blockingOrgs: Array<{ id: string; name: string; memberCount: number; ownerSince: string; hasAdmins: boolean }>;
+    }>('/api/auth/account/deletion-status'),
+
+  requestAccountDeletion: (reasons?: { slug: string; detail?: string }) =>
+    request<{ email: string }>('/api/auth/account/request-deletion', {
+      method: 'POST',
+      body: JSON.stringify({ reasons }),
+    }),
+
+  confirmAccountDeletion: (token: string) =>
+    request<{ deletesAt: string }>('/api/auth/account/confirm-deletion', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    }),
+
+  cancelAccountDeletion: () =>
+    request<{ message: string }>('/api/auth/account/cancel-deletion', {
+      method: 'POST',
+    }),
+
   updateOrgProfile: (data: { name?: string; slug?: string; timezone?: string }) =>
     request<{ id: string; name: string; slug: string; timezone: string }>('/api/org/profile', {
       method: 'PATCH',

@@ -26,7 +26,7 @@ export const freezeWindows = pgTable(
     isRecurring: boolean('is_recurring').notNull().default(false),
     recurrenceRule: jsonb('recurrence_rule'),
     isActive: boolean('is_active').notNull().default(true),
-    createdBy: uuid('created_by').references(() => users.id),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
   },

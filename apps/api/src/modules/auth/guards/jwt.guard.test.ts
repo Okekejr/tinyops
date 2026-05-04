@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { JwtGuard } from './jwt.guard';
 import { ExecutionContext } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { AppException } from '../../../common/app-exception';
 import * as jwt from 'jsonwebtoken';
 
@@ -15,6 +16,8 @@ function createMockContext(authHeader?: string): ExecutionContext {
     switchToHttp: () => ({
       getRequest: () => request,
     }),
+    getHandler: () => ({}),
+    getClass: () => ({}),
   } as unknown as ExecutionContext;
 }
 
@@ -22,7 +25,8 @@ describe('JwtGuard', () => {
   let guard: JwtGuard;
 
   beforeEach(() => {
-    guard = new JwtGuard();
+    const reflector = { getAllAndOverride: () => false } as unknown as Reflector;
+    guard = new JwtGuard(reflector);
     vi.stubEnv('NEXTAUTH_SECRET', SECRET);
   });
 

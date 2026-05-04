@@ -31,11 +31,10 @@ export const policyOverrides = pgTable(
     prNumber: integer('pr_number').notNull(),
     sha: varchar('sha', { length: 40 }).notNull(),
     requestedBy: uuid('requested_by')
-      .references(() => users.id)
-      .notNull(),
+      .references(() => users.id, { onDelete: 'set null' }),
     requestReason: text('request_reason').notNull(),
     status: varchar('status', { length: 20 }).notNull().default('pending'),
-    approvedBy: uuid('approved_by').references(() => users.id),
+    approvedBy: uuid('approved_by').references(() => users.id, { onDelete: 'set null' }),
     approvalReason: text('approval_reason'),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),

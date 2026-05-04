@@ -14,7 +14,9 @@ import { AppException } from '../../common/app-exception';
 import { appConfig } from '../../common/app-config';
 import { NotificationsService } from './notifications.service';
 import { MANDATORY_CATEGORIES, DEFAULT_PREFERENCES } from './constants';
+import { Public } from '../auth/decorators/public.decorator';
 
+@Public()
 @Controller('api/unsubscribe')
 export class UnsubscribeController {
   constructor(private readonly notificationsService: NotificationsService) {}

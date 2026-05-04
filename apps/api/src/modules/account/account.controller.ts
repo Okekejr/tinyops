@@ -1,0 +1,47 @@
+import { Controller, Get, Post, Body, UseGuards, Req, HttpStatus } from '@nestjs/common';
+import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
+import { Public } from '../auth/decorators/public.decorator';
+import { SkipDeletionCheck } from '../auth/decorators/skip-deletion-check.decorator';
+import { AccountService } from './account.service';
+import { AppException } from '../../common/app-exception';
+
+@Controller('api/auth/account')
+export class AccountController {
+  constructor(private readonly accountService: AccountService) {}
+
+  @Get('deletion-status')
+  @UseGuards(JwtGuard)
+  async getDeletionStatus(@Req() req: AuthenticatedRequest) {
+    return this.accountService.getAccountDeletionStatus(req.user.userId);
+  }
+
+  @Post('request-deletion')
+  @UseGuards(JwtGuard)
+  async requestDeletion(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { reasons?: { slug: string; detail?: string } },
+  ) {
+    return this.accountService.requestAccountDeletion(req.user.userId, body.reasons);
+  }
+
+  @Public()
+  @Post('confirm-deletion')
+  async confirmDeletion(@Body() body: { token?: string }) {
+    if (!body.token || typeof body.token !== 'string' || body.token.length < 32) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'Invalid or missing confirmation token',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+    return this.accountService.confirmAccountDeletion(body.token);
+  }
+
+  @SkipDeletionCheck()
+  @Post('cancel-deletion')
+  @UseGuards(JwtGuard)
+  async cancelDeletion(@Req() req: AuthenticatedRequest) {
+    await this.accountService.cancelAccountDeletion(req.user.userId);
+    return { message: 'Account deletion cancelled' };
+  }
+}

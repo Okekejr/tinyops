@@ -21,10 +21,12 @@ import { getDb, organizations } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
 import { logger as rootLogger } from '../../common/logger';
 import { AppException } from '../../common/app-exception';
+import { Public } from '../auth/decorators/public.decorator';
 
 const log = rootLogger.child({ service: 'PolicyWebhookController' });
 const MAX_PAYLOAD_BYTES = 256 * 1024;
 
+@Public()
 @Controller('api/webhooks/github')
 export class PolicyWebhookController {
   constructor(
