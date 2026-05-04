@@ -13,6 +13,7 @@ import { FreezeWindowList } from '@/components/schedules/freeze-window-list';
 import { ScheduleTimeline } from '@/components/schedules/schedule-timeline';
 import { PageHeader } from '@/components/ui/page-header';
 import { Button } from '@/components/ui/button';
+import { FeatureCallout } from '@/components/dashboard/feature-callout';
 import { apiClient } from '@/lib/api-client';
 import type { FreezeWindow } from '@tinyops/shared';
 
@@ -139,6 +140,13 @@ function SchedulesPageContent() {
   return (
     <PageTransition>
       <div>
+        <FeatureCallout
+          slug="freeze-windows"
+          title="Freeze windows block deployments during critical periods."
+          actionLabel="Set up a freeze"
+          actionHref="/schedules"
+          publishedDate="2026-04-15"
+        />
         <PageHeader
           title="Schedules"
           subtitle="Control when your rules run with business hours and freeze windows."

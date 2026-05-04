@@ -7,6 +7,7 @@ import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { apiClient } from '@/lib/api-client';
 import { useRepoContext } from '@/contexts/repo-context';
 import { ScopeBadge } from '@/components/dashboard/scope-badge';
+import { FeatureCallout } from '@/components/dashboard/feature-callout';
 import {
   Plus,
   Clock,
@@ -563,6 +564,13 @@ function RulesPageContent() {
 
   return (
     <PageTransition>
+      <FeatureCallout
+        slug="shadow-mode-rules"
+        title="Shadow mode lets you test rules safely before going live."
+        actionLabel="Try shadow mode"
+        actionHref="/rules?tab=shadow"
+        publishedDate="2026-04-27"
+      />
       <ScopeBadge />
       <PageHeader
         title="Your rules"

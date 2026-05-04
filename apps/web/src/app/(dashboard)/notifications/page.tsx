@@ -42,6 +42,7 @@ const CATEGORIES = [
   { id: 'integration_issues', label: 'Integrations' },
   { id: 'policy_violations', label: 'Policies' },
   { id: 'cost_guard', label: 'Cost Guard' },
+  { id: 'product_updates', label: 'Product Updates' },
 ];
 
 const SEVERITY_ICONS: Record<string, typeof Info> = {

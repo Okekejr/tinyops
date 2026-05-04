@@ -4,6 +4,7 @@ import { useEffect, useState, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useRepoContext } from '@/contexts/repo-context';
 import { ScopeBadge } from '@/components/dashboard/scope-badge';
+import { FeatureCallout } from '@/components/dashboard/feature-callout';
 import { motion } from 'framer-motion';
 import { Rocket, ArrowRight, Settings, ShieldCheck, Lock } from 'lucide-react';
 import Link from 'next/link';
@@ -400,6 +401,13 @@ export default function DeploySafetyPage() {
 
   return (
     <PageTransition className="space-y-6">
+      <FeatureCallout
+        slug="deploy-safety-health-checks"
+        title="Automated deployment monitoring with real-time health checks."
+        actionLabel="Configure checks"
+        actionHref="/dashboard/deploy-safety/settings"
+        publishedDate="2026-04-20"
+      />
       <ScopeBadge />
       {/* Header */}
       <div className="flex items-center justify-between">

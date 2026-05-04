@@ -41,12 +41,13 @@ import { PasswordReset } from './templates/password-reset';
 import { OauthLoginHelp } from './templates/oauth-login-help';
 import { RuleExecution } from './templates/rule-execution';
 import { SystemAlert } from './templates/system-alert';
+import { ProductUpdate } from './templates/product-update';
 
 export {
   Welcome, TeamInvitation, ApprovalRequest, PaymentFailed, PlanChange, DailyDigest,
   PrHealthDigest, ApprovalResponse, UsageLimit, RuleAlert, IntegrationIssue,
   CostGuardAlert, DeploySafetyAlert, PolicyViolation, PolicyEvaluationError, InvitationReminder, IntegrationRestored, ApprovalExpired, ApprovalReminder,
-  NotificationTest, PasswordReset, OauthLoginHelp, RuleExecution, SystemAlert,
+  NotificationTest, PasswordReset, OauthLoginHelp, RuleExecution, SystemAlert, ProductUpdate,
 };
 export type { WelcomeProps } from './templates/welcome';
 export type { TeamInvitationProps } from './templates/team-invitation';
@@ -72,6 +73,7 @@ export type { PasswordResetProps } from './templates/password-reset';
 export type { OauthLoginHelpProps } from './templates/oauth-login-help';
 export type { RuleExecutionProps } from './templates/rule-execution';
 export type { SystemAlertProps } from './templates/system-alert';
+export type { ProductUpdateProps } from './templates/product-update';
 
 export interface TemplateEntry {
   component: React.ComponentType<any>;
@@ -103,6 +105,7 @@ export const templates: Record<string, TemplateEntry> = {
   'oauth-login-help': { component: OauthLoginHelp, from: 'transactional' },
   'rule-execution': { component: RuleExecution, from: 'transactional' },
   'system-alert': { component: SystemAlert, from: 'transactional' },
+  'product-update': { component: ProductUpdate, from: 'transactional' },
 };
 
 export type TemplateId = keyof typeof templates;
