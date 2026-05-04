@@ -333,7 +333,7 @@ export function NotificationsTab() {
                     </span>
                   )}
                 </span>
-                {pref.mandatory && <Lock className="w-3 h-3 text-content-tertiary" title="Required — cannot be disabled" />}
+                {pref.mandatory && <span title="Required — cannot be disabled"><Lock className="w-3 h-3 text-content-tertiary" /></span>}
                 {DND_EXEMPT_NONMANDATORY.has(pref.category) && !pref.mandatory && (
                   <span className="text-2xs text-content-tertiary/60 ml-1.5">(bypasses DND)</span>
                 )}
@@ -392,7 +392,7 @@ export function NotificationsTab() {
                   <span className="text-sm font-medium text-content-primary">
                     {CATEGORY_LABELS[pref.category] ?? pref.category}
                   </span>
-                  {pref.mandatory && <Lock className="w-3 h-3 text-content-tertiary" title="Required — cannot be disabled" />}
+                  {pref.mandatory && <span title="Required — cannot be disabled"><Lock className="w-3 h-3 text-content-tertiary" /></span>}
                   {DND_EXEMPT_NONMANDATORY.has(pref.category) && !pref.mandatory && (
                     <span className="text-2xs text-content-tertiary/60">(bypasses DND)</span>
                   )}
@@ -611,7 +611,7 @@ function QuietHoursSection({
                         className="px-3.5 py-2.5 rounded-full text-2xs font-medium bg-surface-tertiary text-content-tertiary border border-edge/30"
                       >
                         {cat.label}
-                        <Lock className="w-2 h-2 ml-1 inline" title="Always delivers during quiet hours" />
+                        <span title="Always delivers during quiet hours"><Lock className="w-2 h-2 ml-1 inline" /></span>
                       </span>
                     ))}
                   </div>
