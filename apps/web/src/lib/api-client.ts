@@ -357,7 +357,7 @@ export const apiClient = {
   getDeploySafetyConfig: () =>
     request<Record<string, unknown>>('/api/deploy-safety/config'),
   updateDeploySafetyConfig: (config: Record<string, unknown>) =>
-    request<{ success: boolean }>('/api/deploy-safety/config', { method: 'PUT', body: JSON.stringify(config) }),
+    request<{ success: boolean; config: Record<string, unknown> }>('/api/deploy-safety/config', { method: 'PUT', body: JSON.stringify(config) }),
   testHealthEndpoint: (url: string) =>
     request<{ healthy: boolean; statusCode: number | null; responseTimeMs: number; error?: string; bodyPreview?: string }>(
       '/api/deploy-safety/test-health',

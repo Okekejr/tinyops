@@ -4,7 +4,7 @@ import { AppException } from '../../common/app-exception';
 
 const mockDeploySafetyService = {
   testHealthEndpoint: vi.fn().mockResolvedValue({ healthy: true, statusCode: 200, responseTimeMs: 50 }),
-  updatePackConfig: vi.fn().mockResolvedValue(undefined),
+  updatePackConfig: vi.fn().mockImplementation((_orgId: string, cfg: unknown) => Promise.resolve(cfg)),
   triggerRollback: vi.fn().mockResolvedValue({ success: true }),
   getPackConfig: vi.fn().mockResolvedValue({}),
 };
@@ -66,15 +66,30 @@ describe('DeploySafetyController', () => {
   });
 
   describe('updateConfig', () => {
-    it('accepts valid config', async () => {
-      await controller.updateConfig(mockReq, { deployBranch: 'main' });
+    it('accepts valid config and returns it', async () => {
+      const result = await controller.updateConfig(mockReq, { deployBranch: 'main' });
+      expect(result).toMatchObject({ success: true });
+      expect(result.config).toHaveProperty('deployBranch', 'main');
       expect(mockDeploySafetyService.updatePackConfig).toHaveBeenCalled();
     });
 
-    it('strips unknown fields', async () => {
-      await controller.updateConfig(mockReq, { deployBranch: 'main', malicious: 'value' });
+    it('rejects unknown fields', async () => {
+      await expect(
+        controller.updateConfig(mockReq, { deployBranch: 'main', malicious: 'value' } as never),
+      ).rejects.toThrow(AppException);
+    });
+
+    it('preserves all config fields through validation', async () => {
+      const frontendPayload = {
+        healthUrl: 'https://app.vercel.app/api/health',
+        delayMinutes: 10,
+        deployBranch: 'main',
+        vercelProject: 'my-app',
+      };
+      const result = await controller.updateConfig(mockReq, frontendPayload);
       const passedConfig = mockDeploySafetyService.updatePackConfig.mock.calls[0][1];
-      expect(passedConfig).not.toHaveProperty('malicious');
+      expect(passedConfig).toMatchObject(frontendPayload);
+      expect(result.config).toMatchObject(frontendPayload);
     });
   });
 });

@@ -37,10 +37,29 @@ describe('deploySafetyConfigSchema', () => {
   it('accepts valid config', () => {
     const result = deploySafetyConfigSchema.safeParse({
       healthUrl: 'https://example.com/health',
-      checkDelayMinutes: 5,
+      delayMinutes: 5,
       deployBranch: 'main',
+      vercelProject: 'my-app',
     });
     expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.delayMinutes).toBe(5);
+      expect(result.data.vercelProject).toBe('my-app');
+    }
+  });
+
+  it('preserves all frontend fields through validation', () => {
+    const frontendPayload = {
+      healthUrl: 'https://app.vercel.app/api/health',
+      delayMinutes: 10,
+      deployBranch: 'main',
+      vercelProject: 'my-production-app',
+    };
+    const result = deploySafetyConfigSchema.safeParse(frontendPayload);
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data).toMatchObject(frontendPayload);
+    }
   });
 
   it('transforms empty healthUrl to undefined', () => {
@@ -51,11 +70,39 @@ describe('deploySafetyConfigSchema', () => {
     }
   });
 
-  it('strips unknown fields', () => {
-    const result = deploySafetyConfigSchema.safeParse({ unknownField: 'dropped' });
+  it('accepts config with slackChannel', () => {
+    const result = deploySafetyConfigSchema.safeParse({
+      slackChannel: 'deployments',
+    });
     expect(result.success).toBe(true);
     if (result.success) {
-      expect((result.data as Record<string, unknown>)['unknownField']).toBeUndefined();
+      expect(result.data.slackChannel).toBe('deployments');
+    }
+  });
+
+  it('coerces string delayMinutes to number', () => {
+    const result = deploySafetyConfigSchema.safeParse({ delayMinutes: '10' });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.delayMinutes).toBe(10);
+    }
+  });
+
+  it('rejects delayMinutes below 1', () => {
+    const result = deploySafetyConfigSchema.safeParse({ delayMinutes: 0 });
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects delayMinutes above 30', () => {
+    const result = deploySafetyConfigSchema.safeParse({ delayMinutes: 31 });
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects unknown fields', () => {
+    const result = deploySafetyConfigSchema.safeParse({ unknownField: 'dropped' });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues[0].message).toContain('Unrecognized key');
     }
   });
 });

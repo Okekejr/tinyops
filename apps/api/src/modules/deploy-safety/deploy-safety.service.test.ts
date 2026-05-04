@@ -37,6 +37,7 @@ beforeEach(async () => {
   const mod = await import('./deploy-safety.service');
   DeploySafetyService = mod.DeploySafetyService;
   mockGetConfig.mockResolvedValue({});
+  mockUpdateConfig.mockImplementation((_orgId: string, _packId: string, cfg: unknown) => Promise.resolve(cfg));
   mockExecuteAction.mockResolvedValue({ success: true, data: { deploymentId: 'dpl_1', url: 'https://app.vercel.app', note: 'Rebuilding' } });
   mockAuditWrite.mockResolvedValue(undefined);
   mockQueueAdd.mockResolvedValue(undefined);
@@ -165,12 +166,14 @@ describe('DeploySafetyService', () => {
 
     it('accepts delayMinutes between 1 and 30', async () => {
       const svc = createService();
-      await expect(svc.updatePackConfig('org-1', { delayMinutes: 15 })).resolves.toBeUndefined();
+      const result = await svc.updatePackConfig('org-1', { delayMinutes: 15 });
+      expect(result).toMatchObject({ delayMinutes: 15 });
     });
 
     it('allows config when delayMinutes is null/undefined', async () => {
       const svc = createService();
-      await expect(svc.updatePackConfig('org-1', {})).resolves.toBeUndefined();
+      const result = await svc.updatePackConfig('org-1', {});
+      expect(result).toBeDefined();
     });
 
     it('rejects slackChannel containing newline character', async () => {
@@ -200,7 +203,8 @@ describe('DeploySafetyService', () => {
 
     it('accepts clean string values without special characters', async () => {
       const svc = createService();
-      await expect(svc.updatePackConfig('org-1', { slackChannel: 'deploys', deployBranch: 'main', vercelProject: 'my-app' } as never)).resolves.toBeUndefined();
+      const result = await svc.updatePackConfig('org-1', { slackChannel: 'deploys', deployBranch: 'main', vercelProject: 'my-app' } as never);
+      expect(result).toMatchObject({ slackChannel: 'deploys', deployBranch: 'main', vercelProject: 'my-app' });
     });
 
     it('delegates to packSettingsService.updateConfig on success', async () => {
