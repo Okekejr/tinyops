@@ -2,15 +2,18 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import { Check, AlertTriangle, AlertCircle, ChevronDown, Shield } from 'lucide-react';
+import { Check, AlertTriangle, AlertCircle, ChevronDown, Shield, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { apiClient } from '@/lib/api-client';
 import type { OrgScanResult, OrgScanFinding, ScanPhase, ScanStatusResponse } from '@tinyops/shared';
 import { RepoConstellation, type RepoNode } from './repo-constellation';
 import { getScanMessage } from './scan-message';
+import { saveScanSnapshot, getScanSnapshot, clearScanSnapshot } from '@/lib/scan-snapshot';
 
 interface OrgScanRevealProps {
+  orgId: string;
+  resuming?: boolean;
   onComplete: (result: OrgScanResult) => void;
   onCancel: () => void;
 }
@@ -36,7 +39,24 @@ function getPollInterval(elapsedMs: number) {
   return POLL_INTERVALS.slow;
 }
 
-export function OrgScanReveal({ onComplete, onCancel }: OrgScanRevealProps) {
+function getProgressMessage(
+  reconnecting: boolean,
+  slow: boolean,
+  progress: number,
+  scanProgress: ScanStatusResponse['progress'],
+  phase: ScanPhase,
+): string {
+  if (reconnecting) return 'Waiting for the scan to respond...';
+  if (slow && progress < 90) {
+    if (scanProgress && scanProgress.total > 0) {
+      return `Working through ${scanProgress.total} repositories. ${scanProgress.scanned} checked so far.`;
+    }
+    return 'Scanning a larger account. This might take a moment...';
+  }
+  return getScanMessage(phase, scanProgress);
+}
+
+export function OrgScanReveal({ orgId, resuming = false, onComplete, onCancel }: OrgScanRevealProps) {
   const [progress, setProgress] = useState(2);
   const [phase, setPhase] = useState<ScanPhase>('connecting');
   const [visibleFindings, setVisibleFindings] = useState<OrgScanFinding[]>([]);
@@ -49,12 +69,17 @@ export function OrgScanReveal({ onComplete, onCancel }: OrgScanRevealProps) {
   const [expandedFinding, setExpandedFinding] = useState<string | null>(null);
   const [scanProgress, setScanProgress] = useState<ScanStatusResponse['progress']>(null);
   const [constellationNodes, setConstellationNodes] = useState<RepoNode[]>([]);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [showNavigateAway, setShowNavigateAway] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const completeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const shouldReduceMotion = useReducedMotion();
   const scanStarted = useRef(false);
   const scanStartTime = useRef(Date.now());
+  const scanAbsoluteStartRef = useRef(Date.now());
   const lastProgressChange = useRef({ scanned: 0, at: Date.now() });
+  const notFoundCountRef = useRef(0);
+  const HARD_TIMEOUT_MS = 5 * 60 * 1000;
 
   const handleScanError = useCallback((e: Error) => {
     const msg = e.message ?? 'Scan failed';
@@ -158,8 +183,26 @@ export function OrgScanReveal({ onComplete, onCancel }: OrgScanRevealProps) {
         if (cancelled) return;
 
         if (status.status !== 'not_found') {
+          notFoundCountRef.current = 0;
+          setReconnecting(false);
           setScanProgress(status.progress);
           setPhase(status.phase);
+
+          if (orgId && status.progress) {
+            saveScanSnapshot('orgScan', orgId, {
+              phase: status.phase,
+              scanned: status.progress.scanned,
+              total: status.progress.total,
+              timestamp: Date.now(),
+              startTime: scanAbsoluteStartRef.current,
+            });
+          } else if (orgId && status.status === 'running') {
+            const existing = getScanSnapshot('orgScan', orgId);
+            if (existing) {
+              const { version: _, ...rest } = existing;
+              saveScanSnapshot('orgScan', orgId, { ...rest, timestamp: Date.now() });
+            }
+          }
 
           if (status.progress && status.progress.total > 0 && status.progress.scanned > 0) {
             setProgress(Math.max(15, Math.min(90, (status.progress.scanned / status.progress.total) * 90)));
@@ -188,28 +231,51 @@ export function OrgScanReveal({ onComplete, onCancel }: OrgScanRevealProps) {
           }
 
           if (status.phase === 'scanning' && status.progress) {
+            const stallThreshold = status.progress.total > 30 ? 30_000 : 15_000;
             if (status.progress.scanned !== lastProgressChange.current.scanned) {
               lastProgressChange.current = { scanned: status.progress.scanned, at: Date.now() };
               setStalled(false);
-            } else if (Date.now() - lastProgressChange.current.at > 15_000) {
+            } else if (Date.now() - lastProgressChange.current.at > stallThreshold) {
               setStalled(true);
             }
           }
 
           if (status.status === 'completed' && status.result) {
+            if (orgId) clearScanSnapshot('orgScan', orgId);
             clearTimeout(slowTimer);
             handleScanComplete(status.result);
             return;
           }
 
           if (status.status === 'failed') {
+            if (orgId) clearScanSnapshot('orgScan', orgId);
             clearTimeout(slowTimer);
             handleScanError(new Error(status.error ?? 'Scan failed'));
             return;
           }
         } else {
-          const elapsedSec = (Date.now() - scanStartTime.current) / 1000;
-          setProgress(Math.min(8, 2 + elapsedSec * 1.5));
+          notFoundCountRef.current++;
+          setReconnecting(true);
+
+          if (Date.now() - scanAbsoluteStartRef.current > HARD_TIMEOUT_MS) {
+            if (orgId) clearScanSnapshot('orgScan', orgId);
+            clearTimeout(slowTimer);
+            setReconnecting(false);
+            handleScanError(new Error('We lost the scan connection. Go back and start a new scan.'));
+            return;
+          }
+
+          if (notFoundCountRef.current >= 3) {
+            const snapshot = getScanSnapshot('orgScan', orgId);
+            if (snapshot) {
+              setScanProgress({ total: snapshot.total, scanned: snapshot.scanned, currentRepo: '', recentRepos: [] });
+            }
+          }
+
+          if (!scanProgress) {
+            const elapsedSec = (Date.now() - scanStartTime.current) / 1000;
+            setProgress(Math.min(8, 2 + elapsedSec * 1.5));
+          }
         }
       } catch { /* non-critical polling error */ }
 
@@ -225,13 +291,15 @@ export function OrgScanReveal({ onComplete, onCancel }: OrgScanRevealProps) {
       clearTimeout(timer);
       clearTimeout(slowTimer);
     };
-  }, [scanResult, error, handleScanComplete, handleScanError]);
+  }, [scanResult, error, handleScanComplete, handleScanError, orgId]);
 
   useEffect(() => {
     const handler = () => {
       if (document.visibilityState === 'visible' && !scanResult) {
         apiClient.pollScanState().then(s => {
           if (s.status !== 'not_found') {
+            notFoundCountRef.current = 0;
+            setReconnecting(false);
             if (s.progress) setScanProgress(s.progress);
             if (s.phase) setPhase(s.phase);
           }
@@ -243,14 +311,33 @@ export function OrgScanReveal({ onComplete, onCancel }: OrgScanRevealProps) {
   }, [scanResult]);
 
   useEffect(() => {
+    if (orgId) {
+      const snapshot = getScanSnapshot('orgScan', orgId);
+      if (snapshot?.startTime) {
+        scanAbsoluteStartRef.current = snapshot.startTime;
+      }
+    }
+  }, [orgId]);
+
+  useEffect(() => {
     if (scanStarted.current) return;
     scanStarted.current = true;
-    runScan();
+    if (!resuming) {
+      runScan();
+    }
     return () => {
       abortRef.current?.abort();
       if (completeTimerRef.current) clearTimeout(completeTimerRef.current);
     };
-  }, [runScan]);
+  }, [runScan, resuming]);
+
+  useEffect(() => {
+    if (scanResult || error) return;
+    if (!scanStarted.current) return;
+    if (phase === 'analyzing' || phase === 'complete') return;
+    const timer = setTimeout(() => setShowNavigateAway(true), 30_000);
+    return () => clearTimeout(timer);
+  }, [scanResult, error, phase]);
 
   const CONCURRENT_SCANS = 5;
   const AVG_SECONDS_PER_REPO = 1.2;
@@ -325,7 +412,7 @@ export function OrgScanReveal({ onComplete, onCancel }: OrgScanRevealProps) {
           {/* Constellation */}
           <div aria-hidden="true">
             {constellationNodes.length > 0 && (
-              <RepoConstellation nodes={constellationNodes} />
+              <RepoConstellation nodes={constellationNodes} reconnecting={reconnecting} />
             )}
           </div>
 
@@ -384,43 +471,95 @@ export function OrgScanReveal({ onComplete, onCancel }: OrgScanRevealProps) {
             </div>
 
             <p className="text-sm text-content-tertiary">
-              {slow && progress < 90
-                ? (progress > 70
-                  ? 'Almost there. Checking the last few repos...'
-                  : 'Scanning a larger account. This might take a moment...')
-                : getScanMessage(phase, scanProgress)}
+              {getProgressMessage(reconnecting, slow, progress, scanProgress, phase)}
             </p>
-            {scanProgress && remaining > 0 && progress < 80 && (
+            {scanProgress && remaining > 0 && progress < 80 && !slow && !reconnecting && (
               <p className="text-xs text-content-tertiary/50">~{remaining}s remaining</p>
             )}
 
-            {stalled && !error && (
-              <div className="flex items-center gap-3 rounded-xl border border-warning/20 px-4 py-3" aria-live="polite">
-                <AlertTriangle className="h-4 w-4 text-warning shrink-0" />
-                <span className="text-sm text-content-secondary flex-1">Taking longer than usual.</span>
-                <button
-                  onClick={() => {
-                    lastProgressChange.current = { scanned: lastProgressChange.current.scanned, at: Date.now() };
-                    setStalled(false);
-                  }}
-                  className="text-xs text-content-secondary hover:text-content-primary font-medium"
-                >
-                  Dismiss
-                </button>
-                <button
-                  onClick={() => {
-                    abortRef.current?.abort();
-                    scanStarted.current = false;
-                    setStalled(false);
-                    setScanProgress(null);
-                    runScan();
-                  }}
-                  className="text-xs text-accent hover:text-accent-muted font-medium"
-                >
-                  Retry
-                </button>
-              </div>
-            )}
+            {(() => {
+              const activeBanner: 'reconnecting' | 'stalled' | 'navigate-away' | null =
+                reconnecting && !error ? 'reconnecting'
+                : stalled && !error && !reconnecting ? 'stalled'
+                : showNavigateAway && !scanResult && !error && !reconnecting && !stalled ? 'navigate-away'
+                : null;
+              return (
+                <AnimatePresence mode="wait">
+                  {activeBanner === 'reconnecting' && (
+                    <motion.div
+                      key="reconnecting"
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.25 }}
+                      className="flex items-center gap-3 rounded-xl border border-accent/20 bg-accent/5 px-3 py-2 sm:px-4 sm:py-3 overflow-hidden"
+                      aria-live="polite"
+                    >
+                      <Loader2 className="h-4 w-4 text-accent animate-spin shrink-0" />
+                      <div className="flex-1">
+                        <span className="text-sm text-content-secondary">Waiting for the scan to respond...</span>
+                        <p className="text-xs text-content-tertiary mt-0.5">
+                          {notFoundCountRef.current > 6
+                            ? 'Still checking. If nothing appears soon, try refreshing the page.'
+                            : 'If this continues, try refreshing the page.'}
+                        </p>
+                      </div>
+                    </motion.div>
+                  )}
+                  {activeBanner === 'stalled' && (
+                    <motion.div
+                      key="stalled"
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.25 }}
+                      className="flex items-center gap-3 rounded-xl border border-warning/20 px-3 py-2 sm:px-4 sm:py-3 overflow-hidden"
+                      aria-live="polite"
+                    >
+                      <AlertTriangle className="h-4 w-4 text-warning shrink-0" />
+                      <span className="text-sm text-content-secondary flex-1">
+                        This is taking longer than usual. Large organizations take more time to scan.
+                      </span>
+                      <button
+                        onClick={() => {
+                          lastProgressChange.current = { scanned: lastProgressChange.current.scanned, at: Date.now() };
+                          setStalled(false);
+                        }}
+                        className="text-xs text-content-secondary hover:text-content-primary font-medium"
+                      >
+                        Keep waiting
+                      </button>
+                      <button
+                        onClick={() => {
+                          setStalled(false);
+                          setReconnecting(false);
+                          notFoundCountRef.current = 0;
+                          lastProgressChange.current = { scanned: lastProgressChange.current.scanned, at: Date.now() };
+                        }}
+                        className="text-xs text-accent hover:text-accent-muted font-medium"
+                      >
+                        Refresh status
+                      </button>
+                    </motion.div>
+                  )}
+                  {activeBanner === 'navigate-away' && (
+                    <motion.div
+                      key="navigate-away"
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.25 }}
+                      className="flex items-center gap-3 rounded-xl border border-edge/30 bg-surface-secondary/30 px-3 py-2 sm:px-4 sm:py-3 overflow-hidden"
+                      aria-live="polite"
+                    >
+                      <span className="text-xs text-content-tertiary">
+                        You can navigate away. Return to onboarding anytime to see progress.
+                      </span>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              );
+            })()}
 
             {error && scanProgress && scanProgress.scanned > 0 && (
               <div className="rounded-xl border border-danger/20 px-4 py-3" role="alert" aria-live="polite">
@@ -471,7 +610,7 @@ export function OrgScanReveal({ onComplete, onCancel }: OrgScanRevealProps) {
           {/* Results constellation */}
           {constellationNodes.length > 0 && (
             <div aria-hidden="true">
-              <RepoConstellation nodes={constellationNodes} />
+              <RepoConstellation nodes={constellationNodes} reconnecting={reconnecting} />
             </div>
           )}
 

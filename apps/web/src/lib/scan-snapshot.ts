@@ -1,5 +1,4 @@
 const SNAPSHOT_VERSION = 1;
-const SNAPSHOT_FRESHNESS_MS = 150_000;
 
 export interface ScanSnapshot {
   version: number;
@@ -7,9 +6,16 @@ export interface ScanSnapshot {
   scanned: number;
   total: number;
   timestamp: number;
+  startTime?: number;
 }
 
 type SnapshotType = 'prScan' | 'orgScan' | 'switch';
+
+const SNAPSHOT_FRESHNESS: Record<SnapshotType, number> = {
+  prScan: 150_000,
+  orgScan: 360_000,
+  switch: 150_000,
+};
 
 function snapshotKey(type: SnapshotType, orgId: string): string {
   return `tinyops:${type}-snapshot:${orgId}`;
@@ -34,7 +40,7 @@ export function getScanSnapshot(type: SnapshotType, orgId: string): ScanSnapshot
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (parsed.version !== SNAPSHOT_VERSION || typeof parsed.scanned !== 'number') return null;
-    if (Date.now() - parsed.timestamp > SNAPSHOT_FRESHNESS_MS) {
+    if (Date.now() - parsed.timestamp > SNAPSHOT_FRESHNESS[type]) {
       localStorage.removeItem(snapshotKey(type, orgId));
       return null;
     }
