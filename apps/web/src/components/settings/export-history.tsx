@@ -40,8 +40,8 @@ export function ExportHistory() {
   useEffect(() => {
     apiClient.getExportHistory().then((data) => {
       setHistory(data.exports.slice(0, 5));
-    }).catch(() => {
-      // Silently fail — history is non-critical
+    }).catch((err) => {
+      console.debug('Export history fetch failed (non-critical):', err?.message);
     });
   }, []);
 
