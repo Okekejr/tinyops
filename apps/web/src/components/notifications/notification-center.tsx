@@ -98,7 +98,7 @@ export function NotificationCenter() {
           orgTimezone: d.orgTimezone,
           pendingItemCount: d.pendingItemCount,
         }))
-        .catch(() => { /* non-critical */ });
+        .catch(() => void 0); // intentional: digest status is non-critical, falls back to generic text
     }
   }, [isOpen, fetchNotifications]);
 
