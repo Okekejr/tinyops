@@ -1,5 +1,5 @@
 {
-  "id": "168e4555-9afc-4db0-a347-9f1fc6a485e5",
+  "id": "7a701d19-a5e8-47ae-a090-8bda5e1bd867",
   "prevId": "e2f1a65f-6a4e-488f-86ba-9a20845c9ad0",
   "version": "7",
   "dialect": "postgresql",
@@ -135,7 +135,7 @@
         },
         "status": {
           "name": "status",
-          "type": "varchar(50)",
+          "type": "varchar(20)",
           "primaryKey": false,
           "notNull": true,
           "default": "'pending'"
@@ -180,25 +180,6 @@
         "executed_at": {
           "name": "executed_at",
           "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "retry_count": {
-          "name": "retry_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "last_retry_at": {
-          "name": "last_retry_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_error": {
-          "name": "last_error",
-          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -843,7 +824,29 @@
           "default": "'pending'"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "idx_deletion_requests_entity_status": {
+          "name": "idx_deletion_requests_entity_status",
+          "columns": [
+            {
+              "expression": "entity_type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "deletion_requests_requested_by_users_id_fk": {
           "name": "deletion_requests_requested_by_users_id_fk",
@@ -1020,6 +1023,33 @@
             },
             {
               "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "started_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_executions_org_mode_started": {
+          "name": "idx_executions_org_mode_started",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "mode",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -1335,6 +1365,27 @@
             }
           ],
           "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_findings_org_last_alerted": {
+          "name": "idx_findings_org_last_alerted",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "last_alerted_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -3610,6 +3661,21 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "idx_policy_webhook_deliveries_received_at": {
+          "name": "idx_policy_webhook_deliveries_received_at",
+          "columns": [
+            {
+              "expression": "received_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -4321,7 +4387,24 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "idx_users_deletion_confirm_token": {
+          "name": "idx_users_deletion_confirm_token",
+          "columns": [
+            {
+              "expression": "deletion_confirm_token",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "deletion_confirm_token IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
