@@ -1,6 +1,6 @@
 import { Injectable, Inject, HttpStatus, OnModuleDestroy } from '@nestjs/common';
 import { getDb, findings, rules, organizations } from '@tinyops/db';
-import { eq, and, lt, max, isNotNull, sql } from 'drizzle-orm';
+import { eq, and, lt, gt, max, isNotNull, sql } from 'drizzle-orm';
 import type IORedis from 'ioredis';
 import {
   PR_HEALTH_PACK_ID,
@@ -628,8 +628,18 @@ export class PrHealthService implements OnModuleDestroy {
                     lastSeenAt: now,
                     detail: f.detail,
                     value: f.value,
-                    status: 'active',
-                    snoozedUntil: null,
+                    status: sql`CASE
+                      WHEN ${findings.status} = 'snoozed' AND ${findings.snoozedUntil} > NOW()
+                      THEN ${findings.status}
+                      WHEN ${findings.status} = 'dismissed'
+                      THEN ${findings.status}
+                      ELSE 'active'
+                    END`,
+                    snoozedUntil: sql`CASE
+                      WHEN ${findings.status} = 'snoozed' AND ${findings.snoozedUntil} > NOW()
+                      THEN ${findings.snoozedUntil}
+                      ELSE NULL
+                    END`,
                     resolvedAt: null,
                   },
                 }),
@@ -643,6 +653,11 @@ export class PrHealthService implements OnModuleDestroy {
       .update(findings)
       .set({ status: 'resolved', resolvedAt: now })
       .where(and(eq(findings.orgId, orgId), eq(findings.repo, repo), eq(findings.status, 'active'), lt(findings.lastSeenAt, now)));
+
+    await db
+      .update(findings)
+      .set({ status: 'resolved', resolvedAt: now, snoozedUntil: null })
+      .where(and(eq(findings.orgId, orgId), eq(findings.repo, repo), eq(findings.status, 'snoozed'), lt(findings.snoozedUntil, now)));
   }
 
   async getLastCheckTime(orgId: string, repo: string): Promise<{ lastCheckedAt: string | null }> {
@@ -915,6 +930,23 @@ export class PrHealthService implements OnModuleDestroy {
       .update(findings)
       .set({ status: 'dismissed' })
       .where(and(eq(findings.id, findingId), eq(findings.orgId, orgId)));
+  }
+
+  async wakeFinding(orgId: string, findingId: string) {
+    const db = getDb();
+    await db
+      .update(findings)
+      .set({ status: 'active', snoozedUntil: null })
+      .where(and(eq(findings.id, findingId), eq(findings.orgId, orgId)));
+  }
+
+  async getSnoozedFindings(orgId: string) {
+    const db = getDb();
+    return db
+      .select()
+      .from(findings)
+      .where(and(eq(findings.orgId, orgId), eq(findings.status, 'snoozed'), gt(findings.snoozedUntil, new Date())))
+      .orderBy(findings.snoozedUntil);
   }
 
   async getActiveFindings(orgId: string, repo: string) {

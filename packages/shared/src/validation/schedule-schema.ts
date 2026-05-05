@@ -58,3 +58,7 @@ export const simulateBusinessHoursSchema = z.object({
     }, 'Time must be a valid hour (00-23) and minute (00-59)'),
   day: z.coerce.number().int().min(0).max(6),
 });
+
+export const endFreezeEarlySchema = z.object({
+  reason: z.string().max(500).optional(),
+});

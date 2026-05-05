@@ -1,9 +1,10 @@
 import { Injectable, HttpStatus } from '@nestjs/common';
-import { getDb, freezeWindows, organizations } from '@tinyops/db';
+import { getDb, freezeWindows, organizations, users } from '@tinyops/db';
 import { isInRecurringFreezeWindow } from '@tinyops/shared';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, sql, getTableColumns } from 'drizzle-orm';
 import type { FreezeWindowStatus, RecurrenceRule } from '@tinyops/shared';
 import { AppException } from '../../common/app-exception';
+import { AuditWriterService } from '../../common/services/audit-writer.service';
 
 interface CreateFreezeWindowDto {
   name: string;
@@ -26,6 +27,8 @@ interface UpdateFreezeWindowDto {
 @Injectable()
 export class FreezeWindowService {
   private readonly MAX_WINDOWS_PER_ORG = 50;
+
+  constructor(private readonly auditWriter: AuditWriterService) {}
 
   async create(orgId: string, data: CreateFreezeWindowDto, userId?: string) {
     const db = getDb();
@@ -52,8 +55,13 @@ export class FreezeWindowService {
   async findByOrg(orgId: string) {
     const db = getDb();
     const windows = await db
-      .select()
+      .select({
+        ...getTableColumns(freezeWindows),
+        createdByName: users.name,
+        endedEarlyByName: sql<string | null>`(SELECT name FROM users WHERE id = ${freezeWindows.endedEarlyBy})`,
+      })
       .from(freezeWindows)
+      .leftJoin(users, eq(freezeWindows.createdBy, users.id))
       .where(eq(freezeWindows.orgId, orgId));
     return windows.map((w) => this.withComputedStatus(w));
   }
@@ -99,16 +107,49 @@ export class FreezeWindowService {
       .where(and(eq(freezeWindows.id, id), eq(freezeWindows.orgId, orgId)));
   }
 
-  async endEarly(id: string, orgId: string) {
+  async endEarly(id: string, orgId: string, userId: string, reason?: string) {
     const existing = await this.findByIdAndOrg(id, orgId);
     if (!existing) throw new AppException({ code: 'NOT_FOUND', message: 'Freeze window not found', status: HttpStatus.NOT_FOUND, recoverable: false });
 
+    if (!existing.isActive) {
+      return this.withComputedStatus(existing);
+    }
+
+    const now = new Date();
     const db = getDb();
     const [updated] = await db
       .update(freezeWindows)
-      .set({ endsAt: new Date(), isActive: false, updatedAt: new Date() })
-      .where(and(eq(freezeWindows.id, id), eq(freezeWindows.orgId, orgId)))
+      .set({
+        endsAt: now,
+        isActive: false,
+        endedEarlyBy: userId,
+        endedEarlyAt: now,
+        endedEarlyReason: reason || null,
+        updatedAt: now,
+      })
+      .where(and(
+        eq(freezeWindows.id, id),
+        eq(freezeWindows.orgId, orgId),
+        eq(freezeWindows.isActive, true),
+      ))
       .returning();
+
+    if (!updated) {
+      const current = await this.findByIdAndOrg(id, orgId);
+      if (!current) throw new AppException({ code: 'NOT_FOUND', message: 'Freeze window not found', status: HttpStatus.NOT_FOUND, recoverable: false });
+      return this.withComputedStatus(current);
+    }
+
+    void this.auditWriter.write({
+      orgId,
+      actorId: userId,
+      action: 'freeze.ended_early',
+      resourceType: 'freeze',
+      resourceId: id,
+      resourceName: existing.name,
+      metadata: reason ? { reason } : null,
+    });
+
     return this.withComputedStatus(updated);
   }
 
@@ -173,20 +214,20 @@ export class FreezeWindowService {
     return window ?? null;
   }
 
-  private withComputedStatus<T extends { isActive: boolean; startsAt: Date; endsAt: Date }>(
+  private withComputedStatus<T extends { isActive: boolean; startsAt: Date; endsAt: Date; endedEarlyBy?: string | null }>(
     window: T,
   ): T & { computedStatus: FreezeWindowStatus } {
     const now = new Date();
     let computedStatus: FreezeWindowStatus;
 
-    if (!window.isActive) {
-      computedStatus = 'ended_early';
-    } else if (window.endsAt < now) {
-      computedStatus = 'expired';
-    } else if (window.startsAt <= now && window.endsAt > now) {
+    if (window.isActive && new Date(window.startsAt) <= now && new Date(window.endsAt) > now) {
       computedStatus = 'active';
-    } else {
+    } else if (window.isActive && new Date(window.startsAt) > now) {
       computedStatus = 'scheduled';
+    } else if (!window.isActive && window.endedEarlyBy) {
+      computedStatus = 'ended_early';
+    } else {
+      computedStatus = 'expired';
     }
 
     return { ...window, computedStatus };

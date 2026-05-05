@@ -61,9 +61,11 @@ export function ConfirmationModal({
         return;
       }
       if (e.key === 'Tab') {
-        const focusable = [cancelRef.current, inputRef.current, confirmRef.current].filter(
-          Boolean,
-        ) as HTMLElement[];
+        const modal = document.querySelector('[role="alertdialog"]');
+        const focusable = modal
+          ? (Array.from(modal.querySelectorAll('button:not([disabled]), textarea, input:not([disabled]), [tabindex="0"]')) as HTMLElement[])
+          : [cancelRef.current, inputRef.current, confirmRef.current].filter(Boolean) as HTMLElement[];
+        if (focusable.length === 0) return;
         const first = focusable[0];
         const last = focusable[focusable.length - 1];
         if (e.shiftKey && document.activeElement === first) {

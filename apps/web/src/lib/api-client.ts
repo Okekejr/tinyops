@@ -401,6 +401,10 @@ export const apiClient = {
     request<{ success: boolean }>(`/api/pr-health/findings/${id}/snooze`, { method: 'POST', body: JSON.stringify({ days }) }),
   dismissFinding: (id: string) =>
     request<{ success: boolean }>(`/api/pr-health/findings/${id}/dismiss`, { method: 'POST' }),
+  wakeFinding: (id: string) =>
+    request<{ success: boolean }>(`/api/pr-health/findings/${id}/wake`, { method: 'POST' }),
+  getSnoozedFindings: () =>
+    request<unknown[]>('/api/pr-health/findings/snoozed'),
   updateRuleThreshold: (ruleId: string, value: number) =>
     request<{ id: string; threshold: number }>(`/api/pr-health/rules/${ruleId}/threshold`, { method: 'PUT', body: JSON.stringify({ value }) }),
 
@@ -479,8 +483,11 @@ export const apiClient = {
     request<FreezeWindow>(`/api/schedules/freeze-windows/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteFreezeWindow: (id: string) =>
     request<void>(`/api/schedules/freeze-windows/${id}`, { method: 'DELETE' }),
-  endFreezeWindowEarly: (id: string) =>
-    request<FreezeWindow>(`/api/schedules/freeze-windows/${id}/end`, { method: 'POST' }),
+  endFreezeWindowEarly: (id: string, reason?: string) =>
+    request<FreezeWindow>(`/api/schedules/freeze-windows/${id}/end`, {
+      method: 'POST',
+      body: JSON.stringify(reason ? { reason } : {}),
+    }),
   quickFreeze: (durationMinutes: number, reason?: string) =>
     request<FreezeWindow>('/api/schedules/freeze-windows/quick', { method: 'POST', body: JSON.stringify({ durationMinutes, reason }) }),
   getFreezeStatus: () =>

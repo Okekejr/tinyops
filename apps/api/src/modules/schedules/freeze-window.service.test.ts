@@ -36,6 +36,7 @@ const createChain = (): Record<string, unknown> => {
   chain.limit = terminalOrChain;
   chain.offset = terminalOrChain;
   chain.innerJoin = terminalOrChain;
+  chain.leftJoin = terminalOrChain;
   chain.returning = () => {
     const r = queryResults[queryIndex];
     queryIndex++;
@@ -58,15 +59,21 @@ vi.mock('@tinyops/db', () => ({
     recurrenceRule: 'recurrenceRule',
     isActive: 'isActive',
     createdBy: 'createdBy',
+    endedEarlyBy: 'endedEarlyBy',
+    endedEarlyAt: 'endedEarlyAt',
+    endedEarlyReason: 'endedEarlyReason',
     createdAt: 'createdAt',
     updatedAt: 'updatedAt',
   },
   organizations: { id: 'id', timezone: 'timezone' },
+  users: { id: 'id', name: 'name' },
 }));
 
 vi.mock('drizzle-orm', () => ({
   eq: () => 'eq',
   and: () => 'and',
+  sql: () => 'sql',
+  getTableColumns: (table: Record<string, unknown>) => table,
 }));
 
 const mockIsInRecurringFreezeWindow = vi.fn();
@@ -92,6 +99,12 @@ function createWindow(overrides: Record<string, unknown> = {}) {
   };
 }
 
+const mockAuditWriter = { write: vi.fn().mockResolvedValue(undefined) };
+
+vi.mock('../../common/services/audit-writer.service', () => ({
+  AuditWriterService: class {},
+}));
+
 describe('FreezeWindowService', () => {
   let service: InstanceType<typeof import('./freeze-window.service').FreezeWindowService>;
 
@@ -101,9 +114,10 @@ describe('FreezeWindowService', () => {
     queryResults = [];
     queryIndex = 0;
     mockIsInRecurringFreezeWindow.mockReset();
+    mockAuditWriter.write.mockClear();
 
     const mod = await import('./freeze-window.service');
-    service = new mod.FreezeWindowService();
+    service = new mod.FreezeWindowService(mockAuditWriter as never);
   });
 
   afterEach(() => {
@@ -194,7 +208,7 @@ describe('FreezeWindowService', () => {
     it('should return all windows for an org with computed status', async () => {
       const windows = [
         createWindow({ id: 'fw-1' }),
-        createWindow({ id: 'fw-2', isActive: false }),
+        createWindow({ id: 'fw-2', isActive: false, endedEarlyBy: 'user-1' }),
       ];
       queryResults = [windows];
 
@@ -203,6 +217,15 @@ describe('FreezeWindowService', () => {
       expect(result).toHaveLength(2);
       expect(result[0].computedStatus).toBe('active');
       expect(result[1].computedStatus).toBe('ended_early');
+    });
+
+    it('should return expired for inactive windows without endedEarlyBy', async () => {
+      const windows = [createWindow({ id: 'fw-1', isActive: false })];
+      queryResults = [windows];
+
+      const result = await service.findByOrg('org-1');
+
+      expect(result[0].computedStatus).toBe('expired');
     });
 
     it('should return empty array when org has no windows', async () => {
@@ -282,33 +305,60 @@ describe('FreezeWindowService', () => {
   });
 
   describe('endEarly()', () => {
-    it('should set endsAt to now and isActive to false', async () => {
+    it('should set endsAt to now and isActive to false with audit', async () => {
       const existing = createWindow();
-      const ended = createWindow({ isActive: false, endsAt: new Date('2025-01-11T12:00:00Z') });
-      // findByIdAndOrg SELECT, then UPDATE returning
+      const ended = createWindow({ isActive: false, endsAt: new Date('2025-01-11T12:00:00Z'), endedEarlyBy: 'user-1' });
       queryResults = [[existing], [ended]];
 
-      const result = await service.endEarly('fw-1', 'org-1');
+      const result = await service.endEarly('fw-1', 'org-1', 'user-1', 'hotfix needed');
 
       expect(result.isActive).toBe(false);
       expect(result.computedStatus).toBe('ended_early');
+      expect(mockAuditWriter.write).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'freeze.ended_early',
+        actorId: 'user-1',
+        metadata: { reason: 'hotfix needed' },
+      }));
     });
 
     it('should throw NOT_FOUND when window does not exist', async () => {
       queryResults = [[]];
 
-      await expect(service.endEarly('missing', 'org-1')).rejects.toThrow(/not found/i);
+      await expect(service.endEarly('missing', 'org-1', 'user-1')).rejects.toThrow(/not found/i);
     });
 
-    it('should end unconditionally without checking if already ended', async () => {
-      // Already ended window - service has NO "already ended" guard
-      const alreadyEnded = createWindow({ isActive: false });
-      const reEnded = createWindow({ isActive: false, endsAt: new Date('2025-01-11T12:00:00Z') });
-      queryResults = [[alreadyEnded], [reEnded]];
+    it('should return current state without mutation when already inactive (idempotent)', async () => {
+      const alreadyEnded = createWindow({ isActive: false, endedEarlyBy: 'user-2' });
+      queryResults = [[alreadyEnded]];
 
-      const result = await service.endEarly('fw-1', 'org-1');
+      const result = await service.endEarly('fw-1', 'org-1', 'user-1');
 
       expect(result.computedStatus).toBe('ended_early');
+      expect(mockAuditWriter.write).not.toHaveBeenCalled();
+    });
+
+    it('should not write audit when reason is empty', async () => {
+      const existing = createWindow();
+      const ended = createWindow({ isActive: false, endsAt: new Date('2025-01-11T12:00:00Z'), endedEarlyBy: 'user-1' });
+      queryResults = [[existing], [ended]];
+
+      await service.endEarly('fw-1', 'org-1', 'user-1');
+
+      expect(mockAuditWriter.write).toHaveBeenCalledWith(expect.objectContaining({
+        metadata: null,
+      }));
+    });
+
+    it('should handle race condition when UPDATE returns no rows', async () => {
+      const existing = createWindow();
+      const current = createWindow({ isActive: false, endedEarlyBy: 'user-2' });
+      // findByIdAndOrg SELECT, UPDATE returning empty (race lost), re-fetch
+      queryResults = [[existing], [], [current]];
+
+      const result = await service.endEarly('fw-1', 'org-1', 'user-1');
+
+      expect(result.computedStatus).toBe('ended_early');
+      expect(mockAuditWriter.write).not.toHaveBeenCalled();
     });
   });
 
@@ -468,13 +518,22 @@ describe('FreezeWindowService', () => {
   });
 
   describe('computed status', () => {
-    it('should compute ended_early when isActive=false', async () => {
-      const window = createWindow({ isActive: false });
+    it('should compute ended_early when isActive=false and endedEarlyBy is set', async () => {
+      const window = createWindow({ isActive: false, endedEarlyBy: 'user-1' });
       queryResults = [[window]];
 
       const result = await service.findById('fw-1');
 
       expect(result!.computedStatus).toBe('ended_early');
+    });
+
+    it('should compute expired when isActive=false and endedEarlyBy is null', async () => {
+      const window = createWindow({ isActive: false, endedEarlyBy: null });
+      queryResults = [[window]];
+
+      const result = await service.findById('fw-1');
+
+      expect(result!.computedStatus).toBe('expired');
     });
 
     it('should compute expired when endsAt < now', async () => {

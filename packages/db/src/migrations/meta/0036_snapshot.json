@@ -1,6 +1,6 @@
 {
-  "id": "ba220c0f-d6e7-4aee-bc7f-3636ebbe673f",
-  "prevId": "9078b509-3dda-439f-92f0-b1cf9dd9fd6a",
+  "id": "9078b509-3dda-439f-92f0-b1cf9dd9fd6a",
+  "prevId": "0378f2c7-0b48-490e-80b0-86718e4f4869",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2354,12 +2354,6 @@
         },
         "policy_alert_config": {
           "name": "policy_alert_config",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "security_alert_config": {
-          "name": "security_alert_config",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
