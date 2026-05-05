@@ -218,7 +218,7 @@ export function generateImprovements(
             points: Math.round(pointsPerRule),
             title: `Enable ${rule.name}`,
             description: 'Activate this rule to strengthen your protection',
-            actionHref: `/rules/${rule.id}/settings`,
+            actionHref: `/rules/${rule.id}`,
             category: 'policy',
             dismissible: true,
           });
