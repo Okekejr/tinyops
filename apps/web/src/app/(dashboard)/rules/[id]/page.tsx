@@ -322,7 +322,7 @@ export default function RuleDetailPage() {
       .then((data) => {
         if (data && 'id' in data) setFailedApproval(data as typeof failedApproval);
       })
-      .catch(() => {});
+      .catch(() => void 0);
   };
 
   useEffect(() => {
@@ -587,7 +587,7 @@ export default function RuleDetailPage() {
               apiClient.getRule(ruleId).then((r) => setRule(r as unknown as RuleDetail));
               apiClient.getFailedApprovalForRule(ruleId).then((data) => {
                 if (data && 'id' in data) setFailedApproval(data as typeof failedApproval);
-              }).catch(() => {});
+              }).catch(() => void 0);
             }}
           />
         )}

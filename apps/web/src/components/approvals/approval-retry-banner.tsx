@@ -100,7 +100,7 @@ export function ApprovalRetryBanner({ approval, ruleName, onResolved }: Approval
         setPolledStatus(latest.status);
         setPolledRetryCount(latest.retryCount ?? 0);
         setPolledError(latest.lastError ?? null);
-      } catch {}
+      } catch { /* intentional: silent refetch on focus */ }
     };
     document.addEventListener('visibilitychange', refetchOnFocus);
     return () => document.removeEventListener('visibilitychange', refetchOnFocus);

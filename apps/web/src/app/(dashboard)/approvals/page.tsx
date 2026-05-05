@@ -827,7 +827,7 @@ export default function ApprovalsPage() {
                                         setHistory((prev) => prev.map((a) =>
                                           a.id === item.id ? { ...a, ...refreshed } : a
                                         ));
-                                      } catch {}
+                                      } catch { /* intentional: best-effort refresh */ }
                                     } finally {
                                       setRetryingId(null);
                                     }
