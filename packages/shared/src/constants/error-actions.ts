@@ -21,7 +21,7 @@ export const ERROR_ACTION_MAP: Record<ErrorCode, ErrorAction> = {
   GONE: 'show_message',
   RATE_LIMITED: 'auto_retry',
   INTERNAL_ERROR: 'retry',
-  SERVICE_UNAVAILABLE: 'retry',
+  SERVICE_UNAVAILABLE: 'auto_retry',
   WEBHOOK_SIGNATURE_MISSING: 'show_message',
   WEBHOOK_SIGNATURE_INVALID: 'show_message',
   ORG_MEMBERSHIP_REVOKED: 'force_logout',
