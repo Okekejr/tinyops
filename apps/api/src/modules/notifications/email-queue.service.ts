@@ -36,4 +36,28 @@ export class EmailQueueService {
       return false;
     }
   }
+
+  async queueEmailBulk(jobs: EmailJobData[]): Promise<number> {
+    if (jobs.length === 0) return 0;
+    try {
+      const bulkJobs = jobs.map((data) => ({
+        name: 'send',
+        data,
+        opts: {
+          attempts: 3,
+          backoff: { type: 'exponential' as const, delay: 2000 },
+          removeOnComplete: { count: 500 },
+          removeOnFail: { count: 1000 },
+        },
+      }));
+      await this.emailQueue.addBulk(bulkJobs);
+      return jobs.length;
+    } catch (error) {
+      logger.warn(
+        { error: String(error), count: jobs.length },
+        'Failed to bulk queue emails',
+      );
+      return 0;
+    }
+  }
 }

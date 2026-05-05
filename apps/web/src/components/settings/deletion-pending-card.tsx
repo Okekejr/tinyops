@@ -102,7 +102,7 @@ export function DeletionPendingCard({
             )}
 
             <p className="text-2xs text-content-tertiary mt-3">
-              Subscription cancelled. Team members have been notified.
+              Subscription cancelled. Team members will be notified via email.
             </p>
           </div>
         </div>

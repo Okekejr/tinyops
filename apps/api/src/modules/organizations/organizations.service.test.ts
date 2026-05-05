@@ -73,6 +73,7 @@ vi.mock('drizzle-orm', () => ({
   eq: () => 'eq',
   and: () => 'and',
   ne: () => 'ne',
+  count: () => 'count',
   sql: Object.assign((s: TemplateStringsArray, ..._v: unknown[]) => ({ strings: s }), { raw: (s: string) => s }),
 }));
 
@@ -148,13 +149,8 @@ describe('OrganizationsService', () => {
   });
 
   describe('getMemberCount', () => {
-    it('returns the count of members using .length (loads all into memory)', async () => {
-      const members = [
-        { orgId: 'org-1', userId: 'u1', role: 'owner' },
-        { orgId: 'org-1', userId: 'u2', role: 'member' },
-        { orgId: 'org-1', userId: 'u3', role: 'member' },
-      ];
-      queryResults = [members];
+    it('returns the count from SQL COUNT aggregation', async () => {
+      queryResults = [[{ value: 3 }]];
 
       const result = await service.getMemberCount('org-1');
       expect(result).toBe(3);
