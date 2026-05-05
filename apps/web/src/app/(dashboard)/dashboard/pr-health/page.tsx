@@ -35,7 +35,7 @@ import type { PackStatus, HealthScore, Finding } from '@/lib/pr-health';
 import type { PackAnalytics } from '@tinyops/shared';
 import { FeedbackLink } from '@/components/dashboard/feedback-link';
 import { formatRelativeTime } from '@/lib/format-relative-time';
-import { RefreshCw, Settings, AlertCircle } from 'lucide-react';
+import { RefreshCw, Settings, AlertCircle, Moon, ChevronDown } from 'lucide-react';
 
 const STORAGE_KEY = 'tinyops-period';
 const PR_HEALTH_PACK_ID = 'pr-health';
@@ -55,6 +55,11 @@ export default function PrHealthPage() {
   const [scanInProgress, setScanInProgress] = useState(false);
   const [recoverySuccess, setRecoverySuccess] = useState(false);
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
+  const [snoozedFindings, setSnoozedFindings] = useState<Finding[]>([]);
+  const [showSnoozed, setShowSnoozed] = useState(() => {
+    if (typeof window !== 'undefined') return localStorage.getItem('tinyops-show-snoozed') === 'true';
+    return false;
+  });
   const prevMonitoringStatusRef = useRef<string | undefined>();
 
   const [period, setPeriodState] = useState<Period>(() => {
@@ -130,12 +135,14 @@ export default function PrHealthPage() {
           }
         } catch { /* ignore */ }
         try {
-          const [score, activeFindings] = await Promise.all([
+          const [score, activeFindings, snoozed] = await Promise.all([
             apiClient.getPrHealthScore(status.repo) as Promise<HealthScore>,
             apiClient.getPrHealthFindings(status.repo) as Promise<Finding[]>,
+            apiClient.getSnoozedFindings().catch(() => [] as Finding[]),
           ]);
           setHealthScore(score);
           setFindings(activeFindings);
+          setSnoozedFindings(snoozed as Finding[]);
           setConnectionError(null);
         } catch (e) {
           const msg = (e as Error).message ?? '';
@@ -166,12 +173,14 @@ export default function PrHealthPage() {
             setTimeout(pollUntilDone, 2000);
             return;
           }
-          const [score, activeFindings] = await Promise.all([
+          const [score, activeFindings, snoozed] = await Promise.all([
             apiClient.getPrHealthScore(packStatus.repo!) as Promise<HealthScore>,
             apiClient.getPrHealthFindings(packStatus.repo!) as Promise<Finding[]>,
+            apiClient.getSnoozedFindings().catch(() => [] as Finding[]),
           ]);
           setHealthScore(score);
           setFindings(activeFindings);
+          setSnoozedFindings(snoozed as Finding[]);
           setScanInProgress(false);
         } catch {
           if (pollCount < 3) {
@@ -194,7 +203,8 @@ export default function PrHealthPage() {
     try {
       await apiClient.snoozeFinding(findingId, days);
       setFindings((prev) => prev.filter((f) => f.id !== findingId));
-      toast.success(finding ? `PR #${finding.prNumber} snoozed for ${days}d` : `Snoozed for ${days}d`);
+      const until = new Date(Date.now() + days * 86400000).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      toast.success(finding ? `PR #${finding.prNumber} snoozed until ${until}. It won't come back until then.` : `Snoozed until ${until}. It won't come back until then.`);
     } catch (e) {
       showErrorToast(e, {
         onRetry: () => handleSnooze(findingId, days),
@@ -221,6 +231,22 @@ export default function PrHealthPage() {
     }
   };
 
+  const handleWake = async (findingId: string) => {
+    if (pendingIds.has(findingId)) return;
+    const woken = snoozedFindings.find((f) => f.id === findingId);
+    setPendingIds((prev) => new Set(prev).add(findingId));
+    try {
+      await apiClient.wakeFinding(findingId);
+      setSnoozedFindings((prev) => prev.filter((f) => f.id !== findingId));
+      if (woken) setFindings((prev) => [...prev, { ...woken, status: 'active', snoozedUntil: null }]);
+      toast.success('Moved back to active alerts');
+    } catch (e) {
+      showErrorToast(e, { onRetry: () => handleWake(findingId) });
+    } finally {
+      setPendingIds((prev) => { const next = new Set(prev); next.delete(findingId); return next; });
+    }
+  };
+
   async function handleSwitchComplete() {
     try {
       const newStatus = (await apiClient.getPrHealthStatus()) as PackStatus;
@@ -228,15 +254,18 @@ export default function PrHealthPage() {
       if (newStatus.activated && newStatus.repo) {
         setSwitchedRepo(newStatus.repo);
         setTimeout(() => setSwitchedRepo(null), 4000);
-        const [newScore, newFindings] = await Promise.all([
+        const [newScore, newFindings, snoozed] = await Promise.all([
           apiClient.getPrHealthScore(newStatus.repo) as Promise<HealthScore>,
           apiClient.getPrHealthFindings(newStatus.repo) as Promise<Finding[]>,
+          apiClient.getSnoozedFindings().catch(() => [] as Finding[]),
         ]);
         setHealthScore(newScore);
         setFindings(newFindings);
+        setSnoozedFindings(snoozed as Finding[]);
       } else {
         setHealthScore(null);
         setFindings([]);
+        setSnoozedFindings([]);
       }
     } catch {
       // Switch succeeded but dashboard refresh failed — data will refresh on next page load
@@ -493,8 +522,14 @@ export default function PrHealthPage() {
         {findings.length === 0 ? (
           <div className="text-center py-8">
             <ShieldCheck className="h-8 w-8 text-success mx-auto mb-2" />
-            <p className="text-sm text-content-secondary">No open PRs — your repo is healthy!</p>
-            <p className="text-xs text-content-tertiary">We&apos;ll notify you when a new PR needs attention.</p>
+            <p className="text-sm text-content-secondary">
+              {snoozedFindings.length > 0 ? 'No active alerts right now' : 'No open PRs — your repo is healthy!'}
+            </p>
+            <p className="text-xs text-content-tertiary">
+              {snoozedFindings.length > 0
+                ? `${snoozedFindings.length} finding${snoozedFindings.length > 1 ? 's' : ''} snoozed`
+                : "We'll notify you when a new PR needs attention."}
+            </p>
           </div>
         ) : (
           <div className="space-y-0.5">
@@ -508,6 +543,45 @@ export default function PrHealthPage() {
                 pending={pendingIds.has(f.id ?? '')}
               />
             ))}
+          </div>
+        )}
+
+        {snoozedFindings.length > 0 && (
+          <div className="mt-4">
+            <button
+              onClick={() => {
+                const next = !showSnoozed;
+                setShowSnoozed(next);
+                localStorage.setItem('tinyops-show-snoozed', String(next));
+              }}
+              aria-expanded={showSnoozed}
+              className="flex items-center gap-2 text-sm text-content-secondary hover:text-content-primary transition-colors"
+            >
+              <Moon className="h-3.5 w-3.5" />
+              <span>{snoozedFindings.length} snoozed</span>
+              <ChevronDown className={cn('h-3 w-3 transition-transform', showSnoozed && 'rotate-180')} />
+            </button>
+            <AnimatePresence>
+              {showSnoozed && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  className="mt-3 space-y-0.5 overflow-hidden"
+                >
+                  {snoozedFindings.map((f, i) => (
+                    <AlertCard
+                      key={f.id}
+                      finding={f}
+                      index={i}
+                      onWake={canManagePacks ? handleWake : undefined}
+                      pending={pendingIds.has(f.id ?? '')}
+                      snoozed
+                    />
+                  ))}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         )}
       </div>

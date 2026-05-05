@@ -11,6 +11,7 @@ export interface Finding {
   url: string;
   id?: string;
   status?: string;
+  snoozedUntil?: string | null;
   lastSeenAt?: string;
   lastAlertedAt?: string;
 }

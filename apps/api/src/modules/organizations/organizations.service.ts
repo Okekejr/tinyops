@@ -92,13 +92,24 @@ export class OrganizationsService {
     if (data.slug !== undefined) setValues.slug = data.slug;
     if (data.timezone !== undefined) setValues.timezone = data.timezone;
 
-    const [updated] = await db
-      .update(organizations)
-      .set(setValues)
-      .where(eq(organizations.id, orgId))
-      .returning();
+    try {
+      const [updated] = await db
+        .update(organizations)
+        .set(setValues)
+        .where(eq(organizations.id, orgId))
+        .returning();
 
-    return updated;
+      return updated;
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('organizations_slug_unique')) {
+        throw new AppException({
+          code: 'CONFLICT',
+          message: 'This slug was just claimed by another organization',
+          status: HttpStatus.CONFLICT,
+        });
+      }
+      throw err;
+    }
   }
 
   async isSlugAvailable(slug: string, excludeOrgId: string): Promise<boolean> {

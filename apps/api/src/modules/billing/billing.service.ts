@@ -1,4 +1,5 @@
 import { Injectable, HttpStatus, type OnModuleInit } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bullmq';
 import Stripe from 'stripe';
 import { getDb, organizations, rules, executions, integrations, users, orgMembers } from '@tinyops/db';
 import { eq, sql, and, desc, gte, isNull } from 'drizzle-orm';
@@ -50,6 +51,7 @@ export function isStripeConfigured(): boolean {
 @Injectable()
 export class BillingService implements OnModuleInit {
   constructor(
+    @InjectQueue('payment-failure-emails') private readonly paymentFailureQueue: Queue,
     private readonly notificationsService: NotificationsService,
     private readonly recipientResolver: RecipientResolver,
   ) {}
@@ -378,22 +380,24 @@ export class BillingService implements OnModuleInit {
     await this.sendPaymentFailureNotification(org, attemptCount);
 
     if (isFirstFailure) {
-      let connection: import('ioredis').default | undefined;
-      let queue: Queue | undefined;
       try {
-        const IORedis = (await import('ioredis')).default;
-        connection = new IORedis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
-          maxRetriesPerRequest: null,
-        });
-        queue = new Queue('payment-failure-emails', { connection });
-        await queue.add('day3', { orgId: org.id, emailType: 'day3' }, { delay: 3 * 86400000 });
-        await queue.add('day7', { orgId: org.id, emailType: 'day7' }, { delay: 7 * 86400000 });
-        await queue.add('day12', { orgId: org.id, emailType: 'day12' }, { delay: 12 * 86400000 });
+        await this.paymentFailureQueue.add(
+          'day3',
+          { orgId: org.id, emailType: 'day3' },
+          { delay: 3 * 86400000, removeOnComplete: { count: 10 }, removeOnFail: { count: 5 }, jobId: `${org.id}-day3` },
+        );
+        await this.paymentFailureQueue.add(
+          'day7',
+          { orgId: org.id, emailType: 'day7' },
+          { delay: 7 * 86400000, removeOnComplete: { count: 10 }, removeOnFail: { count: 5 }, jobId: `${org.id}-day7` },
+        );
+        await this.paymentFailureQueue.add(
+          'day12',
+          { orgId: org.id, emailType: 'day12' },
+          { delay: 12 * 86400000, removeOnComplete: { count: 10 }, removeOnFail: { count: 5 }, jobId: `${org.id}-day12` },
+        );
       } catch (error) {
         log.warn({ error: String(error) }, 'Failed to schedule billing reminder emails');
-      } finally {
-        await queue?.close().catch((error) => log.warn({ error: String(error) }, 'Failed to close billing email queue'));
-        await connection?.quit().catch((error) => log.warn({ error: String(error) }, 'Failed to close billing Redis connection'));
       }
     }
   }

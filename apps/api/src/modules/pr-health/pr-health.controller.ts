@@ -113,6 +113,11 @@ export class PrHealthController {
     return this.prHealthService.getActiveFindings(req.user.orgId, repo);
   }
 
+  @Get('findings/snoozed')
+  async getSnoozedFindings(@Req() req: AuthenticatedRequest) {
+    return this.prHealthService.getSnoozedFindings(req.user.orgId);
+  }
+
   @Post('findings/:id/snooze')
   @UseGuards(RoleFreshnessGuard, RolesGuard)
   @Roles('owner', 'admin')
@@ -120,6 +125,15 @@ export class PrHealthController {
   async snooze(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: Record<string, unknown>) {
     const { days } = validate(snoozeFindingSchema, body);
     await this.prHealthService.snoozeFinding(req.user.orgId, id, days);
+    return { success: true };
+  }
+
+  @Post('findings/:id/wake')
+  @UseGuards(RoleFreshnessGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  @Audit({ action: 'pr-health.finding_woken', resourceType: 'finding' })
+  async wake(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    await this.prHealthService.wakeFinding(req.user.orgId, id);
     return { success: true };
   }
 
