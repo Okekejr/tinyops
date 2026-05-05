@@ -28,7 +28,7 @@ import { WebhookDeliveriesService } from '../webhooks/webhook-deliveries.service
 import { WebhookService } from '../webhooks/webhook.service';
 import { WebhookRateLimiter } from '../webhooks/webhook-rate-limiter';
 import { z } from 'zod';
-import type { PlanType, ConditionConfig, RuleMode } from '@tinyops/shared';
+import type { PlanType, ConditionConfig, RuleMode, RuleResponse } from '@tinyops/shared';
 import { validate } from '../../common/validate';
 
 const setModeSchema = z.object({
@@ -36,6 +36,11 @@ const setModeSchema = z.object({
     errorMap: () => ({ message: 'mode must be one of: disabled, shadow, live' }),
   }),
 });
+
+function toRuleResponse(rule: Record<string, unknown>): RuleResponse {
+  const { previousWebhookSecret: _, ...response } = rule as Record<string, unknown> & { previousWebhookSecret?: unknown };
+  return response as unknown as RuleResponse;
+}
 
 @Controller('api/rules')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
@@ -56,7 +61,9 @@ export class RulesController {
   @Audit({ action: 'rule.created', resourceType: 'rule' })
   async create(@Req() req: AuthenticatedRequest, @Body() body: { yaml: string }) {
     const org = await this.organizationsService.findById(req.user.orgId);
-    return this.rulesService.create(req.user.orgId, body.yaml, (org?.plan ?? 'free') as PlanType, req.user.userId);
+    const result = await this.rulesService.create(req.user.orgId, body.yaml, (org?.plan ?? 'free') as PlanType, req.user.userId);
+    const { warnings, ...rule } = result;
+    return { ...toRuleResponse(rule), warnings };
   }
 
   @Get('health-counts')
@@ -70,11 +77,12 @@ export class RulesController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ) {
-    return this.rulesService.findByOrg(
+    const result = await this.rulesService.findByOrg(
       req.user.orgId,
       page ? parseInt(page, 10) : undefined,
       pageSize ? parseInt(pageSize, 10) : undefined,
     );
+    return { ...result, data: result.data.map(toRuleResponse) };
   }
 
   @Get(':id/confidence')
@@ -117,7 +125,9 @@ export class RulesController {
 
   @Get(':id')
   async findOne(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
-    return this.rulesService.findByIdAndOrg(id, req.user.orgId);
+    const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);
+    if (!rule) throw new AppException({ code: 'NOT_FOUND', message: 'Rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });
+    return toRuleResponse(rule);
   }
 
   @Put(':id')
@@ -132,7 +142,8 @@ export class RulesController {
     @Body() body: { yaml: string },
   ) {
     const org = await this.organizationsService.findById(req.user.orgId);
-    return this.rulesService.update(id, req.user.orgId, body.yaml, (org?.plan ?? 'free') as PlanType, req.user.userId);
+    const result = await this.rulesService.update(id, req.user.orgId, body.yaml, (org?.plan ?? 'free') as PlanType, req.user.userId);
+    return toRuleResponse(result);
   }
 
   @Delete(':id')
@@ -143,13 +154,15 @@ export class RulesController {
     getMetadata: (_body, result) => ({ deletedRule: (result as { name?: string })?.name ?? 'unknown' }),
   })
   async delete(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
-    return this.rulesService.delete(id, req.user.orgId);
+    const result = await this.rulesService.delete(id, req.user.orgId);
+    return toRuleResponse(result);
   }
 
   @Post(':id/toggle')
   @Audit({ action: 'rule.toggled', resourceType: 'rule' })
   async toggle(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
-    return this.rulesService.toggle(id, req.user.orgId);
+    const result = await this.rulesService.toggle(id, req.user.orgId);
+    return toRuleResponse(result);
   }
 
   @Post(':id/state')
@@ -164,7 +177,8 @@ export class RulesController {
     @Body() body: { mode: string },
   ) {
     const { mode } = validate(setModeSchema, body);
-    return this.rulesService.setMode(id, req.user.orgId, mode);
+    const result = await this.rulesService.setMode(id, req.user.orgId, mode);
+    return toRuleResponse(result);
   }
 
   @Get(':id/deliveries')
@@ -200,7 +214,7 @@ export class RulesController {
   ) {
     const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);
     if (!rule) throw new AppException({ code: 'NOT_FOUND', message: 'Rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });
-    const limit = (rule as any).webhookRateLimit ?? 60;
+    const limit = rule.webhookRateLimit ?? 60;
     return {
       ruleId: id,
       mode: this.rateLimiter.getMode(),
@@ -253,8 +267,10 @@ export class RulesController {
   }
 
   @Post(':id/retry-scheduler')
+  @Roles('owner', 'admin')
   async retryScheduler(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
-    return this.rulesService.retrySchedulerRegistration(id, req.user.orgId);
+    const result = await this.rulesService.retrySchedulerRegistration(id, req.user.orgId);
+    return toRuleResponse(result);
   }
 
   @Post(':id/test-webhook')

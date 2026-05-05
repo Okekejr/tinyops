@@ -76,6 +76,12 @@ export function SimulationSummary({ confidence, onGoLive, loading }: SimulationS
         readyToGoLive={confidence.readyToGoLive}
         onGoLive={onGoLive}
       />
+
+      {!confidence.readyToGoLive && confidence.totalShadowRuns > 0 && (
+        <p className="text-xs text-content-tertiary">
+          Promotion threshold: {confidence.requiredRuns} successful runs needed to go live
+        </p>
+      )}
     </motion.div>
   );
 }

@@ -7,7 +7,9 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { motion, AnimatePresence } from 'framer-motion';
 import { apiClient, ApiError } from '@/lib/api-client';
-import { formatRelative } from '@/lib/format-time';
+import { formatRelative, formatFuture } from '@/lib/format-time';
+import { nextRunTime } from '@/lib/rule-sentence';
+import { formatPackName } from '@/lib/format-pack';
 import {
   ArrowLeft,
   Play,
@@ -23,7 +25,10 @@ import {
   AlertTriangle,
   Eye,
   Webhook,
+  RefreshCw,
+  Package,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { FullPageError } from '@/components/ui/full-page-error';
 import { DegradedModeBanner } from '@/components/webhooks/degraded-mode-banner';
 import { InlineError } from '@/components/ui/inline-error';
@@ -54,7 +59,7 @@ import { formatErrorForUser } from '@/lib/format-error';
 import { showErrorToast } from '@/lib/error-toast';
 import { parseYamlToState, buildYaml, validateYamlSchema } from '@/lib/rule-yaml';
 import type { RuleFormState } from '@/lib/rule-yaml';
-import type { RuleMode } from '@tinyops/shared';
+import type { RuleMode, RuleResponse } from '@tinyops/shared';
 
 const CodeEditor = dynamic(() => import('@/components/rule-builder/code-editor').then((m) => ({ default: m.CodeEditor })), { ssr: false });
 
@@ -72,25 +77,7 @@ const statusColors = {
   timeout: 'text-warning',
 };
 
-interface RuleDetail {
-  id: string;
-  name: string;
-  description: string | null;
-  mode: string;
-  triggerType: string;
-  triggerConfig: Record<string, unknown>;
-  conditionConfig: Record<string, unknown> | null;
-  actionConfig: Record<string, unknown>;
-  scheduleGuard?: Record<string, unknown> | null;
-  yamlSource: string;
-  runCount: number;
-  lastRunAt: string | null;
-  lastStatus: string | null;
-  webhookSecret?: string | null;
-  hmacSecret?: string | null;
-  createdBy?: string | null;
-  updatedBy?: string | null;
-}
+type RuleDetail = RuleResponse;
 
 interface ExecutionRow {
   id: string;
@@ -133,10 +120,10 @@ const operatorLabels: Record<string, string> = {
 
 import { describeScheduleGuard } from '@/lib/schedule-utils';
 
-function describeRule(rule: { triggerType: string; triggerConfig: Record<string, unknown>; conditionConfig: Record<string, unknown> | null; actionConfig: Record<string, unknown> }): string {
+function describeRule(rule: { triggerType: string; triggerConfig: unknown; conditionConfig: unknown; actionConfig: unknown }): string {
   const parts: string[] = [];
 
-  const trigger = rule.triggerConfig;
+  const trigger = (rule.triggerConfig ?? {}) as Record<string, unknown>;
   if (rule.triggerType === 'poll') {
     parts.push(`Every ${trigger.interval ?? '?'}`);
   } else if (rule.triggerType === 'schedule') {
@@ -145,7 +132,7 @@ function describeRule(rule: { triggerType: string; triggerConfig: Record<string,
     parts.push(`When ${String(trigger.event ?? 'event').replace(/\./g, ' ')} fires`);
   }
 
-  const cond = rule.conditionConfig;
+  const cond = rule.conditionConfig as Record<string, unknown> | null;
   if (cond) {
     const check = cond.check as string;
     const op = operatorLabels[cond.operator as string] ?? cond.operator;
@@ -162,7 +149,7 @@ function describeRule(rule: { triggerType: string; triggerConfig: Record<string,
     }
   }
 
-  const action = rule.actionConfig;
+  const action = rule.actionConfig as Record<string, unknown>;
   const method = action.method as string;
   const provider = action.provider as string;
   if (provider === 'github' && method === 'pr_comment') {
@@ -215,7 +202,7 @@ export default function RuleDetailPage() {
     readyToGoLive: boolean;
   } | null>(null);
   const [shadowBannerDismissed, setShadowBannerDismissed] = useState(false);
-  const [pendingMode, setPendingMode] = useState<string | null>(null);
+  const [pendingMode, setPendingMode] = useState<RuleMode | null>(null);
   const [showShadowConfirm, setShowShadowConfirm] = useState(false);
   const [showGoLiveConfirm, setShowGoLiveConfirm] = useState(false);
   const [activeTab, setActiveTab] = useState<'overview' | 'activity'>('overview');
@@ -281,7 +268,7 @@ export default function RuleDetailPage() {
     setRuleNotFound(false);
     apiClient.getRule(ruleId)
       .then((ruleData) => {
-        const r = ruleData as unknown as RuleDetail;
+        const r = ruleData;
         setRule(r);
       })
       .catch((e) => {
@@ -342,8 +329,7 @@ export default function RuleDetailPage() {
 
   useEffect(() => {
     if (!rule || rule.triggerType !== 'webhook') return;
-    const tc = rule.triggerConfig as Record<string, unknown>;
-    if (tc.source !== 'generic') return;
+    if (rule.triggerConfig?.source !== 'generic') return;
     apiClient.getRuleDeliveries(ruleId, 1, 0)
       .then((deliveries) => {
         setDeliveryCount(deliveries.length);
@@ -378,18 +364,18 @@ export default function RuleDetailPage() {
     setShadowBannerDismissed(localStorage.getItem(`shadow-banner-${ruleId}`) === 'dismissed');
   }, [ruleId]);
 
-  const applyModeChange = async (newMode: string) => {
+  const applyModeChange = async (newMode: RuleMode) => {
     const prevMode = rule?.mode;
     setRule((prev) => prev ? { ...prev, mode: newMode } : prev);
     try {
       await apiClient.setRuleMode(ruleId, newMode);
     } catch (e) {
-      setRule((prev) => prev ? { ...prev, mode: prevMode ?? 'live' } : prev);
+      setRule((prev) => prev ? { ...prev, mode: (prevMode ?? 'live') as RuleMode } : prev);
       showErrorToast(e);
     }
   };
 
-  const handleModeChange = (newMode: string) => {
+  const handleModeChange = (newMode: RuleMode) => {
     if (newMode === 'shadow' && rule?.mode !== 'shadow') {
       setPendingMode(newMode);
       setShowShadowConfirm(true);
@@ -440,7 +426,7 @@ export default function RuleDetailPage() {
     setSaveError('');
     try {
       const yamlToSave = buildYaml(editFormState);
-      const updated = await apiClient.updateRule(ruleId, yamlToSave) as unknown as RuleDetail;
+      const updated = await apiClient.updateRule(ruleId, yamlToSave);
       if (editMode !== rule?.mode) {
         try { await apiClient.setRuleMode(ruleId, editMode); updated.mode = editMode; } catch { /* acceptable */ }
       }
@@ -482,7 +468,7 @@ export default function RuleDetailPage() {
       }
       const yaml = await import('js-yaml');
       const yamlToSave = yaml.dump(parsed, { lineWidth: -1, noRefs: true, quotingType: '"' });
-      const updated = await apiClient.updateRule(ruleId, yamlToSave) as unknown as RuleDetail;
+      const updated = await apiClient.updateRule(ruleId, yamlToSave);
       setRule(updated);
       setEditing(false);
     } catch (e) {
@@ -497,6 +483,19 @@ export default function RuleDetailPage() {
       await apiClient.deleteRule(ruleId);
       router.push('/rules');
     } catch { setShowDeleteConfirm(false); }
+  };
+
+  const [retryingScheduler, setRetryingScheduler] = useState(false);
+  const handleRetryScheduler = async () => {
+    if (!rule) return;
+    setRetryingScheduler(true);
+    try {
+      await apiClient.retryScheduler(rule.id);
+      loadRule();
+    } catch {
+      toast.error('Retry failed. Try again or check your rule configuration.');
+    }
+    setRetryingScheduler(false);
   };
 
   if (loading) return <PageTransition><div className="flex items-center justify-center py-24"><p className="text-sm text-content-tertiary">Loading rule...</p></div></PageTransition>;
@@ -584,7 +583,7 @@ export default function RuleDetailPage() {
             currentUserId={currentUserId}
             onResolved={() => {
               setPendingApproval(null);
-              apiClient.getRule(ruleId).then((r) => setRule(r as unknown as RuleDetail));
+              apiClient.getRule(ruleId).then((r) => setRule(r));
               apiClient.getFailedApprovalForRule(ruleId).then((data) => {
                 if (data && 'id' in data) setFailedApproval(data as typeof failedApproval);
               }).catch(() => void 0);
@@ -598,7 +597,7 @@ export default function RuleDetailPage() {
             ruleName={rule.name}
             onResolved={() => {
               setFailedApproval(null);
-              apiClient.getRule(ruleId).then((r) => setRule(r as unknown as RuleDetail));
+              apiClient.getRule(ruleId).then((r) => setRule(r));
             }}
           />
         )}
@@ -749,11 +748,48 @@ export default function RuleDetailPage() {
           <ShadowEmptyState />
         )}
 
+        {rule.triggerType === 'schedule' && rule.schedulerStatus === 'registration_failed' && (
+          <div className="flex items-center justify-between rounded-xl bg-danger/10 border border-danger/20 px-4 py-3 text-sm text-danger mb-4">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4" />
+              <span>Schedule paused — unable to register this rule&apos;s schedule</span>
+            </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={handleRetryScheduler}
+              disabled={retryingScheduler}
+              className="text-danger hover:bg-danger/10"
+            >
+              <RefreshCw className={cn('h-3.5 w-3.5 mr-1', retryingScheduler && 'animate-spin')} />
+              {retryingScheduler ? 'Retrying...' : 'Retry'}
+            </Button>
+          </div>
+        )}
+
+        {rule.triggerType === 'schedule' && rule.schedulerStatus === 'pending_registration' && (
+          <div className="flex items-center gap-2 rounded-xl bg-warning/10 border border-warning/20 px-4 py-3 text-sm text-warning mb-4">
+            <Clock className="h-4 w-4 animate-pulse" />
+            Registering schedule...
+          </div>
+        )}
+
+        {rule.packId && (
+          <div className="flex items-center gap-2 rounded-xl bg-accent/5 border border-accent/10 px-4 py-3 text-sm text-content-secondary mb-4">
+            <Package className="h-4 w-4 text-accent" />
+            <span>
+              Part of <span className="font-medium text-content-primary">{formatPackName(rule.packId)}</span> pack.
+              Your edits are preserved — pack updates won&apos;t overwrite custom changes.
+            </span>
+          </div>
+        )}
+
         {rule.triggerType === 'webhook' && rule.triggerConfig?.source === 'generic' && rule.webhookSecret && (
           <WebhookUrlDisplay
             ruleId={rule.id}
             webhookSecret={rule.webhookSecret}
             hmacSecret={rule.hmacSecret}
+            previousSecretExpiresAt={rule.previousSecretExpiresAt}
             onSecretRotated={(newSecret) => setRule((r) => r ? { ...r, webhookSecret: newSecret } : r)}
           />
         )}
@@ -869,7 +905,7 @@ export default function RuleDetailPage() {
 
             <RateLimitConfig
               ruleId={rule.id}
-              currentLimit={(rule as any).webhookRateLimit ?? null}
+              currentLimit={rule.webhookRateLimit ?? null}
               planDefault={60}
               planMax={300}
             />
@@ -883,7 +919,13 @@ export default function RuleDetailPage() {
           <div className="rounded-xl border border-edge p-4 bg-surface-secondary/30">
             <p className="text-2xs text-content-tertiary uppercase tracking-wider mb-1">Trigger</p>
             <p className="text-sm text-content-primary font-medium capitalize">{rule.triggerType}</p>
-            <p className="text-xs text-content-tertiary font-mono mt-0.5">{(rule.triggerConfig as Record<string,string>).cron ?? (rule.triggerConfig as Record<string,string>).interval ?? (rule.triggerConfig as Record<string,string>).event ?? ''}</p>
+            <p className="text-xs text-content-tertiary font-mono mt-0.5">{rule.triggerConfig?.cron ?? rule.triggerConfig?.interval ?? rule.triggerConfig?.event ?? ''}</p>
+            {rule.triggerType === 'schedule' && rule.triggerConfig?.cron && (
+              <p className="text-xs text-content-tertiary mt-1">Next run: {formatFuture(nextRunTime(rule.triggerConfig.cron))}</p>
+            )}
+            {rule.triggerType === 'schedule' && rule.lastScheduledAt && (
+              <p className="text-xs text-content-tertiary mt-0.5">Last scheduled: {formatRelative(rule.lastScheduledAt)}</p>
+            )}
           </div>
           <div className="rounded-xl border border-edge p-4 bg-surface-secondary/30">
             <p className="text-2xs text-content-tertiary uppercase tracking-wider mb-1">Total Runs</p>

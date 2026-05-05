@@ -1,19 +1,49 @@
 export type RuleMode = 'disabled' | 'shadow' | 'live';
 export type SchedulerStatus = 'registered' | 'pending_registration' | 'registration_failed';
+export type RuleStatus = 'success' | 'failure' | 'skipped' | 'timeout';
 
 export interface Rule {
   id: string;
   orgId: string;
   name: string;
-  description?: string;
+  description: string | null;
   yamlSource: string;
+  parsedRule: Record<string, unknown>;
+  enabled: boolean | null;
+  mode: RuleMode;
+  triggerType: string;
+  triggerConfig: TriggerConfig;
+  conditionConfig: ConditionConfig | null;
+  actionConfig: ActionConfig;
+  scheduleGuard: ScheduleGuard | null;
+  webhookSecret: string | null;
+  hmacSecret: string | null;
+  previousWebhookSecret: string | null;
+  previousSecretExpiresAt: string | null;
+  packId: string | null;
+  lastRunAt: string | null;
+  lastStatus: RuleStatus | null;
+  schedulerStatus: SchedulerStatus;
+  lastScheduledAt: string | null;
+  runCount: number | null;
+  shadowSuccessCount: number | null;
+  shadowEvaluationCount: number | null;
+  webhookRateLimit: number | null;
+  disabledByDowngrade: boolean;
+  previousMode: string | null;
+  createdBy: string | null;
+  updatedBy: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export type RuleResponse = Omit<Rule, 'previousWebhookSecret'>;
+
+export interface ParsedRule {
   trigger: TriggerConfig;
   condition?: ConditionConfig;
   action: ActionConfig;
   scheduleGuard?: ScheduleGuard;
-  mode: RuleMode;
-  createdBy?: string | null;
-  updatedBy?: string | null;
 }
 
 export interface TriggerConfig {

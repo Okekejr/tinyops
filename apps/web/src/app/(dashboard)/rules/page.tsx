@@ -74,7 +74,7 @@ interface RuleRow {
   id: string;
   name: string;
   triggerType: string;
-  triggerConfig: Record<string, unknown>;
+  triggerConfig: { type?: string; cron?: string; event?: string; interval?: string; source?: string };
   mode: string;
   lastStatus: string | null;
   lastRunAt: string | null;
@@ -323,17 +323,17 @@ function RulesPageContent() {
         const mapped = (res.data ?? []).map((r) => ({
           id: r.id,
           name: r.name,
-          triggerType: (r as unknown as { triggerType: string }).triggerType,
-          triggerConfig: (r as unknown as { triggerConfig: Record<string, unknown> }).triggerConfig ?? {},
-          mode: (r as unknown as { mode: string }).mode ?? 'live',
-          lastStatus: (r as unknown as { lastStatus: string | null }).lastStatus ?? null,
-          lastRunAt: (r as unknown as { lastRunAt: string | null }).lastRunAt ?? null,
-          runCount: (r as unknown as { runCount: number }).runCount ?? 0,
-          packId: (r as unknown as { packId: string | null }).packId ?? null,
-          conditionRepo: ((r as unknown as { conditionConfig: { repo?: string } | null }).conditionConfig?.repo) ?? null,
-          actionRepo: ((r as unknown as { actionConfig: { repo?: string } }).actionConfig?.repo) ?? null,
-          scheduleGuard: (r as unknown as { scheduleGuard: unknown }).scheduleGuard ?? null,
-          createdBy: (r as unknown as { createdBy: string | null }).createdBy ?? null,
+          triggerType: r.triggerType,
+          triggerConfig: r.triggerConfig ?? {},
+          mode: r.mode ?? 'live',
+          lastStatus: r.lastStatus ?? null,
+          lastRunAt: r.lastRunAt ?? null,
+          runCount: r.runCount ?? 0,
+          packId: r.packId ?? null,
+          conditionRepo: r.conditionConfig?.repo ?? null,
+          actionRepo: r.actionConfig?.repo ?? null,
+          scheduleGuard: r.scheduleGuard ?? null,
+          createdBy: r.createdBy ?? null,
         }));
         setRules(mapped);
 

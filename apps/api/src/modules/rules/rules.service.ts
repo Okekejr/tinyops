@@ -331,7 +331,7 @@ export class RulesService {
     const db = getDb();
     await db
       .update(rules)
-      .set({ webhookRateLimit } as any)
+      .set({ webhookRateLimit })
       .where(and(eq(rules.id, id), eq(rules.orgId, orgId)));
   }
 
