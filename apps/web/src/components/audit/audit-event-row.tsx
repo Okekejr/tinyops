@@ -12,11 +12,23 @@ import type { AuditEvent } from '@tinyops/shared';
 type DotColor = 'success' | 'accent' | 'danger' | 'warning';
 
 function getActionDotColor(action: string): DotColor {
+  if (action === 'security.token_rejected' || action === 'security.forced_signout') return 'danger';
+  if (action === 'security.session_revoked' || action === 'security.token_invalidated') return 'warning';
+  if (action === 'security.sessions_cleared' || action === 'security.config_updated') return 'accent';
   if (action.includes('created') || action.includes('approved') || action.includes('activated') || action.includes('connected')) return 'success';
   if (action.includes('deleted') || action.includes('denied') || action.includes('deactivated') || action.includes('disconnected') || action.includes('removed')) return 'danger';
   if (action.includes('requested') || action.includes('pending')) return 'warning';
   return 'accent';
 }
+
+const securityBadgeMap: Record<string, { label: string; className: string }> = {
+  'security.token_rejected': { label: 'Blocked', className: 'bg-danger/10 text-danger' },
+  'security.token_invalidated': { label: 'Expired', className: 'bg-warning/10 text-warning' },
+  'security.session_revoked': { label: 'Revoked', className: 'bg-warning/10 text-warning' },
+  'security.sessions_cleared': { label: 'Cleared', className: 'bg-accent/10 text-accent' },
+  'security.forced_signout': { label: 'Forced', className: 'bg-danger/10 text-danger' },
+  'security.config_updated': { label: 'Updated', className: 'bg-accent/10 text-accent' },
+};
 
 const dotColorClass: Record<DotColor, string> = {
   success: 'bg-success',
@@ -33,6 +45,7 @@ export function AuditEventRow({ event }: AuditEventRowProps) {
   const [expanded, setExpanded] = useState(false);
   const dotColor = getActionDotColor(event.action);
   const hasMetadata = event.metadata && Object.keys(event.metadata).length > 0;
+  const securityBadge = securityBadgeMap[event.action];
 
   return (
     <div className="border-b border-edge last:border-0">
@@ -53,6 +66,11 @@ export function AuditEventRow({ event }: AuditEventRowProps) {
         <span className="text-xs text-content-tertiary font-mono truncate">
           {event.action}
         </span>
+        {securityBadge && (
+          <span className={cn('text-2xs px-1.5 py-0.5 rounded-full font-medium shrink-0', securityBadge.className)}>
+            {securityBadge.label}
+          </span>
+        )}
         {event.resourceName && (
           <span className="text-xs text-content-secondary truncate">
             {event.resourceName}
@@ -82,7 +100,7 @@ export function AuditEventRow({ event }: AuditEventRowProps) {
             className="overflow-hidden"
           >
             <div className="px-5 pb-4 pl-14">
-              <AuditDiffView metadata={event.metadata!} />
+              <AuditDiffView metadata={event.metadata!} action={event.action} />
             </div>
           </motion.div>
         )}

@@ -36,6 +36,12 @@ const actionOptions = [
   { value: 'team.member_invited', label: 'Member Invited' },
   { value: 'team.member_removed', label: 'Member Removed' },
   { value: 'team.member_role_changed', label: 'Role Changed' },
+  { value: 'security.token_rejected', label: 'Blocked: invalid token' },
+  { value: 'security.token_invalidated', label: 'Token invalidated' },
+  { value: 'security.session_revoked', label: 'Session revoked' },
+  { value: 'security.sessions_cleared', label: 'All sessions cleared' },
+  { value: 'security.forced_signout', label: 'Forced sign-out' },
+  { value: 'security.config_updated', label: 'Security config updated' },
 ];
 
 const resourceOptions = [
@@ -46,6 +52,7 @@ const resourceOptions = [
   { value: 'approval', label: 'Approvals' },
   { value: 'integration', label: 'Integrations' },
   { value: 'freeze', label: 'Freeze Windows' },
+  { value: 'auth', label: 'Authentication' },
 ];
 
 const dateOptions = [

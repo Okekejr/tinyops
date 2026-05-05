@@ -54,6 +54,7 @@ import { OrgDeletionCancelled } from './templates/org-deletion-cancelled';
 import { AccountDeletionConfirm } from './templates/account-deletion-confirm';
 import { AccountDeletionComplete } from './templates/account-deletion-complete';
 import { OwnershipTransferred } from './templates/ownership-transferred';
+import { SecurityAlert } from './templates/security-alert';
 
 export {
   Welcome, TeamInvitation, ApprovalRequest, PaymentFailed, PlanChange, DailyDigest,
@@ -63,6 +64,7 @@ export {
   TransferCompleteOldOwner, TransferCompleteNewOwner, TransferUndone,
   ExportReady, ExportFailed, ExportExpiryReminder, TransferUndoReminder,
   OrgDeletionInitiated, OrgDeletionCancelled, AccountDeletionConfirm, AccountDeletionComplete, OwnershipTransferred,
+  SecurityAlert,
 };
 export type { WelcomeProps } from './templates/welcome';
 export type { TeamInvitationProps } from './templates/team-invitation';
@@ -101,6 +103,7 @@ export type { OrgDeletionCancelledProps } from './templates/org-deletion-cancell
 export type { AccountDeletionConfirmProps } from './templates/account-deletion-confirm';
 export type { AccountDeletionCompleteProps } from './templates/account-deletion-complete';
 export type { OwnershipTransferredProps } from './templates/ownership-transferred';
+export type { SecurityAlertProps } from './templates/security-alert';
 
 export interface TemplateEntry {
   component: React.ComponentType<any>;
@@ -145,6 +148,7 @@ export const templates: Record<string, TemplateEntry> = {
   'account-deletion-confirm': { component: AccountDeletionConfirm, from: 'transactional' },
   'account-deletion-complete': { component: AccountDeletionComplete, from: 'transactional' },
   'ownership-transferred': { component: OwnershipTransferred, from: 'transactional' },
+  'security-alert': { component: SecurityAlert, from: 'transactional' },
 };
 
 export type TemplateId = keyof typeof templates;

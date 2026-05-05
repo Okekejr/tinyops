@@ -203,6 +203,19 @@ export const apiClient = {
       method: 'PATCH',
       body: JSON.stringify(data),
     }),
+  invalidateSessions: () =>
+    request<{ success: boolean; message: string }>('/api/auth/invalidate-sessions', { method: 'POST' }),
+  getSecurityConfig: () =>
+    request<{ enabled: boolean; tokenRejectionThreshold: number; notifyRoles: ('owner' | 'admin')[]; alertCooldownHours: number }>('/api/auth/security-config'),
+  updateSecurityConfig: (data: { enabled?: boolean; tokenRejectionThreshold?: number; notifyRoles?: ('owner' | 'admin')[]; alertCooldownHours?: number }) =>
+    request<{ enabled: boolean; tokenRejectionThreshold: number; notifyRoles: ('owner' | 'admin')[]; alertCooldownHours: number }>('/api/auth/security-config', {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+  listSessions: () =>
+    request<{ id: string; deviceName: string | null; browser: string | null; os: string | null; ip: string | null; lastActiveAt: string; createdAt: string; isCurrent: boolean }[]>('/api/auth/sessions'),
+  revokeSession: (sessionId: string) =>
+    request<{ success: boolean }>(`/api/auth/sessions/${sessionId}`, { method: 'DELETE' }),
 
   getRules: () => request<{ data: RuleResponse[]; total: number }>('/api/rules'),
   getRuleHealthCounts: () => request<{ failing: number; disabled: number; total: number }>('/api/rules/health-counts'),

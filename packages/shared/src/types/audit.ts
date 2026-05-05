@@ -4,7 +4,9 @@ export type AuditAction =
   | 'approval.requested' | 'approval.approved' | 'approval.denied' | 'approval.auto_expired' | 'approval.cancelled'
   | 'team.member_invited' | 'team.member_removed' | 'team.member_role_changed'
   | 'integration.connected' | 'integration.disconnected'
-  | 'freeze.created' | 'freeze.edited' | 'freeze.deleted' | 'freeze.ended_early';
+  | 'freeze.created' | 'freeze.edited' | 'freeze.deleted' | 'freeze.ended_early'
+  | 'security.token_rejected' | 'security.token_invalidated' | 'security.session_revoked'
+  | 'security.sessions_cleared' | 'security.forced_signout' | 'security.config_updated';
 
 export interface AuditEvent {
   id: string;
