@@ -45,7 +45,7 @@ const CODE_MESSAGES: Partial<Record<ErrorCode, (error: ApiError) => FormattedErr
     const ref = e.requestId;
     return { message: ref ? `Server error — if this persists, contact support (ref: ${ref})` : 'Server error. Try again.' };
   },
-  SERVICE_UNAVAILABLE: () => ({ message: 'Service temporarily unavailable. Try again.' }),
+  SERVICE_UNAVAILABLE: () => ({ message: 'Service temporarily unavailable. Please try again in a moment.' }),
   ORG_MEMBERSHIP_REVOKED: () => ({
     message: 'Your access has been revoked',
     description: 'You are no longer a member of this organization. Contact the org owner if you think this is a mistake.',

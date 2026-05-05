@@ -71,6 +71,26 @@ export function usePoll<T>(
     };
   }, [enabled, execute, intervalMs]);
 
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    let staggerTimer: ReturnType<typeof setTimeout>;
+
+    const handler = () => {
+      const stagger = Math.random() * 2000;
+      staggerTimer = setTimeout(() => {
+        if (active) void execute();
+      }, stagger);
+    };
+
+    window.addEventListener('connection-retry', handler);
+    return () => {
+      active = false;
+      clearTimeout(staggerTimer);
+      window.removeEventListener('connection-retry', handler);
+    };
+  }, [enabled, execute]);
+
   return {
     data,
     loading,

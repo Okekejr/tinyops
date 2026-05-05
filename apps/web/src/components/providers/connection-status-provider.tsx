@@ -88,6 +88,7 @@ export function ConnectionStatusProvider({ children }: { children: ReactNode }) 
 
   const retry = useCallback(() => {
     setState((prev) => ({ ...prev, manualRetries: prev.manualRetries + 1 }));
+    window.dispatchEvent(new CustomEvent('connection-retry'));
   }, []);
 
   useEffect(() => () => clearTimeout(timerRef.current), []);

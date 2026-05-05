@@ -5,6 +5,10 @@ import { OrgGuard } from '../auth/guards/org.guard';
 import { WebhookRateLimiter } from '../webhooks/webhook-rate-limiter';
 import { WebhookDeliveriesService } from '../webhooks/webhook-deliveries.service';
 import type { SystemHealthResponse, ComponentHealth, WebhookHealthStats } from '@tinyops/shared';
+import { getDb, getPoolStats } from '@tinyops/db';
+import { sql } from 'drizzle-orm';
+
+const DB_PROBE_TIMEOUT_MS = 3_000;
 
 @Controller('api/system')
 export class SystemHealthController {
@@ -17,11 +21,22 @@ export class SystemHealthController {
   @Get('health')
   @UseGuards(JwtGuard, OrgGuard)
   async getHealth(): Promise<SystemHealthResponse> {
-    const redisStatus = await this.checkRedis();
+    const [redisStatus, dbStatus] = await Promise.all([
+      this.checkRedis(),
+      this.checkDatabase(),
+    ]);
+
+    const poolStats = getPoolStats();
 
     return {
       redis: redisStatus,
       queue: redisStatus,
+      database: dbStatus,
+      pool: {
+        maxPerPool: poolStats.maxPerPool,
+        totalMax: poolStats.totalMax,
+        peakConcurrentQueries: poolStats.peakConcurrentQueries,
+      },
       rateLimiter: this.rateLimiter.getMode(),
       timestamp: new Date().toISOString(),
     };
@@ -44,6 +59,24 @@ export class SystemHealthController {
       return 'healthy';
     } catch {
       return 'degraded';
+    }
+  }
+
+  private async checkDatabase(): Promise<ComponentHealth> {
+    const start = Date.now();
+    let timeout: ReturnType<typeof setTimeout>;
+    try {
+      await Promise.race([
+        getDb().execute(sql`SELECT 1`),
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(() => reject(new Error('DB probe timeout')), DB_PROBE_TIMEOUT_MS);
+        }),
+      ]);
+      return Date.now() - start > 1000 ? 'degraded' : 'healthy';
+    } catch {
+      return 'unavailable';
+    } finally {
+      clearTimeout(timeout!);
     }
   }
 }
