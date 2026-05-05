@@ -48,3 +48,13 @@ export const businessHoursSchema = z.object({
     { message: 'Schedule must have at least one day configured' },
   ),
 });
+
+export const simulateBusinessHoursSchema = z.object({
+  time: z.string()
+    .regex(/^\d{2}:\d{2}$/, 'Time must be HH:MM format')
+    .refine((t) => {
+      const [h, m] = t.split(':').map(Number);
+      return h >= 0 && h <= 23 && m >= 0 && m <= 59;
+    }, 'Time must be a valid hour (00-23) and minute (00-59)'),
+  day: z.coerce.number().int().min(0).max(6),
+});

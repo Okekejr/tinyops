@@ -126,6 +126,112 @@ describe('evaluateScheduleGuard', () => {
     });
   });
 
+  describe('overnight business hours (midnight crossing)', () => {
+    const overnightSchedule: BusinessHoursSchedule = {
+      monday: { enabled: true, start: '22:00', end: '06:00' },
+      tuesday: { enabled: true, start: '22:00', end: '06:00' },
+      wednesday: { enabled: true, start: '22:00', end: '06:00' },
+      thursday: { enabled: true, start: '22:00', end: '06:00' },
+      friday: { enabled: true, start: '22:00', end: '06:00' },
+      saturday: { enabled: false, start: '09:00', end: '17:00' },
+      sunday: { enabled: false, start: '09:00', end: '17:00' },
+    };
+
+    it('allows during overnight hours — after start (23:00)', () => {
+      const guard: ScheduleGuard = { duringBusinessHours: true };
+      const monday11pm = makeDate(1, 23, 0);
+
+      const result = evaluateScheduleGuard(guard, overnightSchedule, 'UTC', monday11pm);
+      expect(result.allowed).toBe(true);
+    });
+
+    it('allows during overnight hours — before end (04:00)', () => {
+      const guard: ScheduleGuard = { duringBusinessHours: true };
+      const monday4am = makeDate(1, 4, 0);
+
+      const result = evaluateScheduleGuard(guard, overnightSchedule, 'UTC', monday4am);
+      expect(result.allowed).toBe(true);
+    });
+
+    it('blocks outside overnight hours (10:00)', () => {
+      const guard: ScheduleGuard = { duringBusinessHours: true };
+      const monday10am = makeDate(1, 10, 0);
+
+      const result = evaluateScheduleGuard(guard, overnightSchedule, 'UTC', monday10am);
+      expect(result.allowed).toBe(false);
+      expect(result.reason).toContain('Outside business hours');
+    });
+
+    it('blocks at end boundary — end exclusive (06:00)', () => {
+      const guard: ScheduleGuard = { duringBusinessHours: true };
+      const monday6am = makeDate(1, 6, 0);
+
+      const result = evaluateScheduleGuard(guard, overnightSchedule, 'UTC', monday6am);
+      expect(result.allowed).toBe(false);
+    });
+
+    it('allows at start boundary — start inclusive (22:00)', () => {
+      const guard: ScheduleGuard = { duringBusinessHours: true };
+      const monday10pm = makeDate(1, 22, 0);
+
+      const result = evaluateScheduleGuard(guard, overnightSchedule, 'UTC', monday10pm);
+      expect(result.allowed).toBe(true);
+    });
+  });
+
+  describe('week boundary carryover', () => {
+    it('allows Monday early morning when Sunday has overnight carryover', () => {
+      const scheduleWithSundayOvernight: BusinessHoursSchedule = {
+        monday: { enabled: true, start: '09:00', end: '17:00' },
+        tuesday: { enabled: true, start: '09:00', end: '17:00' },
+        wednesday: { enabled: true, start: '09:00', end: '17:00' },
+        thursday: { enabled: true, start: '09:00', end: '17:00' },
+        friday: { enabled: true, start: '09:00', end: '17:00' },
+        saturday: { enabled: false, start: '09:00', end: '17:00' },
+        sunday: { enabled: true, start: '22:00', end: '06:00' },
+      };
+      const guard: ScheduleGuard = { duringBusinessHours: true };
+      const monday4am = makeDate(1, 4, 0);
+
+      const result = evaluateScheduleGuard(guard, scheduleWithSundayOvernight, 'UTC', monday4am);
+      expect(result.allowed).toBe(true);
+    });
+
+    it('blocks Monday morning when Sunday is disabled', () => {
+      const scheduleNoSunday: BusinessHoursSchedule = {
+        monday: { enabled: true, start: '09:00', end: '17:00' },
+        tuesday: { enabled: true, start: '09:00', end: '17:00' },
+        wednesday: { enabled: true, start: '09:00', end: '17:00' },
+        thursday: { enabled: true, start: '09:00', end: '17:00' },
+        friday: { enabled: true, start: '09:00', end: '17:00' },
+        saturday: { enabled: false, start: '09:00', end: '17:00' },
+        sunday: { enabled: false, start: '22:00', end: '06:00' },
+      };
+      const guard: ScheduleGuard = { duringBusinessHours: true };
+      const monday4am = makeDate(1, 4, 0);
+
+      const result = evaluateScheduleGuard(guard, scheduleNoSunday, 'UTC', monday4am);
+      expect(result.allowed).toBe(false);
+    });
+
+    it('blocks Monday morning past carryover end (07:00 vs 06:00 end)', () => {
+      const scheduleWithSundayOvernight: BusinessHoursSchedule = {
+        monday: { enabled: true, start: '09:00', end: '17:00' },
+        tuesday: { enabled: true, start: '09:00', end: '17:00' },
+        wednesday: { enabled: true, start: '09:00', end: '17:00' },
+        thursday: { enabled: true, start: '09:00', end: '17:00' },
+        friday: { enabled: true, start: '09:00', end: '17:00' },
+        saturday: { enabled: false, start: '09:00', end: '17:00' },
+        sunday: { enabled: true, start: '22:00', end: '06:00' },
+      };
+      const guard: ScheduleGuard = { duringBusinessHours: true };
+      const monday7am = makeDate(1, 7, 0);
+
+      const result = evaluateScheduleGuard(guard, scheduleWithSundayOvernight, 'UTC', monday7am);
+      expect(result.allowed).toBe(false);
+    });
+  });
+
   describe('daysOfWeek', () => {
     it('allows on an included day', () => {
       const guard: ScheduleGuard = { daysOfWeek: [1, 2, 3, 4, 5] };

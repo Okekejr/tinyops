@@ -2,11 +2,13 @@
 
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
+import { AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
 import { showErrorToast } from '@/lib/error-toast';
 import { cn } from '@/lib/utils';
+import { Tooltip } from '@/components/ui/tooltip';
 import type { BusinessHoursSchedule } from '@tinyops/shared';
 import Link from 'next/link';
 
@@ -22,6 +24,10 @@ const STANDARD_SCHEDULE: BusinessHoursSchedule = Object.fromEntries(
 
 const EXTENDED_SCHEDULE: BusinessHoursSchedule = Object.fromEntries(
   DAYS.map((d) => [d, { enabled: d !== 'sunday', start: '08:00', end: '19:00' }]),
+);
+
+const NIGHT_SHIFT_SCHEDULE: BusinessHoursSchedule = Object.fromEntries(
+  DAYS.map((d) => [d, { enabled: !['saturday', 'sunday'].includes(d), start: '22:00', end: '06:00' }]),
 );
 
 function emptySchedule(): BusinessHoursSchedule {
@@ -138,6 +144,7 @@ export function BusinessHoursEditor() {
         {[
           { label: 'Standard 9-5', preset: STANDARD_SCHEDULE },
           { label: 'Extended 8-7', preset: EXTENDED_SCHEDULE },
+          { label: 'Night shift 22-6', preset: NIGHT_SHIFT_SCHEDULE },
         ].map(({ label, preset }) => (
           <button
             key={label}
@@ -166,6 +173,12 @@ export function BusinessHoursEditor() {
         {currentTime && (
           <span className="text-xs text-content-tertiary">
             Current time: <span className="text-content-secondary font-medium">{currentTime}</span>
+          </span>
+        )}
+        {timezone !== detectedTz && (
+          <span className="text-2xs text-warning flex items-center gap-1">
+            <AlertTriangle className="h-3 w-3" />
+            Differs from your local time ({detectedTz})
           </span>
         )}
       </div>
@@ -201,8 +214,27 @@ export function BusinessHoursEditor() {
                     className={cn(inputClass, 'w-28')}
                     aria-label={`${DAY_LABELS[day]} end time`}
                   />
-                  {d.start >= d.end && (
-                    <span className="text-2xs text-danger">End must be after start</span>
+                  {d.start >= d.end && d.start !== d.end && (
+                    <Tooltip content={`Active from ${d.start} ${DAY_LABELS[day]} through midnight to ${d.end} the next morning`}>
+                      <span className="text-2xs text-accent font-medium cursor-help">
+                        Ends next day
+                      </span>
+                    </Tooltip>
+                  )}
+                  {d.start === d.end && (
+                    <span className="text-2xs text-warning">
+                      Start and end are the same
+                    </span>
+                  )}
+                  {d.start !== d.end && (() => {
+                    const [sh, sm] = d.start.split(':').map(Number);
+                    const [eh, em] = d.end.split(':').map(Number);
+                    const startMin = sh * 60 + sm;
+                    const endMin = eh * 60 + em;
+                    const duration = d.start < d.end ? endMin - startMin : (1440 - startMin) + endMin;
+                    return duration > 0 && duration < 30;
+                  })() && (
+                    <span className="text-2xs text-warning">Very short window</span>
                   )}
                 </>
               ) : (
@@ -212,6 +244,15 @@ export function BusinessHoursEditor() {
           );
         })}
       </div>
+
+      {DAYS.some((day) => {
+        const d = schedule[day];
+        return d?.enabled && d.start > d.end;
+      }) && (
+        <p className="text-2xs text-content-tertiary mt-2 ml-3">
+          Overnight schedules run from the start time through midnight to the end time the following morning.
+        </p>
+      )}
 
       {firstConfiguredDay && (
         <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }}>
@@ -225,6 +266,13 @@ export function BusinessHoursEditor() {
         </motion.div>
       )}
 
+      <details className="mt-4 rounded-lg border border-edge bg-surface-secondary/20 px-4 py-3">
+        <summary className="text-xs text-content-secondary cursor-pointer hover:text-content-primary select-none">
+          Test this schedule
+        </summary>
+        <ScheduleTester dirty={dirty} />
+      </details>
+
       <div className="flex items-center gap-3">
         <Button onClick={handleSave} disabled={!dirty || saving}>
           {saving ? 'Saving...' : 'Save Changes'}
@@ -236,6 +284,59 @@ export function BusinessHoursEditor() {
           </span>
         )}
       </div>
+    </div>
+  );
+}
+
+function ScheduleTester({ dirty }: { dirty: boolean }) {
+  const [testTime, setTestTime] = useState('');
+  const [testDay, setTestDay] = useState(new Date().getDay());
+  const [result, setResult] = useState<{ isBusinessHours: boolean; reason: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
+
+  const runTest = async () => {
+    if (!testTime) return;
+    setTesting(true);
+    setError(null);
+    try {
+      const res = await apiClient.simulateBusinessHours(testTime, testDay);
+      setResult(res);
+    } catch {
+      setError('Could not test schedule. Try again.');
+      setResult(null);
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  return (
+    <div className="mt-3 space-y-2">
+      {dirty && (
+        <p className="text-2xs text-warning">
+          You have unsaved changes. Test results reflect the last saved schedule.
+        </p>
+      )}
+      <div className="flex items-center gap-2">
+        <select value={testDay} onChange={(e) => setTestDay(Number(e.target.value))} className={cn(inputClass, 'w-28')}>
+          {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d, i) => (
+            <option key={i} value={i}>{d}</option>
+          ))}
+        </select>
+        <input type="time" value={testTime} onChange={(e) => setTestTime(e.target.value)} className={cn(inputClass, 'w-28')} />
+        <button type="button" onClick={runTest} disabled={!testTime || testing} className="text-xs text-accent hover:text-accent-muted disabled:opacity-50 transition-colors">
+          {testing ? 'Testing...' : 'Test'}
+        </button>
+      </div>
+      {error && (
+        <p className="text-2xs text-danger">{error}</p>
+      )}
+      {result && !error && (
+        <p className={cn('text-2xs', result.isBusinessHours ? 'text-success' : 'text-content-tertiary')}>
+          {result.isBusinessHours ? 'Within business hours' : 'Outside business hours'}
+          <span className="text-content-quaternary ml-1">— {result.reason}</span>
+        </p>
+      )}
     </div>
   );
 }
