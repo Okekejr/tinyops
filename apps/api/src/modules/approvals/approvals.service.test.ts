@@ -488,7 +488,11 @@ describe('ApprovalsService', () => {
 
       await service.retryExecution('approval-1', 'org-1', 'user-actor');
       expect(mockNotificationsService.notify).toHaveBeenCalledWith(
-        expect.objectContaining({ title: expect.stringContaining('Retry succeeded') }),
+        expect.objectContaining({
+          category: 'approvals',
+          severity: 'success',
+          title: expect.stringContaining('Action completed'),
+        }),
       );
     });
 

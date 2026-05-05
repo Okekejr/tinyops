@@ -5,6 +5,8 @@ import { Queue } from 'bullmq';
 import { getDb, policyWebhookDeliveries, policyEvaluations } from '@tinyops/db';
 import { eq, and, desc, inArray, lt } from 'drizzle-orm';
 import { logger } from '../../common/logger';
+import { PolicyWebhookService } from './policy-webhook.service';
+import { EnforcementService } from './enforcement.service';
 
 export interface PolicyEvaluationJobData {
   orgId: string;
@@ -18,7 +20,10 @@ export interface PolicyEvaluationJobData {
 @Injectable()
 export class PolicyEvaluationQueueService {
   constructor(
+    private readonly webhookService: PolicyWebhookService,
+    private readonly enforcementService: EnforcementService,
     @InjectQueue('policy-evaluations') private readonly evalQueue: Queue,
+    @InjectQueue('notification-triggers') private readonly triggerQueue: Queue,
   ) {}
 
   async queueEvaluation(params: PolicyEvaluationJobData): Promise<boolean> {
@@ -95,6 +100,43 @@ export class PolicyEvaluationQueueService {
     return queued;
   }
 
+  async getStaleChecks(orgId: string) {
+    const db = getDb();
+    const twoMinutesAgo = new Date(Date.now() - 2 * 60 * 1000);
+    return db
+      .select({
+        id: policyWebhookDeliveries.id,
+        repo: policyWebhookDeliveries.repo,
+        prNumber: policyWebhookDeliveries.prNumber,
+        pendingSince: policyWebhookDeliveries.receivedAt,
+      })
+      .from(policyWebhookDeliveries)
+      .where(
+        and(
+          eq(policyWebhookDeliveries.orgId, orgId),
+          inArray(policyWebhookDeliveries.evalStatus, ['evaluating', 'retrying']),
+          lt(policyWebhookDeliveries.receivedAt, twoMinutesAgo),
+        ),
+      )
+      .limit(20);
+  }
+
+  async retryEvaluation(deliveryId: string, orgId: string): Promise<{ queued: boolean }> {
+    const db = getDb();
+    const [delivery] = await db
+      .select()
+      .from(policyWebhookDeliveries)
+      .where(and(eq(policyWebhookDeliveries.id, deliveryId), eq(policyWebhookDeliveries.orgId, orgId)))
+      .limit(1);
+
+    if (!delivery || !delivery.repo || !delivery.prNumber) {
+      return { queued: false };
+    }
+
+    const queued = await this.queueReEvaluation(orgId, delivery.repo, delivery.prNumber);
+    return { queued: queued > 0 };
+  }
+
   @Cron('*/5 * * * *')
   async detectStaleEvaluations(): Promise<void> {
     const db = getDb();
@@ -105,6 +147,7 @@ export class PolicyEvaluationQueueService {
         orgId: policyWebhookDeliveries.orgId,
         repo: policyWebhookDeliveries.repo,
         prNumber: policyWebhookDeliveries.prNumber,
+        deliveryId: policyWebhookDeliveries.deliveryId,
       })
       .from(policyWebhookDeliveries)
       .where(
@@ -117,17 +160,123 @@ export class PolicyEvaluationQueueService {
 
     if (stale.length === 0) return;
 
-    logger.warn({ count: stale.length }, 'Found stale evaluations — marking as failed');
+    logger.warn({ count: stale.length }, 'Found stale evaluations — attempting recovery');
 
+    const byOrg = new Map<string, typeof stale>();
     for (const d of stale) {
-      await db
-        .update(policyWebhookDeliveries)
-        .set({
-          evalStatus: 'evaluation_failed',
-          evalLastError: 'Stale: evaluation timed out',
-          evalCompletedAt: new Date(),
-        })
-        .where(eq(policyWebhookDeliveries.id, d.id));
+      const list = byOrg.get(d.orgId) ?? [];
+      list.push(d);
+      byOrg.set(d.orgId, list);
     }
+
+    for (const [orgId, deliveries] of byOrg) {
+      let recovered = 0;
+      let failed = 0;
+
+      for (const d of deliveries) {
+        try {
+          const requeued = await this.attemptRequeue(d);
+          if (requeued) {
+            recovered++;
+            continue;
+          }
+
+          await db
+            .update(policyWebhookDeliveries)
+            .set({
+              evalStatus: 'evaluation_failed',
+              evalLastError: 'Stale: evaluation timed out',
+              evalCompletedAt: new Date(),
+            })
+            .where(eq(policyWebhookDeliveries.id, d.id));
+
+          if (d.repo && d.prNumber) {
+            const sha = await this.getLatestShaForPr(orgId, d.repo, d.prNumber);
+            if (sha) {
+              const alertConfig = await this.webhookService.getAlertConfig(orgId);
+              if (alertConfig.commitStatusOnFailure) {
+                await this.enforcementService
+                  .postEvaluationFailedStatuses(orgId, d.repo, sha)
+                  .catch((err) => logger.warn({ err, repo: d.repo }, 'Failed to post stale eval commit status'));
+              }
+            }
+          }
+
+          failed++;
+        } catch (err) {
+          logger.warn({ err, deliveryId: d.id }, 'Failed to process stale delivery');
+          failed++;
+        }
+      }
+
+      if (failed > 0) {
+        await this.triggerQueue
+          .add(
+            'policy-eval-stale',
+            {
+              type: 'policy_evaluation_stale',
+              orgId,
+              failedCount: failed,
+              recoveredCount: recovered,
+              repos: [...new Set(deliveries.filter((d) => d.repo).map((d) => d.repo!))],
+            },
+            {
+              attempts: 1,
+              removeOnComplete: { count: 10 },
+              removeOnFail: { count: 10 },
+            },
+          )
+          .catch((err) => logger.warn({ err }, 'Failed to queue stale eval notification'));
+      }
+
+      if (recovered > 0) {
+        logger.info({ orgId, recovered }, 'Auto-recovered stale evaluations');
+      }
+    }
+  }
+
+  private async attemptRequeue(delivery: {
+    id: string;
+    orgId: string;
+    repo: string | null;
+    prNumber: number | null;
+    deliveryId: string | null;
+  }): Promise<boolean> {
+    if (!delivery.repo || !delivery.prNumber) return false;
+
+    const sha = await this.getLatestShaForPr(delivery.orgId, delivery.repo, delivery.prNumber);
+    if (!sha) return false;
+
+    const db = getDb();
+    await db
+      .update(policyWebhookDeliveries)
+      .set({ evalStatus: 'pending', evalLastError: null })
+      .where(eq(policyWebhookDeliveries.id, delivery.id));
+
+    return this.queueEvaluation({
+      orgId: delivery.orgId,
+      repo: delivery.repo,
+      prNumber: delivery.prNumber,
+      sha,
+      deliveryId: delivery.deliveryId ?? '',
+      webhookDeliveryDbId: delivery.id,
+    });
+  }
+
+  private async getLatestShaForPr(orgId: string, repo: string, prNumber: number): Promise<string | null> {
+    const db = getDb();
+    const [latest] = await db
+      .select({ sha: policyEvaluations.sha })
+      .from(policyEvaluations)
+      .where(
+        and(
+          eq(policyEvaluations.orgId, orgId),
+          eq(policyEvaluations.repo, repo),
+          eq(policyEvaluations.prNumber, prNumber),
+        ),
+      )
+      .orderBy(desc(policyEvaluations.evaluatedAt))
+      .limit(1);
+    return latest?.sha ?? null;
   }
 }

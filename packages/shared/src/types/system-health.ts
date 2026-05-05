@@ -24,3 +24,18 @@ export interface RateLimitStatusResponse {
   remaining: number | null;
   resetsAt: string | null;
 }
+
+export type OpsHealthStatus = 'healthy' | 'degraded' | 'failing';
+
+export interface OpsHealthIndicator {
+  status: OpsHealthStatus;
+  metric: string;
+  attentionCount: number;
+}
+
+export interface OpsHealthResponse {
+  scheduler: OpsHealthIndicator;
+  executions: OpsHealthIndicator;
+  policies: OpsHealthIndicator;
+  approvals: OpsHealthIndicator;
+}

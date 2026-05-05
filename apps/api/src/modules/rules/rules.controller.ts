@@ -252,6 +252,11 @@ export class RulesController {
     return this.rulesService.setHmacSecret(id, req.user.orgId, body.enabled);
   }
 
+  @Post(':id/retry-scheduler')
+  async retryScheduler(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    return this.rulesService.retrySchedulerRegistration(id, req.user.orgId);
+  }
+
   @Post(':id/test-webhook')
   async testWebhook(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);

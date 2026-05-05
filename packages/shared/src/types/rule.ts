@@ -1,4 +1,5 @@
 export type RuleMode = 'disabled' | 'shadow' | 'live';
+export type SchedulerStatus = 'registered' | 'pending_registration' | 'registration_failed';
 
 export interface Rule {
   id: string;

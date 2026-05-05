@@ -1,4 +1,6 @@
 import { Injectable, HttpStatus } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
 import { AppException } from '../../common/app-exception';
 import { getDb, rules } from '@tinyops/db';
 import { eq, and, sql, isNull } from 'drizzle-orm';
@@ -7,6 +9,7 @@ import { PLAN_LIMITS, type PlanType, type RuleMode } from '@tinyops/shared';
 import { RuleParserService } from './rule-parser.service';
 import { RuleValidatorService } from './rule-validator.service';
 import { SchedulerService } from '../scheduler/scheduler.service';
+import { logger } from '../../common/logger';
 
 @Injectable()
 export class RulesService {
@@ -14,6 +17,8 @@ export class RulesService {
     private readonly parser: RuleParserService,
     private readonly validator: RuleValidatorService,
     private readonly scheduler: SchedulerService,
+    @InjectQueue('notification-triggers') private readonly triggerQueue: Queue,
+    @InjectQueue('scheduler-retries') private readonly retryQueue: Queue,
   ) {}
 
   async create(orgId: string, yamlSource: string, orgPlan: PlanType, userId?: string) {
@@ -47,16 +52,28 @@ export class RulesService {
       })
       .returning();
 
+    let schedulerFailed = false;
     try {
       await this.scheduler.registerRule({
         id: rule.id,
         trigger: parsed.trigger,
       });
-    } catch {
-      // Rule created in DB but scheduler failed — rule will work on next app restart
+    } catch (error) {
+      schedulerFailed = true;
+      logger.error({ error: String(error), ruleId: rule.id }, 'Failed to register rule with scheduler');
+      await this.updateSchedulerStatus(rule.id, 'registration_failed');
+      await this.scheduleRetryRegistration(rule.id, rule.orgId, parsed.trigger, rule.name);
     }
 
-    return rule;
+    const warnings: Array<{ code: string; message: string }> = [];
+    if (schedulerFailed) {
+      warnings.push({
+        code: 'SCHEDULER_DEGRADED',
+        message: 'Rule saved but scheduling is temporarily unavailable. It will activate automatically when scheduling recovers.',
+      });
+    }
+
+    return { ...rule, warnings };
   }
 
   async createBatch(orgId: string, yamlSource: string, orgPlan: PlanType) {
@@ -162,8 +179,10 @@ export class RulesService {
             trigger: oldTrigger as { type: 'schedule' | 'webhook' | 'poll'; cron?: string; interval?: string },
           },
         );
-      } catch {
-        // Scheduler failed — rule updated in DB, scheduler state may be stale until restart
+      } catch (error) {
+        logger.error({ error: String(error), ruleId: updated.id }, 'Failed to update scheduler registration');
+        await this.updateSchedulerStatus(updated.id, 'registration_failed');
+        await this.scheduleRetryRegistration(updated.id, orgId, parsed.trigger, updated.name);
       }
     }
 
@@ -263,8 +282,12 @@ export class RulesService {
           trigger: updated.triggerConfig as { type: 'schedule' | 'webhook' | 'poll'; cron?: string; interval?: string },
         });
       }
-    } catch {
-      // Scheduler state may be stale until restart
+    } catch (error) {
+      if (mode !== 'disabled') {
+        logger.error({ error: String(error), ruleId: updated.id }, 'Failed to register rule with scheduler on mode change');
+        await this.updateSchedulerStatus(updated.id, 'registration_failed');
+        await this.scheduleRetryRegistration(updated.id, orgId, updated.triggerConfig as { type: 'schedule' | 'webhook' | 'poll'; cron?: string; interval?: string }, updated.name);
+      }
     }
 
     return updated;
@@ -408,8 +431,10 @@ export class RulesService {
       if (parsed.trigger.type !== 'webhook') {
         try {
           await this.scheduler.registerRule({ id: rule.id, trigger: parsed.trigger });
-        } catch {
-          // Rule created, scheduler will pick up on restart
+        } catch (error) {
+          logger.error({ error: String(error), ruleId: rule.id }, 'Failed to register pack rule with scheduler');
+          await this.updateSchedulerStatus(rule.id, 'registration_failed');
+          await this.scheduleRetryRegistration(rule.id, orgId, parsed.trigger, rule.name);
         }
       }
     }
@@ -438,6 +463,53 @@ export class RulesService {
 
     await db.delete(rules).where(and(eq(rules.orgId, orgId), eq(rules.packId, packId)));
     return { deleted: packRules.length };
+  }
+
+  async retrySchedulerRegistration(ruleId: string, orgId: string) {
+    const rule = await this.findByIdAndOrg(ruleId, orgId);
+    if (!rule) throw new AppException({ code: 'NOT_FOUND', message: 'Rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });
+
+    const parsed = this.parser.parseOne(rule.yamlSource);
+    await this.updateSchedulerStatus(ruleId, 'pending_registration');
+
+    try {
+      await this.scheduler.registerRule({ id: ruleId, trigger: parsed.trigger });
+      await this.updateSchedulerStatus(ruleId, 'registered');
+      return { ...rule, schedulerStatus: 'registered' };
+    } catch (error) {
+      await this.updateSchedulerStatus(ruleId, 'registration_failed');
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'Scheduler registration failed. The scheduler service may be unavailable.',
+        status: HttpStatus.SERVICE_UNAVAILABLE,
+      });
+    }
+  }
+
+  private async updateSchedulerStatus(ruleId: string, status: string): Promise<void> {
+    const db = getDb();
+    await db.update(rules).set({ schedulerStatus: status }).where(eq(rules.id, ruleId));
+  }
+
+  private async scheduleRetryRegistration(
+    ruleId: string,
+    orgId: string,
+    trigger: { type: string; cron?: string; interval?: string },
+    ruleName: string,
+  ): Promise<void> {
+    await this.retryQueue.add('scheduler-retry', {
+      ruleId,
+      orgId,
+      trigger,
+      ruleName,
+      attempt: 1,
+      maxAttempts: 2,
+    }, {
+      delay: 10_000,
+      attempts: 1,
+      removeOnComplete: { count: 20 },
+      removeOnFail: { count: 10 },
+    }).catch((err) => logger.warn({ err, ruleId }, 'Failed to queue scheduler retry'));
   }
 
   private async enforceRuleLimit(orgId: string, orgPlan: PlanType) {

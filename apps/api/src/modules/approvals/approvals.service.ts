@@ -378,6 +378,8 @@ export class ApprovalsService {
       });
     }
 
+    const ruleName = (claimed.ruleSnapshot as any)?.name ?? 'Unknown rule';
+
     try {
       await this.executeApprovedAction(claimed);
 
@@ -420,17 +422,29 @@ export class ApprovalsService {
         metadata: { actionType: claimed.actionType, ruleId: claimed.ruleId, attempt: claimed.retryCount + 1 },
       });
 
-      const ruleName = (claimed.ruleSnapshot as any)?.name ?? 'a rule';
       this.notificationsService.notify({
         orgId,
         category: 'approvals',
-        title: `Retry succeeded: ${ruleName}`,
-        body: `The action was successfully retried and is now active.`,
+        title: `Action completed: ${ruleName}`,
+        body: 'A previous failure was retried and succeeded. Your rule is now active.',
         actionUrl: `${appConfig.frontendUrl}/approvals/${approvalId}`,
         resourceType: 'approval',
         resourceId: approvalId,
         severity: 'success',
-        recipients: await this.recipientResolver.resolve(orgId, 'approvals'),
+        recipients: [{ userId: claimed.requestedBy, email: '', role: 'requester' }],
+        emailTemplateId: 'approval-response',
+        emailSubject: `Action completed: ${ruleName}`,
+        emailData: {
+          status: 'approved',
+          ruleName,
+          responderName: 'A team member',
+          respondedAt: new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
+          executionStatus: 'retried_success',
+          approvalId,
+          appUrl: appConfig.frontendUrl,
+        },
+        suppressionKey: `approval-retry-success:${approvalId}`,
+        suppressionWindowMs: 3_600_000,
       }).catch((error) => log.warn({ error: String(error) }, 'Failed to send retry success notification'));
 
       return updated;
@@ -458,7 +472,6 @@ export class ApprovalsService {
       }).catch((error) => log.warn({ error: String(error), approvalId }, 'Failed to write retry failure audit'));
 
       if (claimed.retryCount + 1 >= ApprovalsService.MAX_RETRIES) {
-        const ruleName = (claimed.ruleSnapshot as any)?.name ?? 'a rule';
         this.notificationsService.notify({
           orgId,
           category: 'approvals',
