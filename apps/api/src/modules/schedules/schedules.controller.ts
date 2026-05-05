@@ -22,10 +22,12 @@ import {
   createFreezeWindowSchema,
   updateFreezeWindowSchema,
   quickFreezeSchema,
+  endFreezeEarlySchema,
   setTimezoneSchema,
   businessHoursSchema,
   simulateBusinessHoursSchema,
 } from '@tinyops/shared';
+import { Audit } from '../../common/interceptors/audit.interceptor';
 import { AppException } from '../../common/app-exception';
 import { validate } from '../../common/validate';
 
@@ -107,6 +109,7 @@ export class SchedulesController {
 
   @Post('freeze-windows')
   @Roles('owner', 'admin')
+  @Audit({ action: 'freeze.created', resourceType: 'freeze' })
   async createFreezeWindow(
     @Req() req: AuthenticatedRequest,
     @Body() body: Record<string, unknown>,
@@ -133,6 +136,7 @@ export class SchedulesController {
 
   @Put('freeze-windows/:id')
   @Roles('owner', 'admin')
+  @Audit({ action: 'freeze.edited', resourceType: 'freeze' })
   async updateFreezeWindow(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
@@ -144,18 +148,26 @@ export class SchedulesController {
 
   @Delete('freeze-windows/:id')
   @Roles('owner', 'admin')
+  @Audit({ action: 'freeze.deleted', resourceType: 'freeze' })
   async deleteFreezeWindow(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     await this.freezeWindowService.delete(id, req.user.orgId);
     return { success: true };
   }
 
   @Post('freeze-windows/:id/end')
-  async endFreezeWindowEarly(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
-    return this.freezeWindowService.endEarly(id, req.user.orgId);
+  @Roles('owner', 'admin')
+  async endFreezeWindowEarly(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    const { reason } = validate(endFreezeEarlySchema, body);
+    return this.freezeWindowService.endEarly(id, req.user.orgId, req.user.userId, reason);
   }
 
   @Post('freeze-windows/quick')
   @Roles('owner', 'admin')
+  @Audit({ action: 'freeze.created', resourceType: 'freeze', getMetadata: (_body: unknown, _result: unknown) => ({ quickFreeze: true }) })
   async quickFreeze(
     @Req() req: AuthenticatedRequest,
     @Body() body: Record<string, unknown>,
