@@ -466,8 +466,11 @@ export const apiClient = {
     request<FreezeWindow>(`/api/schedules/freeze-windows/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteFreezeWindow: (id: string) =>
     request<void>(`/api/schedules/freeze-windows/${id}`, { method: 'DELETE' }),
-  endFreezeWindowEarly: (id: string) =>
-    request<FreezeWindow>(`/api/schedules/freeze-windows/${id}/end`, { method: 'POST' }),
+  endFreezeWindowEarly: (id: string, reason?: string) =>
+    request<FreezeWindow>(`/api/schedules/freeze-windows/${id}/end`, {
+      method: 'POST',
+      body: JSON.stringify(reason ? { reason } : {}),
+    }),
   quickFreeze: (durationMinutes: number, reason?: string) =>
     request<FreezeWindow>('/api/schedules/freeze-windows/quick', { method: 'POST', body: JSON.stringify({ durationMinutes, reason }) }),
   getFreezeStatus: () =>

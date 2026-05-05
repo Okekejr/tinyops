@@ -18,6 +18,11 @@ export interface FreezeWindow {
   recurrenceRule?: RecurrenceRule;
   isActive: boolean;
   createdBy?: string;
+  createdByName?: string;
+  endedEarlyBy?: string;
+  endedEarlyByName?: string;
+  endedEarlyAt?: string;
+  endedEarlyReason?: string;
   createdAt: string;
   updatedAt: string;
   computedStatus?: FreezeWindowStatus;

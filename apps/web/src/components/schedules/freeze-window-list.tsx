@@ -16,11 +16,11 @@ import type { FreezeWindow, FreezeWindowStatus } from '@tinyops/shared';
 import { FreezeWindowForm } from './freeze-window-form';
 import { QuickFreezePopover } from './quick-freeze-popover';
 
-const statusBadge: Record<FreezeWindowStatus, { variant: 'warning' | 'accent' | 'default'; label: string }> = {
+const statusBadge: Record<FreezeWindowStatus, { variant: 'warning' | 'accent' | 'default' | 'outline'; label: string }> = {
   active: { variant: 'warning', label: 'Active' },
   scheduled: { variant: 'accent', label: 'Scheduled' },
   expired: { variant: 'default', label: 'Expired' },
-  ended_early: { variant: 'default', label: 'Ended Early' },
+  ended_early: { variant: 'outline', label: 'Ended Early' },
 };
 
 function formatTimeRange(w: FreezeWindow, timezone: string): string {
@@ -54,6 +54,7 @@ export function FreezeWindowList({ initialShowForm }: { initialShowForm?: boolea
   const [editTarget, setEditTarget] = useState<FreezeWindow | null>(null);
   const [endEarlyTarget, setEndEarlyTarget] = useState<FreezeWindow | null>(null);
   const [endingEarly, setEndingEarly] = useState(false);
+  const [endEarlyReason, setEndEarlyReason] = useState('');
   const [orgTimezone, setOrgTimezone] = useState('UTC');
 
   const { canManageOrg } = usePermissions();
@@ -111,9 +112,10 @@ export function FreezeWindowList({ initialShowForm }: { initialShowForm?: boolea
     if (!endEarlyTarget) return;
     setEndingEarly(true);
     try {
-      await apiClient.endFreezeWindowEarly(endEarlyTarget.id);
-      toast.success('Freeze window ended.');
+      await apiClient.endFreezeWindowEarly(endEarlyTarget.id, endEarlyReason || undefined);
+      toast.success('Freeze window ended early.');
       setEndEarlyTarget(null);
+      setEndEarlyReason('');
       refresh();
     } catch (e) {
       showErrorToast(e);
@@ -215,10 +217,23 @@ export function FreezeWindowList({ initialShowForm }: { initialShowForm?: boolea
                       {w.description && (
                         <p className="text-xs text-content-tertiary mt-1">{w.description}</p>
                       )}
-                      {w.createdBy && (
-                        <p className="text-2xs text-content-tertiary">Created by {w.createdBy}</p>
+                      {w.createdByName && (
+                        <p className="text-2xs text-content-tertiary">Created by {w.createdByName}</p>
+                      )}
+                      {status === 'ended_early' && w.endedEarlyByName && (
+                        <p className="text-xs text-content-secondary mt-1">
+                          Ended early by {w.endedEarlyByName}
+                          {w.endedEarlyReason && (
+                            <span className="text-content-tertiary">
+                              {' '}&middot; {w.endedEarlyReason.length > 100
+                                ? `${w.endedEarlyReason.slice(0, 100)}...`
+                                : w.endedEarlyReason}
+                            </span>
+                          )}
+                        </p>
                       )}
                     </div>
+                    {canManageOrg && (
                     <div className="relative">
                       <button
                         onClick={() => setMenuOpen(menuOpen === w.id ? null : w.id)}
@@ -235,7 +250,7 @@ export function FreezeWindowList({ initialShowForm }: { initialShowForm?: boolea
                           role="menu"
                           aria-label="Freeze window actions"
                         >
-                          {status === 'active' && (
+                          {status === 'active' && canManageOrg && (
                             <button
                               role="menuitem"
                               tabIndex={0}
@@ -268,6 +283,7 @@ export function FreezeWindowList({ initialShowForm }: { initialShowForm?: boolea
                         </div>
                       )}
                     </div>
+                    )}
                   </div>
                 </motion.div>
               );
@@ -293,9 +309,41 @@ export function FreezeWindowList({ initialShowForm }: { initialShowForm?: boolea
       <ConfirmationModal
         open={!!endEarlyTarget}
         onConfirm={confirmEndEarly}
-        onCancel={() => setEndEarlyTarget(null)}
+        onCancel={() => { setEndEarlyTarget(null); setEndEarlyReason(''); }}
         title={`End "${endEarlyTarget?.name}" early?`}
-        description={`This will immediately resume normal rule execution. ${affectedRuleCount} rule${affectedRuleCount !== 1 ? 's' : ''} will become active again.`}
+        description={
+          <div className="space-y-3">
+            <p>
+              Deployments will be allowed to proceed immediately.
+              {affectedRuleCount > 0 && ` ${affectedRuleCount} rule${affectedRuleCount !== 1 ? 's' : ''} will become active again.`}
+            </p>
+            {endEarlyTarget?.endsAt && (
+              <p className="text-xs text-content-tertiary">
+                Scheduled to end {timeUntil(endEarlyTarget.endsAt)}.
+                Deployments already in progress are not affected.
+              </p>
+            )}
+            <div>
+              <label htmlFor="end-early-reason" className="block text-xs font-medium text-content-secondary mb-1">
+                Reason (optional)
+              </label>
+              <textarea
+                id="end-early-reason"
+                value={endEarlyReason}
+                onChange={(e) => setEndEarlyReason(e.target.value)}
+                placeholder="Why are you ending this freeze early?"
+                maxLength={500}
+                rows={2}
+                className="w-full rounded-md border border-edge bg-surface-secondary px-3 py-2 text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent"
+              />
+              {endEarlyReason.length > 0 && (
+                <span className={`text-2xs mt-1 block text-right ${endEarlyReason.length > 450 ? 'text-warning' : 'text-content-tertiary'}`}>
+                  {endEarlyReason.length}/500
+                </span>
+              )}
+            </div>
+          </div>
+        }
         confirmLabel="End Freeze"
         confirmingLabel="Ending..."
         confirming={endingEarly}

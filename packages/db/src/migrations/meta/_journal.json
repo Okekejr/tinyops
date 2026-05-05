@@ -246,6 +246,13 @@
       "when": 1777949392099,
       "tag": "0034_scheduler_status",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1778016348252,
+      "tag": "0035_nebulous_firelord",
+      "breakpoints": true
     }
   ]
 }
