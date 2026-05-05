@@ -39,6 +39,8 @@ export const rules = pgTable(
     packId: varchar('pack_id', { length: 64 }),
     lastRunAt: timestamp('last_run_at', { withTimezone: true }),
     lastStatus: varchar('last_status', { length: 20 }),
+    schedulerStatus: varchar('scheduler_status', { length: 30 }).default('registered').notNull(),
+    lastScheduledAt: timestamp('last_scheduled_at', { withTimezone: true }),
     runCount: integer('run_count').default(0),
     scheduleGuard: jsonb('schedule_guard'),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
@@ -60,5 +62,8 @@ export const rules = pgTable(
     index('idx_rules_trigger_type')
       .on(table.triggerType)
       .where(sql`${table.mode} != 'disabled'`),
+    index('idx_rules_org_scheduler_status')
+      .on(table.orgId, table.schedulerStatus)
+      .where(sql`${table.schedulerStatus} = 'registration_failed'`),
   ],
 );

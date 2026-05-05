@@ -4,6 +4,8 @@ import { NotificationsService } from './notifications.service';
 import { RecipientResolver } from './recipient-resolver';
 import { logger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
+import { getDb, executions } from '@tinyops/db';
+import { eq, and, gte, sql } from 'drizzle-orm';
 
 interface RuleFailureTrigger {
   type: 'rule_failure';
@@ -86,6 +88,37 @@ interface DeploySafetyAlertTrigger {
   severity: 'warning' | 'danger';
 }
 
+interface PolicyEvaluationStaleTrigger {
+  type: 'policy_evaluation_stale';
+  orgId: string;
+  failedCount: number;
+  recoveredCount: number;
+  repos: string[];
+}
+
+interface ExecutionTimeoutTrigger {
+  type: 'execution_timeout';
+  orgId: string;
+  ruleId: string;
+  ruleName: string;
+  timeoutCount: number;
+}
+
+interface RuleRecoveredTrigger {
+  type: 'rule_recovered';
+  orgId: string;
+  ruleId: string;
+  ruleName: string;
+  previousStatus: string;
+}
+
+interface SchedulerRegistrationFailedTrigger {
+  type: 'scheduler_registration_failed';
+  orgId: string;
+  ruleId: string;
+  ruleName: string;
+}
+
 type TriggerData =
   | RuleFailureTrigger
   | SystemAlertTrigger
@@ -93,7 +126,11 @@ type TriggerData =
   | PolicyEvaluationFailedTrigger
   | PolicyViolationTrigger
   | CostGuardAlertTrigger
-  | DeploySafetyAlertTrigger;
+  | DeploySafetyAlertTrigger
+  | PolicyEvaluationStaleTrigger
+  | ExecutionTimeoutTrigger
+  | RuleRecoveredTrigger
+  | SchedulerRegistrationFailedTrigger;
 
 @Processor('notification-triggers', { concurrency: 5 })
 export class NotificationTriggerProcessor extends WorkerHost {
@@ -128,6 +165,18 @@ export class NotificationTriggerProcessor extends WorkerHost {
         break;
       case 'deploy_safety_alert':
         await this.handleDeploySafetyAlert(data as DeploySafetyAlertTrigger);
+        break;
+      case 'policy_evaluation_stale':
+        await this.handlePolicyEvaluationStale(data as PolicyEvaluationStaleTrigger);
+        break;
+      case 'execution_timeout':
+        await this.handleExecutionTimeout(data as ExecutionTimeoutTrigger);
+        break;
+      case 'rule_recovered':
+        await this.handleRuleRecovered(data as RuleRecoveredTrigger);
+        break;
+      case 'scheduler_registration_failed':
+        await this.handleSchedulerRegistrationFailed(data as SchedulerRegistrationFailedTrigger);
         break;
       default:
         logger.warn({ type: (data as any).type }, 'Unknown notification trigger type');
@@ -374,5 +423,108 @@ export class NotificationTriggerProcessor extends WorkerHost {
     });
 
     logger.info({ orgId: data.orgId, serviceName: data.serviceName }, 'Deploy safety alert processed');
+  }
+
+  private async handlePolicyEvaluationStale(data: PolicyEvaluationStaleTrigger): Promise<void> {
+    const frontendUrl = appConfig.frontendUrl;
+    const repoList = data.repos.slice(0, 3).join(', ') + (data.repos.length > 3 ? ` +${data.repos.length - 3} more` : '');
+
+    await this.notificationsService.notify({
+      orgId: data.orgId,
+      category: 'integration_issues',
+      title: `${data.failedCount} policy check${data.failedCount > 1 ? 's' : ''} timed out`,
+      body: `Pull requests on ${repoList} are waiting for policy checks that got stuck. ${data.recoveredCount > 0 ? `${data.recoveredCount} auto-recovered. ` : ''}Merging is blocked until checks pass or are re-run.`,
+      actionUrl: `${frontendUrl}/settings?tab=security&filter=evaluation_failed`,
+      resourceType: 'policy_evaluation',
+      resourceId: `stale-batch-${Date.now()}`,
+      severity: 'warning',
+      recipients: await this.recipientResolver.resolve(data.orgId, 'integration_issues'),
+      suppressionKey: `stale-eval-batch:${data.orgId}`,
+      suppressionWindowMs: 30 * 60 * 1000,
+    });
+
+    logger.info({ orgId: data.orgId, failedCount: data.failedCount }, 'Stale evaluation notification processed');
+  }
+
+  private async handleExecutionTimeout(data: ExecutionTimeoutTrigger): Promise<void> {
+    const frontendUrl = appConfig.frontendUrl;
+    const recentTimeouts = await this.countRecentTimeouts(data.ruleId);
+    const isEscalated = recentTimeouts >= 3;
+
+    await this.notificationsService.notify({
+      orgId: data.orgId,
+      category: 'rule_alerts',
+      title: isEscalated
+        ? `Rule "${data.ruleName}" keeps timing out`
+        : `Rule "${data.ruleName}" timed out`,
+      body: isEscalated
+        ? `This rule has timed out ${recentTimeouts} times in the last 24 hours. This usually happens when a connected service (like GitHub or Slack) is slow or rejecting requests. Check if your integration is still connected in Settings.`
+        : `The action didn't complete within 5 minutes. This can happen when external services are slow. The rule will run again at its next scheduled time.`,
+      actionUrl: `${frontendUrl}/rules/${data.ruleId}?tab=activity`,
+      resourceType: 'rule',
+      resourceId: data.ruleId,
+      severity: isEscalated ? 'danger' : 'warning',
+      recipients: await this.recipientResolver.resolve(data.orgId, 'rule_alerts'),
+      suppressionKey: `execution-timeout:${data.ruleId}`,
+      suppressionWindowMs: isEscalated ? 6 * 3_600_000 : 3_600_000,
+    });
+
+    logger.info({ ruleId: data.ruleId, isEscalated }, 'Execution timeout notification processed');
+  }
+
+  private async handleRuleRecovered(data: RuleRecoveredTrigger): Promise<void> {
+    const frontendUrl = appConfig.frontendUrl;
+
+    await this.notificationsService.notify({
+      orgId: data.orgId,
+      category: 'rule_alerts',
+      title: `Rule "${data.ruleName}" is working again`,
+      body: `Previously ${data.previousStatus === 'timeout' ? 'timing out' : 'failing'}, this rule has now completed successfully.`,
+      actionUrl: `${frontendUrl}/rules/${data.ruleId}`,
+      resourceType: 'rule',
+      resourceId: data.ruleId,
+      severity: 'success',
+      recipients: await this.recipientResolver.resolve(data.orgId, 'rule_alerts'),
+      suppressionKey: `rule-recovery:${data.ruleId}`,
+      suppressionWindowMs: 6 * 3_600_000,
+    });
+
+    logger.info({ ruleId: data.ruleId }, 'Rule recovery notification processed');
+  }
+
+  private async handleSchedulerRegistrationFailed(data: SchedulerRegistrationFailedTrigger): Promise<void> {
+    const frontendUrl = appConfig.frontendUrl;
+
+    await this.notificationsService.notify({
+      orgId: data.orgId,
+      category: 'rule_alerts',
+      title: `Rule "${data.ruleName}" could not be scheduled`,
+      body: 'This rule was saved but could not be registered with the scheduler. It won\'t fire until scheduling recovers. You can retry from the rule page.',
+      actionUrl: `${frontendUrl}/rules/${data.ruleId}`,
+      resourceType: 'rule',
+      resourceId: data.ruleId,
+      severity: 'warning',
+      recipients: await this.recipientResolver.resolve(data.orgId, 'rule_alerts'),
+      suppressionKey: `scheduler-fail:${data.ruleId}`,
+      suppressionWindowMs: 3_600_000,
+    });
+
+    logger.info({ ruleId: data.ruleId }, 'Scheduler registration failed notification processed');
+  }
+
+  private async countRecentTimeouts(ruleId: string): Promise<number> {
+    const db = getDb();
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const [result] = await db
+      .select({ count: sql<number>`count(*)` })
+      .from(executions)
+      .where(
+        and(
+          eq(executions.ruleId, ruleId),
+          eq(executions.status, 'timeout'),
+          gte(executions.completedAt, since),
+        ),
+      );
+    return Number(result?.count ?? 0);
   }
 }

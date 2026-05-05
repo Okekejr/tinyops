@@ -930,4 +930,16 @@ export const apiClient = {
     request<import('@tinyops/shared').RateLimitStatusResponse>(`/api/rules/${ruleId}/rate-limit/status`),
   updateRuleRateLimit: (ruleId: string, limit: number | null) =>
     request<{ ok: boolean }>(`/api/rules/${ruleId}/rate-limit`, { method: 'PUT', body: JSON.stringify({ webhookRateLimit: limit }) }),
+
+  getOpsHealth: () =>
+    request<import('@tinyops/shared').OpsHealthResponse>('/api/system/health/ops'),
+
+  getStaleChecks: () =>
+    request<Array<{ id: string; repo: string | null; prNumber: number | null; pendingSince: string }>>('/api/policies/stale-checks'),
+
+  retryEvaluation: (id: string) =>
+    request<{ queued: boolean }>(`/api/policies/${id}/retry-evaluation`, { method: 'POST' }),
+
+  retryScheduler: (ruleId: string) =>
+    request<Record<string, unknown>>(`/api/rules/${ruleId}/retry-scheduler`, { method: 'POST' }),
 };

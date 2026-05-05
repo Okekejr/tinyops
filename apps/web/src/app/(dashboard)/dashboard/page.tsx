@@ -36,6 +36,7 @@ import { ProtectionPulse } from '@/components/dashboard/protection-pulse';
 import { ProtectionReport } from '@/components/dashboard/protection-report';
 import { FeedbackLink } from '@/components/dashboard/feedback-link';
 import { AnnouncementBanner } from '@/components/dashboard/announcement-banner';
+import { OpsHealthStrip } from '@/components/dashboard/ops-health-strip';
 import type { PackCategory, UsageSummary, DashboardSummary, DashboardAnalytics, HeartbeatResponse } from '@tinyops/shared';
 
 const STORAGE_KEY = 'tinyops-period';
@@ -193,6 +194,7 @@ export default function DashboardPage() {
           <DashboardGrid>
             <AttentionBanner zones={zones} />
             <QuickStartContext activePacks={summary?.activePacks ?? 0} />
+            <OpsHealthStrip />
 
             {/* Heartbeat strip */}
             <div className="col-span-full hidden md:block">

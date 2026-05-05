@@ -3,7 +3,7 @@ import { Worker, Queue } from 'bullmq';
 import IORedis from 'ioredis';
 import { logger } from './common/logger';
 import { getDb, rules, executions, integrations, webhookDeliveries, businessHours, organizations, freezeWindows } from '@tinyops/db';
-import { eq, and, isNull, lt, sql } from 'drizzle-orm';
+import { eq, and, isNull, lt, sql, inArray } from 'drizzle-orm';
 import { parseIntervalMs, evaluateScheduleGuard, isInRecurringFreezeWindow, type ScheduleGuard, type BusinessHoursSchedule } from '@tinyops/shared';
 import { decryptCredentials } from './modules/integrations/credential-encryption';
 import { validateEncryptionKey } from './modules/integrations/credential-encryption';
@@ -24,7 +24,7 @@ function sanitizeExecutionError(error: unknown): string {
   if (raw.includes('Token requires')) return 'Authentication token lacks required permissions. Reconnect the integration with the correct scopes.';
   if (raw.includes('ENCRYPTION_KEY') || raw.includes('STRIPE_SECRET_KEY')) return 'Server configuration error. Contact support.';
   if (raw.includes('Rate limit') || raw.includes('429')) return 'External API rate limit reached. The rule will retry on the next schedule.';
-  if (raw.includes('timed out') || raw.includes('timeout')) return 'Operation timed out. The rule will retry on the next schedule.';
+  if (raw.includes('timed out') || raw.includes('timeout')) return 'This rule took too long to complete. It will run again at its next scheduled time. If this keeps happening, check that your connected services are responding normally.';
 
   logger.warn({ rawError: raw }, 'Unmapped execution error pattern');
   return 'Unexpected error during execution. Contact support if this persists.';
@@ -36,6 +36,7 @@ const connection = new IORedis(redisUrl, { maxRetriesPerRequest: null });
 logger.info({ redisUrl: redisUrl.replace(/\/\/.*@/, '//***@') }, 'Worker starting');
 
 const rulesQueue = new Queue('rules', { connection });
+const notificationTriggersQueue = new Queue('notification-triggers', { connection });
 
 const providers = new Map<string, BaseProvider>();
 [new GitHubProvider(), new VercelProvider(), new SupabaseProvider(), new SlackProvider(), new EmailProvider()]
@@ -154,6 +155,10 @@ const ruleWorker = new Worker(
     if (!rule || rule.mode === 'disabled') {
       logger.info({ ruleId }, 'Rule not found or disabled, skipping');
       return;
+    }
+
+    if (rule.triggerType === 'schedule' || rule.triggerType === 'poll') {
+      await db.update(rules).set({ lastScheduledAt: new Date() }).where(eq(rules.id, rule.id));
     }
 
     const [execution] = await db.insert(executions).values({
@@ -321,6 +326,17 @@ const ruleWorker = new Worker(
         durationMs: Date.now() - startTime,
       }).where(and(eq(executions.id, execution.id), isNull(executions.completedAt)));
 
+      if (rule.lastStatus === 'timeout' || rule.lastStatus === 'failure') {
+        notificationTriggersQueue.add('rule-recovered', {
+          type: 'rule_recovered',
+          orgId: rule.orgId,
+          ruleId: rule.id,
+          ruleName: rule.name,
+          previousStatus: rule.lastStatus,
+        }, { attempts: 1, removeOnComplete: { count: 10 }, removeOnFail: { count: 10 } })
+          .catch((err) => logger.warn({ err, ruleId }, 'Failed to queue recovery notification'));
+      }
+
       await db.update(rules).set({
         lastRunAt: new Date(),
         lastStatus: 'success',
@@ -361,17 +377,51 @@ const cleanupWorker = new Worker(
   async () => {
     const db = getDb();
     const threshold = new Date(Date.now() - 5 * 60 * 1000);
-    const result = await db.update(executions).set({
-      status: 'timeout',
-      completedAt: new Date(),
-      error: 'Worker crashed or timed out',
-    }).where(and(
-      eq(executions.status, 'running'),
-      lt(executions.startedAt, threshold),
-      isNull(executions.completedAt),
-    ));
-    const count = (result as unknown as { rowCount: number }).rowCount ?? 0;
-    if (count > 0) logger.info({ count }, 'Marked stale executions as timeout');
+
+    const staleIds = await db
+      .select({ id: executions.id })
+      .from(executions)
+      .where(and(
+        eq(executions.status, 'running'),
+        lt(executions.startedAt, threshold),
+        isNull(executions.completedAt),
+      ))
+      .limit(100);
+
+    if (staleIds.length > 0) {
+      const affected = await db.update(executions).set({
+        status: 'timeout',
+        completedAt: new Date(),
+        error: 'This rule took too long to complete. The external service may have been slow or unresponsive.',
+      }).where(inArray(executions.id, staleIds.map(r => r.id)))
+        .returning({ id: executions.id, orgId: executions.orgId, ruleId: executions.ruleId });
+
+      logger.info({ count: affected.length }, 'Marked stale executions as timeout');
+
+      const ruleIds = [...new Set(affected.map(e => e.ruleId))];
+      const ruleRows = await db.select({ id: rules.id, name: rules.name })
+        .from(rules).where(inArray(rules.id, ruleIds));
+      const ruleNameMap = new Map(ruleRows.map(r => [r.id, r.name]));
+
+      const byOrgRule = new Map<string, { orgId: string; ruleId: string; ruleName: string; count: number }>();
+      for (const exec of affected) {
+        const key = `${exec.orgId}:${exec.ruleId}`;
+        const existing = byOrgRule.get(key);
+        if (existing) { existing.count++; }
+        else { byOrgRule.set(key, { orgId: exec.orgId, ruleId: exec.ruleId, ruleName: ruleNameMap.get(exec.ruleId) ?? 'Unknown rule', count: 1 }); }
+      }
+
+      for (const [, { orgId, ruleId, ruleName, count }] of byOrgRule) {
+        notificationTriggersQueue.add('execution-timeout', {
+          type: 'execution_timeout',
+          orgId,
+          ruleId,
+          ruleName,
+          timeoutCount: count,
+        }, { attempts: 1, removeOnComplete: { count: 50 }, removeOnFail: { count: 10 } })
+          .catch((err) => logger.warn({ err, ruleId }, 'Failed to queue timeout notification'));
+      }
+    }
 
     const retentionThreshold = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
     const purgeResult = await db.delete(webhookDeliveries).where(

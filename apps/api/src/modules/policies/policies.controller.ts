@@ -23,6 +23,7 @@ import { AppException } from '../../common/app-exception';
 import { logger as rootLogger } from '../../common/logger';
 import { PoliciesService } from './policies.service';
 import { EnforcementService } from './enforcement.service';
+import { PolicyEvaluationQueueService } from './policy-evaluation-queue.service';
 import { POLICY_TEMPLATES, createPolicySchema, updatePolicySchema, policyConditionGroupSchema } from '@tinyops/shared';
 
 const log = rootLogger.child({ service: 'PoliciesController' });
@@ -33,6 +34,7 @@ export class PoliciesController {
   constructor(
     private readonly policiesService: PoliciesService,
     private readonly enforcementService: EnforcementService,
+    private readonly evalQueueService: PolicyEvaluationQueueService,
   ) {}
 
   @Get('templates')
@@ -97,6 +99,11 @@ export class PoliciesController {
       search,
       repo,
     });
+  }
+
+  @Get('stale-checks')
+  async getStaleChecks(@Req() req: AuthenticatedRequest) {
+    return this.evalQueueService.getStaleChecks(req.user.orgId);
   }
 
   @Get(':id')
@@ -240,5 +247,10 @@ export class PoliciesController {
   async resumeAll(@Req() req: AuthenticatedRequest) {
     await this.policiesService.resumeAll(req.user.orgId);
     return { resumed: true };
+  }
+
+  @Post(':id/retry-evaluation')
+  async retryEvaluation(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    return this.evalQueueService.retryEvaluation(id, req.user.orgId);
   }
 }

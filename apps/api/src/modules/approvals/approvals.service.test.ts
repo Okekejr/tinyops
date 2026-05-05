@@ -448,14 +448,20 @@ describe('ApprovalsService', () => {
       expect(result).toBeDefined();
     });
 
-    it('NOTE: retryExecution does not notify requester on success', async () => {
+    it('retryExecution notifies requester on success', async () => {
       queryResults = [
         [buildApproval({ status: 'approved_execution_failed', actionType: 'enable_production_rule' })],
         [buildApproval({ status: 'approved' })],
       ];
 
       await service.retryExecution('approval-1', 'org-1', 'user-actor');
-      expect(mockNotificationsService.notify).not.toHaveBeenCalled();
+      expect(mockNotificationsService.notify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          category: 'approvals',
+          severity: 'success',
+          title: expect.stringContaining('Action completed'),
+        }),
+      );
     });
   });
 

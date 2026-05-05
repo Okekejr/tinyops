@@ -4,7 +4,9 @@ import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
 import { WebhookRateLimiter } from '../webhooks/webhook-rate-limiter';
 import { WebhookDeliveriesService } from '../webhooks/webhook-deliveries.service';
-import type { SystemHealthResponse, ComponentHealth, WebhookHealthStats } from '@tinyops/shared';
+import { getDb, rules, executions, policyWebhookDeliveries, approvals } from '@tinyops/db';
+import { eq, and, ne, gte, lt, inArray, sql } from 'drizzle-orm';
+import type { SystemHealthResponse, ComponentHealth, WebhookHealthStats, OpsHealthResponse } from '@tinyops/shared';
 
 @Controller('api/system')
 export class SystemHealthController {
@@ -35,6 +37,91 @@ export class SystemHealthController {
   ): Promise<WebhookHealthStats> {
     const validPeriod = ['24h', '7d', '30d'].includes(period ?? '') ? period as '24h' | '7d' | '30d' : '7d';
     return this.deliveriesService.getHealthStats(req.user.orgId, validPeriod);
+  }
+
+  @Get('health/ops')
+  @UseGuards(JwtGuard, OrgGuard)
+  async getOpsHealth(@Req() req: AuthenticatedRequest): Promise<OpsHealthResponse> {
+    const db = getDb();
+    const orgId = req.user.orgId;
+
+    const [schedulerHealth] = await db
+      .select({
+        total: sql<number>`count(*)::int`,
+        failed: sql<number>`count(*) filter (where ${rules.schedulerStatus} = 'registration_failed')::int`,
+      })
+      .from(rules)
+      .where(and(eq(rules.orgId, orgId), ne(rules.mode, 'disabled')));
+
+    const [execHealth] = await db
+      .select({ timeouts: sql<number>`count(*)::int` })
+      .from(executions)
+      .where(
+        and(
+          eq(executions.orgId, orgId),
+          eq(executions.status, 'timeout'),
+          gte(executions.completedAt, new Date(Date.now() - 24 * 60 * 60 * 1000)),
+        ),
+      );
+
+    const [policyHealth] = await db
+      .select({ stale: sql<number>`count(*)::int` })
+      .from(policyWebhookDeliveries)
+      .where(
+        and(
+          eq(policyWebhookDeliveries.orgId, orgId),
+          inArray(policyWebhookDeliveries.evalStatus, ['evaluating', 'retrying']),
+          lt(policyWebhookDeliveries.receivedAt, new Date(Date.now() - 2 * 60 * 1000)),
+        ),
+      );
+
+    const [approvalHealth] = await db
+      .select({ pendingRetries: sql<number>`count(*)::int` })
+      .from(approvals)
+      .where(
+        and(
+          eq(approvals.orgId, orgId),
+          inArray(approvals.status, ['approved_execution_failed', 'retrying']),
+        ),
+      );
+
+    const total = schedulerHealth?.total ?? 0;
+    const failed = schedulerHealth?.failed ?? 0;
+    const timeouts = execHealth?.timeouts ?? 0;
+    const stale = policyHealth?.stale ?? 0;
+    const pendingRetries = approvalHealth?.pendingRetries ?? 0;
+
+    if (total === 0) {
+      return {
+        scheduler: { status: 'healthy', metric: 'No rules yet', attentionCount: 0 },
+        executions: { status: 'healthy', metric: 'No activity', attentionCount: 0 },
+        policies: { status: stale > 0 ? 'failing' : 'healthy', metric: `${stale} stale`, attentionCount: stale },
+        approvals: { status: pendingRetries > 0 ? 'degraded' : 'healthy', metric: `${pendingRetries} pending`, attentionCount: pendingRetries },
+      };
+    }
+
+    return {
+      scheduler: {
+        status: failed > 0 ? 'failing' : 'healthy',
+        metric: `${total - failed}/${total} registered`,
+        attentionCount: failed,
+      },
+      executions: {
+        status: timeouts > 5 ? 'failing' : timeouts > 0 ? 'degraded' : 'healthy',
+        metric: `${timeouts} timeout${timeouts !== 1 ? 's' : ''} (24h)`,
+        attentionCount: timeouts,
+      },
+      policies: {
+        status: stale > 0 ? 'failing' : 'healthy',
+        metric: `${stale} stale`,
+        attentionCount: stale,
+      },
+      approvals: {
+        status: pendingRetries > 0 ? 'degraded' : 'healthy',
+        metric: `${pendingRetries} pending retr${pendingRetries !== 1 ? 'ies' : 'y'}`,
+        attentionCount: pendingRetries,
+      },
+    };
   }
 
   private async checkRedis(): Promise<ComponentHealth> {

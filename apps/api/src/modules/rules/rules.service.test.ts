@@ -150,6 +150,8 @@ describe('RulesService', () => {
       mockParser as never,
       mockValidator as never,
       mockScheduler as never,
+      { add: vi.fn().mockResolvedValue(undefined) } as never,
+      { add: vi.fn().mockResolvedValue(undefined) } as never,
     );
   });
 

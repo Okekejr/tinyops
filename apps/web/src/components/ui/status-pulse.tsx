@@ -24,6 +24,9 @@ const pulseColors = {
 
 export function StatusPulse({ status, size = 'sm', label }: StatusPulseProps) {
   const dotSize = size === 'sm' ? 'h-2 w-2' : 'h-2.5 w-2.5';
+  const pulseAnimation = status === 'critical'
+    ? 'motion-safe:animate-danger-pulse will-change-[box-shadow]'
+    : 'motion-safe:animate-pulse';
 
   return (
     <span className="inline-flex items-center gap-1.5">
@@ -33,7 +36,7 @@ export function StatusPulse({ status, size = 'sm', label }: StatusPulseProps) {
           dotSize,
           statusColors[status],
           status !== 'inactive' && pulseColors[status],
-          status !== 'inactive' && 'motion-safe:animate-pulse',
+          status !== 'inactive' && pulseAnimation,
         )}
       />
       {label && (

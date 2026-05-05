@@ -302,7 +302,7 @@ export class ApprovalsService {
 
     const [claimed] = await db
       .update(approvals)
-      .set({ status: 'approved_execution_failed' })
+      .set({ status: 'retrying' })
       .where(
         and(
           eq(approvals.id, approvalId),
@@ -320,6 +320,8 @@ export class ApprovalsService {
       });
     }
 
+    const ruleName = (claimed.ruleSnapshot as any)?.name ?? 'Unknown rule';
+
     try {
       await this.executeApprovedAction(claimed);
       const [updated] = await db
@@ -327,8 +329,39 @@ export class ApprovalsService {
         .set({ status: 'approved', executedAt: new Date() })
         .where(eq(approvals.id, approvalId))
         .returning();
+
+      this.notificationsService.notify({
+        orgId,
+        category: 'approvals',
+        title: `Action completed: ${ruleName}`,
+        body: 'A previous failure was retried and succeeded. Your rule is now active.',
+        actionUrl: `${appConfig.frontendUrl}/approvals/${approvalId}`,
+        resourceType: 'approval',
+        resourceId: approvalId,
+        severity: 'success',
+        recipients: [{ userId: claimed.requestedBy, email: '', role: 'requester' }],
+        emailTemplateId: 'approval-response',
+        emailSubject: `Action completed: ${ruleName}`,
+        emailData: {
+          status: 'approved',
+          ruleName,
+          responderName: 'A team member',
+          respondedAt: new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
+          executionStatus: 'retried_success',
+          approvalId,
+          appUrl: appConfig.frontendUrl,
+        },
+        suppressionKey: `approval-retry-success:${approvalId}`,
+        suppressionWindowMs: 3_600_000,
+      }).catch((error) => log.warn({ error: String(error) }, 'Failed to send retry success notification'));
+
       return updated;
     } catch (error) {
+      await db
+        .update(approvals)
+        .set({ status: 'approved_execution_failed' })
+        .where(eq(approvals.id, approvalId));
+
       throw new AppException({
         code: 'VALIDATION_FAILED',
         message: `Retry failed: ${(error as Error).message}`,
