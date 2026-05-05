@@ -1,5 +1,5 @@
 import { getSession } from 'next-auth/react';
-import type { Rule, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, DashboardSummary, PackAnalytics, HeartbeatResponse, AnalyticsPeriod, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate, PolicySummary, DryRunResult, BulkAction, BulkActionResult, AuditEvent, TeamMember, OrgScanResult, ScanStatusResponse, SwitchStatusResponse, PrScanStatusResponse, ErrorCode, PolicyWebhookStatus, PolicyWebhookDelivery, PolicyWebhookDeliveryStats } from '@tinyops/shared';
+import type { Rule, RuleResponse, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, DashboardSummary, PackAnalytics, HeartbeatResponse, AnalyticsPeriod, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate, PolicySummary, DryRunResult, BulkAction, BulkActionResult, AuditEvent, TeamMember, OrgScanResult, ScanStatusResponse, SwitchStatusResponse, PrScanStatusResponse, ErrorCode, PolicyWebhookStatus, PolicyWebhookDelivery, PolicyWebhookDeliveryStats } from '@tinyops/shared';
 import { env } from '@/env';
 
 const API_URL = env.NEXT_PUBLIC_API_URL;
@@ -204,17 +204,17 @@ export const apiClient = {
       body: JSON.stringify(data),
     }),
 
-  getRules: () => request<{ data: Rule[]; total: number }>('/api/rules'),
+  getRules: () => request<{ data: RuleResponse[]; total: number }>('/api/rules'),
   getRuleHealthCounts: () => request<{ failing: number; disabled: number; total: number }>('/api/rules/health-counts'),
-  getRule: (id: string) => request<Rule>(`/api/rules/${id}`),
+  getRule: (id: string) => request<RuleResponse>(`/api/rules/${id}`),
   createRule: (yaml: string) =>
-    request<Rule>('/api/rules', { method: 'POST', body: JSON.stringify({ yaml }) }),
+    request<RuleResponse>('/api/rules', { method: 'POST', body: JSON.stringify({ yaml }) }),
   updateRule: (id: string, yaml: string) =>
-    request<Rule>(`/api/rules/${id}`, { method: 'PUT', body: JSON.stringify({ yaml }) }),
+    request<RuleResponse>(`/api/rules/${id}`, { method: 'PUT', body: JSON.stringify({ yaml }) }),
   deleteRule: (id: string) => request<void>(`/api/rules/${id}`, { method: 'DELETE' }),
-  toggleRule: (id: string) => request<Rule>(`/api/rules/${id}/toggle`, { method: 'POST' }),
+  toggleRule: (id: string) => request<RuleResponse>(`/api/rules/${id}/toggle`, { method: 'POST' }),
   setRuleMode: (id: string, mode: string) =>
-    request<Rule>(`/api/rules/${id}/state`, { method: 'POST', body: JSON.stringify({ mode }) }),
+    request<RuleResponse>(`/api/rules/${id}/state`, { method: 'POST', body: JSON.stringify({ mode }) }),
   testRule: (id: string) => request<unknown>(`/api/rules/${id}/test`, { method: 'POST' }),
   testWebhook: (id: string) => request<unknown>(`/api/rules/${id}/test-webhook`, { method: 'POST' }),
   getRuleDeliveries: (ruleId: string, limit = 50, offset = 0) =>

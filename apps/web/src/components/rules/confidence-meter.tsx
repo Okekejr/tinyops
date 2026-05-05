@@ -1,7 +1,10 @@
 'use client';
 
+import { useState } from 'react';
+import { Zap } from 'lucide-react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
+import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import { formatRelative } from '@/lib/format-time';
 
 interface ConfidenceMeterProps {
@@ -32,6 +35,7 @@ export function ConfidenceMeter({
   onGoLive,
 }: ConfidenceMeterProps) {
   const reducedMotion = useReducedMotion();
+  const [showGoLiveConfirm, setShowGoLiveConfirm] = useState(false);
   const progress = Math.min(successCount / requiredRuns, 1);
   const dashOffset = circumference * (1 - progress);
   const isStalled = evaluationCount > requiredRuns * 3 && successCount < requiredRuns;
@@ -46,7 +50,7 @@ export function ConfidenceMeter({
   } else if (successCount === 0 && evaluationCount > 0) {
     statusText = `Checked ${evaluationCount} times, condition hasn't matched yet`;
   } else {
-    statusText = `${requiredRuns - successCount} more successful runs needed`;
+    statusText = `${successCount} / ${requiredRuns} successful runs`;
   }
 
   return (
@@ -123,13 +127,25 @@ export function ConfidenceMeter({
           >
             <Button
               className="w-full mt-4 bg-success hover:bg-success/90 text-white"
-              onClick={onGoLive}
+              onClick={() => setShowGoLiveConfirm(true)}
             >
+              <Zap className="h-3.5 w-3.5 mr-1.5" />
               Go Live
             </Button>
           </motion.div>
         )}
       </AnimatePresence>
+
+      <ConfirmationModal
+        open={showGoLiveConfirm}
+        title="Promote to live?"
+        description="This rule will start executing real actions. You can switch back to shadow mode at any time."
+        confirmLabel="Go Live"
+        subtext={null}
+        variant="warning"
+        onConfirm={() => { onGoLive(); setShowGoLiveConfirm(false); }}
+        onCancel={() => setShowGoLiveConfirm(false)}
+      />
     </div>
   );
 }

@@ -3,18 +3,21 @@
 import { useState } from 'react';
 import { Eye, EyeOff, Webhook, RotateCcw, Shield } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { toast } from 'sonner';
 import { CopyButton } from '@/components/ui/copy-button';
 import { Button } from '@/components/ui/button';
 import { apiClient, getWebhookUrl } from '@/lib/api-client';
+import { formatFuture } from '@/lib/format-time';
 
 interface WebhookUrlDisplayProps {
   ruleId: string;
   webhookSecret: string;
   hmacSecret?: string | null;
+  previousSecretExpiresAt?: string | null;
   onSecretRotated?: (newSecret: string) => void;
 }
 
-export function WebhookUrlDisplay({ ruleId, webhookSecret, hmacSecret: initialHmacSecret, onSecretRotated }: WebhookUrlDisplayProps) {
+export function WebhookUrlDisplay({ ruleId, webhookSecret, hmacSecret: initialHmacSecret, previousSecretExpiresAt: initialExpiresAt, onSecretRotated }: WebhookUrlDisplayProps) {
   const [secretVisible, setSecretVisible] = useState(false);
   const [currentSecret, setCurrentSecret] = useState(webhookSecret);
   const [showRotateConfirm, setShowRotateConfirm] = useState(false);
@@ -22,6 +25,7 @@ export function WebhookUrlDisplay({ ruleId, webhookSecret, hmacSecret: initialHm
   const [hmacSecret, setHmacSecret] = useState(initialHmacSecret ?? null);
   const [hmacVisible, setHmacVisible] = useState(false);
   const [togglingHmac, setTogglingHmac] = useState(false);
+  const [previousSecretExpiresAt, setPreviousSecretExpiresAt] = useState(initialExpiresAt ?? null);
 
   const webhookUrl = getWebhookUrl(ruleId);
 
@@ -30,13 +34,17 @@ export function WebhookUrlDisplay({ ruleId, webhookSecret, hmacSecret: initialHm
   -H "X-Webhook-Secret: ${currentSecret}" \\
   -d '{"event": "test", "data": {}}'`;
 
+  const gracePeriodActive = previousSecretExpiresAt && new Date(previousSecretExpiresAt) > new Date();
+
   const handleRotate = async () => {
     setRotating(true);
     try {
       const result = await apiClient.rotateWebhookSecret(ruleId);
       setCurrentSecret(result.newSecret);
+      setPreviousSecretExpiresAt(result.oldSecretExpiresAt);
       onSecretRotated?.(result.newSecret);
       setShowRotateConfirm(false);
+      toast.success('Secret rotated. Your previous secret will work for 24 hours.');
     } catch { /* keep current */ }
     setRotating(false);
   };
@@ -117,6 +125,20 @@ export function WebhookUrlDisplay({ ruleId, webhookSecret, hmacSecret: initialHm
           </motion.div>
         )}
       </AnimatePresence>
+
+      {gracePeriodActive && (
+        <div className="rounded-lg bg-accent/5 border border-accent/20 p-3">
+          <div className="flex items-center gap-2 text-sm font-medium text-accent">
+            <Shield className="h-4 w-4" />
+            Grace period active
+          </div>
+          <p className="mt-1 text-xs text-content-secondary">
+            Your previous secret is still accepted until{' '}
+            <span className="font-medium">{formatFuture(new Date(previousSecretExpiresAt))}</span>.
+            Update the secret in your webhook consumer, then test with the &quot;Send Test&quot; button above to verify.
+          </p>
+        </div>
+      )}
 
       <div className="space-y-2 pt-2 border-t border-edge">
         <div className="flex items-center justify-between">

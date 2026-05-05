@@ -74,6 +74,18 @@ export function formatTooltip(date: string | Date): string {
   });
 }
 
+export function formatFuture(date: Date | null): string {
+  if (!date || isNaN(date.getTime())) return 'Unknown';
+  const diffMs = date.getTime() - Date.now();
+  if (diffMs < 0) return 'Now';
+  const diffMin = Math.floor(diffMs / MINUTE);
+  if (diffMin < 60) return `in ${diffMin}m`;
+  const diffHr = Math.floor(diffMs / HOUR);
+  if (diffHr < 24) return `in ${diffHr}h`;
+  const diffDays = Math.floor(diffMs / DAY);
+  return `in ${diffDays}d`;
+}
+
 export function formatGroupLabel(date: string | Date): string {
   const d = toDate(date);
   if (isNaN(d.getTime())) return '—';
