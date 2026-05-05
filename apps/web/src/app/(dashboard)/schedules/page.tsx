@@ -191,6 +191,9 @@ function SchedulesPageContent() {
                     ? 'Rules with time constraints are active'
                     : 'Time-constrained rules are paused'}
               </p>
+              <p className="text-2xs text-content-quaternary mt-0.5">
+                Schedule timezone: {timezone}
+              </p>
             </div>
           </div>
         )}

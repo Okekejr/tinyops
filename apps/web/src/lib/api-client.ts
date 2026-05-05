@@ -445,6 +445,11 @@ export const apiClient = {
     request<unknown>('/api/schedules/business-hours', { method: 'PUT', body: JSON.stringify({ schedule }) }),
   getBusinessHoursStatus: () =>
     request<{ isBusinessHours: boolean }>('/api/schedules/business-hours/status'),
+  simulateBusinessHours: (time: string, day: number) =>
+    request<{ isBusinessHours: boolean; reason: string; schedule: { start: string; end: string; overnight: boolean } | null; timezone: string }>(
+      '/api/schedules/business-hours/simulate',
+      { method: 'POST', body: JSON.stringify({ time, day }) },
+    ),
   getTimezone: () =>
     request<{ timezone: string }>('/api/schedules/timezone'),
   setTimezone: (timezone: string) =>

@@ -148,8 +148,11 @@ function DesktopTimeline({ businessHours, freezeWindows, timezone, timezoneError
             const bhStart = bh?.enabled ? timeToPercent(bh.start) : 0;
             const bhEnd = bh?.enabled ? timeToPercent(bh.end) : 0;
 
+            const isOvernight = bh?.enabled && bh.start > bh.end;
             const bhLabel = bh?.enabled
-              ? `${DAY_LABELS[dayIdx]}, ${bh.start} to ${bh.end}: Business hours active`
+              ? isOvernight
+                ? `${DAY_LABELS[dayIdx]}, ${bh.start} to ${bh.end} (overnight): Business hours active`
+                : `${DAY_LABELS[dayIdx]}, ${bh.start} to ${bh.end}: Business hours active`
               : `${DAY_LABELS[dayIdx]}: No business hours`;
 
             const ColumnWrapper = prefersReducedMotion ? 'div' : motion.div;
@@ -175,12 +178,33 @@ function DesktopTimeline({ businessHours, freezeWindows, timezone, timezoneError
                     )}
                     style={{ height: TIMELINE_HEIGHT }}
                   >
-                    {bh?.enabled && (
-                      <div
-                        className="absolute inset-x-0 bg-success/15 rounded-sm"
-                        style={{ top: `${bhStart}%`, height: `${bhEnd - bhStart}%` }}
-                      />
-                    )}
+                    {bh?.enabled && (() => {
+                      if (!isOvernight) {
+                        return (
+                          <div
+                            className="absolute inset-x-0 bg-success/15 rounded-sm"
+                            style={{ top: `${bhStart}%`, height: `${bhEnd - bhStart}%` }}
+                          />
+                        );
+                      }
+                      return (
+                        <>
+                          <div
+                            className="absolute inset-x-0 bg-success/15 rounded-t-sm"
+                            style={{ top: `${bhStart}%`, height: `${100 - bhStart}%` }}
+                          />
+                          <div
+                            className="absolute inset-x-0 bg-success/15 rounded-b-sm"
+                            style={{ top: '0%', height: `${bhEnd}%` }}
+                          />
+                          <div
+                            className="absolute inset-x-0 h-px bg-accent/30 z-[5]"
+                            style={{ top: '0%' }}
+                            aria-hidden="true"
+                          />
+                        </>
+                      );
+                    })()}
 
                     {freezes.map((fw, fwIdx) => (
                       <Tooltip key={fwIdx} content={`Freeze: ${fw.name}`} side="right">
@@ -234,7 +258,12 @@ function MobileTimeline({ businessHours, freezeWindows, timezone }: Omit<Schedul
             {bh?.enabled ? (
               <>
                 <span className="h-1.5 w-1.5 rounded-full bg-success shrink-0" />
-                <span className="text-xs text-content-secondary">{bh.start} - {bh.end}</span>
+                <span className="text-xs text-content-secondary">
+                  {bh.start} - {bh.end}
+                  {bh.start > bh.end && (
+                    <span className="text-2xs text-accent ml-1">(overnight)</span>
+                  )}
+                </span>
               </>
             ) : (
               <>

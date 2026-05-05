@@ -38,13 +38,31 @@ export function evaluateScheduleGuard(
   if (guard.duringBusinessHours) {
     if (businessHours) {
       const daySchedule = businessHours[dayName];
-      if (!daySchedule || !daySchedule.enabled) {
-        return {
-          allowed: false,
-          reason: `Outside business hours: ${capitalize(dayName)} is not a business day (evaluated at ${formatDateTime(nowInTz, orgTimezone)})`,
-        };
+      const prevDayIndex = (dayIndex + 6) % 7;
+      const prevDayName = DAY_NAMES[prevDayIndex];
+      const prevDaySchedule = businessHours[prevDayName];
+
+      let isWithinHours = false;
+
+      if (daySchedule?.enabled) {
+        if (daySchedule.start <= daySchedule.end) {
+          isWithinHours = timeStr >= daySchedule.start && timeStr < daySchedule.end;
+        } else {
+          isWithinHours = timeStr >= daySchedule.start || timeStr < daySchedule.end;
+        }
       }
-      if (timeStr < daySchedule.start || timeStr >= daySchedule.end) {
+
+      if (!isWithinHours && prevDaySchedule?.enabled && prevDaySchedule.start > prevDaySchedule.end) {
+        isWithinHours = timeStr < prevDaySchedule.end;
+      }
+
+      if (!isWithinHours) {
+        if (!daySchedule || !daySchedule.enabled) {
+          return {
+            allowed: false,
+            reason: `Outside business hours: ${capitalize(dayName)} is not a business day (evaluated at ${formatDateTime(nowInTz, orgTimezone)})`,
+          };
+        }
         const range = formatBusinessHoursRange(businessHours);
         return {
           allowed: false,
@@ -109,6 +127,7 @@ function formatBusinessHoursRange(schedule: BusinessHoursSchedule): string {
   const firstDay = enabledDays[0];
   const start = schedule[firstDay]?.start ?? '09:00';
   const end = schedule[firstDay]?.end ?? '17:00';
+  const isOvernight = start > end;
 
   const dayRange =
     enabledDays.length === 5 &&
@@ -116,7 +135,9 @@ function formatBusinessHoursRange(schedule: BusinessHoursSchedule): string {
       ? 'Mon-Fri'
       : enabledDays.map((d) => capitalize(d).slice(0, 3)).join(', ');
 
-  return `${start} - ${end} ${dayRange}`;
+  return isOvernight
+    ? `${start} - ${end} next day ${dayRange}`
+    : `${start} - ${end} ${dayRange}`;
 }
 
 export interface RecurringFreezeRule {

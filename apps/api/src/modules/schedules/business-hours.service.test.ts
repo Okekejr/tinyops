@@ -290,21 +290,175 @@ describe('BusinessHoursService', () => {
       expect(result).toBe(false);
     });
 
-    it('should break with midnight-crossing schedule (known limitation)', async () => {
-      // Schedule with end < start (e.g., night shift 22:00-06:00)
+    it('should handle midnight-crossing schedule — time after start', async () => {
       const nightSchedule = {
         ...standardSchedule,
         monday: { enabled: true, start: '22:00', end: '06:00' },
       };
-      // Mock: Monday at 23:00 - should logically be within hours but string comparison fails
-      mockToZonedTime.mockReturnValue(new Date(2025, 0, 13, 23, 0));
+      mockToZonedTime.mockReturnValue(new Date(2025, 0, 13, 23, 0)); // Monday 23:00
       const row = createBusinessHoursRow({ schedule: nightSchedule });
       queryResults = [[row], [{ timezone: 'UTC' }]];
 
       const result = await service.isCurrentlyBusinessHours('org-1');
 
-      // "23:00" >= "22:00" is true, but "23:00" < "06:00" is false
-      // So the simple string comparison returns false for midnight-crossing
+      expect(result).toBe(true);
+    });
+
+    it('should handle midnight-crossing schedule — time before end (early morning)', async () => {
+      const nightSchedule = {
+        ...standardSchedule,
+        monday: { enabled: true, start: '22:00', end: '06:00' },
+      };
+      mockToZonedTime.mockReturnValue(new Date(2025, 0, 13, 4, 0)); // Monday 04:00
+      const row = createBusinessHoursRow({ schedule: nightSchedule });
+      queryResults = [[row], [{ timezone: 'UTC' }]];
+
+      const result = await service.isCurrentlyBusinessHours('org-1');
+
+      expect(result).toBe(true);
+    });
+
+    it('should handle midnight-crossing schedule — end time exclusive', async () => {
+      const nightSchedule = {
+        ...standardSchedule,
+        monday: { enabled: true, start: '22:00', end: '06:00' },
+      };
+      mockToZonedTime.mockReturnValue(new Date(2025, 0, 13, 6, 0)); // Monday 06:00
+      const row = createBusinessHoursRow({ schedule: nightSchedule });
+      queryResults = [[row], [{ timezone: 'UTC' }]];
+
+      const result = await service.isCurrentlyBusinessHours('org-1');
+
+      expect(result).toBe(false);
+    });
+
+    it('should handle midnight-crossing schedule — time outside window', async () => {
+      const nightSchedule = {
+        ...standardSchedule,
+        monday: { enabled: true, start: '22:00', end: '06:00' },
+      };
+      mockToZonedTime.mockReturnValue(new Date(2025, 0, 13, 10, 0)); // Monday 10:00
+      const row = createBusinessHoursRow({ schedule: nightSchedule });
+      queryResults = [[row], [{ timezone: 'UTC' }]];
+
+      const result = await service.isCurrentlyBusinessHours('org-1');
+
+      expect(result).toBe(false);
+    });
+
+    it('should handle midnight-crossing schedule — start time inclusive', async () => {
+      const nightSchedule = {
+        ...standardSchedule,
+        monday: { enabled: true, start: '22:00', end: '06:00' },
+      };
+      mockToZonedTime.mockReturnValue(new Date(2025, 0, 13, 22, 0)); // Monday 22:00
+      const row = createBusinessHoursRow({ schedule: nightSchedule });
+      queryResults = [[row], [{ timezone: 'UTC' }]];
+
+      const result = await service.isCurrentlyBusinessHours('org-1');
+
+      expect(result).toBe(true);
+    });
+  });
+
+  describe('week boundary carryover', () => {
+    it('should allow Monday early morning when Sunday has overnight hours', async () => {
+      const schedule = {
+        monday: { enabled: true, start: '09:00', end: '17:00' },
+        tuesday: { enabled: true, start: '09:00', end: '17:00' },
+        wednesday: { enabled: true, start: '09:00', end: '17:00' },
+        thursday: { enabled: true, start: '09:00', end: '17:00' },
+        friday: { enabled: true, start: '09:00', end: '17:00' },
+        saturday: { enabled: false, start: '09:00', end: '17:00' },
+        sunday: { enabled: true, start: '22:00', end: '06:00' },
+      };
+      // Monday 04:00 — should be within Sunday's carryover (22:00-06:00)
+      mockToZonedTime.mockReturnValue(new Date(2025, 0, 13, 4, 0)); // Monday 4am
+      const row = createBusinessHoursRow({ schedule });
+      queryResults = [[row], [{ timezone: 'UTC' }]];
+
+      const result = await service.isCurrentlyBusinessHours('org-1');
+
+      expect(result).toBe(true);
+    });
+
+    it('should not carry over from disabled previous day', async () => {
+      const schedule = {
+        monday: { enabled: true, start: '09:00', end: '17:00' },
+        tuesday: { enabled: true, start: '09:00', end: '17:00' },
+        wednesday: { enabled: true, start: '09:00', end: '17:00' },
+        thursday: { enabled: true, start: '09:00', end: '17:00' },
+        friday: { enabled: true, start: '09:00', end: '17:00' },
+        saturday: { enabled: false, start: '09:00', end: '17:00' },
+        sunday: { enabled: false, start: '22:00', end: '06:00' },
+      };
+      // Monday 04:00 — Sunday is disabled, no carryover
+      mockToZonedTime.mockReturnValue(new Date(2025, 0, 13, 4, 0));
+      const row = createBusinessHoursRow({ schedule });
+      queryResults = [[row], [{ timezone: 'UTC' }]];
+
+      const result = await service.isCurrentlyBusinessHours('org-1');
+
+      expect(result).toBe(false);
+    });
+
+    it('should not carry over past end time', async () => {
+      const schedule = {
+        monday: { enabled: true, start: '09:00', end: '17:00' },
+        tuesday: { enabled: true, start: '09:00', end: '17:00' },
+        wednesday: { enabled: true, start: '09:00', end: '17:00' },
+        thursday: { enabled: true, start: '09:00', end: '17:00' },
+        friday: { enabled: true, start: '09:00', end: '17:00' },
+        saturday: { enabled: false, start: '09:00', end: '17:00' },
+        sunday: { enabled: true, start: '22:00', end: '06:00' },
+      };
+      // Monday 07:00 — past Sunday's carryover end (06:00)
+      mockToZonedTime.mockReturnValue(new Date(2025, 0, 13, 7, 0));
+      const row = createBusinessHoursRow({ schedule });
+      queryResults = [[row], [{ timezone: 'UTC' }]];
+
+      const result = await service.isCurrentlyBusinessHours('org-1');
+
+      expect(result).toBe(false);
+    });
+
+    it('should carry over Friday overnight into Saturday morning', async () => {
+      const schedule = {
+        monday: { enabled: true, start: '09:00', end: '17:00' },
+        tuesday: { enabled: true, start: '09:00', end: '17:00' },
+        wednesday: { enabled: true, start: '09:00', end: '17:00' },
+        thursday: { enabled: true, start: '09:00', end: '17:00' },
+        friday: { enabled: true, start: '22:00', end: '06:00' },
+        saturday: { enabled: false, start: '09:00', end: '17:00' },
+        sunday: { enabled: false, start: '09:00', end: '17:00' },
+      };
+      // Saturday 03:00 — within Friday's carryover
+      mockToZonedTime.mockReturnValue(new Date(2025, 0, 11, 3, 0)); // Saturday 3am
+      const row = createBusinessHoursRow({ schedule });
+      queryResults = [[row], [{ timezone: 'UTC' }]];
+
+      const result = await service.isCurrentlyBusinessHours('org-1');
+
+      expect(result).toBe(true);
+    });
+
+    it('should not carry over from non-overnight previous day', async () => {
+      const schedule = {
+        monday: { enabled: true, start: '09:00', end: '17:00' },
+        tuesday: { enabled: true, start: '09:00', end: '17:00' },
+        wednesday: { enabled: true, start: '09:00', end: '17:00' },
+        thursday: { enabled: true, start: '09:00', end: '17:00' },
+        friday: { enabled: true, start: '09:00', end: '17:00' },
+        saturday: { enabled: false, start: '09:00', end: '17:00' },
+        sunday: { enabled: true, start: '09:00', end: '17:00' },
+      };
+      // Monday 04:00 — Sunday has normal hours (09:00-17:00), no overnight carryover
+      mockToZonedTime.mockReturnValue(new Date(2025, 0, 13, 4, 0));
+      const row = createBusinessHoursRow({ schedule });
+      queryResults = [[row], [{ timezone: 'UTC' }]];
+
+      const result = await service.isCurrentlyBusinessHours('org-1');
+
       expect(result).toBe(false);
     });
   });
