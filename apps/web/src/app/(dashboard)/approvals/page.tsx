@@ -20,8 +20,9 @@ import { usePoll } from '@/hooks/use-poll';
 import { StaleDataBanner } from '@/components/ui/stale-indicator';
 import { usePermissions } from '@/hooks/use-permissions';
 import { useApprovalShortcuts } from '@/hooks/use-approval-shortcuts';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, ApiError } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
+import { RetryButton } from '@/components/approvals/retry-button';
 import { formatError } from '@/lib/format-error';
 import { cn } from '@/lib/utils';
 import type { ApprovalSummary, TeamMember } from '@tinyops/shared';
@@ -270,21 +271,8 @@ export default function ApprovalsPage() {
     try {
       const result = await apiClient.approveRequest(removed.id);
       if (result.status === 'approved_execution_failed') {
-        toast.warning('Approved, but the action failed', {
-          description: result.ruleSnapshot?.name
-            ? `"${result.ruleSnapshot.name}" was approved but the triggered action could not complete.`
-            : 'The action could not be completed.',
-          duration: Infinity,
-          action: {
-            label: 'Retry',
-            onClick: () => {
-              toast.promise(apiClient.retryApprovalExecution(removed.id), {
-                loading: 'Retrying action...',
-                success: 'Action retried successfully',
-                error: (err) => formatError(err).message,
-              });
-            },
-          },
+        toast.warning('Approved, but the action failed to execute.', {
+          description: 'You can retry from the history tab.',
         });
       } else {
         toast.success(`"${removed.ruleSnapshot?.name || 'Request'}" approved`);
@@ -798,8 +786,8 @@ export default function ApprovalsPage() {
                             )}
                           </p>
                           {item.status === 'approved_execution_failed' && (
-                            <p className="text-2xs text-warning/80 font-mono truncate mt-0.5">
-                              {(item.ruleSnapshot as any)?.executionError ?? 'Action could not be completed'}
+                            <p className="text-2xs text-danger/70 truncate max-w-[300px] mt-0.5" title={item.lastError ?? undefined}>
+                              {item.lastError ?? (item.ruleSnapshot as any)?.executionError ?? 'Action could not be completed'}
                             </p>
                           )}
                         </div>
@@ -812,29 +800,46 @@ export default function ApprovalsPage() {
                             </Link>
                           )}
                           {item.status === 'approved_execution_failed' && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              disabled={retryingId === item.id}
-                              aria-label={`Retry action for ${(item.ruleSnapshot as any)?.name ?? 'this rule'}`}
-                              onClick={async (e) => {
-                                e.stopPropagation();
-                                setRetryingId(item.id);
-                                try {
-                                  await apiClient.retryApprovalExecution(item.id);
-                                  toast.success('Action retried successfully');
-                                  setHistory((prev) => prev.map((a) =>
-                                    a.id === item.id ? { ...a, status: 'approved' } : a
-                                  ));
-                                } catch (err) {
-                                  showErrorToast(err);
-                                } finally {
-                                  setRetryingId(null);
-                                }
-                              }}
-                            >
-                              {retryingId === item.id ? 'Retrying...' : 'Retry'}
-                            </Button>
+                            <div className="flex items-center gap-2">
+                              {(item.retryCount ?? 0) < 3 ? (
+                                <RetryButton
+                                  isRetrying={retryingId === item.id}
+                                  onClick={async () => {
+                                    setRetryingId(item.id);
+                                    try {
+                                      const updated = await apiClient.retryApprovalExecution(item.id);
+                                      if (updated.status === 'approved') {
+                                        toast.success('Action retried successfully');
+                                      }
+                                      setHistory((prev) => prev.map((a) =>
+                                        a.id === item.id ? { ...a, ...updated } : a
+                                      ));
+                                    } catch (err) {
+                                      if (err instanceof ApiError && err.status === 409) {
+                                        setHistory((prev) => prev.map((a) =>
+                                          a.id === item.id ? { ...a, status: 'retrying' } : a
+                                        ));
+                                      } else {
+                                        showErrorToast(err);
+                                      }
+                                      try {
+                                        const refreshed = await apiClient.getApproval(item.id);
+                                        setHistory((prev) => prev.map((a) =>
+                                          a.id === item.id ? { ...a, ...refreshed } : a
+                                        ));
+                                      } catch {}
+                                    } finally {
+                                      setRetryingId(null);
+                                    }
+                                  }}
+                                />
+                              ) : (
+                                <span className="text-2xs text-content-tertiary">Max retries reached</span>
+                              )}
+                              <span className="text-2xs text-content-tertiary">
+                                {(item.retryCount ?? 0)}/3
+                              </span>
+                            </div>
                           )}
                           <span className="text-2xs text-content-tertiary">
                             {(item.resolvedAt || item.createdAt)

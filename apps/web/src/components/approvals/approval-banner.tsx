@@ -55,23 +55,7 @@ export function ApprovalBanner({
     try {
       const result = await apiClient.approveRequest(approval.id);
       if (result.status === 'approved_execution_failed') {
-        toast.warning('Approved, but the action failed', {
-          description: 'The triggered action could not complete.',
-          duration: Infinity,
-          action: {
-            label: 'Retry',
-            onClick: () => {
-              toast.promise(
-                apiClient.retryApprovalExecution(approval.id),
-                {
-                  loading: 'Retrying action...',
-                  success: 'Action retried successfully',
-                  error: (err) => formatError(err).message,
-                },
-              );
-            },
-          },
-        });
+        toast.warning('Approved, but the action failed to execute.');
         onResolved?.();
       } else {
         toast.success(`Rule ${ruleName} has been approved and enabled`);

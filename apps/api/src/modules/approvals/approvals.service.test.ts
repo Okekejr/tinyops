@@ -409,8 +409,9 @@ describe('ApprovalsService', () => {
   describe('retryExecution', () => {
     it('retries failed execution and transitions to approved', async () => {
       queryResults = [
-        [buildApproval({ status: 'approved_execution_failed', actionType: 'enable_production_rule' })],
-        [buildApproval({ status: 'approved' })],
+        [{ retryCount: 0, status: 'approved_execution_failed', expiresAt: new Date(Date.now() + 86400000) }],
+        [buildApproval({ status: 'approved_execution_failed', retryCount: 0, actionType: 'enable_production_rule' })],
+        [buildApproval({ status: 'approved', retryCount: 1 })],
       ];
 
       const result = await service.retryExecution('approval-1', 'org-1', 'user-actor');
@@ -418,44 +419,84 @@ describe('ApprovalsService', () => {
       expect(mockRulesService.setMode).toHaveBeenCalled();
     });
 
-    it('throws VALIDATION_FAILED when approval is not in approved_execution_failed state', async () => {
-      queryResults = [[]]; // UPDATE returns empty
-
-      await expect(service.retryExecution('approval-1', 'org-1', 'user-actor'))
-        .rejects.toThrow('Approval not found or already being retried');
-    });
-
-    it('throws VALIDATION_FAILED with wrapped error when retry execution also fails', async () => {
-      mockRulesService.setMode.mockRejectedValueOnce(new Error('Still broken'));
+    it('returns 409 CONFLICT when approval is already being retried', async () => {
       queryResults = [
-        [buildApproval({ status: 'approved_execution_failed', actionType: 'enable_production_rule' })],
+        [{ retryCount: 0, status: 'retrying', expiresAt: new Date(Date.now() + 86400000) }],
       ];
 
       await expect(service.retryExecution('approval-1', 'org-1', 'user-actor'))
-        .rejects.toThrow('Retry failed: Still broken');
+        .rejects.toMatchObject({ status: 409, message: expect.stringContaining('already in progress') });
     });
 
-    it('NOTE: identity UPDATE does not prevent concurrent retries — documents current limitation', async () => {
-      // The UPDATE SET status='approved_execution_failed' WHERE status='approved_execution_failed'
-      // is an identity update. Both concurrent callers could succeed at the UPDATE,
-      // then both would attempt executeApprovedAction.
+    it('returns 409 CONFLICT when approval is not in retryable state', async () => {
       queryResults = [
-        [buildApproval({ status: 'approved_execution_failed', actionType: 'enable_production_rule' })],
-        [buildApproval({ status: 'approved' })],
+        [{ retryCount: 0, status: 'approved', expiresAt: new Date(Date.now() + 86400000) }],
       ];
 
-      const result = await service.retryExecution('approval-1', 'org-1', 'user-actor');
-      expect(result).toBeDefined();
+      await expect(service.retryExecution('approval-1', 'org-1', 'user-actor'))
+        .rejects.toMatchObject({ status: 409, message: expect.stringContaining('not in a retryable state') });
     });
 
-    it('NOTE: retryExecution does not notify requester on success', async () => {
+    it('returns 409 when retryCount >= MAX_RETRIES', async () => {
       queryResults = [
-        [buildApproval({ status: 'approved_execution_failed', actionType: 'enable_production_rule' })],
-        [buildApproval({ status: 'approved' })],
+        [{ retryCount: 3, status: 'approved_execution_failed', expiresAt: new Date(Date.now() + 86400000) }],
+      ];
+
+      await expect(service.retryExecution('approval-1', 'org-1', 'user-actor'))
+        .rejects.toMatchObject({ status: 409, message: expect.stringContaining('Maximum retry attempts') });
+    });
+
+    it('returns 409 when approval has expired', async () => {
+      queryResults = [
+        [{ retryCount: 0, status: 'approved_execution_failed', expiresAt: new Date(Date.now() - 1000) }],
+      ];
+
+      await expect(service.retryExecution('approval-1', 'org-1', 'user-actor'))
+        .rejects.toMatchObject({ status: 409, message: expect.stringContaining('expired') });
+    });
+
+    it('returns 409 when atomic lock fails (concurrent retry)', async () => {
+      queryResults = [
+        [{ retryCount: 0, status: 'approved_execution_failed', expiresAt: new Date(Date.now() + 86400000) }],
+        [], // atomic UPDATE returns empty — another caller won the lock
+      ];
+
+      await expect(service.retryExecution('approval-1', 'org-1', 'user-actor'))
+        .rejects.toMatchObject({ status: 409 });
+    });
+
+    it('returns 502 SERVICE_UNAVAILABLE with user-friendly error on execution failure', async () => {
+      mockRulesService.setMode.mockRejectedValueOnce(new Error('connect ECONNREFUSED 10.0.0.4:443'));
+      queryResults = [
+        [{ retryCount: 0, status: 'approved_execution_failed', expiresAt: new Date(Date.now() + 86400000) }],
+        [buildApproval({ status: 'approved_execution_failed', retryCount: 0, actionType: 'enable_production_rule' })],
+      ];
+
+      await expect(service.retryExecution('approval-1', 'org-1', 'user-actor'))
+        .rejects.toMatchObject({
+          status: 502,
+          message: expect.stringContaining('Could not reach the integration service'),
+        });
+    });
+
+    it('sends notification to all approvers on success', async () => {
+      queryResults = [
+        [{ retryCount: 0, status: 'approved_execution_failed', expiresAt: new Date(Date.now() + 86400000) }],
+        [buildApproval({ status: 'approved_execution_failed', retryCount: 0, actionType: 'enable_production_rule' })],
+        [buildApproval({ status: 'approved', retryCount: 1 })],
       ];
 
       await service.retryExecution('approval-1', 'org-1', 'user-actor');
-      expect(mockNotificationsService.notify).not.toHaveBeenCalled();
+      expect(mockNotificationsService.notify).toHaveBeenCalledWith(
+        expect.objectContaining({ title: expect.stringContaining('Retry succeeded') }),
+      );
+    });
+
+    it('returns NOT_FOUND when approval does not exist', async () => {
+      queryResults = [[]];
+
+      await expect(service.retryExecution('approval-1', 'org-1', 'user-actor'))
+        .rejects.toMatchObject({ status: 404 });
     });
   });
 

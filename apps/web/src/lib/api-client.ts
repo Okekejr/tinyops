@@ -692,7 +692,8 @@ export const apiClient = {
     if (opts?.pageSize) qs.set('pageSize', String(opts.pageSize));
     return request<{ data: import('@tinyops/shared').ApprovalSummary[]; page: number; pageSize: number }>(`/api/approvals?${qs}`);
   },
-  getApproval: (id: string) => request<unknown>(`/api/approvals/${id}`),
+  getApproval: (id: string) =>
+    request<import('@tinyops/shared').ApprovalSummary>(`/api/approvals/${id}`),
   requestApproval: (ruleId: string, actionType: string, notes?: string) =>
     request<unknown>('/api/approvals', {
       method: 'POST',
@@ -710,6 +711,8 @@ export const apiClient = {
     }),
   getPendingApprovalForRule: (ruleId: string) =>
     request<unknown>(`/api/approvals/for-rule/${ruleId}`),
+  getFailedApprovalForRule: (ruleId: string) =>
+    request<import('@tinyops/shared').ApprovalSummary | null>(`/api/approvals/for-rule/${ruleId}/failed`),
   retryApprovalExecution: (id: string) =>
     request<import('@tinyops/shared').ApprovalSummary>(`/api/approvals/${id}/retry`, {
       method: 'POST',
