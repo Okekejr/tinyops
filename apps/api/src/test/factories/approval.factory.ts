@@ -13,6 +13,9 @@ export function buildApproval(overrides: Record<string, unknown> = {}) {
     resolvedAt: null,
     resolvedBy: null,
     executedAt: null,
+    retryCount: 0,
+    lastRetryAt: null,
+    lastError: null,
     ...overrides,
   };
 }

@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, text, jsonb, timestamp, index } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, text, jsonb, timestamp, index, integer } from 'drizzle-orm/pg-core';
 import { users } from './users';
 import { organizations } from './organizations';
 import { rules } from './rules';
@@ -16,7 +16,7 @@ export const approvals = pgTable(
     requestedBy: uuid('requested_by')
       .references(() => users.id, { onDelete: 'set null' }),
     actionType: varchar('action_type', { length: 30 }).notNull(),
-    status: varchar('status', { length: 20 }).notNull().default('pending'),
+    status: varchar('status', { length: 50 }).notNull().default('pending'),
     notes: text('notes'),
     ruleSnapshot: jsonb('rule_snapshot'),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
@@ -24,6 +24,9 @@ export const approvals = pgTable(
     resolvedAt: timestamp('resolved_at', { withTimezone: true }),
     resolvedBy: uuid('resolved_by').references(() => users.id, { onDelete: 'set null' }),
     executedAt: timestamp('executed_at', { withTimezone: true }),
+    retryCount: integer('retry_count').notNull().default(0),
+    lastRetryAt: timestamp('last_retry_at', { withTimezone: true }),
+    lastError: text('last_error'),
   },
   (table) => [
     index('idx_approvals_org').on(table.orgId),

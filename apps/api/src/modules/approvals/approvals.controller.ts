@@ -57,6 +57,14 @@ export class ApprovalsController {
     return this.approvalsService.getPendingForRule(ruleId, req.user.orgId);
   }
 
+  @Get('for-rule/:ruleId/failed')
+  async getFailedForRule(
+    @Req() req: AuthenticatedRequest,
+    @Param('ruleId') ruleId: string,
+  ) {
+    return (await this.approvalsService.getFailedForRule(ruleId, req.user.orgId)) ?? {};
+  }
+
   @Get('pending-count')
   async getPendingCount(@Req() req: AuthenticatedRequest) {
     const count = await this.approvalsService.getPendingCount(req.user.orgId);
