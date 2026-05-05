@@ -11,6 +11,8 @@ import { OverridesService } from './overrides.service';
 import { PolicyWebhookService } from './policy-webhook.service';
 import { PolicyEvaluationQueueService } from './policy-evaluation-queue.service';
 import { PolicyEvaluationProcessor } from './policy-evaluation.processor';
+import { PolicyWebhookRetentionScheduler } from './policy-webhook-retention.scheduler';
+import { PolicyWebhookRetentionProcessor } from './policy-webhook-retention.processor';
 import { IntegrationsModule } from '../integrations/integrations.module';
 import { EngineModule } from '../engine/engine.module';
 
@@ -21,6 +23,7 @@ import { EngineModule } from '../engine/engine.module';
     BullModule.registerQueue(
       { name: 'policy-evaluations' },
       { name: 'notification-triggers' },
+      { name: 'policy-webhook-retention' },
     ),
   ],
   controllers: [PoliciesController, PolicyWebhookController, PolicyWebhookSettingsController, ViolationsController, OverridesController],
@@ -31,6 +34,8 @@ import { EngineModule } from '../engine/engine.module';
     PolicyWebhookService,
     PolicyEvaluationQueueService,
     PolicyEvaluationProcessor,
+    PolicyWebhookRetentionScheduler,
+    PolicyWebhookRetentionProcessor,
   ],
   exports: [PoliciesService, EnforcementService, OverridesService, PolicyWebhookService, PolicyEvaluationQueueService],
 })
