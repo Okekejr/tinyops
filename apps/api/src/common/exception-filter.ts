@@ -10,6 +10,7 @@ import { randomUUID } from 'crypto';
 import { logger } from './logger';
 import type { ErrorCode, ApiErrorResponse } from '@tinyops/shared';
 import { AppException } from './app-exception';
+import { isTransientDbError } from './utils/db-retry';
 
 // Maps legacy NestJS exceptions (without explicit code) to error codes based on HTTP status.
 // 401 → SESSION_EXPIRED assumes all 401s are session/token issues (single consumer: frontend session auth).
@@ -64,7 +65,15 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       code = STATUS_TO_CODE[status] ?? 'INTERNAL_ERROR';
       recoverable = !NON_RECOVERABLE_CODES.has(code);
     } else if (exception instanceof Error) {
-      logger.error({ err: exception, path: request.url, requestId }, 'Unhandled exception');
+      if (isTransientDbError(exception)) {
+        status = HttpStatus.SERVICE_UNAVAILABLE;
+        message = 'Service temporarily unavailable. Please try again in a moment.';
+        code = 'SERVICE_UNAVAILABLE';
+        recoverable = true;
+        logger.warn({ err: exception, path: request.url, requestId }, 'Transient DB error surfaced to client');
+      } else {
+        logger.error({ err: exception, path: request.url, requestId }, 'Unhandled exception');
+      }
     }
 
     let recoveryHint: string | undefined;

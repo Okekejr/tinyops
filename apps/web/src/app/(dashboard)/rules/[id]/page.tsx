@@ -45,6 +45,7 @@ import { Tabs } from '@/components/ui/tabs';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
 import { Avatar } from '@/components/ui/avatar';
 import { ApprovalBanner } from '@/components/approvals/approval-banner';
+import { ApprovalRetryBanner } from '@/components/approvals/approval-retry-banner';
 import { ApprovalModal } from '@/components/approvals/approval-modal';
 import { usePermissions } from '@/hooks/use-permissions';
 import { usePoll } from '@/hooks/use-poll';
@@ -227,6 +228,11 @@ export default function RuleDetailPage() {
     id: string; status: string; actionType: string; notes?: string | null;
     expiresAt: string; requestedBy: string; createdAt: string;
   } | null>(null);
+  const [failedApproval, setFailedApproval] = useState<{
+    id: string; status: string; actionType: string;
+    retryCount?: number; lastRetryAt?: string | null; lastError?: string | null;
+    ruleSnapshot?: { name?: string } | null;
+  } | null>(null);
   const [showApprovalModal, setShowApprovalModal] = useState(false);
   const { canEditRule, canDeleteRule, canToggleRule, canApprove } = usePermissions();
   const { data: session } = useSession();
@@ -310,8 +316,13 @@ export default function RuleDetailPage() {
       })
       .catch(() => {
         setApprovalLoaded(true);
-        // intentional: approval state is unknown but page remains functional
       });
+
+    apiClient.getFailedApprovalForRule(ruleId)
+      .then((data) => {
+        if (data && 'id' in data) setFailedApproval(data as typeof failedApproval);
+      })
+      .catch(() => void 0);
   };
 
   useEffect(() => {
@@ -573,6 +584,20 @@ export default function RuleDetailPage() {
             currentUserId={currentUserId}
             onResolved={() => {
               setPendingApproval(null);
+              apiClient.getRule(ruleId).then((r) => setRule(r as unknown as RuleDetail));
+              apiClient.getFailedApprovalForRule(ruleId).then((data) => {
+                if (data && 'id' in data) setFailedApproval(data as typeof failedApproval);
+              }).catch(() => void 0);
+            }}
+          />
+        )}
+
+        {failedApproval && (
+          <ApprovalRetryBanner
+            approval={failedApproval}
+            ruleName={rule.name}
+            onResolved={() => {
+              setFailedApproval(null);
               apiClient.getRule(ruleId).then((r) => setRule(r as unknown as RuleDetail));
             }}
           />

@@ -147,18 +147,17 @@ export class AnalyticsService {
   async getDashboardSummary(orgId: string, repo?: string): Promise<DashboardSummary> {
     const db = getDb();
 
-    let allPackRules = await db
+    const conditions = [eq(rules.orgId, orgId), isNotNull(rules.packId)];
+    if (repo) {
+      conditions.push(
+        sql`(${rules.conditionConfig}->>'repo' = ${repo} OR ${rules.actionConfig}->>'repo' = ${repo})`,
+      );
+    }
+
+    const allPackRules = await db
       .select()
       .from(rules)
-      .where(and(eq(rules.orgId, orgId), isNotNull(rules.packId)));
-
-    if (repo) {
-      allPackRules = allPackRules.filter((r) => {
-        const cc = r.conditionConfig as Record<string, unknown> | null;
-        const ac = r.actionConfig as Record<string, unknown>;
-        return (cc && cc.repo === repo) || ac.repo === repo;
-      });
-    }
+      .where(and(...conditions));
 
     const rulesByPack = new Map<string, typeof allPackRules>();
     for (const rule of allPackRules) {
@@ -390,17 +389,17 @@ export class AnalyticsService {
     const periodStart = new Date(now.getTime() - days * 86_400_000);
     const previousStart = new Date(now.getTime() - days * 2 * 86_400_000);
 
-    let packRules = await db.select({ id: rules.id, name: rules.name, conditionConfig: rules.conditionConfig, actionConfig: rules.actionConfig })
-      .from(rules)
-      .where(and(eq(rules.orgId, orgId), eq(rules.packId, packId)));
-
+    const packConditions = [eq(rules.orgId, orgId), eq(rules.packId, packId)];
     if (repo) {
-      packRules = packRules.filter((r) => {
-        const cc = r.conditionConfig as Record<string, unknown> | null;
-        const ac = r.actionConfig as Record<string, unknown>;
-        return (cc && cc.repo === repo) || ac.repo === repo;
-      });
+      packConditions.push(
+        sql`(${rules.conditionConfig}->>'repo' = ${repo} OR ${rules.actionConfig}->>'repo' = ${repo})`,
+      );
     }
+
+    const packRules = await db
+      .select({ id: rules.id, name: rules.name, conditionConfig: rules.conditionConfig, actionConfig: rules.actionConfig })
+      .from(rules)
+      .where(and(...packConditions));
 
     const ruleIds = packRules.map((r) => r.id);
     if (ruleIds.length === 0) {
@@ -475,17 +474,17 @@ export class AnalyticsService {
   async getHeartbeat(orgId: string, limit = 50, repo?: string): Promise<HeartbeatResponse> {
     const db = getDb();
 
-    let allPackRules = await db.select({ id: rules.id, packId: rules.packId, conditionConfig: rules.conditionConfig, actionConfig: rules.actionConfig })
-      .from(rules)
-      .where(and(eq(rules.orgId, orgId), isNotNull(rules.packId)));
-
+    const heartbeatConditions = [eq(rules.orgId, orgId), isNotNull(rules.packId)];
     if (repo) {
-      allPackRules = allPackRules.filter((r) => {
-        const cc = r.conditionConfig as Record<string, unknown> | null;
-        const ac = r.actionConfig as Record<string, unknown>;
-        return (cc && cc.repo === repo) || ac.repo === repo;
-      });
+      heartbeatConditions.push(
+        sql`(${rules.conditionConfig}->>'repo' = ${repo} OR ${rules.actionConfig}->>'repo' = ${repo})`,
+      );
     }
+
+    const allPackRules = await db
+      .select({ id: rules.id, packId: rules.packId, conditionConfig: rules.conditionConfig, actionConfig: rules.actionConfig })
+      .from(rules)
+      .where(and(...heartbeatConditions));
 
     const ruleIds = allPackRules.map((r) => r.id);
     if (ruleIds.length === 0) return { events: [] };

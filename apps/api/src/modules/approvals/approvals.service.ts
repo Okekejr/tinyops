@@ -15,6 +15,7 @@ import {
   orgMembers,
 } from '@tinyops/db';
 import { eq, and, desc, sql, lt, gt } from 'drizzle-orm';
+import { classifyRetryError } from './classify-retry-error';
 import { RulesService } from '../rules/rules.service';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -26,6 +27,8 @@ const APPROVAL_EXPIRY_HOURS = 72;
 
 @Injectable()
 export class ApprovalsService {
+  private static readonly MAX_RETRIES = 3;
+  private static readonly RETRY_STALE_MINUTES = 15;
   constructor(
     private readonly rulesService: RulesService,
     private readonly auditWriter: AuditWriterService,
@@ -159,6 +162,7 @@ export class ApprovalsService {
         resolvedAt: new Date(),
         resolvedBy: responderId,
         executedAt,
+        lastError: executionError ? classifyRetryError(executionError) : null,
         ...(executionError && {
           ruleSnapshot: { ...(existing.ruleSnapshot as any), executionError },
         }),
@@ -300,23 +304,77 @@ export class ApprovalsService {
   async retryExecution(approvalId: string, orgId: string, actorId: string) {
     const db = getDb();
 
+    const [existing] = await db
+      .select({
+        retryCount: approvals.retryCount,
+        status: approvals.status,
+        expiresAt: approvals.expiresAt,
+      })
+      .from(approvals)
+      .where(and(eq(approvals.id, approvalId), eq(approvals.orgId, orgId)))
+      .limit(1);
+
+    if (!existing) {
+      throw new AppException({
+        code: 'NOT_FOUND',
+        message: 'Approval not found',
+        status: HttpStatus.NOT_FOUND,
+        recoverable: false,
+      });
+    }
+
+    if (existing.status === 'retrying') {
+      throw new AppException({
+        code: 'CONFLICT',
+        message: 'A retry is already in progress',
+        status: HttpStatus.CONFLICT,
+      });
+    }
+
+    if (existing.status !== 'approved_execution_failed') {
+      throw new AppException({
+        code: 'CONFLICT',
+        message: 'Approval is not in a retryable state',
+        status: HttpStatus.CONFLICT,
+      });
+    }
+
+    if (existing.retryCount >= ApprovalsService.MAX_RETRIES) {
+      throw new AppException({
+        code: 'CONFLICT',
+        message: `Maximum retry attempts (${ApprovalsService.MAX_RETRIES}) exceeded. Check your integration settings.`,
+        status: HttpStatus.CONFLICT,
+        recoverable: false,
+      });
+    }
+
+    if (existing.expiresAt < new Date()) {
+      throw new AppException({
+        code: 'CONFLICT',
+        message: 'This approval has expired and can no longer be retried',
+        status: HttpStatus.CONFLICT,
+      });
+    }
+
+    // Atomic lock — only one concurrent caller wins.
     const [claimed] = await db
       .update(approvals)
-      .set({ status: 'retrying' })
+      .set({ status: 'retrying', lastRetryAt: new Date() })
       .where(
         and(
           eq(approvals.id, approvalId),
           eq(approvals.orgId, orgId),
           eq(approvals.status, 'approved_execution_failed'),
+          sql`${approvals.retryCount} < ${ApprovalsService.MAX_RETRIES}`,
         ),
       )
       .returning();
 
     if (!claimed) {
       throw new AppException({
-        code: 'VALIDATION_FAILED',
-        message: 'Approval not found or already being retried',
-        status: HttpStatus.BAD_REQUEST,
+        code: 'CONFLICT',
+        message: 'Approval is not in a retryable state or is already being retried',
+        status: HttpStatus.CONFLICT,
       });
     }
 
@@ -324,11 +382,45 @@ export class ApprovalsService {
 
     try {
       await this.executeApprovedAction(claimed);
+
       const [updated] = await db
         .update(approvals)
-        .set({ status: 'approved', executedAt: new Date() })
-        .where(eq(approvals.id, approvalId))
+        .set({
+          status: 'approved',
+          executedAt: new Date(),
+          retryCount: claimed.retryCount + 1,
+          lastError: null,
+        })
+        .where(and(eq(approvals.id, approvalId), eq(approvals.status, 'retrying')))
         .returning();
+
+      if (!updated) {
+        log.warn({ approvalId }, 'Retry succeeded but row was already recovered by stale cron');
+        const [corrected] = await db
+          .update(approvals)
+          .set({ status: 'approved', executedAt: new Date(), retryCount: claimed.retryCount + 1, lastError: null })
+          .where(and(eq(approvals.id, approvalId), eq(approvals.retryCount, claimed.retryCount)))
+          .returning();
+        if (!corrected) {
+          const [current] = await db.select().from(approvals).where(eq(approvals.id, approvalId)).limit(1);
+          if (!current) {
+            throw new AppException({ code: 'NOT_FOUND', message: 'Approval was deleted during retry', status: HttpStatus.NOT_FOUND, recoverable: false });
+          }
+          return current;
+        }
+        await this.auditWriter.write({
+          orgId, actorId, action: 'approval.retry_succeeded', resourceType: 'approval',
+          resourceId: approvalId, resourceName: (claimed.ruleSnapshot as any)?.name ?? null,
+          metadata: { actionType: claimed.actionType, ruleId: claimed.ruleId, attempt: claimed.retryCount + 1, cronRecovered: true },
+        }).catch((error) => log.warn({ error: String(error), approvalId }, 'Failed to write cron-recovered retry audit'));
+        return corrected;
+      }
+
+      await this.auditWriter.write({
+        orgId, actorId, action: 'approval.retry_succeeded', resourceType: 'approval',
+        resourceId: approvalId, resourceName: (claimed.ruleSnapshot as any)?.name ?? null,
+        metadata: { actionType: claimed.actionType, ruleId: claimed.ruleId, attempt: claimed.retryCount + 1 },
+      });
 
       this.notificationsService.notify({
         orgId,
@@ -357,15 +449,57 @@ export class ApprovalsService {
 
       return updated;
     } catch (error) {
-      await db
-        .update(approvals)
-        .set({ status: 'approved_execution_failed' })
-        .where(eq(approvals.id, approvalId));
+      const rawError = error instanceof Error ? error.message : String(error);
+      const userFriendlyError = classifyRetryError(rawError);
+
+      try {
+        await db
+          .update(approvals)
+          .set({
+            status: 'approved_execution_failed',
+            retryCount: claimed.retryCount + 1,
+            lastError: userFriendlyError,
+          })
+          .where(and(eq(approvals.id, approvalId), eq(approvals.status, 'retrying')));
+      } catch (dbError) {
+        log.error({ dbError: String(dbError), originalError: rawError, approvalId }, 'Failed to write retry failure state');
+      }
+
+      await this.auditWriter.write({
+        orgId, actorId, action: 'approval.retry_failed', resourceType: 'approval',
+        resourceId: approvalId, resourceName: (claimed.ruleSnapshot as any)?.name ?? null,
+        metadata: { actionType: claimed.actionType, ruleId: claimed.ruleId, attempt: claimed.retryCount + 1, rawError },
+      }).catch((error) => log.warn({ error: String(error), approvalId }, 'Failed to write retry failure audit'));
+
+      if (claimed.retryCount + 1 >= ApprovalsService.MAX_RETRIES) {
+        this.notificationsService.notify({
+          orgId,
+          category: 'approvals',
+          title: `Max retries reached: ${ruleName}`,
+          body: `The action failed after ${ApprovalsService.MAX_RETRIES} attempts. Please check your integration settings.`,
+          actionUrl: `${appConfig.frontendUrl}/settings/integrations`,
+          resourceType: 'approval',
+          resourceId: approvalId,
+          severity: 'danger',
+          recipients: await this.recipientResolver.resolve(orgId, 'approvals'),
+          emailTemplateId: 'approval-response',
+          emailSubject: `Action failed: ${ruleName} — max retries reached`,
+          emailData: {
+            status: 'approved',
+            ruleName,
+            responderName: 'System',
+            respondedAt: new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
+            executionStatus: 'max_retries_reached',
+            approvalId,
+            appUrl: appConfig.frontendUrl,
+          },
+        }).catch((err) => log.warn({ error: String(err) }, 'Failed to send max-retries notification'));
+      }
 
       throw new AppException({
-        code: 'VALIDATION_FAILED',
-        message: `Retry failed: ${(error as Error).message}`,
-        status: HttpStatus.BAD_REQUEST,
+        code: 'SERVICE_UNAVAILABLE',
+        message: userFriendlyError,
+        status: HttpStatus.BAD_GATEWAY,
       });
     }
   }
@@ -649,6 +783,54 @@ export class ApprovalsService {
     return cancelled;
   }
 
+  @Cron('*/5 * * * *')
+  async recoverStaleRetries() {
+    const db = getDb();
+    const staleThreshold = new Date(Date.now() - ApprovalsService.RETRY_STALE_MINUTES * 60 * 1000);
+
+    const recovered = await db
+      .update(approvals)
+      .set({
+        status: 'approved_execution_failed',
+        retryCount: sql`${approvals.retryCount} + 1`,
+        lastError: 'The retry timed out. You can try again.',
+      })
+      .where(
+        and(
+          eq(approvals.status, 'retrying'),
+          lt(approvals.lastRetryAt, staleThreshold),
+        ),
+      )
+      .returning();
+
+    if (recovered.length > 0) {
+      log.warn({ count: recovered.length, ids: recovered.map((r) => r.id) }, 'Recovered stale retrying approvals');
+    }
+
+    return recovered.length;
+  }
+
+  async getFailedForRule(ruleId: string, orgId: string) {
+    const db = getDb();
+    const [failed] = await db
+      .select()
+      .from(approvals)
+      .where(
+        and(
+          eq(approvals.ruleId, ruleId),
+          eq(approvals.orgId, orgId),
+          sql`${approvals.status} IN ('approved_execution_failed', 'retrying')`,
+        ),
+      )
+      .orderBy(desc(approvals.createdAt))
+      .limit(1);
+    return failed ?? null;
+  }
+
+  // All action handlers MUST be idempotent. The retry mechanism and stale recovery cron
+  // mean an action could execute more than once in edge cases (e.g., action succeeds but
+  // DB write fails, cron resets row, user retries again). Current action (setMode) is
+  // idempotent. Future action types must maintain this guarantee.
   private async executeApprovedAction(approval: {
     orgId: string;
     ruleId: string;

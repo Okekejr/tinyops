@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { ShieldX, CheckCircle2, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { motion, AnimatePresence, presets } from '@/components/ui/motion';
+import { motion, AnimatePresence, presets, useReducedMotion } from '@/components/ui/motion';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { apiClient } from '@/lib/api-client';
@@ -47,6 +47,7 @@ export function DeleteOrganizationModal({
   const [deletionDate, setDeletionDate] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const doneRef = useRef<HTMLButtonElement>(null);
+  const shouldReduceMotion = useReducedMotion();
 
   useEffect(() => {
     if (!open) {
@@ -127,7 +128,7 @@ export function DeleteOrganizationModal({
                 <p className="text-xs font-medium text-danger/80 uppercase tracking-wide mb-2">What happens immediately</p>
                 <ul className="text-xs text-content-tertiary space-y-1 list-disc pl-4">
                   <li>Stripe subscription cancelled (with prorated refund)</li>
-                  <li>All team members notified via email</li>
+                  <li>All team members will be notified via email</li>
                   <li>Organization downgraded to free plan</li>
                 </ul>
               </div>
@@ -230,6 +231,7 @@ export function DeleteOrganizationModal({
                   size="sm"
                   onClick={handleDelete}
                   disabled={!inputMatches || isSubmitting}
+                  aria-busy={isSubmitting}
                   className="transition-opacity duration-150"
                 >
                   {isSubmitting ? (
@@ -261,13 +263,36 @@ export function DeleteOrganizationModal({
                 &ldquo;{orgName}&rdquo; will be permanently deleted on {deletionDate}.
               </p>
 
-              <div className="space-y-2 mb-4">
-                {['Your subscription has been cancelled', 'Team members have been notified', `You can cancel deletion any time before ${deletionDate}`].map((step, i) => (
-                  <p key={i} className="text-xs text-content-tertiary">
-                    <span className="text-accent font-semibold">{i + 1}.</span> {step}
-                  </p>
+              <motion.div
+                initial="hidden"
+                animate="visible"
+                variants={{
+                  hidden: {},
+                  visible: {
+                    transition: shouldReduceMotion
+                      ? {}
+                      : { staggerChildren: 0.12, delayChildren: 0.1 },
+                  },
+                }}
+                className="space-y-2 mb-4"
+              >
+                {[
+                  'Your subscription has been cancelled',
+                  ...(stats && stats.teamMemberCount > 1 ? ['Team members will be notified via email'] : []),
+                  `You can cancel deletion any time before ${deletionDate}`,
+                ].map((stepText, i) => (
+                  <motion.p
+                    key={i}
+                    variants={shouldReduceMotion
+                      ? { hidden: { opacity: 1 }, visible: { opacity: 1 } }
+                      : { hidden: { opacity: 0, x: -8 }, visible: { opacity: 1, x: 0 } }
+                    }
+                    className="text-xs text-content-tertiary"
+                  >
+                    <span className="text-accent font-semibold">{i + 1}.</span> {stepText}
+                  </motion.p>
                 ))}
-              </div>
+              </motion.div>
 
               <p className="text-xs text-content-secondary mb-4">Your personal account is unaffected.</p>
 

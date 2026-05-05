@@ -24,6 +24,7 @@ import {
   quickFreezeSchema,
   setTimezoneSchema,
   businessHoursSchema,
+  simulateBusinessHoursSchema,
 } from '@tinyops/shared';
 import { AppException } from '../../common/app-exception';
 import { validate } from '../../common/validate';
@@ -56,6 +57,31 @@ export class SchedulesController {
   async getBusinessHoursStatus(@Req() req: AuthenticatedRequest) {
     const isBusinessHours = await this.businessHoursService.isCurrentlyBusinessHours(req.user.orgId);
     return { isBusinessHours };
+  }
+
+  @Post('business-hours/simulate')
+  async simulateBusinessHours(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: Record<string, unknown>,
+  ) {
+    const { time, day } = validate(simulateBusinessHoursSchema, body);
+    const { schedule, timezone } = await this.businessHoursService.getScheduleAndTimezone(req.user.orgId);
+    if (!schedule) return { isBusinessHours: true, reason: 'No business hours configured' };
+
+    const isBusinessHours = await this.businessHoursService.simulateAt(req.user.orgId, day, time);
+
+    const dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+    const daySchedule = schedule[dayNames[day]];
+    const isOvernight = daySchedule && daySchedule.start > daySchedule.end;
+
+    return {
+      isBusinessHours,
+      reason: isBusinessHours
+        ? `${time} on ${dayNames[day]} is within business hours`
+        : `${time} on ${dayNames[day]} is outside business hours`,
+      schedule: daySchedule ? { start: daySchedule.start, end: daySchedule.end, overnight: !!isOvernight } : null,
+      timezone,
+    };
   }
 
   @Get('timezone')

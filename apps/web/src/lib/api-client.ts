@@ -31,6 +31,8 @@ export function getWebhookUrl(ruleId: string): string {
   return `${API_URL}/api/webhooks/rules/${ruleId}`;
 }
 
+const DEFAULT_TIMEOUT_MS = 15_000;
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const session = await getSession();
   const headers: Record<string, string> = {
@@ -42,10 +44,25 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     headers['Authorization'] = `Bearer ${session.accessToken}`;
   }
 
+  const timeoutSignal = AbortSignal.timeout(DEFAULT_TIMEOUT_MS);
+  const signal = options.signal
+    ? AbortSignal.any([options.signal, timeoutSignal])
+    : timeoutSignal;
+
   let res: Response;
   try {
-    res = await fetch(`${API_URL}${path}`, { ...options, headers });
+    res = await fetch(`${API_URL}${path}`, { ...options, headers, signal });
   } catch (err) {
+    if (err instanceof DOMException && err.name === 'TimeoutError') {
+      connectionListener?.onFailure();
+      throw new ApiError(
+        'The server didn\'t respond in time. Your request may still be processing. Please check the current status before retrying.',
+        408,
+      );
+    }
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
     connectionListener?.onFailure();
     throw err;
   }
@@ -428,6 +445,11 @@ export const apiClient = {
     request<unknown>('/api/schedules/business-hours', { method: 'PUT', body: JSON.stringify({ schedule }) }),
   getBusinessHoursStatus: () =>
     request<{ isBusinessHours: boolean }>('/api/schedules/business-hours/status'),
+  simulateBusinessHours: (time: string, day: number) =>
+    request<{ isBusinessHours: boolean; reason: string; schedule: { start: string; end: string; overnight: boolean } | null; timezone: string }>(
+      '/api/schedules/business-hours/simulate',
+      { method: 'POST', body: JSON.stringify({ time, day }) },
+    ),
   getTimezone: () =>
     request<{ timezone: string }>('/api/schedules/timezone'),
   setTimezone: (timezone: string) =>
@@ -692,7 +714,8 @@ export const apiClient = {
     if (opts?.pageSize) qs.set('pageSize', String(opts.pageSize));
     return request<{ data: import('@tinyops/shared').ApprovalSummary[]; page: number; pageSize: number }>(`/api/approvals?${qs}`);
   },
-  getApproval: (id: string) => request<unknown>(`/api/approvals/${id}`),
+  getApproval: (id: string) =>
+    request<import('@tinyops/shared').ApprovalSummary>(`/api/approvals/${id}`),
   requestApproval: (ruleId: string, actionType: string, notes?: string) =>
     request<unknown>('/api/approvals', {
       method: 'POST',
@@ -710,6 +733,8 @@ export const apiClient = {
     }),
   getPendingApprovalForRule: (ruleId: string) =>
     request<unknown>(`/api/approvals/for-rule/${ruleId}`),
+  getFailedApprovalForRule: (ruleId: string) =>
+    request<import('@tinyops/shared').ApprovalSummary | null>(`/api/approvals/for-rule/${ruleId}/failed`),
   retryApprovalExecution: (id: string) =>
     request<import('@tinyops/shared').ApprovalSummary>(`/api/approvals/${id}/retry`, {
       method: 'POST',

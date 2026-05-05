@@ -66,8 +66,11 @@ export class OrganizationsService {
 
   async getMemberCount(orgId: string): Promise<number> {
     const db = getDb();
-    const members = await db.select().from(orgMembers).where(eq(orgMembers.orgId, orgId));
-    return members.length;
+    const [result] = await db
+      .select({ value: count() })
+      .from(orgMembers)
+      .where(eq(orgMembers.orgId, orgId));
+    return result?.value ?? 0;
   }
 
   async updateOrg(orgId: string, data: { name?: string; slug?: string; timezone?: string }) {
@@ -201,34 +204,37 @@ export class OrganizationsService {
       status: 'pending',
     });
 
-    const members = await db
-      .select({ userId: orgMembers.userId })
+    const memberUsers = await db
+      .select({
+        userId: orgMembers.userId,
+        email: users.email,
+        name: users.name,
+      })
       .from(orgMembers)
+      .innerJoin(users, eq(users.id, orgMembers.userId))
       .where(eq(orgMembers.orgId, orgId));
 
     const [owner] = await db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, org.ownerId)).limit(1);
     const appUrl = appConfig.frontendUrl;
+    const deletionDateStr = deletesAt.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 
-    for (const member of members) {
-      const [memberUser] = await db.select({ email: users.email, name: users.name }).from(users).where(eq(users.id, member.userId)).limit(1);
-      if (!memberUser) continue;
+    const emailJobs = memberUsers.map((member) => ({
+      to: member.email,
+      subject: `"${org.name}" is scheduled for deletion`,
+      templateId: 'org-deletion-initiated' as const,
+      data: {
+        orgName: org.name,
+        ownerName: owner?.name ?? owner?.email ?? 'The owner',
+        ownerEmail: owner?.email ?? '',
+        deletionDate: deletionDateStr,
+        settingsUrl: `${appUrl}/settings?tab=danger`,
+        isOwner: member.userId === org.ownerId,
+        recipientName: member.name ?? member.email.split('@')[0],
+      },
+      notificationId: null,
+    }));
 
-      await this.emailQueue.queueEmail({
-        to: memberUser.email,
-        subject: `"${org.name}" is scheduled for deletion`,
-        templateId: 'org-deletion-initiated',
-        data: {
-          orgName: org.name,
-          ownerName: owner?.name ?? owner?.email ?? 'The owner',
-          ownerEmail: owner?.email ?? '',
-          deletionDate: deletesAt.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
-          settingsUrl: `${appUrl}/settings?tab=danger`,
-          isOwner: member.userId === org.ownerId,
-          recipientName: memberUser.name ?? memberUser.email.split('@')[0],
-        },
-        notificationId: null,
-      });
-    }
+    await this.emailQueue.queueEmailBulk(emailJobs);
 
     await this.auditWriter.write({
       orgId,
@@ -272,30 +278,28 @@ export class OrganizationsService {
       eq(deletionRequests.status, 'pending'),
     ));
 
-    const members = await db
-      .select({ userId: orgMembers.userId })
+    const memberUsers = await db
+      .select({ email: users.email })
       .from(orgMembers)
+      .innerJoin(users, eq(users.id, orgMembers.userId))
       .where(eq(orgMembers.orgId, orgId));
 
     const [owner] = await db.select({ name: users.name }).from(users).where(eq(users.id, org.ownerId)).limit(1);
     const appUrl = appConfig.frontendUrl;
 
-    for (const member of members) {
-      const [memberUser] = await db.select({ email: users.email }).from(users).where(eq(users.id, member.userId)).limit(1);
-      if (!memberUser) continue;
+    const emailJobs = memberUsers.map((member) => ({
+      to: member.email,
+      subject: `"${org.name}" deletion has been cancelled`,
+      templateId: 'org-deletion-cancelled' as const,
+      data: {
+        orgName: org.name,
+        ownerName: owner?.name ?? 'The owner',
+        dashboardUrl: appUrl,
+      },
+      notificationId: null,
+    }));
 
-      await this.emailQueue.queueEmail({
-        to: memberUser.email,
-        subject: `"${org.name}" deletion has been cancelled`,
-        templateId: 'org-deletion-cancelled',
-        data: {
-          orgName: org.name,
-          ownerName: owner?.name ?? 'The owner',
-          dashboardUrl: appUrl,
-        },
-        notificationId: null,
-      });
-    }
+    await this.emailQueue.queueEmailBulk(emailJobs);
 
     await this.auditWriter.write({
       orgId,

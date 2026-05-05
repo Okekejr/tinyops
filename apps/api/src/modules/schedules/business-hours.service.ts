@@ -132,6 +132,21 @@ export class BusinessHoursService {
     return { schedule, timezone };
   }
 
+  async simulateAt(orgId: string, dayOfWeek: number, time: string): Promise<boolean> {
+    const { schedule } = await this.getScheduleAndTimezone(orgId);
+    if (!schedule) return true;
+
+    const [h, m] = time.split(':').map(Number);
+    const now = new Date();
+    const diff = dayOfWeek - now.getUTCDay();
+    const target = new Date(now);
+    target.setUTCDate(target.getUTCDate() + diff);
+    target.setUTCHours(h, m, 0, 0);
+
+    // Pass 'UTC' so toZonedTime is a no-op — the Date fields already represent the desired day/time
+    return this.evaluateSchedule(schedule, 'UTC', target);
+  }
+
   private evaluateSchedule(
     schedule: BusinessHoursSchedule,
     timezone: string,
@@ -147,16 +162,31 @@ export class BusinessHoursService {
       'friday',
       'saturday',
     ];
-    const dayName = dayNames[nowInTz.getDay()];
+    const dayIndex = nowInTz.getDay();
+    const dayName = dayNames[dayIndex];
     const daySchedule = schedule[dayName];
-
-    if (!daySchedule || !daySchedule.enabled) return false;
 
     const h = String(nowInTz.getHours()).padStart(2, '0');
     const m = String(nowInTz.getMinutes()).padStart(2, '0');
     const timeStr = `${h}:${m}`;
 
-    return timeStr >= daySchedule.start && timeStr < daySchedule.end;
+    if (daySchedule?.enabled) {
+      if (daySchedule.start <= daySchedule.end) {
+        if (timeStr >= daySchedule.start && timeStr < daySchedule.end) return true;
+      } else {
+        if (timeStr >= daySchedule.start || timeStr < daySchedule.end) return true;
+      }
+    }
+
+    const prevDayIndex = (dayIndex + 6) % 7;
+    const prevDayName = dayNames[prevDayIndex];
+    const prevDaySchedule = schedule[prevDayName];
+
+    if (prevDaySchedule?.enabled && prevDaySchedule.start > prevDaySchedule.end) {
+      if (timeStr < prevDaySchedule.end) return true;
+    }
+
+    return false;
   }
 
   private getCached(
