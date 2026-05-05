@@ -225,6 +225,13 @@
       "when": 1777926315745,
       "tag": "0031_dizzy_firebrand",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1777945694911,
+      "tag": "0032_odd_boom_boom",
+      "breakpoints": true
     }
   ]
 }

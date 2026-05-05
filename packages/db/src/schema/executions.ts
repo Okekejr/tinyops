@@ -43,5 +43,10 @@ export const executions = pgTable(
       table.status,
       table.startedAt,
     ),
+    index('idx_executions_org_mode_started').on(
+      table.orgId,
+      table.mode,
+      table.startedAt,
+    ),
   ],
 );
