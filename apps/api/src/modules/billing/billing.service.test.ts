@@ -137,7 +137,7 @@ describe('BillingService', () => {
     mockRedisQuit.mockResolvedValue(undefined);
 
     const mod = await import('./billing.service');
-    service = new mod.BillingService(mockNotificationsService as never, mockRecipientResolver as never);
+    service = new mod.BillingService({ add: mockQueueAdd } as never, mockNotificationsService as never, mockRecipientResolver as never);
   });
 
   afterEach(() => {
@@ -582,11 +582,8 @@ describe('BillingService', () => {
       expect(queryIndex).toBe(1);
     });
 
-    it('recovers gracefully from Redis connection failure', async () => {
-      const { default: IORedis } = await import('ioredis');
-      (IORedis as unknown as ReturnType<typeof vi.fn>).mockImplementationOnce(() => {
-        throw new Error('Redis connection refused');
-      });
+    it('recovers gracefully from queue failure', async () => {
+      mockQueueAdd.mockRejectedValueOnce(new Error('Redis connection refused'));
 
       queryResults = [
         [createOrg({ paymentStatus: 'active' })],

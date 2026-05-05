@@ -29,6 +29,7 @@ type ExportCardState =
   | { status: 'loading' }
   | { status: 'idle' }
   | { status: 'selecting' }
+  | { status: 'submitting' }
   | { status: 'processing'; exportId: string; progress: number; currentStep: string | null; startedAt: number }
   | { status: 'ready'; exportId: string; fileName: string; fileSize: number; expiresAt: string }
   | { status: 'rate-limited'; nextAvailableAt: string }
@@ -178,6 +179,7 @@ export function ExportCard({ initialExportId, userRole = 'owner' }: ExportCardPr
 
   async function handleStartExport() {
     const includes = Array.from(selected);
+    setState({ status: 'submitting' });
     try {
       const result = await apiClient.requestExport(includes);
       setState({ status: 'processing', exportId: result.exportId, progress: 0, currentStep: null, startedAt: Date.now() });
@@ -187,8 +189,7 @@ export function ExportCard({ initialExportId, userRole = 'owner' }: ExportCardPr
       if (message.includes('RATE_LIMITED')) {
         loadInitialState();
       } else {
-        toast.error(message);
-        setState({ status: 'idle' });
+        setState({ status: 'failed', error: message });
       }
     }
   }
@@ -285,6 +286,13 @@ export function ExportCard({ initialExportId, userRole = 'owner' }: ExportCardPr
               </>
             )}
 
+            {state.status === 'submitting' && (
+              <>
+                <h3 className="text-sm font-semibold text-content-primary mb-1">Requesting export...</h3>
+                <p className="text-2xs text-content-tertiary">Preparing your data export. This should only take a moment.</p>
+              </>
+            )}
+
             {state.status === 'processing' && (
               <>
                 <h3 className="text-sm font-semibold text-content-primary mb-1">Generating your export...</h3>
@@ -362,7 +370,7 @@ export function ExportCard({ initialExportId, userRole = 'owner' }: ExportCardPr
       {!isMember && <ExportHistory />}
 
       {/* Selection Dialog */}
-      <Dialog open={state.status === 'selecting'} onClose={() => setState({ status: 'idle' })}>
+      <Dialog open={state.status === 'selecting' || state.status === 'submitting'} onClose={() => { if (state.status !== 'submitting') setState({ status: 'idle' }); }}>
         <DialogContent size="md">
           <DialogHeader>
             <DialogTitle>Export Organization Data</DialogTitle>
@@ -441,10 +449,10 @@ export function ExportCard({ initialExportId, userRole = 'owner' }: ExportCardPr
             <Button
               variant="primary"
               size="sm"
-              disabled={selected.size === 0 || previewLoading}
+              disabled={selected.size === 0 || previewLoading || state.status === 'submitting'}
               onClick={handleStartExport}
             >
-              Generate Export
+              {state.status === 'submitting' ? 'Requesting...' : 'Generate Export'}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -105,6 +105,16 @@ export class ExportService {
         .returning({ id: dataExports.id });
     } catch (err: unknown) {
       if (err instanceof Error && err.message.includes('idx_data_exports_active_per_org')) {
+        const [existing] = await db
+          .select({ id: dataExports.id, status: dataExports.status })
+          .from(dataExports)
+          .where(and(eq(dataExports.orgId, orgId), inArray(dataExports.status, ['pending', 'processing'])))
+          .limit(1);
+
+        if (existing) {
+          return { exportId: existing.id, status: existing.status };
+        }
+
         throw new AppException({
           code: 'RATE_LIMITED',
           message: 'An export is already in progress for this organization',

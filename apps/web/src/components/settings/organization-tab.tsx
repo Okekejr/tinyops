@@ -181,7 +181,7 @@ export function OrganizationTab({ onDirtyChange }: { onDirtyChange?: (dirty: boo
     } catch (e: unknown) {
       if (e instanceof Error && 'status' in e && (e as { status: number }).status === 409) {
         setSlugStatus('taken');
-        toast.error('This slug was just taken by another organization. Try a different one.');
+        toast.error(`This URL was just claimed. Your workspace is still at ${initialSlug}. Try a different one.`);
       } else {
         showErrorToast(e);
       }
