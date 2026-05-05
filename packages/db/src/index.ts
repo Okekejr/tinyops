@@ -15,7 +15,7 @@ export function getDb() {
     if (!connectionString) {
       throw new Error('DATABASE_URL environment variable is required');
     }
-    const client = postgres(connectionString);
+    const client = postgres(connectionString, { max: 20 });
     db = drizzle(client, { schema });
   }
   return db;
@@ -26,7 +26,7 @@ export function getRawClient() {
     if (!connectionString) {
       throw new Error('DATABASE_URL environment variable is required');
     }
-    rawClient = postgres(connectionString);
+    rawClient = postgres(connectionString, { max: 5 });
   }
   return rawClient;
 }
