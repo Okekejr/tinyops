@@ -127,6 +127,15 @@ export function SecurityTab() {
           onComplete={handleSetupComplete}
         />
       )}
+
+      <div className="pt-6 border-t border-edge">
+        <a
+          href="/changelog"
+          className="text-xs text-content-tertiary hover:text-accent transition-colors"
+        >
+          View security changelog &rarr;
+        </a>
+      </div>
     </div>
   );
 }

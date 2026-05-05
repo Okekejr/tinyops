@@ -60,7 +60,9 @@ describe('AuthController', () => {
   let controller: AuthController;
 
   beforeEach(() => {
-    controller = new AuthController(null);
+    const mockSecurityAlertService = { getOrgSecurityConfig: vi.fn(), updateSecurityConfig: vi.fn() } as never;
+    const mockSessionService = { getLastLogin: vi.fn(async () => null), listActive: vi.fn(async () => []), revoke: vi.fn(), revokeAll: vi.fn() } as never;
+    controller = new AuthController(null, mockSecurityAlertService, mockSessionService);
     selectResult = [mockUser];
     updateResult = [{ id: mockUser.id, name: mockUser.name, email: mockUser.email }];
   });

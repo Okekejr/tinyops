@@ -34,6 +34,12 @@ export const organizations = pgTable('organizations', {
     commitStatusOnFailure: boolean;
     escalationThreshold: number;
   }>(),
+  securityAlertConfig: jsonb('security_alert_config').$type<{
+    enabled: boolean;
+    tokenRejectionThreshold: number;
+    notifyRoles: ('owner' | 'admin')[];
+    alertCooldownHours: number;
+  }>(),
   deletionStatus: varchar('deletion_status', { length: 20 }).default('active').notNull(),
   deletionRequestedAt: timestamp('deletion_requested_at', { withTimezone: true }),
   deletionScheduledFor: timestamp('deletion_scheduled_for', { withTimezone: true }),

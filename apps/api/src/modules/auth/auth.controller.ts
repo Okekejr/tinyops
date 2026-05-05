@@ -1,8 +1,13 @@
-import { Controller, Get, Patch, Body, UseGuards, Req, HttpStatus, Inject, type OnModuleDestroy } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, UseGuards, Req, HttpStatus, Inject, type OnModuleDestroy } from '@nestjs/common';
 import type IORedis from 'ioredis';
 import { AppException } from '../../common/app-exception';
+import { Audit } from '../../common/interceptors/audit.interceptor';
 import { JwtGuard } from './guards/jwt.guard';
 import { OrgGuard } from './guards/org.guard';
+import { RolesGuard } from './guards/roles.guard';
+import { Roles } from './decorators/roles.decorator';
+import { SecurityAlertService } from './security-alert.service';
+import { SessionService } from './session.service';
 import { getDb, users } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
 import { hash, compare } from 'bcryptjs';
@@ -17,7 +22,11 @@ export class AuthController implements OnModuleDestroy {
   private readonly fallbackAttempts = new Map<string, { count: number; resetAt: number }>();
   private readonly cleanupInterval: ReturnType<typeof setInterval>;
 
-  constructor(@Inject('REDIS') private readonly redis: IORedis | null) {
+  constructor(
+    @Inject('REDIS') private readonly redis: IORedis | null,
+    private readonly securityAlertService: SecurityAlertService,
+    private readonly sessionService: SessionService,
+  ) {
     this.cleanupInterval = setInterval(() => {
       const now = Date.now();
       for (const [key, val] of this.fallbackAttempts) {
@@ -51,6 +60,8 @@ export class AuthController implements OnModuleDestroy {
       .where(eq(users.id, req.user.userId))
       .limit(1);
 
+    const lastLogin = await this.sessionService.getLastLogin(req.user.userId);
+
     return {
       userId: req.user.userId,
       orgId: req.user.orgId,
@@ -59,6 +70,8 @@ export class AuthController implements OnModuleDestroy {
       email: user?.email ?? null,
       avatarUrl: user?.avatarUrl ?? null,
       isOAuth: !!user?.githubId,
+      lastLoginAt: lastLogin?.createdAt?.toISOString() ?? null,
+      lastLoginDevice: lastLogin?.deviceName ?? null,
     };
   }
 
@@ -116,6 +129,108 @@ export class AuthController implements OnModuleDestroy {
       .returning({ id: users.id, name: users.name, email: users.email });
 
     return updated;
+  }
+
+  @Post('invalidate-sessions')
+  @UseGuards(JwtGuard)
+  @Audit({
+    action: 'security.sessions_cleared',
+    resourceType: 'auth',
+    getResourceId: () => null,
+    getResourceName: () => null,
+  })
+  async invalidateSessions(@Req() req: AuthenticatedRequest) {
+    const rateLimitKey = `auth:invalidate-sessions:${req.user.userId}`;
+    await this.checkSessionInvalidateRateLimit(rateLimitKey);
+
+    const db = getDb();
+    await db.update(users)
+      .set({ tokenInvalidatedAt: new Date() })
+      .where(eq(users.id, req.user.userId));
+
+    await this.sessionService.revokeAll(req.user.userId, req.user.sid);
+
+    return { success: true, message: 'All other sessions have been signed out.' };
+  }
+
+  @Get('security-config')
+  @UseGuards(JwtGuard, OrgGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  async getSecurityConfig(@Req() req: AuthenticatedRequest) {
+    return this.securityAlertService.getOrgSecurityConfig(req.user.orgId);
+  }
+
+  @Patch('security-config')
+  @UseGuards(JwtGuard, OrgGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  @Audit({ action: 'security.config_updated', resourceType: 'auth' })
+  async updateSecurityConfig(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { enabled?: boolean; tokenRejectionThreshold?: number; notifyRoles?: ('owner' | 'admin')[]; alertCooldownHours?: number },
+  ) {
+    if (body.tokenRejectionThreshold !== undefined && (!Number.isInteger(body.tokenRejectionThreshold) || body.tokenRejectionThreshold < 1 || body.tokenRejectionThreshold > 100)) {
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'Threshold must be an integer between 1 and 100', status: HttpStatus.BAD_REQUEST });
+    }
+    if (body.alertCooldownHours !== undefined && (!Number.isInteger(body.alertCooldownHours) || body.alertCooldownHours < 1 || body.alertCooldownHours > 24)) {
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'Cooldown must be an integer between 1 and 24 hours', status: HttpStatus.BAD_REQUEST });
+    }
+    if (body.notifyRoles !== undefined && (body.notifyRoles.length === 0 || !body.notifyRoles.every(r => ['owner', 'admin'].includes(r)))) {
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'At least one role (owner or admin) must be selected', status: HttpStatus.BAD_REQUEST });
+    }
+    return this.securityAlertService.updateSecurityConfig(req.user.orgId, body);
+  }
+
+  @Get('sessions')
+  @UseGuards(JwtGuard)
+  async listSessions(@Req() req: AuthenticatedRequest) {
+    const activeSessions = await this.sessionService.listActive(req.user.userId);
+    return activeSessions.map(s => ({
+      ...s,
+      isCurrent: s.id === req.user.sid,
+    }));
+  }
+
+  @Delete('sessions/:sessionId')
+  @UseGuards(JwtGuard)
+  @Audit({ action: 'security.session_revoked', resourceType: 'auth', getResourceId: () => null, getResourceName: () => null })
+  async revokeSession(
+    @Req() req: AuthenticatedRequest,
+    @Param('sessionId') sessionId: string,
+  ) {
+    if (sessionId === req.user.sid) {
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'Cannot revoke current session. Use sign-out instead.', status: HttpStatus.BAD_REQUEST, recoverable: false });
+    }
+    await this.sessionService.revoke(sessionId, req.user.userId);
+    return { success: true };
+  }
+
+  private async checkSessionInvalidateRateLimit(key: string): Promise<void> {
+    const maxCalls = 5;
+    const windowMs = 60_000;
+
+    if (this.redis) {
+      try {
+        const count = await this.redis.incr(key);
+        if (count === 1) await this.redis.pexpire(key, windowMs);
+        if (count > maxCalls) {
+          throw new AppException({ code: 'VALIDATION_FAILED', message: 'Too many requests. Please try again in a minute.', status: HttpStatus.TOO_MANY_REQUESTS });
+        }
+        return;
+      } catch (error) {
+        if (error instanceof AppException) throw error;
+      }
+    }
+
+    const now = Date.now();
+    const attempts = this.fallbackAttempts.get(key);
+    if (attempts && attempts.count >= maxCalls && now < attempts.resetAt) {
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'Too many requests. Please try again in a minute.', status: HttpStatus.TOO_MANY_REQUESTS });
+    }
+    if (!attempts || now >= attempts.resetAt) {
+      this.fallbackAttempts.set(key, { count: 1, resetAt: now + windowMs });
+    } else {
+      attempts.count++;
+    }
   }
 
   private async checkPasswordRateLimit(userId: string): Promise<void> {

@@ -1,0 +1,1 @@
+ALTER TABLE "organizations" ADD COLUMN "security_alert_config" jsonb;

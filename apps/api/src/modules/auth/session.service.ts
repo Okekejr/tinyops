@@ -1,0 +1,76 @@
+import { Injectable, HttpStatus } from '@nestjs/common';
+import { UAParser } from 'ua-parser-js';
+import { getDb, sessions } from '@tinyops/db';
+import { eq, and, isNull, isNotNull, lt, ne, desc } from 'drizzle-orm';
+import { AppException } from '../../common/app-exception';
+
+@Injectable()
+export class SessionService {
+  async create(data: { userId: string; orgId: string; userAgent: string; ip: string }): Promise<{ id: string }> {
+    const parsed = new UAParser(data.userAgent);
+    const browser = parsed.getBrowser().name ?? 'Unknown';
+    const os = parsed.getOS().name ?? 'Unknown';
+    const deviceName = `${browser} on ${os}`;
+
+    const db = getDb();
+    const [session] = await db.insert(sessions).values({
+      userId: data.userId,
+      orgId: data.orgId,
+      browser,
+      os,
+      deviceName,
+      ip: data.ip,
+    }).returning({ id: sessions.id });
+
+    return { id: session.id };
+  }
+
+  async listActive(userId: string) {
+    const db = getDb();
+    return db.select().from(sessions)
+      .where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt)))
+      .orderBy(desc(sessions.lastActiveAt));
+  }
+
+  async revoke(sessionId: string, userId: string): Promise<void> {
+    const db = getDb();
+    const result = await db.update(sessions)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId)))
+      .returning({ id: sessions.id });
+
+    if (result.length === 0) {
+      throw new AppException({ code: 'NOT_FOUND', message: 'Session not found', status: HttpStatus.NOT_FOUND, recoverable: false });
+    }
+  }
+
+  async revokeAll(userId: string, exceptSessionId?: string): Promise<number> {
+    const db = getDb();
+    const conditions = [eq(sessions.userId, userId), isNull(sessions.revokedAt)];
+    if (exceptSessionId) conditions.push(ne(sessions.id, exceptSessionId));
+
+    const result = await db.update(sessions)
+      .set({ revokedAt: new Date() })
+      .where(and(...conditions))
+      .returning({ id: sessions.id });
+
+    return result.length;
+  }
+
+  async getLastLogin(userId: string): Promise<{ createdAt: Date; deviceName: string | null } | null> {
+    const db = getDb();
+    const [latest] = await db.select({ createdAt: sessions.createdAt, deviceName: sessions.deviceName })
+      .from(sessions).where(eq(sessions.userId, userId))
+      .orderBy(desc(sessions.createdAt)).limit(1);
+    return latest ?? null;
+  }
+
+  async cleanupOldSessions(): Promise<number> {
+    const db = getDb();
+    const cutoff = new Date(Date.now() - 90 * 24 * 3600_000);
+    const result = await db.delete(sessions)
+      .where(and(isNotNull(sessions.revokedAt), lt(sessions.revokedAt, cutoff)))
+      .returning({ id: sessions.id });
+    return result.length;
+  }
+}

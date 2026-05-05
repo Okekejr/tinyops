@@ -224,7 +224,7 @@ export const authOptions: AuthOptions = {
       session.accessToken = jwt.default.sign(
         { userId: token.userId, orgId: token.orgId, orgRole: token.orgRole },
         env.NEXTAUTH_SECRET,
-        { expiresIn: '24h' },
+        { algorithm: 'HS256', expiresIn: '24h' },
       );
 
       return session;
