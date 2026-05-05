@@ -410,7 +410,7 @@ export class ApprovalsService {
           orgId, actorId, action: 'approval.retry_succeeded', resourceType: 'approval',
           resourceId: approvalId, resourceName: (claimed.ruleSnapshot as any)?.name ?? null,
           metadata: { actionType: claimed.actionType, ruleId: claimed.ruleId, attempt: claimed.retryCount + 1, cronRecovered: true },
-        }).catch(() => {});
+        }).catch((error) => log.warn({ error: String(error), approvalId }, 'Failed to write cron-recovered retry audit'));
         return corrected;
       }
 
@@ -455,7 +455,7 @@ export class ApprovalsService {
         orgId, actorId, action: 'approval.retry_failed', resourceType: 'approval',
         resourceId: approvalId, resourceName: (claimed.ruleSnapshot as any)?.name ?? null,
         metadata: { actionType: claimed.actionType, ruleId: claimed.ruleId, attempt: claimed.retryCount + 1, rawError },
-      }).catch(() => {});
+      }).catch((error) => log.warn({ error: String(error), approvalId }, 'Failed to write retry failure audit'));
 
       if (claimed.retryCount + 1 >= ApprovalsService.MAX_RETRIES) {
         const ruleName = (claimed.ruleSnapshot as any)?.name ?? 'a rule';
