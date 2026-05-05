@@ -1,7 +1,7 @@
 import { Injectable, HttpStatus } from '@nestjs/common';
 import { randomBytes, createHash } from 'crypto';
 import { getDb, users, organizations, orgMembers, deletionRequests } from '@tinyops/db';
-import { eq, and, count, desc } from 'drizzle-orm';
+import { eq, and, count, desc, inArray, sql } from 'drizzle-orm';
 import { AppException } from '../../common/app-exception';
 import { EmailQueueService } from '../notifications/email-queue.service';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
@@ -53,27 +53,33 @@ export class AccountService {
       .from(organizations)
       .where(eq(organizations.ownerId, userId));
 
-    const blockingOrgs: AccountDeletionStatus['blockingOrgs'] = [];
+    if (ownedOrgs.length === 0) {
+      return { canDelete: true, blockingOrgs: [] };
+    }
 
-    for (const org of ownedOrgs) {
-      const [adminCount] = await db
-        .select({ value: count() })
-        .from(orgMembers)
-        .where(and(eq(orgMembers.orgId, org.id), eq(orgMembers.role, 'admin')));
+    const orgIds = ownedOrgs.map((o) => o.id);
+    const memberStats = await db
+      .select({
+        orgId: orgMembers.orgId,
+        totalCount: sql<number>`count(*)::int`,
+        adminCount: sql<number>`count(*) filter (where ${orgMembers.role} = 'admin')::int`,
+      })
+      .from(orgMembers)
+      .where(inArray(orgMembers.orgId, orgIds))
+      .groupBy(orgMembers.orgId);
 
-      const [memberCount] = await db
-        .select({ value: count() })
-        .from(orgMembers)
-        .where(eq(orgMembers.orgId, org.id));
+    const statsMap = new Map(memberStats.map((s) => [s.orgId, s]));
 
-      blockingOrgs.push({
+    const blockingOrgs: AccountDeletionStatus['blockingOrgs'] = ownedOrgs.map((org) => {
+      const stats = statsMap.get(org.id);
+      return {
         id: org.id,
         name: org.name,
-        memberCount: memberCount?.value ?? 0,
+        memberCount: stats?.totalCount ?? 0,
         ownerSince: org.createdAt?.toISOString() ?? '',
-        hasAdmins: (adminCount?.value ?? 0) > 0,
-      });
-    }
+        hasAdmins: (stats?.adminCount ?? 0) > 0,
+      };
+    });
 
     return { canDelete: blockingOrgs.length === 0, blockingOrgs };
   }

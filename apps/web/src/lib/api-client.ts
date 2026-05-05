@@ -31,6 +31,8 @@ export function getWebhookUrl(ruleId: string): string {
   return `${API_URL}/api/webhooks/rules/${ruleId}`;
 }
 
+const DEFAULT_TIMEOUT_MS = 15_000;
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const session = await getSession();
   const headers: Record<string, string> = {
@@ -42,10 +44,25 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     headers['Authorization'] = `Bearer ${session.accessToken}`;
   }
 
+  const timeoutSignal = AbortSignal.timeout(DEFAULT_TIMEOUT_MS);
+  const signal = options.signal
+    ? AbortSignal.any([options.signal, timeoutSignal])
+    : timeoutSignal;
+
   let res: Response;
   try {
-    res = await fetch(`${API_URL}${path}`, { ...options, headers });
+    res = await fetch(`${API_URL}${path}`, { ...options, headers, signal });
   } catch (err) {
+    if (err instanceof DOMException && err.name === 'TimeoutError') {
+      connectionListener?.onFailure();
+      throw new ApiError(
+        'The server didn\'t respond in time. Your request may still be processing. Please check the current status before retrying.',
+        408,
+      );
+    }
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
     connectionListener?.onFailure();
     throw err;
   }

@@ -1,7 +1,7 @@
 import { Injectable, Inject } from '@nestjs/common';
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import type IORedis from 'ioredis';
-import { eq, sql, desc, and, gte } from 'drizzle-orm';
+import { eq, sql, desc, and, gte, lt, inArray } from 'drizzle-orm';
 import { getDb, organizations, policyWebhookDeliveries } from '@tinyops/db';
 import type { EvaluationAttempt } from '@tinyops/shared';
 import { encrypt, decrypt } from '../integrations/credential-encryption';
@@ -517,5 +517,32 @@ export class PolicyWebhookService {
       signatureEnforced,
       migrationMode,
     };
+  }
+
+  async deleteOlderThan(days: number): Promise<number> {
+    const db = getDb();
+    const threshold = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const BATCH_SIZE = 1000;
+    let totalDeleted = 0;
+
+    while (true) {
+      const batch = await db
+        .select({ id: policyWebhookDeliveries.id })
+        .from(policyWebhookDeliveries)
+        .where(lt(policyWebhookDeliveries.receivedAt, threshold))
+        .limit(BATCH_SIZE);
+
+      if (batch.length === 0) break;
+
+      await db
+        .delete(policyWebhookDeliveries)
+        .where(inArray(policyWebhookDeliveries.id, batch.map((r) => r.id)));
+
+      totalDeleted += batch.length;
+
+      if (batch.length < BATCH_SIZE) break;
+    }
+
+    return totalDeleted;
   }
 }

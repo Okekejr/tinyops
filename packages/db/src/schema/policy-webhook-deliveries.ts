@@ -51,5 +51,6 @@ export const policyWebhookDeliveries = pgTable(
       table.orgId,
       table.evalStatus,
     ),
+    index('idx_policy_webhook_deliveries_received_at').on(table.receivedAt),
   ],
 );

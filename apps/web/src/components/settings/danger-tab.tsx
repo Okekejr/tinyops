@@ -30,8 +30,8 @@ export function DangerTab({ initialExportId }: DangerTabProps) {
   const orgName = (session as { user?: { orgName?: string } })?.user?.orgName ?? 'your organization';
 
   const { data: orgProfile } = useApiCall(() => apiClient.getOrgProfile());
-  const { data: deletionStatus, setData: setDeletionStatus } = useApiCall(() => apiClient.getOrgDeletionStatus());
-  const { data: accountStatus, setData: setAccountStatus } = useApiCall(() => apiClient.getAccountDeletionStatus());
+  const { data: deletionStatus, setData: setDeletionStatus, loading: deletionStatusLoading, error: deletionStatusError, retry: retryDeletionStatus } = useApiCall(() => apiClient.getOrgDeletionStatus());
+  const { data: accountStatus, setData: setAccountStatus, loading: accountStatusLoading, error: accountStatusError, retry: retryAccountStatus } = useApiCall(() => apiClient.getAccountDeletionStatus());
 
   const [transferOpen, setTransferOpen] = useState(false);
   const [adminCount, setAdminCount] = useState<number | null>(null);
@@ -150,15 +150,23 @@ export function DangerTab({ initialExportId }: DangerTabProps) {
                     A 30-day recovery window begins after confirmation.
                   </p>
                   {isOwner ? (
-                    <Button
-                      variant="danger-solid"
-                      size="sm"
-                      loading={loadingStats}
-                      onClick={handleDeleteOrgClick}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Delete Organization
-                    </Button>
+                    deletionStatusError ? (
+                      <Button variant="danger" size="sm" onClick={retryDeletionStatus}>
+                        Unable to load status. Retry
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="danger-solid"
+                        size="sm"
+                        loading={loadingStats || deletionStatusLoading}
+                        disabled={deletionStatusLoading}
+                        aria-busy={deletionStatusLoading}
+                        onClick={handleDeleteOrgClick}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Delete Organization
+                      </Button>
+                    )
                   ) : (
                     <Button variant="danger-solid" size="sm" disabled>
                       <Trash2 className="h-3.5 w-3.5" />
@@ -203,14 +211,27 @@ export function DangerTab({ initialExportId }: DangerTabProps) {
                   <p className="text-xs text-content-tertiary mb-3">
                     Permanently delete your personal account and all associated data after a 30-day grace period.
                   </p>
-                  <Button
-                    variant="danger-solid"
-                    size="sm"
-                    onClick={() => setDeleteAccountOpen(true)}
-                  >
-                    <AlertTriangle className="h-3.5 w-3.5" />
-                    Delete Account
-                  </Button>
+                  {accountStatusError ? (
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={retryAccountStatus}
+                    >
+                      Unable to load status. Retry
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="danger-solid"
+                      size="sm"
+                      onClick={() => setDeleteAccountOpen(true)}
+                      disabled={accountStatusLoading}
+                      loading={accountStatusLoading}
+                      aria-busy={accountStatusLoading}
+                    >
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      Delete Account
+                    </Button>
+                  )}
                 </div>
               </div>
             </div>
@@ -242,7 +263,7 @@ export function DangerTab({ initialExportId }: DangerTabProps) {
       <DeleteAccountModal
         open={deleteAccountOpen}
         onClose={() => setDeleteAccountOpen(false)}
-        canDelete={accountStatus?.canDelete ?? true}
+        canDelete={accountStatus?.canDelete ?? false}
         blockingOrgs={accountStatus?.blockingOrgs ?? []}
         onEmailSent={() => setDeleteAccountOpen(false)}
       />
