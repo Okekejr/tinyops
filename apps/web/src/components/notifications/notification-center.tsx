@@ -385,7 +385,9 @@ export function NotificationCenter() {
                     setLastFetchFailed(false);
                     setLastSuccessAt(new Date());
                     setConsecutiveOpenFailures(0);
-                  }).catch(() => {})}
+                  }).catch(() => {
+                    setConsecutiveOpenFailures((prev) => prev + 1);
+                  })}
                   className="text-2xs text-accent hover:underline ml-2 shrink-0"
                 >
                   Retry
