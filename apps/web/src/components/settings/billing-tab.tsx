@@ -103,7 +103,7 @@ export function BillingTab() {
       {isUnpaid && <PaymentRecoveryForm />}
 
       {/* Hero card */}
-      <div className={cn(
+      <div id="billing-status" className={cn(
         'rounded-xl border p-6 relative overflow-hidden',
         isPastDue
           ? 'border-warning/20 bg-warning/[0.02]'

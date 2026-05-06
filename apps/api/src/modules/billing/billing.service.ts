@@ -223,7 +223,7 @@ export class BillingService implements OnModuleInit {
 
   // ── Webhook handlers ────────────────────────────────────────────────
 
-  async handleCheckoutCompleted(session: Stripe.Checkout.Session) {
+  async handleCheckoutCompleted(session: Stripe.Checkout.Session, stripeEventId?: string) {
     const orgId = session.metadata?.orgId;
     if (!orgId) return;
 
@@ -256,11 +256,11 @@ export class BillingService implements OnModuleInit {
       updatedAt: new Date(),
     }).where(eq(organizations.id, orgId));
 
-    await this.logBillingEvent(orgId, 'checkout.completed', `Plan upgraded to ${newPlan}`);
+    await this.logBillingEvent(orgId, 'checkout.completed', `Plan upgraded to ${newPlan}`, stripeEventId);
     await this.reEnableDowngradeDisabledRules(orgId);
   }
 
-  async handleSubscriptionUpdated(subscription: Stripe.Subscription) {
+  async handleSubscriptionUpdated(subscription: Stripe.Subscription, stripeEventId?: string) {
     const db = getDb();
     const customerId = subscription.customer as string;
 
@@ -274,7 +274,7 @@ export class BillingService implements OnModuleInit {
         plan: planInfo.plan,
         updatedAt: new Date(),
       }).where(eq(organizations.id, org.id));
-      await this.logBillingEvent(org.id, 'subscription.updated', `Subscription updated to ${planInfo.plan}`);
+      await this.logBillingEvent(org.id, 'subscription.updated', `Subscription updated to ${planInfo.plan}`, stripeEventId);
     } else if (priceId) {
       log.warn({ priceId, customerId }, 'Stripe price ID not found in PRICE_MAP — skipping plan update');
     }
@@ -320,7 +320,7 @@ export class BillingService implements OnModuleInit {
     }
   }
 
-  async handleSubscriptionDeleted(subscription: Stripe.Subscription) {
+  async handleSubscriptionDeleted(subscription: Stripe.Subscription, stripeEventId?: string) {
     const isActuallyDeleted = await this.verifySubscriptionDeleted(subscription.id);
     if (!isActuallyDeleted) {
       log.warn(
@@ -343,7 +343,7 @@ export class BillingService implements OnModuleInit {
       updatedAt: new Date(),
     }).where(eq(organizations.id, org.id));
 
-    await this.logBillingEvent(org.id, 'subscription.deleted', 'Subscription canceled — downgraded to Free');
+    await this.logBillingEvent(org.id, 'subscription.deleted', 'Subscription canceled — downgraded to Free', stripeEventId);
 
     const maxRules = PLAN_LIMITS.free.maxRules;
     const orgRules = await db.select().from(rules)
@@ -396,7 +396,7 @@ export class BillingService implements OnModuleInit {
     });
   }
 
-  async handlePaymentFailed(invoice: Stripe.Invoice) {
+  async handlePaymentFailed(invoice: Stripe.Invoice, stripeEventId?: string) {
     if (!invoice.customer) return;
     const customerId = typeof invoice.customer === 'string'
       ? invoice.customer
@@ -426,7 +426,7 @@ export class BillingService implements OnModuleInit {
       })
       .where(eq(organizations.id, org.id));
 
-    await this.logBillingEvent(org.id, 'payment.failed', `Payment failed (attempt ${attemptCount})`);
+    await this.logBillingEvent(org.id, 'payment.failed', `Payment failed (attempt ${attemptCount})`, stripeEventId);
 
     await this.sendPaymentFailureNotification(org, attemptCount);
 
@@ -453,7 +453,7 @@ export class BillingService implements OnModuleInit {
     }
   }
 
-  async handlePaymentSucceeded(invoice: Stripe.Invoice) {
+  async handlePaymentSucceeded(invoice: Stripe.Invoice, stripeEventId?: string) {
     if (!invoice.customer) return;
 
     const isActuallyPaid = await this.verifyInvoicePaid(invoice.id);
@@ -494,7 +494,7 @@ export class BillingService implements OnModuleInit {
       })
       .where(eq(organizations.id, org.id));
 
-    await this.logBillingEvent(org.id, 'payment.succeeded', 'Payment received — subscription restored');
+    await this.logBillingEvent(org.id, 'payment.succeeded', 'Payment received — subscription restored', stripeEventId);
   }
 
   // ── Rule re-enablement helper ───────────────────────────────────────
