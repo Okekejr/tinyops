@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useParams, useSearchParams, useRouter } from 'next/navigation';
-import { Check, Loader2, AlertTriangle, Lock, Mail } from 'lucide-react';
+import { Check, Loader2, AlertTriangle, Lock, Mail, Clock } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import { Logo } from '@/components/brand/logo';
 import { env } from '@/env';
@@ -35,9 +35,13 @@ function UnsubscribePageInner() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const [preferences, setPreferences] = useState<Preference[]>([]);
+  const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<Record<string, 'saving' | 'saved' | 'error'>>({});
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
+  const [isRateLimited, setIsRateLimited] = useState(false);
+  const cooldownRef = useRef<NodeJS.Timeout | null>(null);
 
   const updatedParam = searchParams.get('updated');
   const errorParam = searchParams.get('error');
@@ -76,7 +80,9 @@ function UnsubscribePageInner() {
         throw new Error('Failed to load preferences');
       }
       const data = await res.json();
-      setPreferences(data);
+      const prefs = Array.isArray(data) ? data : data.preferences;
+      setPreferences(prefs);
+      if (data.expiresAt) setExpiresAt(data.expiresAt);
     } catch {
       setError('network');
     } finally {
@@ -88,6 +94,30 @@ function UnsubscribePageInner() {
     fetchPreferences();
   }, [fetchPreferences]);
 
+  useEffect(() => {
+    return () => { if (cooldownRef.current) clearInterval(cooldownRef.current); };
+  }, []);
+
+  const handleRateLimitResponse = (res: Response) => {
+    const headerValue = res.headers.get('retry-after');
+    const parsed = parseInt(headerValue ?? '60', 10);
+    const retryAfter = Math.max(1, Number.isNaN(parsed) ? 60 : parsed);
+    setCooldownSeconds(retryAfter);
+    setIsRateLimited(true);
+
+    if (cooldownRef.current) clearInterval(cooldownRef.current);
+    cooldownRef.current = setInterval(() => {
+      setCooldownSeconds((s) => {
+        if (s <= 1) {
+          setIsRateLimited(false);
+          if (cooldownRef.current) clearInterval(cooldownRef.current);
+          return 0;
+        }
+        return s - 1;
+      });
+    }, 1000);
+  };
+
   const toggleCategory = async (category: string, currentEnabled: boolean) => {
     setSaving((s) => ({ ...s, [category]: 'saving' }));
     try {
@@ -95,6 +125,11 @@ function UnsubscribePageInner() {
         ? `${API_URL}/api/unsubscribe/${token}/category/${category}`
         : `${API_URL}/api/unsubscribe/${token}/category/${category}/enable`;
       const res = await fetch(endpoint, { method: 'POST' });
+      if (res.status === 429) {
+        handleRateLimitResponse(res);
+        setSaving((s) => ({ ...s, [category]: undefined as any }));
+        return;
+      }
       if (!res.ok) throw new Error();
 
       setPreferences((prefs) =>
@@ -120,6 +155,11 @@ function UnsubscribePageInner() {
       const res = await fetch(`${API_URL}/api/unsubscribe/${token}/all`, {
         method: 'POST',
       });
+      if (res.status === 429) {
+        handleRateLimitResponse(res);
+        setSaving((s) => ({ ...s, _all: undefined as any }));
+        return;
+      }
       if (!res.ok) throw new Error();
       setPreferences((prefs) =>
         prefs.map((p) => (p.mandatory ? p : { ...p, emailEnabled: false })),
@@ -209,6 +249,42 @@ function UnsubscribePageInner() {
           </h1>
         </div>
 
+        {expiresAt && (
+          <div className="flex items-center gap-2 rounded-md bg-surface-secondary/50 px-3 py-2 mb-4">
+            <Clock className="h-3.5 w-3.5 text-content-tertiary" />
+            <span className="text-xs text-content-secondary">
+              This link expires {new Date(expiresAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+            </span>
+          </div>
+        )}
+
+        {isRateLimited && (
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-4 py-3 mb-4 animate-in fade-in slide-in-from-top-2 duration-300"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Clock className="h-4 w-4 text-amber-500" />
+                <span className="text-sm text-content-secondary">
+                  Too many changes at once.
+                </span>
+              </div>
+              <span
+                className="text-sm font-mono text-amber-500"
+                aria-live="polite"
+                aria-label={`Try again in ${cooldownSeconds} seconds`}
+              >
+                {cooldownSeconds}s
+              </span>
+            </div>
+            <p className="text-xs text-content-tertiary mt-1">
+              You can make up to 20 preference changes per minute.
+            </p>
+          </div>
+        )}
+
         <div className="space-y-3">
           {preferences.map((pref) => (
             <div
@@ -245,11 +321,13 @@ function UnsubscribePageInner() {
                   role="switch"
                   aria-checked={pref.emailEnabled}
                   aria-label={`Toggle ${CATEGORY_LABELS[pref.category] ?? pref.category} email notifications`}
-                  disabled={pref.mandatory || saving[pref.category] === 'saving'}
+                  aria-disabled={isRateLimited || undefined}
+                  disabled={pref.mandatory || saving[pref.category] === 'saving' || isRateLimited}
+                  title={isRateLimited ? `Try again in ${cooldownSeconds}s` : undefined}
                   onClick={() => toggleCategory(pref.category, pref.emailEnabled)}
                   className={`relative inline-flex h-6 w-10 shrink-0 rounded-full transition-colors duration-200 ${
-                    pref.mandatory
-                      ? 'bg-accent/30 cursor-not-allowed'
+                    pref.mandatory || isRateLimited
+                      ? 'bg-accent/30 cursor-not-allowed opacity-50'
                       : pref.emailEnabled
                         ? 'bg-accent cursor-pointer'
                         : 'bg-surface-tertiary cursor-pointer'
@@ -269,7 +347,7 @@ function UnsubscribePageInner() {
         <div className="mt-6 pt-6 border-t border-edge">
           <button
             onClick={unsubscribeAll}
-            disabled={saving._all === 'saving'}
+            disabled={saving._all === 'saving' || isRateLimited}
             className="w-full py-2.5 rounded-lg border border-edge text-sm text-content-secondary hover:text-content-primary hover:bg-surface-secondary transition-colors disabled:opacity-50"
           >
             {saving._all === 'saving' ? (

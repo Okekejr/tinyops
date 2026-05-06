@@ -243,4 +243,16 @@ export class NotificationsController implements OnModuleInit, OnModuleDestroy {
     );
     return { success: true };
   }
+
+  @Post('revoke-unsubscribe-token')
+  async revokeUnsubscribeToken(@Req() req: AuthenticatedRequest) {
+    await this.notificationsService.revokeUnsubscribeToken(
+      req.user.userId,
+      req.user.orgId,
+    );
+    return {
+      ok: true,
+      message: 'Unsubscribe links revoked. New links will appear in your next email.',
+    };
+  }
 }

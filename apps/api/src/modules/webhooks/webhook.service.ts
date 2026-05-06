@@ -6,6 +6,7 @@ import { WebhookDeliveriesService } from './webhook-deliveries.service';
 import { WebhookRateLimiter } from './webhook-rate-limiter';
 import { ExecutionsService } from '../executions/executions.service';
 import { processWebhook } from '../../workers/webhook-processor.worker';
+import { logger } from '../../common/logger';
 
 const MAX_PAYLOAD_BYTES = 256 * 1024;
 
@@ -198,7 +199,21 @@ export class WebhookService {
       };
     }
 
-    const maxPerMinute = (rule as any).webhookRateLimit ?? 60;
+    const rawLimit = rule.webhookRateLimit;
+    let maxPerMinute: number;
+    if (rawLimit === -1) {
+      maxPerMinute = -1;
+    } else if (typeof rawLimit === 'number' && rawLimit > 0) {
+      maxPerMinute = rawLimit;
+    } else {
+      maxPerMinute = 60;
+      if (rawLimit !== null && rawLimit !== undefined) {
+        logger.warn(
+          { ruleId, rawLimit, rawLimitType: typeof rawLimit },
+          'webhookRateLimit invalid value — falling back to default 60/min',
+        );
+      }
+    }
     const rateCheck = await this.rateLimiter.checkLimit(ruleId, maxPerMinute, rule.orgId);
     if (!rateCheck.allowed) {
       const status = rateCheck.mode === 'memory-fallback' ? 'throttled_degraded' : 'rate_limited';

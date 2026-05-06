@@ -87,9 +87,11 @@ describe('NotificationsService', () => {
     updatedSets = [];
     mockSuppression = { isSuppressed: vi.fn().mockResolvedValue(false) };
     mockEmailQueue = { queueEmail: vi.fn().mockResolvedValue(true) };
+    const mockAuditWriter = { write: vi.fn().mockResolvedValue(undefined) };
     service = new NotificationsService(
       mockSuppression as never,
       mockEmailQueue as never,
+      mockAuditWriter as never,
     );
   });
 
