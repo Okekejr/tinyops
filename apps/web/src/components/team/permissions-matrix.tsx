@@ -11,6 +11,7 @@ const PERMISSION_LABELS: Record<string, string> = {
   canEditAllRules: 'Edit all rules',
   canDeleteRules: 'Delete rules',
   canToggleRules: 'Toggle rules',
+  canSetRulesLive: 'Promote rules to live',
   canManagePacks: 'Manage packs',
   canManageMembers: 'Manage team members',
   canManageOrg: 'Manage organization',

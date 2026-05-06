@@ -18,6 +18,7 @@ import {
   Trash2,
   Search,
   Zap,
+  Shield,
   ShieldCheck,
   ToggleLeft,
   ToggleRight,
@@ -40,6 +41,7 @@ import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { Tooltip } from '@/components/ui/tooltip';
 import { PageTransition } from '@/components/ui/motion';
 import { usePermissions } from '@/hooks/use-permissions';
+import { useSession } from 'next-auth/react';
 import { cn } from '@/lib/utils';
 import { formatRelative } from '@/lib/format-time';
 import { formatErrorForUser } from '@/lib/format-error';
@@ -120,6 +122,7 @@ function RepoBadge({ rule, onFilter, getLabel }: { rule: RuleRow; onFilter?: (re
 
 function EmptyState() {
   const prefersReducedMotion = useReducedMotion();
+  const { canSetRulesLive } = usePermissions();
   return (
     <motion.div
       initial={prefersReducedMotion ? {} : { opacity: 0, scale: 0.96 }}
@@ -133,14 +136,19 @@ function EmptyState() {
       <h2 className="text-lg font-semibold text-content-primary mb-2">No rules yet</h2>
       <p className="text-sm text-content-tertiary mb-8 max-w-sm text-center leading-relaxed">
         Rules connect your dev stack with simple trigger → condition → action logic.
-        Create your first rule to get started.
+        {canSetRulesLive ? ' Create your first rule to get started.' : ' Draft your first rule to get started.'}
       </p>
       <Link href="/rules/new">
         <Button size="lg">
           <Plus className="h-4 w-4" />
-          Create your first rule
+          {canSetRulesLive ? 'Create your first rule' : 'Draft your first rule'}
         </Button>
       </Link>
+      {!canSetRulesLive && (
+        <p className="text-xs text-content-tertiary mt-3 max-w-xs text-center">
+          Rules you create start in shadow mode so you can test them safely. When ready, share with your admin to activate.
+        </p>
+      )}
     </motion.div>
   );
 }
@@ -183,13 +191,23 @@ function RuleDropdown({ rule, onToggle, onDelete, canToggle, canDelete }: { rule
             >
               <Eye className="h-3.5 w-3.5" /> View details
             </button>
-            {canToggle && (
+            {canToggle ? (
               <button
                 onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(false); onToggle(); }}
                 className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-content-secondary hover:bg-surface-tertiary transition-colors"
               >
                 {rule.mode !== 'disabled' ? <ToggleLeft className="h-3.5 w-3.5" /> : <ToggleRight className="h-3.5 w-3.5" />}
                 {rule.mode !== 'disabled' ? 'Disable' : 'Enable'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled
+                className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-content-tertiary cursor-not-allowed opacity-50"
+              >
+                {rule.mode !== 'disabled' ? <ToggleLeft className="h-3.5 w-3.5" /> : <ToggleRight className="h-3.5 w-3.5" />}
+                <span>{rule.mode !== 'disabled' ? 'Disable' : 'Enable'}</span>
+                <span className="ml-auto text-2xs">Admin</span>
               </button>
             )}
             <button
@@ -198,15 +216,28 @@ function RuleDropdown({ rule, onToggle, onDelete, canToggle, canDelete }: { rule
             >
               <Play className="h-3.5 w-3.5" /> Test run
             </button>
-            {canDelete && (
+            {canDelete ? (
               <>
                 <div className="my-1 border-t border-edge" />
                 <button
                   onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(false); onDelete(); }}
-              className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-danger hover:bg-danger/5 transition-colors"
-            >
-              <Trash2 className="h-3.5 w-3.5" /> Delete
-            </button>
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-danger hover:bg-danger/5 transition-colors"
+                >
+                  <Trash2 className="h-3.5 w-3.5" /> Delete
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="my-1 border-t border-edge" />
+                <button
+                  type="button"
+                  disabled
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-content-tertiary cursor-not-allowed opacity-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Delete</span>
+                  <span className="ml-auto text-2xs">Admin</span>
+                </button>
               </>
             )}
           </motion.div>
@@ -227,7 +258,7 @@ export default function RulesPage() {
 function RulesPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { canToggleRules, canDeleteRules } = usePermissions();
+  const { canToggleRules, canDeleteRules, canSetRulesLive, canToggleRule, canEditRule, role } = usePermissions();
   const [search, setSearch] = useState('');
   const [rules, setRules] = useState<RuleRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -246,6 +277,12 @@ function RulesPageContent() {
   const [bulkDeleteTarget, setBulkDeleteTarget] = useState<RuleRow[] | null>(null);
   const [members, setMembers] = useState<Map<string, TeamMember>>(new Map());
   const [showIntro, setShowIntro] = useState(false);
+  const { data: session } = useSession();
+  const currentUserId = (session as { user?: { id?: string } })?.user?.id;
+  const [dismissedMigrationBanner, setDismissedMigrationBanner] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    return localStorage.getItem('tinyops_rules_migration_v1') === '1';
+  });
   const [deliveriesLoading, setDeliveriesLoading] = useState(false);
   const [deliveriesFailed, setDeliveriesFailed] = useState(false);
   const deliveryAbortRef = useRef<AbortController | null>(null);
@@ -440,7 +477,12 @@ function RulesPageContent() {
 
   const handleToggle = async (ruleId: string) => {
     const current = rules.find((r) => r.id === ruleId);
-    const newMode = current?.mode === 'disabled' ? 'live' : 'disabled';
+    if (!current) return;
+    if (!canToggleRule(current.createdBy, current.mode)) {
+      toast.error('Only admins can enable this rule. Open the rule to request activation.');
+      return;
+    }
+    const newMode = current.mode === 'disabled' ? 'live' : 'disabled';
     setRules((prev) => prev.map((r) => r.id === ruleId ? { ...r, mode: newMode } : r));
     try { await apiClient.toggleRule(ruleId); } catch { fetchRules(); }
   };
@@ -601,6 +643,30 @@ function RulesPageContent() {
           <button
             type="button"
             onClick={() => { localStorage.setItem('tinyops:tools-intro-seen', '1'); setShowIntro(false); }}
+            className="text-content-tertiary hover:text-content-secondary shrink-0 ml-4"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {role === 'member' && !dismissedMigrationBanner && rules.some((r) => r.createdBy === currentUserId && r.mode === 'live') && (
+        <div className="rounded-xl border border-accent/15 bg-accent/[0.03] p-4 mb-6 flex items-start justify-between">
+          <div className="flex items-start gap-3">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/10 shrink-0">
+              <Shield className="h-4 w-4 text-accent" />
+            </div>
+            <div>
+              <p className="text-sm font-medium text-content-primary">Your rules are now protected</p>
+              <p className="text-xs text-content-tertiary mt-0.5">
+                Live rules now require admin approval to modify. Your active rules continue running normally.
+                To make changes, ask an admin or duplicate the rule into shadow mode to iterate.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => { setDismissedMigrationBanner(true); localStorage.setItem('tinyops_rules_migration_v1', '1'); }}
             className="text-content-tertiary hover:text-content-secondary shrink-0 ml-4"
           >
             <X className="h-4 w-4" />
@@ -868,7 +934,7 @@ function RulesPageContent() {
                         rule={rule}
                         onToggle={() => handleToggle(rule.id)}
                         onDelete={() => setDeleteTarget(rule)}
-                        canToggle={canToggleRules}
+                        canToggle={canToggleRule(rule.createdBy, rule.mode)}
                         canDelete={canDeleteRules}
                       />
                     </div>
@@ -927,9 +993,17 @@ function RulesPageContent() {
             className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 rounded-xl border border-edge bg-surface-secondary px-5 py-3 shadow-lg"
           >
             <span className="text-sm text-content-secondary">{selectedIds.size} selected</span>
-            <Button size="sm" onClick={() => handleBulkSetMode('live')}>Enable</Button>
-            <Button variant="secondary" size="sm" onClick={() => handleBulkSetMode('shadow')}>Shadow</Button>
-            <Button variant="secondary" size="sm" onClick={() => handleBulkSetMode('disabled')}>Disable</Button>
+            {canSetRulesLive ? (
+              <>
+                <Button size="sm" onClick={() => handleBulkSetMode('live')}>Enable</Button>
+                <Button variant="secondary" size="sm" onClick={() => handleBulkSetMode('shadow')}>Shadow</Button>
+                <Button variant="secondary" size="sm" onClick={() => handleBulkSetMode('disabled')}>Disable</Button>
+              </>
+            ) : (
+              <span role="status" className="text-xs text-content-tertiary px-3 py-1.5 rounded-lg bg-surface-tertiary/50">
+                Bulk state changes require admin access
+              </span>
+            )}
             {canDeleteRules && (
               <Button variant="danger" size="sm" onClick={() => {
                 const targets = rules.filter((r) => selectedIds.has(r.id));
