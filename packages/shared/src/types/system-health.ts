@@ -13,6 +13,9 @@ export interface SystemHealthResponse {
   database?: ComponentHealth;
   pool?: PoolHealth;
   rateLimiter: RateLimitMode;
+  dedup?: {
+    mode: RateLimitMode;
+  };
   timestamp: string;
 }
 

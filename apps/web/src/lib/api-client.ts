@@ -341,6 +341,16 @@ export const apiClient = {
   getWebhookStatus: () =>
     request<{ lastProcessedAt: number | null }>('/api/billing/webhook-status'),
 
+  getBillingEvents: (cursor?: number) =>
+    request<{
+      events: { id: number; eventType: string; description: string; createdAt: string }[];
+      hasMore: boolean;
+      nextCursor?: number;
+    }>(`/api/billing/events${cursor ? `?cursor=${cursor}` : ''}`),
+
+  syncBillingWithStripe: () =>
+    request<{ synced: boolean; changes: { field: string; from: string; to: string }[] }>('/api/billing/sync', { method: 'POST' }),
+
   createPortalSession: () =>
     request<{ url: string }>('/api/billing/portal', { method: 'POST' }),
 

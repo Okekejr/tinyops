@@ -1,25 +1,38 @@
 import { Injectable, Inject, BadRequestException } from '@nestjs/common';
 import type IORedis from 'ioredis';
 import Stripe from 'stripe';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { getStripe } from './billing.service';
 import { BillingService } from './billing.service';
 import { logger as rootLogger } from '../../common/logger';
+import { healthRegistry } from '../../common/health-registry';
 
 const log = rootLogger.child({ service: 'StripeWebhookService' });
 
 // 72 hours — matches Stripe's live-mode retry window
 const DEDUP_TTL_MS = 72 * 60 * 60 * 1000;
-const FALLBACK_DEDUP_TTL_MS = 60 * 60 * 1000;
+const FALLBACK_DEDUP_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_FALLBACK_ENTRIES = 10_000;
+const THROTTLE_DEDUP_LOG_MS = 60_000;
 
 @Injectable()
 export class StripeWebhookService {
   private readonly dedupMap = new Map<string, number>();
+  private dedupMode: 'redis' | 'memory-fallback';
+  private lastDegradedEmitAt = 0;
 
   constructor(
     private readonly billingService: BillingService,
     @Inject('REDIS') private readonly redis: IORedis | null,
-  ) {}
+    private readonly eventEmitter: EventEmitter2,
+  ) {
+    this.dedupMode = this.redis ? 'redis' : 'memory-fallback';
+    healthRegistry.register('stripe-dedup', () => ({ mode: this.dedupMode }));
+  }
+
+  getDedupMode(): 'redis' | 'memory-fallback' {
+    return this.dedupMode;
+  }
 
   verifyAndConstruct(payload: Buffer | string, signature: string): Stripe.Event {
     const stripe = getStripe();
@@ -82,23 +95,69 @@ export class StripeWebhookService {
           DEDUP_TTL_MS,
           'NX',
         );
+
+        if (this.dedupMode === 'memory-fallback') {
+          this.dedupMode = 'redis';
+          this.eventEmitter.emit('system.recovered', {
+            type: 'stripe-dedup-recovered',
+            message: 'Stripe webhook dedup restored to Redis',
+          });
+        }
+
         return result === null;
       } catch (err) {
         log.warn({ err: String(err), eventId }, 'Redis dedup failed, using in-memory fallback');
+
+        if (this.dedupMode === 'redis') {
+          this.dedupMode = 'memory-fallback';
+        }
+        const now = Date.now();
+        if (now - this.lastDegradedEmitAt > THROTTLE_DEDUP_LOG_MS) {
+          this.lastDegradedEmitAt = now;
+          this.eventEmitter.emit('system.degraded', {
+            type: 'stripe-dedup-fallback',
+            message: 'Stripe webhook dedup using in-memory fallback — reduced TTL window',
+          });
+        }
       }
     }
 
+    return this.tryFallbackDedup(eventId);
+  }
+
+  private tryFallbackDedup(eventId: string): boolean {
     const ts = this.dedupMap.get(eventId);
-    if (ts !== undefined && Date.now() - ts <= FALLBACK_DEDUP_TTL_MS) {
-      return true;
+    if (ts !== undefined) {
+      if (Date.now() - ts <= FALLBACK_DEDUP_TTL_MS) {
+        return true;
+      }
+      this.dedupMap.delete(eventId);
     }
 
     if (this.dedupMap.size >= MAX_FALLBACK_ENTRIES) {
+      this.evictExpiredOrOldest();
+    }
+
+    this.dedupMap.set(eventId, Date.now());
+    return false;
+  }
+
+  private evictExpiredOrOldest(): void {
+    const now = Date.now();
+
+    let evicted = 0;
+    for (const [key, ts] of this.dedupMap) {
+      if (now - ts > FALLBACK_DEDUP_TTL_MS) {
+        this.dedupMap.delete(key);
+        evicted++;
+        if (evicted >= 100) break;
+      }
+    }
+
+    if (evicted === 0) {
       const firstKey = this.dedupMap.keys().next().value;
       if (firstKey) this.dedupMap.delete(firstKey);
     }
-    this.dedupMap.set(eventId, Date.now());
-    return false;
   }
 
   private async unmarkProcessed(eventId: string): Promise<void> {

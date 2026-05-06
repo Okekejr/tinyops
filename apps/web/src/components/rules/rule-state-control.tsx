@@ -12,6 +12,7 @@ interface RuleStateControlProps {
   mode: RuleMode;
   onChange: (mode: RuleMode) => void;
   disabled?: boolean;
+  canSetLive?: boolean;
 }
 
 const modes: { value: RuleMode; label: string }[] = [
@@ -32,7 +33,7 @@ const textColors: Record<RuleMode, string> = {
   live: 'text-success',
 };
 
-export function RuleStateControl({ mode, onChange, disabled }: RuleStateControlProps) {
+export function RuleStateControl({ mode, onChange, disabled, canSetLive = true }: RuleStateControlProps) {
   const reducedMotion = useReducedMotion();
   const currentIndex = modes.findIndex((m) => m.value === mode);
 
@@ -47,9 +48,13 @@ export function RuleStateControl({ mode, onChange, disabled }: RuleStateControlP
         nextIndex = Math.max(currentIndex - 1, 0);
         e.preventDefault();
       }
-      if (nextIndex !== currentIndex) onChange(modes[nextIndex].value);
+      if (nextIndex !== currentIndex) {
+        const targetMode = modes[nextIndex].value;
+        if (targetMode === 'live' && !canSetLive) return;
+        onChange(targetMode);
+      }
     },
-    [currentIndex, disabled, onChange],
+    [currentIndex, disabled, onChange, canSetLive],
   );
 
   return (
@@ -74,23 +79,28 @@ export function RuleStateControl({ mode, onChange, disabled }: RuleStateControlP
           }
         />
 
-        {modes.map((m) => (
-          <button
-            key={m.value}
-            role="radio"
-            aria-checked={mode === m.value}
-            tabIndex={mode === m.value ? 0 : -1}
-            disabled={disabled}
-            onClick={() => onChange(m.value)}
-            className={cn(
-              'relative z-10 flex-1 px-3 py-1.5 text-xs font-medium transition-colors',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:ring-inset',
-              mode === m.value ? textColors[m.value] : 'text-content-tertiary hover:text-content-secondary',
-            )}
-          >
-            {m.label}
-          </button>
-        ))}
+        {modes.map((m) => {
+          const isLiveRestricted = m.value === 'live' && !canSetLive;
+          return (
+            <button
+              key={m.value}
+              role="radio"
+              aria-checked={mode === m.value}
+              aria-disabled={isLiveRestricted || undefined}
+              tabIndex={mode === m.value ? 0 : -1}
+              disabled={disabled || isLiveRestricted}
+              onClick={() => !isLiveRestricted && onChange(m.value)}
+              className={cn(
+                'relative z-10 flex-1 px-3 py-1.5 text-xs font-medium transition-colors',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:ring-inset',
+                isLiveRestricted && 'opacity-50 cursor-not-allowed',
+                mode === m.value ? textColors[m.value] : 'text-content-tertiary hover:text-content-secondary',
+              )}
+            >
+              {isLiveRestricted ? 'Live (Admin)' : m.label}
+            </button>
+          );
+        })}
       </div>
       <TransitionHint storageKey="tinyops_term_watch_seen" previousTerm="Shadow" />
     </div>

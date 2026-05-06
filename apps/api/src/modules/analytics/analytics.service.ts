@@ -6,8 +6,30 @@ import { PACK_REGISTRY, type PackCategory } from '@tinyops/shared';
 import { calculateProtectionScore } from './protection-score';
 import { BillingService } from '../billing/billing.service';
 import { IntegrationsService } from '../integrations/integrations.service';
+import { withQueryTimeout } from '../../common/db-utils';
+import { logger } from '../../common/logger';
 
 const MINUTES_SAVED_PER_EXECUTION = 5;
+const RULE_BATCH_SIZE = 200;
+const POLICY_LIMIT = 200;
+const REPO_RULES_LIMIT = 1000;
+const ANALYTICS_TIMEOUT_MS = 15_000;
+
+async function queryInBatches<T>(
+  ruleIds: string[],
+  queryFn: (batchIds: string[]) => Promise<T[]>,
+): Promise<T[]> {
+  if (ruleIds.length === 0) return [];
+  if (ruleIds.length <= RULE_BATCH_SIZE) return queryFn(ruleIds);
+
+  const results: T[] = [];
+  for (let i = 0; i < ruleIds.length; i += RULE_BATCH_SIZE) {
+    const batch = ruleIds.slice(i, i + RULE_BATCH_SIZE);
+    const batchResults = await queryFn(batch);
+    results.push(...batchResults);
+  }
+  return results;
+}
 
 interface PeriodStats {
   total: number;
@@ -155,7 +177,14 @@ export class AnalyticsService {
     }
 
     const allPackRules = await db
-      .select()
+      .select({
+        id: rules.id,
+        name: rules.name,
+        enabled: rules.enabled,
+        packId: rules.packId,
+        conditionConfig: rules.conditionConfig,
+        actionConfig: rules.actionConfig,
+      })
       .from(rules)
       .where(and(...conditions));
 
@@ -178,71 +207,90 @@ export class AnalyticsService {
     const now7dAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
     const nowTodayStart = new Date(new Date().setHours(0, 0, 0, 0)).toISOString();
 
-    const orgPolicies = await db.select().from(policies).where(eq(policies.orgId, orgId));
+    const orgPolicies = await db
+      .select({
+        id: policies.id,
+        name: policies.name,
+        enforcementLevel: policies.enforcementLevel,
+        evaluationCount: policies.evaluationCount,
+        passCount: policies.passCount,
+        failCount: policies.failCount,
+        repos: policies.repos,
+        type: policies.type,
+        isActive: policies.isActive,
+      })
+      .from(policies)
+      .where(eq(policies.orgId, orgId))
+      .limit(POLICY_LIMIT);
 
+    if (orgPolicies.length === POLICY_LIMIT) {
+      logger.warn({ orgId, count: POLICY_LIMIT }, 'Policies query hit limit — protection score may be based on partial data');
+    }
+
+    let degraded = false;
     const [allRecentFailures, allLastExecutions, allDailyTrend, allTodayExecs] = allRuleIds.length > 0
-      ? await Promise.all([
-          db
-            .select({
-              ruleId: executions.ruleId,
-              count: sql<number>`count(*)::int`,
-            })
-            .from(executions)
-            .where(
-              and(
+      ? await withQueryTimeout(
+          ANALYTICS_TIMEOUT_MS,
+          () => Promise.all([
+            queryInBatches(allRuleIds, (batchIds) =>
+              db.select({
+                ruleId: executions.ruleId,
+                count: sql<number>`count(*)::int`,
+              })
+              .from(executions)
+              .where(and(
                 eq(executions.orgId, orgId),
                 eq(executions.status, 'failure'),
                 gte(executions.startedAt, sql`${now24hAgo}::timestamptz`),
-                inArray(executions.ruleId, allRuleIds),
-              ),
-            )
-            .groupBy(executions.ruleId),
-          db
-            .selectDistinctOn([executions.ruleId], {
-              ruleId: executions.ruleId,
-              startedAt: executions.startedAt,
-              status: executions.status,
-            })
-            .from(executions)
-            .where(
-              and(
+                inArray(executions.ruleId, batchIds),
+              ))
+              .groupBy(executions.ruleId),
+            ),
+            queryInBatches(allRuleIds, (batchIds) =>
+              db.selectDistinctOn([executions.ruleId], {
+                ruleId: executions.ruleId,
+                startedAt: executions.startedAt,
+                status: executions.status,
+              })
+              .from(executions)
+              .where(and(
                 eq(executions.orgId, orgId),
-                inArray(executions.ruleId, allRuleIds),
-              ),
-            )
-            .orderBy(executions.ruleId, desc(executions.startedAt)),
-          db
-            .select({
-              ruleId: executions.ruleId,
-              date: sql<string>`date_trunc('day', ${executions.startedAt})::date::text`,
-              total: sql<number>`count(*)::int`,
-              success: sql<number>`count(*) filter (where ${executions.status} = 'success')::int`,
-            })
-            .from(executions)
-            .where(
-              and(
+                inArray(executions.ruleId, batchIds),
+              ))
+              .orderBy(executions.ruleId, desc(executions.startedAt)),
+            ),
+            queryInBatches(allRuleIds, (batchIds) =>
+              db.select({
+                ruleId: executions.ruleId,
+                date: sql<string>`date_trunc('day', ${executions.startedAt})::date::text`,
+                total: sql<number>`count(*)::int`,
+                success: sql<number>`count(*) filter (where ${executions.status} = 'success')::int`,
+              })
+              .from(executions)
+              .where(and(
                 eq(executions.orgId, orgId),
                 gte(executions.startedAt, sql`${now7dAgo}::timestamptz`),
-                inArray(executions.ruleId, allRuleIds),
-              ),
-            )
-            .groupBy(executions.ruleId, sql`2`)
-            .orderBy(sql`2`),
-          db
-            .select({
-              ruleId: executions.ruleId,
-              count: sql<number>`count(*)::int`,
-            })
-            .from(executions)
-            .where(
-              and(
+                inArray(executions.ruleId, batchIds),
+              ))
+              .groupBy(executions.ruleId, sql`2`)
+              .orderBy(sql`2`),
+            ),
+            queryInBatches(allRuleIds, (batchIds) =>
+              db.select({
+                ruleId: executions.ruleId,
+                count: sql<number>`count(*)::int`,
+              })
+              .from(executions)
+              .where(and(
                 eq(executions.orgId, orgId),
                 gte(executions.startedAt, sql`${nowTodayStart}::timestamptz`),
-                inArray(executions.ruleId, allRuleIds),
-              ),
-            )
-            .groupBy(executions.ruleId),
-        ])
+                inArray(executions.ruleId, batchIds),
+              ))
+              .groupBy(executions.ruleId),
+            ),
+          ]),
+          () => { degraded = true; return [[], [], [], []] as [never[], never[], never[], never[]]; },
+        )
       : [[], [], [], []];
 
     const todayExecsByRule = new Map(
@@ -377,6 +425,7 @@ export class AnalyticsService {
       activePacks,
       totalPacks,
       suggestedPacks,
+      degraded: degraded || undefined,
       ...(await this.getEvalMetrics(orgId)),
     };
   }
@@ -522,7 +571,12 @@ export class AnalyticsService {
           eq(rules.orgId, orgId),
           sql`(${rules.conditionConfig}->>'repo' = ${repo} OR ${rules.actionConfig}->>'repo' = ${repo})`,
         ),
-      );
+      )
+      .limit(REPO_RULES_LIMIT);
+
+    if (matched.length === REPO_RULES_LIMIT) {
+      logger.warn({ orgId, repo, limit: REPO_RULES_LIMIT }, 'findRuleIdsByRepo hit limit');
+    }
     return matched.map((r) => r.id);
   }
 

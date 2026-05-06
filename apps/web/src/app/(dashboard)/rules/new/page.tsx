@@ -26,6 +26,7 @@ import type { RuleFormState } from '@/lib/rule-yaml';
 import type { RuleMode } from '@tinyops/shared';
 import { cn } from '@/lib/utils';
 import { formatErrorForUser } from '@/lib/format-error';
+import { usePermissions } from '@/hooks/use-permissions';
 
 const CodeEditor = dynamic(() => import('@/components/rule-builder/code-editor').then((m) => ({ default: m.CodeEditor })), { ssr: false });
 
@@ -58,6 +59,7 @@ export default function NewRulePage() {
   const [action, setAction] = useState<RuleFormState['action']>({ provider: '', method: '', params: {} });
   const [scheduleGuard, setScheduleGuard] = useState(defaultScheduleGuard);
   const [mode, setMode] = useState<RuleMode>('shadow');
+  const { canSetRulesLive } = usePermissions();
 
   const [codeYaml, setCodeYaml] = useState('');
   const [yamlDirty, setYamlDirty] = useState(false);
@@ -250,7 +252,7 @@ export default function NewRulePage() {
     setError('');
     try {
       const created = await apiClient.createRule(yamlToSend);
-      if (created?.id && mode !== 'live') {
+      if (created?.id && mode !== 'live' && canSetRulesLive) {
         try { await apiClient.setRuleMode(created.id, mode); } catch { toast.warning('Rule created but mode could not be set to ' + mode); }
       }
 
@@ -261,10 +263,16 @@ export default function NewRulePage() {
           toastMsg += ` — next run ${next.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`;
         }
       }
-      if (mode === 'shadow') toastMsg += ' (shadow mode)';
+      if (!canSetRulesLive) {
+        toastMsg += ' in shadow mode. Request activation when you\'re ready.';
+      } else if (mode === 'shadow') {
+        toastMsg += ' (shadow mode)';
+      }
       toast.success(toastMsg);
 
-      if (triggerType === 'webhook' && triggerConfig.source === 'generic' && created?.id) {
+      if (!canSetRulesLive && created?.id) {
+        router.push(`/rules/${created.id}`);
+      } else if (triggerType === 'webhook' && triggerConfig.source === 'generic' && created?.id) {
         router.push(`/rules/${created.id}?tab=activity`);
       } else {
         router.push('/rules');
@@ -466,15 +474,22 @@ export default function NewRulePage() {
                 <label className="text-xs font-medium text-content-secondary mb-3 block">Rule Mode</label>
                 <div className="space-y-2">
                   {(['shadow', 'live', 'disabled'] as RuleMode[]).map((m) => (
-                    <label key={m} className="flex items-start gap-3 cursor-pointer">
-                      <input type="radio" name="rule-mode" value={m} checked={mode === m} onChange={() => setMode(m)} className="mt-0.5 accent-accent" />
+                    <label key={m} className={cn('flex items-start gap-3', m === 'live' && !canSetRulesLive ? 'cursor-not-allowed opacity-50' : 'cursor-pointer')}>
+                      <input type="radio" name="rule-mode" value={m} checked={mode === m} onChange={() => setMode(m)} disabled={m === 'live' && !canSetRulesLive} className="mt-0.5 accent-accent" />
                       <div>
                         <span className="text-sm text-content-primary capitalize">{m}</span>
+                        {m === 'live' && !canSetRulesLive && <span className="text-2xs text-content-tertiary ml-2">(Admin only)</span>}
                         <p className="text-2xs text-content-tertiary">{modeDescriptions[m]}</p>
                       </div>
                     </label>
                   ))}
                 </div>
+                {!canSetRulesLive && (
+                  <p className="text-xs text-content-tertiary mt-3 flex items-center gap-1.5">
+                    <Info className="h-3.5 w-3.5 shrink-0" />
+                    Your rule starts in shadow mode. When you&apos;re ready, share it with your admin to activate.
+                  </p>
+                )}
               </div>
             </div>
 
@@ -540,7 +555,7 @@ export default function NewRulePage() {
                       className="h-7 px-2 rounded-md bg-surface-secondary border border-edge text-xs text-content-primary focus:outline-none focus:ring-2 focus:ring-accent/30"
                     >
                       <option value="shadow">Shadow</option>
-                      <option value="live">Live</option>
+                      <option value="live" disabled={!canSetRulesLive}>Live{!canSetRulesLive ? ' (Admin)' : ''}</option>
                       <option value="disabled">Disabled</option>
                     </select>
                   </div>

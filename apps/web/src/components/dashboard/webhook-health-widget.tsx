@@ -55,6 +55,7 @@ export function WebhookHealthWidget() {
   const successRate = stats.total > 0 ? Math.round((stats.accepted / stats.total) * 100) : 0;
   const rateLimitedTotal = stats.rateLimited + stats.throttledDegraded;
   const isBackup = healthData?.rateLimiter === 'memory-fallback';
+  const dedupMode = (healthData as unknown as { dedup?: { mode: string } } | undefined)?.dedup?.mode;
 
   return (
     <div className="rounded-xl border border-edge bg-surface-secondary p-5">
@@ -74,11 +75,19 @@ export function WebhookHealthWidget() {
         />
       </div>
 
-      <div className="flex items-center gap-2" role="status">
-        <span className={`h-1.5 w-1.5 rounded-full ${isBackup ? 'bg-status-warning motion-safe:animate-pulse' : 'bg-status-success'}`} />
-        <span className="text-2xs text-content-tertiary">
-          Rate Limiter: {isBackup ? 'Using backup method' : 'Active'}
-        </span>
+      <div className="space-y-1.5">
+        <div className="flex items-center gap-2" role="status">
+          <span className={`h-1.5 w-1.5 rounded-full ${isBackup ? 'bg-status-warning motion-safe:animate-pulse' : 'bg-status-success'}`} />
+          <span className="text-2xs text-content-tertiary">
+            Rate Limiter: {isBackup ? 'Backup ⚠' : 'Redis ✓'}
+          </span>
+        </div>
+        <div className="flex items-center gap-2" role="status">
+          <span className={`h-1.5 w-1.5 rounded-full ${dedupMode === 'memory-fallback' ? 'bg-status-warning motion-safe:animate-pulse' : 'bg-status-success'}`} />
+          <span className="text-2xs text-content-tertiary">
+            Dedup Store: {dedupMode === 'memory-fallback' ? 'Backup ⚠' : 'Redis ✓'}
+          </span>
+        </div>
       </div>
     </div>
   );
