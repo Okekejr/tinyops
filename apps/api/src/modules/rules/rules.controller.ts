@@ -29,6 +29,7 @@ import { WebhookService } from '../webhooks/webhook.service';
 import { WebhookRateLimiter } from '../webhooks/webhook-rate-limiter';
 import { z } from 'zod';
 import type { PlanType, ConditionConfig, RuleMode, RuleResponse } from '@tinyops/shared';
+import { paginationSchema } from '@tinyops/shared';
 import { validate } from '../../common/validate';
 
 const setModeSchema = z.object({
@@ -61,7 +62,13 @@ export class RulesController {
   @Audit({ action: 'rule.created', resourceType: 'rule' })
   async create(@Req() req: AuthenticatedRequest, @Body() body: { yaml: string }) {
     const org = await this.organizationsService.findById(req.user.orgId);
-    const result = await this.rulesService.create(req.user.orgId, body.yaml, (org?.plan ?? 'free') as PlanType, req.user.userId);
+    const result = await this.rulesService.create(
+      req.user.orgId,
+      body.yaml,
+      (org?.plan ?? 'free') as PlanType,
+      req.user.userId,
+      req.user.orgRole,
+    );
     const { warnings, ...rule } = result;
     return { ...toRuleResponse(rule), warnings };
   }
@@ -77,10 +84,14 @@ export class RulesController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ) {
+    const pagination = validate(paginationSchema, {
+      page: page ?? 1,
+      pageSize: pageSize ?? 20,
+    });
     const result = await this.rulesService.findByOrg(
       req.user.orgId,
-      page ? parseInt(page, 10) : undefined,
-      pageSize ? parseInt(pageSize, 10) : undefined,
+      pagination.page,
+      pagination.pageSize,
     );
     return { ...result, data: result.data.map(toRuleResponse) };
   }
@@ -115,11 +126,15 @@ export class RulesController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ) {
+    const pagination = validate(paginationSchema, {
+      page: page ?? 1,
+      pageSize: pageSize ?? 20,
+    });
     return this.executionsService.findByOrgId(req.user.orgId, {
       ruleId: id,
       mode: 'shadow',
-      page: page ? parseInt(page, 10) : 1,
-      pageSize: pageSize ? parseInt(pageSize, 10) : 20,
+      page: pagination.page,
+      pageSize: pagination.pageSize,
     });
   }
 
@@ -141,6 +156,31 @@ export class RulesController {
     @Param('id') id: string,
     @Body() body: { yaml: string },
   ) {
+    const role = req.user.orgRole;
+
+    if (!['owner', 'admin'].includes(role)) {
+      const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);
+      if (!rule) {
+        throw new AppException({ code: 'NOT_FOUND', message: 'Rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });
+      }
+      if (rule.createdBy !== req.user.userId) {
+        throw new AppException({
+          code: 'FORBIDDEN',
+          message: 'You can only edit rules you created. Contact an admin to modify this rule.',
+          status: HttpStatus.FORBIDDEN,
+          recoverable: false,
+        });
+      }
+      if (rule.mode === 'live') {
+        throw new AppException({
+          code: 'FORBIDDEN',
+          message: 'Only admins can edit live rules. Request admin approval to make changes.',
+          status: HttpStatus.FORBIDDEN,
+          recoverable: false,
+        });
+      }
+    }
+
     const org = await this.organizationsService.findById(req.user.orgId);
     const result = await this.rulesService.update(id, req.user.orgId, body.yaml, (org?.plan ?? 'free') as PlanType, req.user.userId);
     return toRuleResponse(result);
@@ -161,6 +201,40 @@ export class RulesController {
   @Post(':id/toggle')
   @Audit({ action: 'rule.toggled', resourceType: 'rule' })
   async toggle(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    const role = req.user.orgRole;
+
+    if (!['owner', 'admin'].includes(role)) {
+      const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);
+      if (!rule) {
+        throw new AppException({ code: 'NOT_FOUND', message: 'Rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });
+      }
+      if (rule.createdBy !== req.user.userId) {
+        throw new AppException({
+          code: 'FORBIDDEN',
+          message: 'You can only toggle rules you created.',
+          status: HttpStatus.FORBIDDEN,
+          recoverable: false,
+        });
+      }
+      const targetMode = rule.mode === 'disabled' ? 'live' : 'disabled';
+      if (targetMode === 'live') {
+        throw new AppException({
+          code: 'FORBIDDEN',
+          message: 'Only admins can activate rules to live mode. Use the state control to switch between shadow and disabled.',
+          status: HttpStatus.FORBIDDEN,
+          recoverable: false,
+        });
+      }
+      if (rule.mode === 'live') {
+        throw new AppException({
+          code: 'FORBIDDEN',
+          message: 'Only admins can toggle live rules.',
+          status: HttpStatus.FORBIDDEN,
+          recoverable: false,
+        });
+      }
+    }
+
     const result = await this.rulesService.toggle(id, req.user.orgId);
     return toRuleResponse(result);
   }
@@ -177,6 +251,39 @@ export class RulesController {
     @Body() body: { mode: string },
   ) {
     const { mode } = validate(setModeSchema, body);
+    const role = req.user.orgRole;
+
+    if (!['owner', 'admin'].includes(role)) {
+      if (mode === 'live') {
+        throw new AppException({
+          code: 'FORBIDDEN',
+          message: 'Only admins can activate rules to live mode. Request admin approval.',
+          status: HttpStatus.FORBIDDEN,
+          recoverable: false,
+        });
+      }
+      const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);
+      if (!rule) {
+        throw new AppException({ code: 'NOT_FOUND', message: 'Rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });
+      }
+      if (rule.createdBy !== req.user.userId) {
+        throw new AppException({
+          code: 'FORBIDDEN',
+          message: 'You can only change the state of rules you created.',
+          status: HttpStatus.FORBIDDEN,
+          recoverable: false,
+        });
+      }
+      if (rule.mode === 'live') {
+        throw new AppException({
+          code: 'FORBIDDEN',
+          message: 'Only admins can change the state of live rules.',
+          status: HttpStatus.FORBIDDEN,
+          recoverable: false,
+        });
+      }
+    }
+
     const result = await this.rulesService.setMode(id, req.user.orgId, mode);
     return toRuleResponse(result);
   }

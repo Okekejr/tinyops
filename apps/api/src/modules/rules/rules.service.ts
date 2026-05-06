@@ -21,7 +21,7 @@ export class RulesService {
     @InjectQueue('scheduler-retries') private readonly retryQueue: Queue,
   ) {}
 
-  async create(orgId: string, yamlSource: string, orgPlan: PlanType, userId?: string) {
+  async create(orgId: string, yamlSource: string, orgPlan: PlanType, userId?: string, callerRole?: string) {
     const parsed = this.parser.parseOne(yamlSource);
     this.validator.validate(parsed, orgPlan);
     await this.enforceRuleLimit(orgId, orgPlan);
@@ -49,6 +49,7 @@ export class RulesService {
         } : null,
         webhookSecret,
         createdBy: userId ?? null,
+        ...(callerRole === 'member' ? { mode: 'shadow' as const, enabled: true } : {}),
       })
       .returning();
 
