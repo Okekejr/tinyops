@@ -27,6 +27,8 @@ import {
   Webhook,
   RefreshCw,
   Package,
+  Zap,
+  ArrowUpCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { FullPageError } from '@/components/ui/full-page-error';
@@ -221,7 +223,7 @@ export default function RuleDetailPage() {
     ruleSnapshot?: { name?: string } | null;
   } | null>(null);
   const [showApprovalModal, setShowApprovalModal] = useState(false);
-  const { canEditRule, canDeleteRule, canToggleRule, canApprove } = usePermissions();
+  const { canEditRule, canDeleteRule, canToggleRule, canApprove, canSetRulesLive } = usePermissions();
   const { data: session } = useSession();
   const currentUserId = (session as { user?: { id?: string } })?.user?.id;
   const [editGuard, setEditGuard] = useState({ duringBusinessHours: false, excludeFreezeWindows: false, daysOfWeek: [] as number[] });
@@ -555,21 +557,40 @@ export default function RuleDetailPage() {
               <Play className="h-3.5 w-3.5" />
               Test Run
             </Button>
-            {canEditRule(rule.createdBy) && (
+            {canEditRule(rule.createdBy, rule.mode) && (
               <Button variant="secondary" size="sm" onClick={handleEdit}>
                 <Pencil className="h-3.5 w-3.5" />
                 Edit
               </Button>
             )}
-            {canToggleRule() && (
+            {canToggleRule(rule.createdBy, rule.mode) && (
               <RuleStateControl
                 mode={(rule.mode ?? 'live') as 'disabled' | 'shadow' | 'live'}
                 onChange={handleModeChange}
+                canSetLive={canSetRulesLive}
               />
             )}
             {canDeleteRule() && (
               <Button variant="danger" size="sm" onClick={() => setShowDeleteConfirm(true)}>
                 <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+            )}
+            {canSetRulesLive && rule.mode === 'shadow' && rule.createdBy && rule.createdBy !== currentUserId && (
+              <Button size="sm" variant="success" onClick={() => handleModeChange('live')}>
+                <Zap className="h-3.5 w-3.5" />
+                Activate Rule
+              </Button>
+            )}
+            {!canSetRulesLive && rule.mode === 'shadow' && rule.createdBy === currentUserId && !pendingApproval && (
+              <Button variant="secondary" size="sm" onClick={() => setShowApprovalModal(true)}>
+                <ArrowUpCircle className="h-3.5 w-3.5" />
+                Request Activation
+              </Button>
+            )}
+            {!canSetRulesLive && rule.mode === 'shadow' && rule.createdBy === currentUserId && pendingApproval && (
+              <Button variant="ghost" size="sm" disabled>
+                <Clock className="h-3.5 w-3.5" />
+                Activation Requested
               </Button>
             )}
           </div>
@@ -602,18 +623,26 @@ export default function RuleDetailPage() {
           />
         )}
 
-        {!canEditRule(rule.createdBy) && !canDeleteRule() && (
-          <div className="rounded-xl border border-edge bg-surface-secondary/30 p-4 mb-6 flex items-center justify-between">
-            <p className="text-xs text-content-tertiary">
-              This rule is managed by another team member. You can view but not edit.
-            </p>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setShowApprovalModal(true)}
-            >
-              Request Edit Access
-            </Button>
+        {!canEditRule(rule.createdBy, rule.mode) && !canDeleteRule() && (
+          <div className="rounded-xl border border-accent/15 bg-accent/[0.03] p-4 mb-6" role="status">
+            <div className="flex items-start gap-3">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/10 shrink-0">
+                <Eye className="h-4 w-4 text-accent" />
+              </div>
+              <div className="flex-1">
+                <p className="text-sm font-medium text-content-primary">View-only access</p>
+                <p className="text-xs text-content-tertiary mt-0.5">
+                  {rule.mode === 'live'
+                    ? 'This rule is live. Only admins can edit live rules.'
+                    : rule.createdBy !== currentUserId
+                      ? 'This rule was created by another team member. You can view its configuration and activity.'
+                      : 'You don\'t have edit access to this rule right now. Contact your team admin if this is unexpected.'}
+                </p>
+              </div>
+              <Button variant="ghost" size="sm" onClick={() => setShowApprovalModal(true)}>
+                Request Access
+              </Button>
+            </div>
           </div>
         )}
 

@@ -2,6 +2,7 @@ import { Injectable, Inject, HttpStatus } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import IORedis from 'ioredis';
 import { PackSettingsService, type DeploySafetyConfig } from '../packs/pack-settings.service';
 import { HealthCheckService } from './health-check.service';
@@ -15,6 +16,12 @@ const log = rootLogger.child({ service: 'DeploySafetyService' });
 
 const ROLLBACK_RATE_KEY_PREFIX = 'rollback:rate:';
 const ROLLBACK_COOLDOWN_SECONDS = 300;
+const ROLLBACK_COOLDOWN_MS = ROLLBACK_COOLDOWN_SECONDS * 1000;
+const MAX_FALLBACK_ENTRIES = 1000;
+const HYSTERESIS_MS = 60_000;
+const THROTTLE_LOG_MS = 60_000;
+
+export type RollbackRateLimitMode = 'redis' | 'memory-fallback';
 
 interface RuleCompletedEvent {
   ruleId: string;
@@ -26,6 +33,12 @@ interface RuleCompletedEvent {
 
 @Injectable()
 export class DeploySafetyService {
+  private readonly fallbackTimestamps = new Map<string, number>();
+  private readonly degradedOrgs = new Map<string, number>();
+  private usingFallback = false;
+  private redisRestoredAt = 0;
+  private fallbackLoggedAt = 0;
+
   constructor(
     private readonly packSettingsService: PackSettingsService,
     private readonly healthCheckService: HealthCheckService,
@@ -33,6 +46,7 @@ export class DeploySafetyService {
     private readonly auditWriter: AuditWriterService,
     @InjectQueue('deploy-health-checks') private readonly healthQueue: Queue,
     @Inject('REDIS') private readonly redis: IORedis | null,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   @OnEvent('rule.execution.completed', { async: true })
@@ -114,17 +128,17 @@ export class DeploySafetyService {
     success: boolean;
     data?: { deploymentId: string; url: string; note: string };
     error?: string;
+    code?: 'ROLLBACK_COOLDOWN';
+    retryAfterSeconds?: number;
   }> {
-    if (this.redis) {
-      try {
-        const rateKey = `${ROLLBACK_RATE_KEY_PREFIX}${orgId}`;
-        const acquired = await this.redis.set(rateKey, '1', 'EX', ROLLBACK_COOLDOWN_SECONDS, 'NX');
-        if (!acquired) {
-          return { success: false, error: 'A rollback was triggered recently. Please wait 5 minutes between rollback attempts.' };
-        }
-      } catch (err) {
-        log.warn({ err, orgId }, 'Redis rate-limit check failed — proceeding without rate limit');
-      }
+    const rateLimitResult = await this.checkRollbackRateLimit(orgId);
+    if (!rateLimitResult.allowed) {
+      return {
+        success: false,
+        error: 'A rollback was triggered recently. Please wait 5 minutes between rollback attempts.',
+        code: 'ROLLBACK_COOLDOWN' as const,
+        retryAfterSeconds: rateLimitResult.retryAfterSeconds,
+      };
     }
 
     const result = await this.integrationsService.executeAction(orgId, 'vercel', 'rollback', { project });
@@ -136,7 +150,7 @@ export class DeploySafetyService {
       resourceType: 'deploy-safety',
       resourceId: project,
       resourceName: project,
-      metadata: { result },
+      metadata: { result, rateLimitMode: rateLimitResult.mode },
     });
 
     if (!result.success) {
@@ -171,5 +185,116 @@ export class DeploySafetyService {
     bodyPreview?: string;
   }> {
     return this.healthCheckService.check(url, 10_000);
+  }
+
+  private async checkRollbackRateLimit(orgId: string): Promise<{
+    allowed: boolean;
+    retryAfterSeconds: number;
+    mode: RollbackRateLimitMode;
+  }> {
+    if (!this.redis) {
+      return this.checkFallback(orgId);
+    }
+
+    try {
+      const rateKey = `${ROLLBACK_RATE_KEY_PREFIX}${orgId}`;
+      const acquired = await this.redis.set(rateKey, '1', 'EX', ROLLBACK_COOLDOWN_SECONDS, 'NX');
+
+      if (!acquired) {
+        let retryAfterSeconds = ROLLBACK_COOLDOWN_SECONDS;
+        try {
+          const pttl = await this.redis.pttl(rateKey);
+          if (pttl > 0) retryAfterSeconds = Math.ceil(pttl / 1000);
+        } catch {
+          // PTTL fetch failed — use conservative full cooldown rather than bypassing
+        }
+        return { allowed: false, retryAfterSeconds, mode: 'redis' };
+      }
+
+      this.evictIfFull();
+      this.fallbackTimestamps.set(orgId, Date.now());
+
+      if (this.usingFallback) {
+        const now = Date.now();
+        if (!this.redisRestoredAt) {
+          this.redisRestoredAt = now;
+        }
+        if (now - this.redisRestoredAt >= HYSTERESIS_MS) {
+          this.usingFallback = false;
+          this.redisRestoredAt = 0;
+          this.fallbackTimestamps.clear();
+          this.degradedOrgs.clear();
+          this.eventEmitter.emit('system.recovered', {
+            orgId,
+            type: 'deploy-safety-rate-limiter-recovered',
+          });
+        }
+      }
+
+      return { allowed: true, retryAfterSeconds: 0, mode: 'redis' };
+    } catch (err) {
+      log.warn({ err, orgId }, 'Redis rate-limit check failed — using in-memory fallback');
+      return this.checkFallback(orgId);
+    }
+  }
+
+  private checkFallback(orgId: string): {
+    allowed: boolean;
+    retryAfterSeconds: number;
+    mode: RollbackRateLimitMode;
+  } {
+    if (!this.usingFallback) {
+      this.usingFallback = true;
+      this.redisRestoredAt = 0;
+    }
+
+    this.logFallbackOnce();
+    this.emitDegradedForOrg(orgId);
+    this.evictIfFull();
+
+    const now = Date.now();
+    const lastRollback = this.fallbackTimestamps.get(orgId);
+
+    if (lastRollback !== undefined && now - lastRollback < ROLLBACK_COOLDOWN_MS) {
+      const elapsed = now - lastRollback;
+      const retryAfterSeconds = Math.ceil((ROLLBACK_COOLDOWN_MS - elapsed) / 1000);
+      return { allowed: false, retryAfterSeconds, mode: 'memory-fallback' };
+    }
+
+    this.fallbackTimestamps.set(orgId, now);
+    return { allowed: true, retryAfterSeconds: 0, mode: 'memory-fallback' };
+  }
+
+  private evictIfFull(): void {
+    if (this.fallbackTimestamps.size >= MAX_FALLBACK_ENTRIES) {
+      const oldest = this.fallbackTimestamps.keys().next().value;
+      if (oldest) this.fallbackTimestamps.delete(oldest);
+    }
+  }
+
+  private logFallbackOnce(): void {
+    const now = Date.now();
+    if (now - this.fallbackLoggedAt > THROTTLE_LOG_MS) {
+      log.warn('Deploy-safety rate limiter using in-memory fallback — Redis unavailable');
+      this.fallbackLoggedAt = now;
+    }
+  }
+
+  private emitDegradedForOrg(orgId: string): void {
+    const now = Date.now();
+    const lastEmitted = this.degradedOrgs.get(orgId) ?? 0;
+    if (now - lastEmitted <= THROTTLE_LOG_MS) return;
+
+    if (this.degradedOrgs.size >= MAX_FALLBACK_ENTRIES) {
+      const oldest = this.degradedOrgs.keys().next().value;
+      if (oldest) this.degradedOrgs.delete(oldest);
+    }
+
+    this.degradedOrgs.set(orgId, now);
+    this.eventEmitter.emit('system.degraded', {
+      orgId,
+      type: 'deploy-safety-rate-limiter-degraded',
+      message: 'Deploy-safety rate limiting is using in-memory fallback. Rollback cooldowns are still enforced. This resolves automatically when Redis recovers.',
+    });
   }
 }

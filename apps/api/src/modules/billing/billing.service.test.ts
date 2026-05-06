@@ -63,6 +63,7 @@ vi.mock('drizzle-orm', () => ({
   desc: () => 'desc',
   gte: () => 'gte',
   isNull: () => 'isNull',
+  inArray: () => 'inArray',
 }));
 
 const mockStripe = {
@@ -438,7 +439,7 @@ describe('BillingService', () => {
   });
 
   describe('handleSubscriptionDeleted', () => {
-    it('downgrades to free and disables excess rules in FIFO order', async () => {
+    it('downgrades to free and disables excess rules in batch', async () => {
       const rules = Array.from({ length: 8 }, (_, i) => ({
         id: `r${i}`, mode: 'live', createdAt: new Date(2026, 0, i + 1),
       }));
@@ -446,15 +447,15 @@ describe('BillingService', () => {
         [createOrg()],
         [],   // update org to free
         rules,
-        // 3 rules to disable (8 - 5 = 3)
-        [], [], [],
+        // 1 batch update for all excess rules (same mode)
+        [],
         // owner for email
         [{ email: 'owner@test.com', name: 'Owner' }],
       ];
 
       await service.handleSubscriptionDeleted({ customer: 'cus_existing' } as never);
 
-      expect(queryIndex).toBeGreaterThanOrEqual(6);
+      expect(queryIndex).toBeGreaterThanOrEqual(4);
     });
 
     it('sends downgrade email mentioning paused rule count', async () => {
@@ -465,7 +466,8 @@ describe('BillingService', () => {
         [createOrg()],
         [],
         rules,
-        [], [], [],
+        // 1 batch update (all same mode)
+        [],
         [{ email: 'owner@test.com', name: 'Owner' }],
       ];
 

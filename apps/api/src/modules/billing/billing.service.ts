@@ -2,7 +2,7 @@ import { Injectable, HttpStatus, type OnModuleInit } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import Stripe from 'stripe';
 import { getDb, organizations, rules, executions, integrations, users, orgMembers, billingEvents } from '@tinyops/db';
-import { eq, sql, and, desc, gte, isNull, isNotNull, lt } from 'drizzle-orm';
+import { eq, sql, and, desc, gte, isNull, isNotNull, inArray, lt } from 'drizzle-orm';
 import * as crypto from 'crypto';
 import { PLAN_LIMITS, PLAN_PRICING, type PlanType } from '@tinyops/shared';
 import { Queue } from 'bullmq';
@@ -354,17 +354,26 @@ export class BillingService implements OnModuleInit {
 
     if (orgRules.length > maxRules) {
       const toDisable = orgRules.slice(maxRules);
+      const now = new Date();
+
+      const byMode = new Map<string, string[]>();
       for (const rule of toDisable) {
+        const ids = byMode.get(rule.mode) ?? [];
+        ids.push(rule.id);
+        byMode.set(rule.mode, ids);
+      }
+
+      for (const [mode, ids] of byMode) {
         await db
           .update(rules)
           .set({
-            previousMode: rule.mode,
+            previousMode: mode,
             mode: 'disabled',
             enabled: false,
             disabledByDowngrade: true,
-            updatedAt: new Date(),
+            updatedAt: now,
           })
-          .where(eq(rules.id, rule.id));
+          .where(inArray(rules.id, ids));
       }
     }
 
@@ -496,17 +505,28 @@ export class BillingService implements OnModuleInit {
       .from(rules)
       .where(and(eq(rules.orgId, orgId), eq(rules.disabledByDowngrade, true)));
 
+    if (disabledRules.length === 0) return;
+
+    const now = new Date();
+    const byPreviousMode = new Map<string, string[]>();
     for (const rule of disabledRules) {
+      const mode = rule.previousMode ?? 'live';
+      const ids = byPreviousMode.get(mode) ?? [];
+      ids.push(rule.id);
+      byPreviousMode.set(mode, ids);
+    }
+
+    for (const [mode, ids] of byPreviousMode) {
       await db
         .update(rules)
         .set({
-          mode: rule.previousMode ?? 'live',
+          mode,
           enabled: true,
           disabledByDowngrade: false,
           previousMode: null,
-          updatedAt: new Date(),
+          updatedAt: now,
         })
-        .where(eq(rules.id, rule.id));
+        .where(inArray(rules.id, ids));
     }
   }
 
