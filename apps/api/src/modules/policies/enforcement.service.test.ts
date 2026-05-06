@@ -177,6 +177,7 @@ describe('EnforcementService', () => {
       createIntegrationsService() as never,
       createPoliciesService() as never,
       { add: vi.fn().mockResolvedValue(undefined) } as never,
+      { emit: vi.fn() } as never,
     );
   });
 
@@ -378,7 +379,7 @@ describe('EnforcementService', () => {
 
       const successCall = mockExecuteAction.mock.calls.find(
         (c: unknown[]) => (c[3] as Record<string, unknown>).state === 'success'
-          && ((c[3] as Record<string, unknown>).description as string)?.includes('Skipped'),
+          && ((c[3] as Record<string, unknown>).description as string)?.includes('Auto-passed'),
       );
       expect(successCall).toBeDefined();
     });

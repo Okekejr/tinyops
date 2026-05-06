@@ -70,7 +70,7 @@ export function computeHealth(policy: Policy): HealthState {
       textClass: 'text-warning',
       borderClass: 'border-l-warning',
       label: 'Check errors',
-      tooltip: `${errorCount} evaluation errors out of ${totalAttempts} attempts. Checks auto-skip to avoid blocking PRs. At >80% failure in 1 hour, checks auto-pause for 30 min.`,
+      tooltip: `${errorCount} evaluation errors out of ${totalAttempts} attempts. Checks auto-skip to avoid blocking PRs. At >80% failure in 1 hour, checks auto-pause for 30 min. Check evaluation history for details.`,
     };
   }
 

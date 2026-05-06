@@ -48,6 +48,15 @@ export class UnsubscribeController {
     @Param('token') token: string,
     @Param('category') category: string,
   ) {
+    if (!(category in DEFAULT_PREFERENCES)) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: `Unknown notification category: ${category}`,
+        status: HttpStatus.BAD_REQUEST,
+        recoverable: false,
+      });
+    }
+
     const resolved = await this.resolveToken(token);
 
     if (MANDATORY_CATEGORIES.includes(category)) {
@@ -91,6 +100,19 @@ export class UnsubscribeController {
     @Param('token') token: string,
     @Param('category') category: string,
   ) {
+    if (!(category in DEFAULT_PREFERENCES)) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: `Unknown notification category: ${category}`,
+        status: HttpStatus.BAD_REQUEST,
+        recoverable: false,
+      });
+    }
+
+    if (MANDATORY_CATEGORIES.includes(category)) {
+      return { success: true, note: 'This category is mandatory and always enabled' };
+    }
+
     const resolved = await this.resolveToken(token);
     await this.notificationsService.updatePreference(
       resolved.userId,

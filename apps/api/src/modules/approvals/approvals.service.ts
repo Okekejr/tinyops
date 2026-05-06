@@ -167,7 +167,9 @@ export class ApprovalsService {
         executedAt,
         lastError: executionError ? classifyRetryError(executionError) : null,
         ...(executionError && {
-          ruleSnapshot: { ...(existing.ruleSnapshot as any), executionError },
+          ruleSnapshot: existing.ruleSnapshot
+            ? { ...existing.ruleSnapshot, executionError }
+            : { name: 'Unknown', executionError },
         }),
       })
       .where(eq(approvals.id, approvalId))
@@ -179,7 +181,7 @@ export class ApprovalsService {
       metadata: { actionType: existing.actionType, ruleId: existing.ruleId, executionStatus: finalStatus, executionError },
     });
 
-    const ruleName = (existing.ruleSnapshot as any)?.name ?? 'a rule';
+    const ruleName = existing.ruleSnapshot?.name ?? 'a rule';
     const approverName = await this.resolveUserName(responderId);
     if (finalStatus === 'approved_execution_failed') {
       this.notificationsService.notify({
@@ -279,7 +281,7 @@ export class ApprovalsService {
       metadata: { actionType: locked.actionType, ruleId: locked.ruleId, reason: comment },
     });
 
-    const deniedRuleName = (locked.ruleSnapshot as any)?.name ?? 'a rule';
+    const deniedRuleName = locked.ruleSnapshot?.name ?? 'a rule';
     const denierName = await this.resolveUserName(responderId);
     this.notificationsService.notify({
       orgId: locked.orgId,
@@ -385,7 +387,7 @@ export class ApprovalsService {
       });
     }
 
-    const ruleName = (claimed.ruleSnapshot as any)?.name ?? 'Unknown rule';
+    const ruleName = claimed.ruleSnapshot?.name ?? 'Unknown rule';
     const actorName = await this.resolveUserName(actorId);
 
     try {
@@ -418,7 +420,7 @@ export class ApprovalsService {
         }
         await this.auditWriter.write({
           orgId, actorId, action: 'approval.retry_succeeded', resourceType: 'approval',
-          resourceId: approvalId, resourceName: (claimed.ruleSnapshot as any)?.name ?? null,
+          resourceId: approvalId, resourceName: claimed.ruleSnapshot?.name ?? null,
           metadata: { actionType: claimed.actionType, ruleId: claimed.ruleId, attempt: claimed.retryCount + 1, cronRecovered: true },
         }).catch((error) => log.error({ error: String(error), approvalId }, 'Failed to write cron-recovered retry audit'));
         return corrected;
@@ -426,7 +428,7 @@ export class ApprovalsService {
 
       await this.auditWriter.write({
         orgId, actorId, action: 'approval.retry_succeeded', resourceType: 'approval',
-        resourceId: approvalId, resourceName: (claimed.ruleSnapshot as any)?.name ?? null,
+        resourceId: approvalId, resourceName: claimed.ruleSnapshot?.name ?? null,
         metadata: { actionType: claimed.actionType, ruleId: claimed.ruleId, attempt: claimed.retryCount + 1 },
       });
 
@@ -475,7 +477,7 @@ export class ApprovalsService {
 
       await this.auditWriter.write({
         orgId, actorId, action: 'approval.retry_failed', resourceType: 'approval',
-        resourceId: approvalId, resourceName: (claimed.ruleSnapshot as any)?.name ?? null,
+        resourceId: approvalId, resourceName: claimed.ruleSnapshot?.name ?? null,
         metadata: { actionType: claimed.actionType, ruleId: claimed.ruleId, attempt: claimed.retryCount + 1, rawError },
       }).catch((error) => log.error({ error: String(error), approvalId }, 'Failed to write retry failure audit'));
 
@@ -609,7 +611,7 @@ export class ApprovalsService {
       const approverRecipients = await this.recipientResolver.resolve(orgId, 'approvals');
 
       for (const approval of orgApprovals) {
-        const ruleName = (approval.ruleSnapshot as any)?.name ?? 'a rule';
+        const ruleName = approval.ruleSnapshot?.name ?? 'a rule';
 
         this.auditWriter.write({
           orgId,
@@ -650,7 +652,7 @@ export class ApprovalsService {
       }
 
       if (orgApprovals.length > 0) {
-        const names = orgApprovals.map((a) => (a.ruleSnapshot as any)?.name ?? 'a rule');
+        const names = orgApprovals.map((a) => a.ruleSnapshot?.name ?? 'a rule');
         const body = orgApprovals.length === 1
           ? `"${names[0]}" expired without a response.`
           : `${orgApprovals.length} approval requests expired without a response: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}.`;
@@ -718,7 +720,7 @@ export class ApprovalsService {
       });
 
       for (const approval of standardReminders) {
-        const ruleName = (approval.ruleSnapshot as any)?.name ?? 'a rule';
+        const ruleName = approval.ruleSnapshot?.name ?? 'a rule';
         const requesterName = (approval.requestedBy && requesterNames.get(approval.requestedBy)) ?? 'A team member';
         const hoursLeft = Math.max(1, Math.round(
           (new Date(approval.expiresAt).getTime() - Date.now()) / 3_600_000
@@ -749,7 +751,7 @@ export class ApprovalsService {
       }
 
       for (const approval of criticalReminders) {
-        const ruleName = (approval.ruleSnapshot as any)?.name ?? 'a rule';
+        const ruleName = approval.ruleSnapshot?.name ?? 'a rule';
         const requesterName = (approval.requestedBy && requesterNames.get(approval.requestedBy)) ?? 'A team member';
         const minutesLeft = Math.max(1, Math.round(
           (new Date(approval.expiresAt).getTime() - Date.now()) / 60_000
@@ -812,7 +814,7 @@ export class ApprovalsService {
       throw new AppException({ code: 'VALIDATION_FAILED', message: 'Approval is not pending', status: HttpStatus.BAD_REQUEST });
     }
 
-    const ruleName = (cancelled.ruleSnapshot as any)?.name ?? null;
+    const ruleName = cancelled.ruleSnapshot?.name ?? null;
 
     await this.auditWriter.write({
       orgId, actorId: userId, action: 'approval.cancelled', resourceType: 'approval',
@@ -900,7 +902,7 @@ export class ApprovalsService {
       });
     }
 
-    const ruleName = (claimed.ruleSnapshot as any)?.name ?? 'Unknown rule';
+    const ruleName = claimed.ruleSnapshot?.name ?? 'Unknown rule';
 
     try {
       await this.executeApprovedAction(claimed);

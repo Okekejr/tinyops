@@ -22,8 +22,10 @@ describe('SupabaseProvider', () => {
     expect(provider.name).toBe('supabase');
   });
 
-  it('has 2 checks and 0 actions', () => {
-    expect(provider.checks).toHaveLength(2);
+  it('has 5 checks (2 live, 3 coming_soon) and 0 actions', () => {
+    expect(provider.checks).toHaveLength(5);
+    expect(provider.checks.filter(c => c.status === 'live')).toHaveLength(2);
+    expect(provider.checks.filter(c => c.status === 'coming_soon')).toHaveLength(3);
     expect(provider.actions).toHaveLength(0);
   });
 
@@ -72,15 +74,15 @@ describe('SupabaseProvider', () => {
     });
 
     it('throws not-yet-available error for db.size', async () => {
-      await expect(provider.fetchData(creds, 'db.size')).rejects.toThrow('not yet available for Supabase');
+      await expect(provider.fetchData(creds, 'db.size')).rejects.toThrow('not yet available for supabase');
     });
 
     it('throws not-yet-available error for storage.usage', async () => {
-      await expect(provider.fetchData(creds, 'storage.usage')).rejects.toThrow('not yet available for Supabase');
+      await expect(provider.fetchData(creds, 'storage.usage')).rejects.toThrow('not yet available for supabase');
     });
 
     it('throws not-yet-available error for edge_functions.invocations', async () => {
-      await expect(provider.fetchData(creds, 'edge_functions.invocations')).rejects.toThrow('not yet available for Supabase');
+      await expect(provider.fetchData(creds, 'edge_functions.invocations')).rejects.toThrow('not yet available for supabase');
     });
 
     it('throws on unsupported check', async () => {

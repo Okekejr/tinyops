@@ -28,7 +28,8 @@ import { showErrorToast } from '@/lib/error-toast';
 import { cn } from '@/lib/utils';
 import { formatRelative } from '@/lib/format-time';
 import { computeHealth } from '@/lib/policy-health';
-import type { Policy, PolicySummary } from '@tinyops/shared';
+import { usePoll } from '@/hooks/use-poll';
+import type { Policy, PolicySummary, EnforcementHealthResponse } from '@tinyops/shared';
 
 type FilterType = 'all' | 'attention' | 'active';
 
@@ -71,6 +72,8 @@ export default function PoliciesPage() {
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState(false);
   const [deletingIds, setDeletingIds] = useState<Set<string>>(new Set());
+  const [bulkActionInFlight, setBulkActionInFlight] = useState(false);
+  const [failedPolicyIds, setFailedPolicyIds] = useState<Set<string>>(new Set());
   const [showKeyboardHelp, setShowKeyboardHelp] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const deletedPolicyCacheRef = useRef<Policy | null>(null);
@@ -307,6 +310,15 @@ export default function PoliciesPage() {
     [policies],
   );
 
+  const { data: enforcementHealth } = usePoll<EnforcementHealthResponse>(
+    () => apiClient.getEnforcementHealth(),
+    60_000,
+  );
+  const confidenceMap = useMemo(
+    () => new Map((enforcementHealth?.policies ?? []).map(p => [p.policyId, p.confidence])),
+    [enforcementHealth],
+  );
+
   const complianceRate = summary?.complianceRate ?? null;
   const attentionCount = summary?.attentionCount ?? 0;
   const activeCount = summary?.active ?? 0;
@@ -423,46 +435,61 @@ export default function PoliciesPage() {
 
   const handleBulkAction = useCallback(async (action: 'activate' | 'deactivate') => {
     const ids = [...selectedIds];
-    const originalStates = new Map(
+    const newIsActive = action === 'activate';
+    const previousStates = new Map(
       policies.filter((p) => ids.includes(p.id)).map((p) => [p.id, p.isActive]),
     );
 
-    // Optimistic update
     setPolicies((prev) =>
       prev.map((p) =>
-        ids.includes(p.id) ? { ...p, isActive: action === 'activate' } : p,
+        ids.includes(p.id) ? { ...p, isActive: newIsActive } : p,
       ),
     );
-    setSelectedIds(new Set());
+
+    setBulkActionInFlight(true);
 
     try {
       const result = await apiClient.bulkPolicyAction(ids, action);
-      if (result.failed > 0) {
-        toast.error(`${result.succeeded} policies ${action}d. ${result.failed} failed.`, { duration: 8000 });
+
+      if (result.failed > 0 && result.errors) {
+        const failedIds = new Set(result.errors.map(e => e.policyId));
+        setPolicies((prev) =>
+          prev.map((p) =>
+            failedIds.has(p.id) ? { ...p, isActive: previousStates.get(p.id) ?? p.isActive } : p,
+          ),
+        );
+        setSelectedIds(failedIds);
+        setFailedPolicyIds(failedIds);
+        toast.error(`${result.failed} policies could not be ${action}d`, {
+          action: { label: 'Retry Failed', onClick: () => handleBulkAction(action) },
+          duration: 8000,
+        });
       } else {
-        toast(`${result.succeeded} policies ${action}d`, {
+        setSelectedIds(new Set());
+        setFailedPolicyIds(new Set());
+        toast.success(`${result.succeeded} policies ${action}d`, {
           action: {
-            label: 'Undo (5s)',
+            label: 'Undo',
             onClick: async () => {
               const inverseAction = action === 'activate' ? 'deactivate' : 'activate';
-              const changedIds = ids.filter((id) => originalStates.get(id) !== (action === 'activate'));
-              if (changedIds.length > 0) {
-                await apiClient.bulkPolicyAction(changedIds, inverseAction);
-                refreshListRef.current();
-              }
+              await apiClient.bulkPolicyAction(ids, inverseAction);
+              refreshListRef.current();
             },
           },
-          duration: 5000,
+          duration: 10000,
         });
       }
-    } catch (e) {
+    } catch {
       setPolicies((prev) =>
         prev.map((p) => {
-          const orig = originalStates.get(p.id);
+          const orig = previousStates.get(p.id);
           return orig !== undefined ? { ...p, isActive: orig } : p;
         }),
       );
-      showErrorToast(e);
+      setSelectedIds(new Set(ids));
+      toast.error(`Failed to ${action} policies`);
+    } finally {
+      setBulkActionInFlight(false);
     }
   }, [selectedIds, policies]);
 
@@ -520,6 +547,7 @@ export default function PoliciesPage() {
   };
 
   const toggleSelect = (id: string) => {
+    setFailedPolicyIds(new Set());
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id); else next.add(id);
@@ -528,6 +556,7 @@ export default function PoliciesPage() {
   };
 
   const toggleSelectAll = () => {
+    setFailedPolicyIds(new Set());
     if (selectedIds.size === policies.length) {
       setSelectedIds(new Set());
     } else {
@@ -921,7 +950,12 @@ export default function PoliciesPage() {
                           key={policy.id}
                           layout
                           initial={{ opacity: 0, y: 4 }}
-                          animate={{ opacity: 1, y: 0, transition: { duration: 0.2 } }}
+                          animate={{
+                            opacity: failedPolicyIds.has(policy.id) ? 0.6 : 1,
+                            y: 0,
+                            scale: failedPolicyIds.has(policy.id) ? 0.98 : 1,
+                            transition: { duration: 0.2 },
+                          }}
                           exit={
                             reducedMotion
                               ? { opacity: 0 }
@@ -954,6 +988,7 @@ export default function PoliciesPage() {
                               <PolicyCard
                                 policy={policy}
                                 health={health}
+                                confidence={confidenceMap.get(policy.id) ?? undefined}
                                 selected={selectedIds.has(policy.id)}
                                 onClick={() => router.push(`/policies/${policy.id}`)}
                                 onToggle={() => handleToggle(policy)}
@@ -1049,12 +1084,17 @@ export default function PoliciesPage() {
                 onChange={toggleSelectAll}
                 className="rounded"
                 aria-label={`Select all, ${selectedIds.size} selected`}
+                disabled={bulkActionInFlight}
               />
-              {selectedIds.size} selected{query ? ' (filtered)' : ''}
+              {bulkActionInFlight ? 'Processing...' : `${selectedIds.size} selected${query ? ' (filtered)' : ''}`}
             </label>
             <div className="h-4 w-px bg-edge" />
-            <Button size="xs" variant="secondary" onClick={() => handleBulkAction('activate')}>Activate</Button>
-            <Button size="xs" variant="secondary" onClick={() => handleBulkAction('deactivate')}>Pause</Button>
+            <Button size="xs" variant="secondary" onClick={() => handleBulkAction('activate')} disabled={bulkActionInFlight}>
+              {bulkActionInFlight ? <Loader2 className="h-3 w-3 animate-spin" /> : 'Activate'}
+            </Button>
+            <Button size="xs" variant="secondary" onClick={() => handleBulkAction('deactivate')} disabled={bulkActionInFlight}>
+              {bulkActionInFlight ? <Loader2 className="h-3 w-3 animate-spin" /> : 'Pause'}
+            </Button>
             {canDeleteRule() ? (
               <Button size="xs" variant="danger" onClick={() => setBulkDeleteConfirm(true)}>Delete</Button>
             ) : (

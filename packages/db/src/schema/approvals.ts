@@ -1,4 +1,5 @@
 import { pgTable, uuid, varchar, text, jsonb, timestamp, index, integer } from 'drizzle-orm/pg-core';
+import type { RuleSnapshot } from '@tinyops/shared';
 import { users } from './users';
 import { organizations } from './organizations';
 import { rules } from './rules';
@@ -18,7 +19,7 @@ export const approvals = pgTable(
     actionType: varchar('action_type', { length: 30 }).notNull(),
     status: varchar('status', { length: 50 }).notNull().default('pending'),
     notes: text('notes'),
-    ruleSnapshot: jsonb('rule_snapshot'),
+    ruleSnapshot: jsonb('rule_snapshot').$type<RuleSnapshot | null>(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
     resolvedAt: timestamp('resolved_at', { withTimezone: true }),

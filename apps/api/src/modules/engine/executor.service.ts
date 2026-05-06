@@ -12,6 +12,7 @@ import type { ActionResult, ScheduleGuard, IntegrationBridge } from '@tinyops/sh
 import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
 import { getDb, rules } from '@tinyops/db';
 import { eq, sql } from 'drizzle-orm';
+import { ProviderCheckUnavailableError } from '../integrations/errors';
 import { logger as rootLogger } from '../../common/logger';
 
 const log = rootLogger.child({ service: 'ExecutorService' });
@@ -93,7 +94,19 @@ export class ExecutorService {
           const repo = (actualRule.conditionConfig as { repo?: string }).repo;
           const channel = (actualRule.conditionConfig as { channel?: string }).channel;
           if (this.integrationBridge) {
-            conditionData = await this.integrationBridge.fetchData(actualRule.orgId, provider, check, { repo, channel });
+            try {
+              conditionData = await this.integrationBridge.fetchData(actualRule.orgId, provider, check, { repo, channel });
+            } catch (err) {
+              if (err instanceof ProviderCheckUnavailableError) {
+                log.warn({ check, provider, ruleId: actualRule.id }, 'Skipping unavailable check in rule evaluation');
+                await this.executionsService.complete(execution.id, 'skipped', {
+                  conditionResult: false,
+                  conditionData: { skipped: true, reason: 'Check not yet available' },
+                });
+                return;
+              }
+              throw err;
+            }
           }
         }
 

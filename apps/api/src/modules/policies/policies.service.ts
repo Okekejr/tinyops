@@ -1,7 +1,7 @@
 import { Injectable, HttpStatus } from '@nestjs/common';
 import { getDb, policies, policyEvaluations, organizations } from '@tinyops/db';
-import { eq, and, sql, desc, gte } from 'drizzle-orm';
-import { PLAN_LIMITS, type PlanType, type CreatePolicyInput, type UpdatePolicyInput, type PolicySummary } from '@tinyops/shared';
+import { eq, and, sql, desc, gte, inArray } from 'drizzle-orm';
+import { PLAN_LIMITS, type PlanType, type CreatePolicyInput, type UpdatePolicyInput, type PolicySummary, type EnforcementHealthResponse, type EnforcementConfidence, type EvaluationStatus } from '@tinyops/shared';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { AppException } from '../../common/app-exception';
 
@@ -11,6 +11,18 @@ export class PoliciesService {
 
   async create(orgId: string, input: CreatePolicyInput) {
     await this.enforcePolicyLimit(orgId);
+
+    if (input.conditions) {
+      const warnings = await this.validateConditionProviders(orgId, input.conditions as { logic: string; conditions: Array<{ provider: string; check: string }> });
+      const blocking = warnings.filter(w => w.startsWith('[BLOCKING]'));
+      if (blocking.length > 0) {
+        throw new AppException({
+          code: 'VALIDATION_FAILED',
+          message: blocking[0].replace('[BLOCKING] ', ''),
+          status: HttpStatus.BAD_REQUEST,
+        });
+      }
+    }
 
     const db = getDb();
 
@@ -58,7 +70,7 @@ export class PoliciesService {
         description: input.description,
         type: input.type,
         enforcementLevel: input.enforcementLevel ?? 'advisory',
-        conditions: input.conditions as Record<string, unknown>,
+        conditions: input.conditions,
         repos: (input.repos ?? []) as unknown as Record<string, unknown>,
         message: input.message,
         templateId: input.templateId,
@@ -159,6 +171,18 @@ export class PoliciesService {
   }
 
   async update(id: string, orgId: string, input: UpdatePolicyInput) {
+    if (input.conditions) {
+      const warnings = await this.validateConditionProviders(orgId, input.conditions as { logic: string; conditions: Array<{ provider: string; check: string }> });
+      const blocking = warnings.filter(w => w.startsWith('[BLOCKING]'));
+      if (blocking.length > 0) {
+        throw new AppException({
+          code: 'VALIDATION_FAILED',
+          message: blocking[0].replace('[BLOCKING] ', ''),
+          status: HttpStatus.BAD_REQUEST,
+        });
+      }
+    }
+
     const db = getDb();
     const existing = await this.findById(id, orgId);
 
@@ -170,7 +194,7 @@ export class PoliciesService {
       .update(policies)
       .set({
         ...input,
-        conditions: input.conditions as Record<string, unknown> | undefined,
+        conditions: input.conditions,
         repos: input.repos as unknown as Record<string, unknown> | undefined,
         ...(resetAdvisory
           ? {
@@ -405,14 +429,25 @@ export class PoliciesService {
 
     const checkedProviders = new Set<string>();
     for (const condition of conditions.conditions) {
-      if (checkedProviders.has(condition.provider)) continue;
-      checkedProviders.add(condition.provider);
+      if (!checkedProviders.has(condition.provider)) {
+        checkedProviders.add(condition.provider);
 
-      const connected = integrations.some(
-        (i) => i.provider === condition.provider && i.status === 'active',
-      );
-      if (!connected) {
-        warnings.push(`Provider "${condition.provider}" is not connected. This policy will error on every evaluation until you connect it.`);
+        const connected = integrations.some(
+          (i) => i.provider === condition.provider && i.status === 'active',
+        );
+        if (!connected) {
+          warnings.push(`Provider "${condition.provider}" is not connected. This policy will error on every evaluation until you connect it.`);
+        }
+      }
+
+      try {
+        const providerChecks = this.integrationsService.getChecks(condition.provider);
+        const matchedCheck = providerChecks.find(c => c.name === condition.check);
+        if (matchedCheck && matchedCheck.status && matchedCheck.status !== 'live') {
+          warnings.push(`[BLOCKING] Check "${condition.check}" is not yet available for ${condition.provider}. Choose a different check.`);
+        }
+      } catch {
+        // Provider not registered — connectivity check above already flagged this
       }
     }
 
@@ -492,7 +527,7 @@ export class PoliciesService {
         description: source.description,
         type: source.type,
         enforcementLevel: 'advisory',
-        conditions: source.conditions as Record<string, unknown>,
+        conditions: source.conditions,
         repos: source.repos as unknown as Record<string, unknown>,
         message: source.message,
         isActive: false,
@@ -507,22 +542,48 @@ export class PoliciesService {
     policyIds: string[],
     action: 'activate' | 'deactivate' | 'delete',
   ): Promise<{ succeeded: number; failed: number; errors?: Array<{ policyId: string; error: string }> }> {
-    let succeeded = 0;
-    const errors: Array<{ policyId: string; error: string }> = [];
+    const db = getDb();
 
-    for (const policyId of policyIds) {
-      try {
-        await this.findById(policyId, orgId);
-        if (action === 'activate') await this.activate(policyId);
-        else if (action === 'deactivate') await this.deactivate(policyId);
-        else await this.delete(policyId);
-        succeeded++;
-      } catch (err) {
-        errors.push({ policyId, error: err instanceof Error ? err.message : String(err) });
-      }
+    const validPolicies = await db
+      .select({ id: policies.id })
+      .from(policies)
+      .where(and(
+        inArray(policies.id, policyIds),
+        eq(policies.orgId, orgId),
+      ));
+
+    const validIdSet = new Set(validPolicies.map(p => p.id));
+    const errors: Array<{ policyId: string; error: string }> = policyIds
+      .filter(id => !validIdSet.has(id))
+      .map(id => ({ policyId: id, error: 'Policy not found or access denied' }));
+
+    const validIds = Array.from(validIdSet);
+
+    if (validIds.length === 0) {
+      return { succeeded: 0, failed: errors.length, ...(errors.length > 0 ? { errors } : {}) };
     }
 
-    return { succeeded, failed: errors.length, ...(errors.length > 0 ? { errors } : {}) };
+    if (action === 'activate') {
+      await db
+        .update(policies)
+        .set({ isActive: true, updatedAt: new Date() })
+        .where(inArray(policies.id, validIds));
+    } else if (action === 'deactivate') {
+      await db
+        .update(policies)
+        .set({ isActive: false, updatedAt: new Date() })
+        .where(inArray(policies.id, validIds));
+    } else {
+      await db
+        .delete(policies)
+        .where(inArray(policies.id, validIds));
+    }
+
+    return {
+      succeeded: validIds.length,
+      failed: errors.length,
+      ...(errors.length > 0 ? { errors } : {}),
+    };
   }
 
   async getAttentionCount(orgId: string): Promise<number> {
@@ -592,6 +653,101 @@ export class PoliciesService {
         ? Math.round(((stats.totalRecent - stats.errorsRecent) / stats.totalRecent) * 100)
         : null,
       recentErrorCount: stats.errorsRecent,
+    };
+  }
+
+  async getEnforcementHealth(orgId: string): Promise<EnforcementHealthResponse> {
+    const db = getDb();
+    const twentyFourHoursAgo = new Date(Date.now() - 24 * 3_600_000);
+
+    const activePolicies = await db
+      .select({ id: policies.id, slug: policies.slug })
+      .from(policies)
+      .where(and(eq(policies.orgId, orgId), eq(policies.isActive, true)))
+      .limit(100);
+
+    if (activePolicies.length === 0) {
+      return { overallConfidence: null, policies: [], recentErrors: 0, hasActiveCircuitBreakers: 0 };
+    }
+
+    const policyIds = activePolicies.map(p => p.id);
+
+    const statsRows = await db
+      .select({
+        policyId: policyEvaluations.policyId,
+        total: sql<number>`count(*)::int`,
+        errors: sql<number>`count(*) filter (where ${policyEvaluations.status} = 'error')::int`,
+        timeouts: sql<number>`count(*) filter (where ${policyEvaluations.status} = 'timeout')::int`,
+        cbSkips: sql<number>`count(*) filter (where ${policyEvaluations.status} = 'circuit_breaker_skip')::int`,
+        lastHealthy: sql<string>`max(${policyEvaluations.evaluatedAt}) filter (where ${policyEvaluations.status} = 'evaluated')`,
+      })
+      .from(policyEvaluations)
+      .where(
+        and(
+          inArray(policyEvaluations.policyId, policyIds),
+          gte(policyEvaluations.evaluatedAt, twentyFourHoursAgo),
+        ),
+      )
+      .groupBy(policyEvaluations.policyId);
+
+    const allSegments = await db
+      .select({
+        policyId: policyEvaluations.policyId,
+        evaluatedAt: policyEvaluations.evaluatedAt,
+        status: policyEvaluations.status,
+        passed: policyEvaluations.passed,
+      })
+      .from(policyEvaluations)
+      .where(
+        and(
+          inArray(policyEvaluations.policyId, policyIds),
+          gte(policyEvaluations.evaluatedAt, twentyFourHoursAgo),
+        ),
+      )
+      .orderBy(desc(policyEvaluations.evaluatedAt))
+      .limit(500);
+
+    const statsMap = new Map(statsRows.map(s => [s.policyId, s]));
+    const segmentsByPolicy = new Map<string, typeof allSegments>();
+    for (const seg of allSegments) {
+      const list = segmentsByPolicy.get(seg.policyId) ?? [];
+      if (list.length < 50) list.push(seg);
+      segmentsByPolicy.set(seg.policyId, list);
+    }
+
+    const policyConfidences: EnforcementConfidence[] = activePolicies.map(policy => {
+      const stats = statsMap.get(policy.id) ?? { total: 0, errors: 0, timeouts: 0, cbSkips: 0, lastHealthy: null };
+      const segments = segmentsByPolicy.get(policy.id) ?? [];
+      const successful = stats.total - stats.errors - stats.timeouts - stats.cbSkips;
+      const confidence = stats.total > 0 ? Math.round((successful / stats.total) * 100) : null;
+
+      return {
+        policyId: policy.id,
+        policySlug: policy.slug,
+        confidence,
+        totalAttempts: stats.total,
+        successfulEvals: successful,
+        errors: stats.errors,
+        timeouts: stats.timeouts,
+        circuitBreakerSkips: stats.cbSkips,
+        lastHealthyEval: stats.lastHealthy,
+        segments: segments.map(s => ({
+          evaluatedAt: s.evaluatedAt?.toISOString() ?? new Date().toISOString(),
+          status: s.status as EvaluationStatus,
+          passed: s.passed,
+        })),
+      };
+    });
+
+    const overallTotal = policyConfidences.reduce((a, p) => a + p.totalAttempts, 0);
+    const overallSuccessful = policyConfidences.reduce((a, p) => a + p.successfulEvals, 0);
+    const overallConfidence = overallTotal > 0 ? Math.round((overallSuccessful / overallTotal) * 100) : null;
+
+    return {
+      overallConfidence,
+      policies: policyConfidences,
+      recentErrors: policyConfidences.reduce((a, p) => a + p.errors + p.timeouts, 0),
+      hasActiveCircuitBreakers: policyConfidences.filter(p => p.circuitBreakerSkips > 0).length,
     };
   }
 

@@ -33,7 +33,8 @@ type ExportCardState =
   | { status: 'processing'; exportId: string; progress: number; currentStep: string | null; startedAt: number }
   | { status: 'ready'; exportId: string; fileName: string; fileSize: number; expiresAt: string }
   | { status: 'rate-limited'; nextAvailableAt: string }
-  | { status: 'failed'; error: string };
+  | { status: 'cancelled'; previousIncludes?: string[] }
+  | { status: 'failed'; error: string; exportId: string };
 
 interface PreviewItem {
   key: string;
@@ -135,7 +136,12 @@ export function ExportCard({ initialExportId, userRole = 'owner' }: ExportCardPr
         }
 
         if (data.status === 'failed') {
-          setState({ status: 'failed', error: data.error ?? 'Export failed' });
+          setState({ status: 'failed', error: data.error ?? 'Export failed', exportId });
+          return;
+        }
+
+        if (data.status === 'cancelled') {
+          setState({ status: 'cancelled' });
           return;
         }
 
@@ -189,7 +195,7 @@ export function ExportCard({ initialExportId, userRole = 'owner' }: ExportCardPr
       if (message.includes('RATE_LIMITED')) {
         loadInitialState();
       } else {
-        setState({ status: 'failed', error: message });
+        setState({ status: 'failed', error: message, exportId: '' });
       }
     }
   }
@@ -209,11 +215,11 @@ export function ExportCard({ initialExportId, userRole = 'owner' }: ExportCardPr
 
   async function handleCancel() {
     if (state.status !== 'processing') return;
+    const previousIncludes = Array.from(selected);
     try {
       await apiClient.cancelExport(state.exportId);
       if (pollingRef.current) clearTimeout(pollingRef.current);
-      setState({ status: 'idle' });
-      toast.success('Export cancelled');
+      setState({ status: 'cancelled', previousIncludes });
     } catch {
       toast.error('Could not cancel export');
     }
@@ -247,7 +253,8 @@ export function ExportCard({ initialExportId, userRole = 'owner' }: ExportCardPr
     <>
       <div className={`rounded-xl border p-5 transition-colors ${
         state.status === 'ready' ? 'border-status-success/20 bg-status-success/[0.02]' :
-        state.status === 'failed' ? 'border-status-warning/20 bg-status-warning/[0.02]' :
+        state.status === 'failed' ? 'border-danger/20 bg-danger/[0.02]' :
+        state.status === 'cancelled' ? 'border-edge bg-surface-secondary/50' :
         state.status === 'processing' ? 'border-accent/30 bg-accent/[0.03]' :
         'border-accent/20 bg-accent/[0.02]'
       }`}>
@@ -257,7 +264,8 @@ export function ExportCard({ initialExportId, userRole = 'owner' }: ExportCardPr
             {state.status === 'idle' && <Download className="h-5 w-5 text-accent" />}
             {state.status === 'processing' && <Loader2 className="h-5 w-5 text-accent animate-spin" />}
             {state.status === 'ready' && <CheckCircle2 className="h-5 w-5 text-status-success" />}
-            {state.status === 'failed' && <AlertTriangle className="h-5 w-5 text-status-warning" />}
+            {state.status === 'failed' && <AlertTriangle className="h-5 w-5 text-danger" />}
+            {state.status === 'cancelled' && <X className="h-5 w-5 text-content-tertiary" />}
             {state.status === 'rate-limited' && <Clock className="h-5 w-5 text-content-tertiary" />}
             {state.status === 'selecting' && <Download className="h-5 w-5 text-accent" />}
           </div>
@@ -352,16 +360,42 @@ export function ExportCard({ initialExportId, userRole = 'owner' }: ExportCardPr
               </>
             )}
 
-            {state.status === 'failed' && (
+            {state.status === 'cancelled' && (
               <>
-                <h3 className="text-sm font-semibold text-content-primary mb-1">Export failed</h3>
-                <p className="text-xs text-content-tertiary mb-3">
-                  Something went wrong while generating your archive. This doesn&#39;t count against your daily limit.
+                <h3 className="text-sm font-semibold text-content-primary mb-1">Export cancelled</h3>
+                <p className="text-xs text-content-secondary mb-3">
+                  Export cancelled. This doesn&#39;t count against your daily limit.
                 </p>
-                <Button variant="secondary" size="sm" onClick={openSelectionDialog}>
-                  Try Again
+                <Button variant="secondary" size="sm" onClick={() => {
+                  if (state.previousIncludes?.length) {
+                    setSelected(new Set(state.previousIncludes));
+                  }
+                  openSelectionDialog();
+                }}>
+                  Request New Export
                 </Button>
               </>
+            )}
+
+            {state.status === 'failed' && (
+              <div role="alert">
+                <h3 className="text-sm font-semibold text-danger mb-1">Export failed</h3>
+                <p className="text-xs text-content-secondary mb-3">
+                  {state.error}
+                </p>
+                <div className="flex items-center gap-2">
+                  <Button variant="secondary" size="sm" onClick={openSelectionDialog}>
+                    Try Again
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => window.open(`mailto:support@tinyops.cc?subject=${encodeURIComponent(`Export Failed (ID: ${state.exportId})`)}&body=${encodeURIComponent(`My export failed with error: ${state.error}`)}`, '_blank')}
+                  >
+                    Contact Support
+                  </Button>
+                </div>
+              </div>
             )}
           </div>
         </div>

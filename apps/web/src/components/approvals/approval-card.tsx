@@ -7,6 +7,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Kbd } from '@/components/ui/kbd';
+import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { formatRelative } from '@/lib/format-time';
 import { ExpiryRing } from './expiry-ring';
@@ -119,6 +120,13 @@ export const ApprovalCard = forwardRef<HTMLLIElement, ApprovalCardProps>(
               {approval.actionType === 'enable_production_rule'
                 ? `Enable "${approval.ruleSnapshot?.name ?? 'rule'}"`
                 : `${approval.actionType.replace(/_/g, ' ')} "${approval.ruleSnapshot?.name ?? 'rule'}"`}
+              {!approval.ruleSnapshot?.name && (
+                <Tooltip content="Rule snapshot data is incomplete. This may be due to data corruption. You can still approve or deny — check the linked rule for full context.">
+                  <Badge variant="warning" size="sm" className="ml-2 align-middle">
+                    Rule data missing
+                  </Badge>
+                </Tooltip>
+              )}
             </p>
             <p className="text-xs text-content-tertiary mt-0.5">
               {describeAction(approval.actionType, approval.ruleSnapshot?.mode)}
