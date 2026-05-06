@@ -104,7 +104,9 @@ Before scanning, establish the baseline:
 
 1. **Read project structure** — Understand the monorepo layout, packages, apps
 2. **Read CLAUDE.md and any docs/** — Understand conventions, architecture decisions
-3. **Fetch all GitHub issues** — This is your reference for what's already tracked:
+3. **Read `docs/context/audit-baseline.md`** — This is your list of known tracked issues and accepted patterns. **Do NOT re-report anything listed here.** Skip findings that match tracked issues or accepted patterns.
+4. **Read `docs/context/quality-rules.md`** — These are the codified quality rules. Check every file against these rules. Any violation is automatically a finding.
+5. **Fetch all GitHub issues** — This is your reference for what's already tracked:
    ```bash
    gh issue list --repo OWNER/REPO --limit 100 --json number,title,body,state,labels
    ```
@@ -803,4 +805,7 @@ If Agent A says "this function is unused" and Agent B says "this function is cal
 - **Speed vs. accuracy tradeoff**: It's better to audit 6 dimensions thoroughly than 8 dimensions superficially. If running long, prioritize dimensions 1-5.
 - **The audit report is the artifact**: Always produce it, even if the user seems to only want the GitHub issues. The report is the audit trail.
 - **Re-read before reporting**: Every single finding in the final report must reference code you actually read. No exceptions.
-- **Batch wisely**: Don't create 20 GitHub issues from one audit. Group related findings. Aim for 3-8 new issues max per audit run.
+- **Create issues for ALL findings**: Every finding at every severity level gets a GitHub issue. Group related findings into logical batches (e.g., all type-safety issues in one issue, all unbounded queries in one issue). If you have 30+ findings, batch into groups of 3-5 related findings per issue. Create issues in batches if needed to avoid rate limits — but track EVERYTHING.
+- **Read baseline first**: Always read `docs/context/audit-baseline.md` before reporting. Never re-report tracked issues or accepted patterns.
+- **Check quality rules**: Always read `docs/context/quality-rules.md`. Any violation of a QR-XXX rule is automatically a finding — reference the rule number.
+- **Update baseline after audit**: After creating issues, add them to the "Tracked Issues" table in `docs/context/audit-baseline.md`.
