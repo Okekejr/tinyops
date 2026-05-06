@@ -66,7 +66,12 @@ Then wait for the user's input.
    - **CRITICAL**: DO NOT spawn sub-tasks before reading these files yourself in the main context
    - **NEVER** read files partially - if a file is mentioned, read it completely
 
-2. **Spawn initial research tasks to gather context**:
+2. **Read quality rules and baseline** (MANDATORY):
+   - Read `docs/context/quality-rules.md` — the plan MUST comply with every relevant rule
+   - Read `docs/context/audit-baseline.md` — understand what's already tracked/fixed
+   - Read `docs/context/dev-workflow.md` — understand the full pipeline this plan feeds into
+
+3. **Spawn initial research tasks to gather context**:
    Before asking the user any questions, use specialized agents to research in parallel:
 
    - Use the **codebase-locator** agent to find all files related to the ticket/task
@@ -276,6 +281,19 @@ Tests are **not** optional or a trailing follow-up. The preferred approach is **
 ## Performance Considerations
 
 [Any performance implications or optimizations needed]
+
+## Quality Rules Compliance (REQUIRED)
+
+This section MUST be included in every plan. List each relevant rule from `docs/context/quality-rules.md` and confirm how the implementation satisfies it. If a rule is not applicable, state why.
+
+| Rule | Relevant? | How Satisfied |
+|------|-----------|---------------|
+| QR-001: No sequential loop updates | Yes/No | [How this plan avoids it, or N/A] |
+| QR-002: All queries must have limits | Yes/No | [Which queries, what limits] |
+| QR-003: No raw parseInt | Yes/No | [Using Zod coercion / validated] |
+| ... | ... | ... |
+
+If ANY rule cannot be satisfied, explain the tradeoff and get explicit user approval before proceeding.
 
 ## Migration Notes
 
