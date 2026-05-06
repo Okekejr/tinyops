@@ -264,6 +264,7 @@ export class NotificationsService {
     orgId: string,
     category: string,
     updates: { emailEnabled?: boolean; emailFrequency?: string },
+    _options?: { source?: string; actorId?: string },
   ): Promise<void> {
     if (MANDATORY_CATEGORIES.includes(category)) return;
 
@@ -298,6 +299,29 @@ export class NotificationsService {
         emailFrequency: updates.emailFrequency ?? defaults.emailFrequency,
       });
     }
+  }
+
+  async batchDisableNonMandatory(userId: string, orgId: string): Promise<void> {
+    const db = getDb();
+    const categories = Object.keys(DEFAULT_PREFERENCES).filter(
+      (c) => !MANDATORY_CATEGORIES.includes(c),
+    );
+
+    for (const category of categories) {
+      await this.updatePreference(userId, orgId, category, { emailEnabled: false });
+    }
+  }
+
+  async revokeUnsubscribeToken(userId: string, orgId: string): Promise<void> {
+    const db = getDb();
+    await db
+      .delete(unsubscribeTokens)
+      .where(
+        and(
+          eq(unsubscribeTokens.userId, userId),
+          eq(unsubscribeTokens.orgId, orgId),
+        ),
+      );
   }
 
   async getAllPreferences(
