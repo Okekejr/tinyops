@@ -787,7 +787,7 @@ export default function ApprovalsPage() {
                           </p>
                           {item.status === 'approved_execution_failed' && (
                             <p className="text-2xs text-danger/70 truncate max-w-[300px] mt-0.5" title={item.lastError ?? undefined}>
-                              {item.lastError ?? (item.ruleSnapshot as any)?.executionError ?? 'Action could not be completed'}
+                              {item.lastError ?? item.ruleSnapshot?.executionError ?? (!item.ruleSnapshot ? 'Rule context was unavailable during execution' : 'Action could not be completed')}
                             </p>
                           )}
                         </div>
