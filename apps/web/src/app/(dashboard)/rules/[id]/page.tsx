@@ -370,7 +370,16 @@ export default function RuleDetailPage() {
     const prevMode = rule?.mode;
     setRule((prev) => prev ? { ...prev, mode: newMode } : prev);
     try {
-      await apiClient.setRuleMode(ruleId, newMode);
+      const result = await apiClient.setRuleMode(ruleId, newMode);
+      if (result.warnings?.length) {
+        toast.warning('Schedule temporarily paused', {
+          description: 'Rule saved but scheduling could not register. We will retry automatically.',
+        });
+        setRule((prev) => prev ? { ...prev, mode: newMode, schedulerStatus: result.schedulerStatus } : prev);
+      } else {
+        toast.success(`Rule set to ${newMode}`);
+        setRule((prev) => prev ? { ...prev, mode: newMode, schedulerStatus: 'registered' } : prev);
+      }
     } catch (e) {
       setRule((prev) => prev ? { ...prev, mode: (prevMode ?? 'live') as RuleMode } : prev);
       showErrorToast(e);

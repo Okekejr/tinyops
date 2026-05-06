@@ -183,7 +183,8 @@ export class RulesController {
 
     const org = await this.organizationsService.findById(req.user.orgId);
     const result = await this.rulesService.update(id, req.user.orgId, body.yaml, (org?.plan ?? 'free') as PlanType, req.user.userId);
-    return toRuleResponse(result);
+    const { warnings, ...rule } = result;
+    return { ...toRuleResponse(rule), warnings };
   }
 
   @Delete(':id')
@@ -236,7 +237,8 @@ export class RulesController {
     }
 
     const result = await this.rulesService.toggle(id, req.user.orgId);
-    return toRuleResponse(result);
+    const { warnings, ...rule } = result;
+    return { ...toRuleResponse(rule), warnings };
   }
 
   @Post(':id/state')
@@ -285,7 +287,8 @@ export class RulesController {
     }
 
     const result = await this.rulesService.setMode(id, req.user.orgId, mode);
-    return toRuleResponse(result);
+    const { warnings, ...rule } = result;
+    return { ...toRuleResponse(rule), warnings };
   }
 
   @Get(':id/deliveries')

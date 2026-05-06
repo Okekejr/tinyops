@@ -43,6 +43,12 @@ export class IntegrationsController {
     return await this.orgScanService.getScanState(req.user.orgId);
   }
 
+  @Post('github/scan-cancel')
+  @Roles('owner', 'admin')
+  async cancelScan(@Req() req: AuthenticatedRequest) {
+    return this.orgScanService.cancelScan(req.user.orgId);
+  }
+
   @Post('github/scan-cache/invalidate')
   @Roles('owner', 'admin')
   async invalidateScanCache(@Req() req: AuthenticatedRequest) {

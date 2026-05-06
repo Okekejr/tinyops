@@ -42,7 +42,7 @@ export class SchedulerRetryProcessor extends WorkerHost {
           ruleId,
           ruleName: ruleName ?? 'a rule',
         }, { delay: 5 * 60 * 1000, attempts: 1, removeOnComplete: { count: 10 }, removeOnFail: { count: 10 } })
-          .catch((err) => log.warn({ err, ruleId }, 'Failed to queue scheduler failure notification'));
+          .catch((err) => log.error({ err, ruleId }, 'Failed to queue scheduler failure notification'));
       }
     }
   }
