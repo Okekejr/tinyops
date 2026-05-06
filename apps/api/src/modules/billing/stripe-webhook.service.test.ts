@@ -49,7 +49,7 @@ describe('StripeWebhookService', () => {
     vi.unstubAllEnvs();
   });
 
-  it('dispatches checkout.session.completed to billing', async () => {
+  it('dispatches checkout.session.completed to billing with event.id', async () => {
     const event = makeEvent('checkout.session.completed', {
       metadata: { orgId: 'org1' }, subscription: 'sub_123', customer: 'cus_123',
     });
@@ -57,41 +57,41 @@ describe('StripeWebhookService', () => {
     const result = await service.handleEvent(event);
 
     expect(result.received).toBe(true);
-    expect(billing.handleCheckoutCompleted).toHaveBeenCalledOnce();
+    expect(billing.handleCheckoutCompleted).toHaveBeenCalledWith(event.data.object, event.id);
   });
 
-  it('dispatches customer.subscription.updated to billing', async () => {
+  it('dispatches customer.subscription.updated to billing with event.id', async () => {
     const event = makeEvent('customer.subscription.updated', {
       customer: 'cus_123', items: { data: [{ price: { id: 'price_pro_monthly' } }] },
     });
 
     await service.handleEvent(event);
 
-    expect(billing.handleSubscriptionUpdated).toHaveBeenCalledOnce();
+    expect(billing.handleSubscriptionUpdated).toHaveBeenCalledWith(event.data.object, event.id);
   });
 
-  it('dispatches customer.subscription.deleted to billing', async () => {
+  it('dispatches customer.subscription.deleted to billing with event.id', async () => {
     const event = makeEvent('customer.subscription.deleted', { customer: 'cus_123' });
 
     await service.handleEvent(event);
 
-    expect(billing.handleSubscriptionDeleted).toHaveBeenCalledOnce();
+    expect(billing.handleSubscriptionDeleted).toHaveBeenCalledWith(event.data.object, event.id);
   });
 
-  it('dispatches invoice.payment_failed to billing', async () => {
+  it('dispatches invoice.payment_failed to billing with event.id', async () => {
     const event = makeEvent('invoice.payment_failed', { customer: 'cus_123', attempt_count: 2 });
 
     await service.handleEvent(event);
 
-    expect(billing.handlePaymentFailed).toHaveBeenCalledOnce();
+    expect(billing.handlePaymentFailed).toHaveBeenCalledWith(event.data.object, event.id);
   });
 
-  it('dispatches invoice.payment_succeeded to billing', async () => {
+  it('dispatches invoice.payment_succeeded to billing with event.id', async () => {
     const event = makeEvent('invoice.payment_succeeded', { customer: 'cus_123' });
 
     await service.handleEvent(event);
 
-    expect(billing.handlePaymentSucceeded).toHaveBeenCalledOnce();
+    expect(billing.handlePaymentSucceeded).toHaveBeenCalledWith(event.data.object, event.id);
   });
 
   it('returns received=true for unknown event types without dispatching', async () => {

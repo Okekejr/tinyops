@@ -345,7 +345,7 @@ export const apiClient = {
 
   getBillingEvents: (cursor?: number) =>
     request<{
-      events: { id: number; eventType: string; description: string; createdAt: string }[];
+      events: { id: number; eventType: string; description: string; createdAt: string; stripeEventId?: string | null }[];
       hasMore: boolean;
       nextCursor?: number;
     }>(`/api/billing/events${cursor ? `?cursor=${cursor}` : ''}`),
