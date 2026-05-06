@@ -13,7 +13,7 @@ export interface EnforcementConfidence {
 
 export interface EnforcementSegment {
   evaluatedAt: string;
-  status: 'evaluated' | 'error' | 'timeout' | 'circuit_breaker_skip';
+  status: 'evaluated' | 'error' | 'timeout' | 'circuit_breaker_skip' | 'validation_error';
   passed: boolean;
 }
 

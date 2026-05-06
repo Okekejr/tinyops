@@ -2,7 +2,7 @@ import type { ConditionConfig } from './rule';
 
 export type PolicyType = 'pr' | 'deploy' | 'org';
 export type EnforcementLevel = 'advisory' | 'warn' | 'block';
-export type EvaluationStatus = 'evaluated' | 'error' | 'timeout' | 'circuit_breaker_skip';
+export type EvaluationStatus = 'evaluated' | 'error' | 'timeout' | 'circuit_breaker_skip' | 'validation_error';
 
 export interface PolicyConditionGroup {
   logic: 'and' | 'or';

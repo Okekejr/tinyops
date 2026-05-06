@@ -10,6 +10,7 @@ export function recoveryLabelFromPath(url: string): string {
   if (url.includes('billing')) return 'Upgrade plan';
   if (url.includes('integrations')) return 'Go to Integrations';
   if (url.includes('settings')) return 'Go to Settings';
+  if (url.startsWith('/policies/')) return 'Fix policy';
   return 'View details';
 }
 

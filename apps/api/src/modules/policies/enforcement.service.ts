@@ -1,10 +1,12 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, HttpStatus } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Queue } from 'bullmq';
 import { getDb, policyEvaluations } from '@tinyops/db';
 import { eq, and, gte, sql } from 'drizzle-orm';
 import type { EnforcementLevel, ConditionEvalResult, PolicyConditionGroup, ConditionConfig, DryRunResult } from '@tinyops/shared';
+import { policyConditionGroupSchema } from '@tinyops/shared';
+import { AppException } from '../../common/app-exception';
 import { ConditionService } from '../engine/condition.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { PoliciesService } from './policies.service';
@@ -85,7 +87,8 @@ export class EnforcementService {
 
     const uniqueChecks = new Set<string>();
     for (const policy of matchingPolicies) {
-      const conditions = policy.conditions as unknown as PolicyConditionGroup;
+      const conditions = this.parseConditions(policy, orgId);
+      if (!conditions) continue;
       for (const c of conditions.conditions) {
         uniqueChecks.add(`${c.provider}:${c.check}`);
       }
@@ -176,7 +179,30 @@ export class EnforcementService {
         }
 
         const startTime = Date.now();
-        const conditions = policy.conditions as unknown as PolicyConditionGroup;
+        const conditions = this.parseConditions(policy, orgId);
+        if (!conditions) {
+          const db = getDb();
+          await db.insert(policyEvaluations).values({
+            orgId,
+            policyId: policy.id,
+            repo,
+            prNumber,
+            sha,
+            passed: true,
+            status: 'validation_error',
+            enforcementLevel: policy.enforcementLevel as EnforcementLevel,
+            conditionResults: [],
+            statusPosted: 'skipped',
+            errorMessage: 'Policy condition validation failed — edit and re-save the policy to fix',
+            durationMs: Date.now() - evalStart,
+          });
+          // Preserve disjoint invariant: validation_error increments errorCount only (not evaluationCount).
+          // This ensures policy-health.ts error rate math remains correct (see policy-health.ts:61-63).
+          await this.policiesService.incrementErrorCount(policy.id);
+          await this.checkAndTripCircuitBreaker(policy.id);
+          await this.postFailOpenStatus(orgId, repo, sha, policy.slug, policy.id, policy.enforcementLevel);
+          return;
+        }
         const { passed, results: conditionResults } = this.conditionService.evaluateGroup(
           conditions,
           dataMap,
@@ -361,7 +387,15 @@ export class EnforcementService {
     state: 'open' | 'merged' = 'open',
   ): Promise<DryRunResult> {
     const policy = await this.policiesService.findById(policyId, orgId);
-    const conditions = policy.conditions as unknown as PolicyConditionGroup;
+    const conditions = this.parseConditions(policy, orgId);
+    if (!conditions) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: `Policy "${policy.name}" has malformed conditions. Edit and re-save the policy to fix.`,
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        details: { policyId: policy.id, recoveryUrl: `/policies/${policy.id}` },
+      });
+    }
     const repos = (policy.repos as string[]).length > 0
       ? (policy.repos as string[])
       : await this.getOrgRepos(orgId);
@@ -625,6 +659,20 @@ export class EnforcementService {
     }
   }
 
+  private parseConditions(
+    policy: { id: string; slug: string; conditions: unknown },
+    orgId: string,
+  ): PolicyConditionGroup | null {
+    const result = policyConditionGroupSchema.safeParse(policy.conditions);
+    if (result.success) return result.data;
+
+    log.error(
+      { policyId: policy.id, policySlug: policy.slug, orgId, errors: result.error.issues },
+      'Policy condition validation failed — data corruption detected',
+    );
+    return null;
+  }
+
   private async checkCircuitBreaker(
     policy: { id: string; circuitBreakerTrippedAt?: Date | null },
   ): Promise<boolean> {
@@ -643,7 +691,7 @@ export class EnforcementService {
     const recentEvals = await db
       .select({
         total: sql<number>`count(*)`,
-        failed: sql<number>`count(*) filter (where ${policyEvaluations.passed} = false)`,
+        failed: sql<number>`count(*) filter (where ${policyEvaluations.passed} = false OR ${policyEvaluations.status} = 'validation_error')`,
       })
       .from(policyEvaluations)
       .where(

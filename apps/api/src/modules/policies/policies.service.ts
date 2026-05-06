@@ -58,7 +58,7 @@ export class PoliciesService {
         description: input.description,
         type: input.type,
         enforcementLevel: input.enforcementLevel ?? 'advisory',
-        conditions: input.conditions as Record<string, unknown>,
+        conditions: input.conditions,
         repos: (input.repos ?? []) as unknown as Record<string, unknown>,
         message: input.message,
         templateId: input.templateId,
@@ -170,7 +170,7 @@ export class PoliciesService {
       .update(policies)
       .set({
         ...input,
-        conditions: input.conditions as Record<string, unknown> | undefined,
+        conditions: input.conditions,
         repos: input.repos as unknown as Record<string, unknown> | undefined,
         ...(resetAdvisory
           ? {
@@ -492,7 +492,7 @@ export class PoliciesService {
         description: source.description,
         type: source.type,
         enforcementLevel: 'advisory',
-        conditions: source.conditions as Record<string, unknown>,
+        conditions: source.conditions,
         repos: source.repos as unknown as Record<string, unknown>,
         message: source.message,
         isActive: false,
