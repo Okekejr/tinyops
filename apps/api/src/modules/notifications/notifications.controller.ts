@@ -25,7 +25,7 @@ import { eq } from 'drizzle-orm';
 import { NotificationsService } from './notifications.service';
 import { appConfig } from '../../common/app-config';
 import { validate } from '../../common/validate';
-import { userNotificationPreferenceSchema, quietHoursSchema, markReadSchema } from '@tinyops/shared';
+import { userNotificationPreferenceSchema, quietHoursSchema, markReadSchema, limitOffsetSchema } from '@tinyops/shared';
 import { DEFAULT_PREFERENCES } from './constants';
 
 @Controller('api/notifications')
@@ -151,8 +151,7 @@ export class NotificationsController implements OnModuleInit, OnModuleDestroy {
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ) {
-    const parsedLimit = Math.min(Math.max(parseInt(limit ?? '20', 10) || 20, 1), 100);
-    const parsedOffset = Math.max(parseInt(offset ?? '0', 10) || 0, 0);
+    const { limit: parsedLimit, offset: parsedOffset } = validate(limitOffsetSchema, { limit: limit ?? 20, offset: offset ?? 0 });
     return this.notificationsService.getNotifications(
       req.user.userId,
       req.user.orgId,

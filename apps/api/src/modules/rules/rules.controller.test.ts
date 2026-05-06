@@ -210,7 +210,7 @@ describe('RulesController — Authorization', () => {
   describe('list — pagination clamping', () => {
     it('clamps pageSize to max 100', async () => {
       await controller.list(makeReq('member'), '1', '999');
-      expect(mockRulesService.findByOrg).toHaveBeenCalledWith('org-1', 1, 20);
+      expect(mockRulesService.findByOrg).toHaveBeenCalledWith('org-1', 1, 100);
     });
 
     it('defaults page to 1 and pageSize to 20', async () => {

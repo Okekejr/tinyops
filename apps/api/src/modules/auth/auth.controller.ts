@@ -239,7 +239,7 @@ export class AuthController implements OnModuleDestroy {
     if (this.redis) {
       try {
         const countStr = await this.redis.get(key);
-        const count = countStr ? parseInt(countStr, 10) : 0;
+        const count = countStr ? (parseInt(countStr, 10) || 0) : 0;
         if (count >= RATE_LIMIT_MAX) {
           const ttl = await this.redis.pttl(key);
           const minutes = Math.ceil(Math.max(0, ttl) / 60000);
