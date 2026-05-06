@@ -7,6 +7,7 @@ import { WebhookDeliveriesService } from '../webhooks/webhook-deliveries.service
 import { getDb, getPoolStats, rules, executions, policyWebhookDeliveries, approvals } from '@tinyops/db';
 import { eq, and, ne, gte, lt, inArray, sql } from 'drizzle-orm';
 import type { SystemHealthResponse, ComponentHealth, WebhookHealthStats, OpsHealthResponse } from '@tinyops/shared';
+import { healthRegistry } from '../../common/health-registry';
 
 const DB_PROBE_TIMEOUT_MS = 3_000;
 
@@ -28,6 +29,8 @@ export class SystemHealthController {
 
     const poolStats = getPoolStats();
 
+    const dedupHealth = healthRegistry.get('stripe-dedup');
+
     return {
       redis: redisStatus,
       queue: redisStatus,
@@ -38,6 +41,7 @@ export class SystemHealthController {
         peakConcurrentQueries: poolStats.peakConcurrentQueries,
       },
       rateLimiter: this.rateLimiter.getMode(),
+      dedup: { mode: dedupHealth?.mode ?? 'redis' },
       timestamp: new Date().toISOString(),
     };
   }

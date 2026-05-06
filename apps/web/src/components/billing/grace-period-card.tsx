@@ -1,6 +1,8 @@
 'use client';
 
-import { AlertTriangle } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { AlertTriangle, CheckCircle2, X } from 'lucide-react';
+import { motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
 import { showErrorToast } from '@/lib/error-toast';
 import { useBillingStatus } from '@/contexts/billing-status-context';
@@ -9,6 +11,62 @@ import { SUPPORT_EMAIL } from '@/lib/constants';
 
 export function GracePeriodCard() {
   const { billingStatus } = useBillingStatus();
+
+  const [showRecovery, setShowRecovery] = useState(false);
+  const prevStatusRef = useRef<string | undefined>(undefined);
+  const isInitializedRef = useRef(false);
+
+  useEffect(() => {
+    const currentStatus = billingStatus?.paymentStatus;
+    if (!currentStatus) return;
+
+    if (!isInitializedRef.current) {
+      isInitializedRef.current = true;
+      prevStatusRef.current = currentStatus;
+      return;
+    }
+
+    if (
+      prevStatusRef.current &&
+      prevStatusRef.current !== 'active' &&
+      currentStatus === 'active'
+    ) {
+      setShowRecovery(true);
+      const timer = setTimeout(() => setShowRecovery(false), 8000);
+      prevStatusRef.current = currentStatus;
+      return () => clearTimeout(timer);
+    }
+    prevStatusRef.current = currentStatus;
+  }, [billingStatus?.paymentStatus]);
+
+  if (showRecovery) {
+    return (
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        role="status"
+        aria-live="polite"
+      >
+        <div className="rounded-xl border border-success/20 bg-success/[0.03] p-6">
+          <div className="relative flex items-center gap-3">
+            <CheckCircle2 className="h-5 w-5 text-success shrink-0" />
+            <p className="text-sm text-success">
+              Payment issue resolved. Your subscription is fully active.
+            </p>
+            <button
+              onClick={() => setShowRecovery(false)}
+              className="absolute top-0 right-0 p-1 rounded-sm text-success/60 hover:text-success transition-colors"
+              aria-label="Dismiss"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      </motion.div>
+    );
+  }
+
   if (!billingStatus || billingStatus.paymentStatus === 'active') return null;
   if (!billingStatus.isBillingManager) return null;
 

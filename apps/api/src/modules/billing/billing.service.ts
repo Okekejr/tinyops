@@ -1,8 +1,9 @@
 import { Injectable, HttpStatus, type OnModuleInit } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import Stripe from 'stripe';
-import { getDb, organizations, rules, executions, integrations, users, orgMembers } from '@tinyops/db';
-import { eq, sql, and, desc, gte, isNull } from 'drizzle-orm';
+import { getDb, organizations, rules, executions, integrations, users, orgMembers, billingEvents } from '@tinyops/db';
+import { eq, sql, and, desc, gte, isNull, isNotNull, lt } from 'drizzle-orm';
+import * as crypto from 'crypto';
 import { PLAN_LIMITS, PLAN_PRICING, type PlanType } from '@tinyops/shared';
 import { Queue } from 'bullmq';
 import { logger as rootLogger } from '../../common/logger';
@@ -255,6 +256,7 @@ export class BillingService implements OnModuleInit {
       updatedAt: new Date(),
     }).where(eq(organizations.id, orgId));
 
+    await this.logBillingEvent(orgId, 'checkout.completed', `Plan upgraded to ${newPlan}`);
     await this.reEnableDowngradeDisabledRules(orgId);
   }
 
@@ -272,6 +274,7 @@ export class BillingService implements OnModuleInit {
         plan: planInfo.plan,
         updatedAt: new Date(),
       }).where(eq(organizations.id, org.id));
+      await this.logBillingEvent(org.id, 'subscription.updated', `Subscription updated to ${planInfo.plan}`);
     } else if (priceId) {
       log.warn({ priceId, customerId }, 'Stripe price ID not found in PRICE_MAP — skipping plan update');
     }
@@ -292,7 +295,41 @@ export class BillingService implements OnModuleInit {
     }
   }
 
+  private async verifySubscriptionDeleted(subscriptionId: string): Promise<boolean> {
+    try {
+      const stripe = getStripe();
+      const sub = await stripe.subscriptions.retrieve(subscriptionId);
+      return sub.status === 'canceled' || sub.status === 'unpaid';
+    } catch (err: unknown) {
+      if (err instanceof Stripe.errors.StripeError && err.code === 'resource_missing') {
+        return true;
+      }
+      log.warn({ err: String(err), subscriptionId }, 'Could not verify subscription status with Stripe');
+      return true;
+    }
+  }
+
+  private async verifyInvoicePaid(invoiceId: string): Promise<boolean> {
+    try {
+      const stripe = getStripe();
+      const invoice = await stripe.invoices.retrieve(invoiceId);
+      return invoice.status === 'paid';
+    } catch (err: unknown) {
+      log.warn({ err: String(err), invoiceId }, 'Could not verify invoice status with Stripe');
+      return true;
+    }
+  }
+
   async handleSubscriptionDeleted(subscription: Stripe.Subscription) {
+    const isActuallyDeleted = await this.verifySubscriptionDeleted(subscription.id);
+    if (!isActuallyDeleted) {
+      log.warn(
+        { subscriptionId: subscription.id },
+        'Received subscription_deleted event but Stripe shows subscription is still active — skipping',
+      );
+      return;
+    }
+
     const db = getDb();
     const customerId = subscription.customer as string;
 
@@ -305,6 +342,8 @@ export class BillingService implements OnModuleInit {
       stripeSubscriptionId: null,
       updatedAt: new Date(),
     }).where(eq(organizations.id, org.id));
+
+    await this.logBillingEvent(org.id, 'subscription.deleted', 'Subscription canceled — downgraded to Free');
 
     const maxRules = PLAN_LIMITS.free.maxRules;
     const orgRules = await db.select().from(rules)
@@ -377,6 +416,8 @@ export class BillingService implements OnModuleInit {
       })
       .where(eq(organizations.id, org.id));
 
+    await this.logBillingEvent(org.id, 'payment.failed', `Payment failed (attempt ${attemptCount})`);
+
     await this.sendPaymentFailureNotification(org, attemptCount);
 
     if (isFirstFailure) {
@@ -404,6 +445,16 @@ export class BillingService implements OnModuleInit {
 
   async handlePaymentSucceeded(invoice: Stripe.Invoice) {
     if (!invoice.customer) return;
+
+    const isActuallyPaid = await this.verifyInvoicePaid(invoice.id);
+    if (!isActuallyPaid) {
+      log.warn(
+        { invoiceId: invoice.id },
+        'Received payment_succeeded event but Stripe shows invoice is not paid — skipping',
+      );
+      return;
+    }
+
     const customerId = typeof invoice.customer === 'string'
       ? invoice.customer
       : invoice.customer.id;
@@ -432,6 +483,8 @@ export class BillingService implements OnModuleInit {
         updatedAt: new Date(),
       })
       .where(eq(organizations.id, org.id));
+
+    await this.logBillingEvent(org.id, 'payment.succeeded', 'Payment received — subscription restored');
   }
 
   // ── Rule re-enablement helper ───────────────────────────────────────
@@ -537,5 +590,254 @@ export class BillingService implements OnModuleInit {
         appUrl: appConfig.frontendUrl,
       },
     });
+  }
+
+  // ── Reconciliation ─────────────────────────────────────────────────
+
+  private reconciliationJobs = new Map<string, {
+    status: 'running' | 'completed' | 'failed';
+    checked: number;
+    total: number;
+    drifted: { orgId: string; field: string; dbValue: string; stripeValue: string }[];
+    errors: string[];
+    startedAt: number;
+    completedAt?: number;
+  }>();
+
+  startReconciliation(orgId: string): { jobId: string } {
+    const jobId = crypto.randomUUID();
+    const job = {
+      status: 'running' as const,
+      checked: 0,
+      total: 0,
+      drifted: [] as { orgId: string; field: string; dbValue: string; stripeValue: string }[],
+      errors: [] as string[],
+      startedAt: Date.now(),
+    };
+    this.reconciliationJobs.set(jobId, job);
+
+    this.runReconciliation(job, orgId).catch((err) => {
+      log.error({ err: String(err), jobId }, 'Reconciliation job failed');
+      job.status = 'failed';
+      job.errors.push(`Unexpected error: ${String(err)}`);
+    });
+
+    setTimeout(() => this.reconciliationJobs.delete(jobId), 90_000);
+
+    return { jobId };
+  }
+
+  getReconciliationStatus(jobId: string) {
+    return this.reconciliationJobs.get(jobId) ?? null;
+  }
+
+  private async runReconciliation(
+    job: NonNullable<ReturnType<typeof this.reconciliationJobs.get>>,
+    orgId: string,
+  ): Promise<void> {
+    const stripe = getStripe();
+    const db = getDb();
+
+    const orgsWithSubs = await db
+      .select({
+        id: organizations.id,
+        plan: organizations.plan,
+        paymentStatus: organizations.paymentStatus,
+        stripeSubscriptionId: organizations.stripeSubscriptionId,
+      })
+      .from(organizations)
+      .where(and(eq(organizations.id, orgId), isNotNull(organizations.stripeSubscriptionId)))
+      .limit(1);
+
+    job.total = orgsWithSubs.length;
+
+    for (const org of orgsWithSubs) {
+      try {
+        const sub = await stripe.subscriptions.retrieve(org.stripeSubscriptionId!);
+        job.checked++;
+
+        const priceId = sub.items.data[0]?.price?.id;
+        const planInfo = priceId ? PRICE_MAP[priceId] : null;
+        const expectedPlan = planInfo?.plan;
+        if (expectedPlan && expectedPlan !== org.plan) {
+          job.drifted.push({
+            orgId: org.id,
+            field: 'plan',
+            dbValue: org.plan ?? 'free',
+            stripeValue: expectedPlan,
+          });
+        }
+
+        const expectedStatus = sub.status === 'active' ? 'active' :
+          sub.status === 'past_due' ? 'past_due' : 'unpaid';
+        if (expectedStatus !== org.paymentStatus) {
+          job.drifted.push({
+            orgId: org.id,
+            field: 'paymentStatus',
+            dbValue: org.paymentStatus ?? 'active',
+            stripeValue: expectedStatus,
+          });
+        }
+      } catch (err: unknown) {
+        if (err instanceof Stripe.errors.StripeError && err.code === 'resource_missing') {
+          if (org.plan !== 'free') {
+            job.drifted.push({
+              orgId: org.id,
+              field: 'plan',
+              dbValue: org.plan ?? 'free',
+              stripeValue: 'free (subscription deleted)',
+            });
+          }
+        } else {
+          job.errors.push(`Failed to check org ${org.id}: ${String(err)}`);
+        }
+      }
+    }
+
+    job.status = 'completed';
+    job.completedAt = Date.now();
+  }
+
+  async fixBillingDrift(
+    body: unknown,
+  ): Promise<{ fixed: number }> {
+    const { z } = await import('zod');
+    const VALID_PLANS = ['free', 'pro', 'team', 'business'] as const;
+    const VALID_PAYMENT_STATUSES = ['active', 'past_due', 'unpaid'] as const;
+
+    const fixBillingDriftSchema = z.object({
+      fixes: z.array(z.object({
+        orgId: z.string().uuid(),
+        plan: z.enum(VALID_PLANS).optional(),
+        paymentStatus: z.enum(VALID_PAYMENT_STATUSES).optional(),
+      })).max(50),
+    });
+
+    const { fixes } = fixBillingDriftSchema.parse(body);
+    const db = getDb();
+    let fixed = 0;
+
+    for (const fix of fixes) {
+      const updates: Record<string, unknown> = {};
+      if (fix.plan) updates.plan = fix.plan;
+      if (fix.paymentStatus) updates.paymentStatus = fix.paymentStatus;
+
+      if (Object.keys(updates).length > 0) {
+        updates.updatedAt = new Date();
+        await db.update(organizations).set(updates).where(eq(organizations.id, fix.orgId));
+        fixed++;
+        await this.logBillingEvent(
+          fix.orgId,
+          'reconciliation.fix',
+          `Billing state reconciled: ${Object.entries(updates).filter(([k]) => k !== 'updatedAt').map(([k, v]) => `${k} → ${v}`).join(', ')}`,
+        );
+      }
+    }
+
+    return { fixed };
+  }
+
+  // ── Self-service Stripe sync ────────────────────────────────────────
+
+  async syncOrgBillingWithStripe(orgId: string): Promise<{
+    synced: boolean;
+    changes: { field: string; from: string; to: string }[];
+  }> {
+    const stripe = getStripe();
+    const db = getDb();
+    const changes: { field: string; from: string; to: string }[] = [];
+
+    const [org] = await db
+      .select({
+        plan: organizations.plan,
+        paymentStatus: organizations.paymentStatus,
+        stripeSubscriptionId: organizations.stripeSubscriptionId,
+      })
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1);
+
+    if (!org?.stripeSubscriptionId) {
+      return { synced: true, changes: [] };
+    }
+
+    try {
+      const sub = await stripe.subscriptions.retrieve(org.stripeSubscriptionId);
+      const priceId = sub.items.data[0]?.price?.id;
+      const planInfo = priceId ? PRICE_MAP[priceId] : null;
+      const expectedPlan = planInfo?.plan ?? org.plan;
+      const expectedStatus = sub.status === 'active' ? 'active' :
+        sub.status === 'past_due' ? 'past_due' : 'unpaid';
+
+      const updates: Record<string, string> = {};
+      if (expectedPlan && expectedPlan !== org.plan) {
+        updates.plan = expectedPlan;
+        changes.push({ field: 'plan', from: org.plan ?? 'free', to: expectedPlan });
+      }
+      if (expectedStatus !== org.paymentStatus) {
+        updates.paymentStatus = expectedStatus;
+        changes.push({ field: 'paymentStatus', from: org.paymentStatus ?? 'active', to: expectedStatus });
+      }
+
+      if (Object.keys(updates).length > 0) {
+        await db.update(organizations).set({ ...updates, updatedAt: new Date() }).where(eq(organizations.id, orgId));
+        await this.logBillingEvent(orgId, 'billing.sync', `Synced with Stripe: ${changes.map(c => `${c.field}: ${c.from} → ${c.to}`).join(', ')}`);
+      }
+
+      return { synced: true, changes };
+    } catch (err: unknown) {
+      if (err instanceof Stripe.errors.StripeError && err.code === 'resource_missing') {
+        if (org.plan !== 'free') {
+          await db.update(organizations).set({ plan: 'free', paymentStatus: 'active', updatedAt: new Date() }).where(eq(organizations.id, orgId));
+          changes.push({ field: 'plan', from: org.plan ?? 'free', to: 'free' });
+          await this.logBillingEvent(orgId, 'billing.sync', 'Synced with Stripe: subscription no longer exists, downgraded to free');
+        }
+        return { synced: true, changes };
+      }
+      throw err;
+    }
+  }
+
+  // ── Billing event logging ──────────────────────────────────────────
+
+  private async logBillingEvent(
+    orgId: string,
+    eventType: string,
+    description: string,
+    stripeEventId?: string,
+    metadata?: Record<string, unknown>,
+  ): Promise<void> {
+    try {
+      const db = getDb();
+      await db.insert(billingEvents).values({
+        orgId,
+        eventType,
+        description,
+        stripeEventId,
+        metadata,
+      });
+    } catch (err) {
+      log.error({ err: String(err), orgId, eventType }, 'Failed to log billing event');
+    }
+  }
+
+  async getBillingEvents(orgId: string, cursor?: number) {
+    const db = getDb();
+    const query = db
+      .select()
+      .from(billingEvents)
+      .where(
+        cursor
+          ? and(eq(billingEvents.orgId, orgId), lt(billingEvents.id, cursor))
+          : eq(billingEvents.orgId, orgId),
+      )
+      .orderBy(desc(billingEvents.createdAt))
+      .limit(20);
+
+    const events = await query;
+    const hasMore = events.length === 20;
+    const nextCursor = hasMore ? events[events.length - 1].id : undefined;
+
+    return { events, hasMore, nextCursor };
   }
 }

@@ -76,12 +76,24 @@ const mockStripe = {
   billingPortal: {
     sessions: { create: vi.fn().mockResolvedValue({ url: 'https://billing.stripe.com/portal_123' }) },
   },
+  subscriptions: { retrieve: vi.fn().mockResolvedValue({ status: 'canceled' }) },
+  invoices: { retrieve: vi.fn().mockResolvedValue({ status: 'paid' }) },
   webhooks: { constructEvent: vi.fn() },
 };
 
-vi.mock('stripe', () => ({
-  default: vi.fn(() => mockStripe),
-}));
+class MockStripeError extends Error {
+  code: string;
+  constructor(code: string) {
+    super(`Stripe error: ${code}`);
+    this.code = code;
+  }
+}
+
+vi.mock('stripe', () => {
+  const StripeCtor = vi.fn(() => mockStripe);
+  StripeCtor.errors = { StripeError: MockStripeError };
+  return { default: StripeCtor };
+});
 
 const mockEmailExecuteAction = vi.fn().mockResolvedValue({ success: true });
 
