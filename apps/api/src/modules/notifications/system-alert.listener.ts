@@ -3,6 +3,7 @@ import { OnEvent } from '@nestjs/event-emitter';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { logger } from '../../common/logger';
+import { appConfig } from '../../common/app-config';
 import { RecipientResolver } from './recipient-resolver';
 
 const TITLE_MAP: Record<string, string> = {
@@ -10,6 +11,7 @@ const TITLE_MAP: Record<string, string> = {
   'pr-health-recovery-exhausted': 'PR Health auto-recovery failed — manual action required',
   'webhook-rate-limiter-degraded': 'Webhook rate limiting using backup method',
   'notification-suppression': 'Notification delivery degraded',
+  'policy-enforcement-degraded': 'Policy enforcement partially degraded',
 };
 
 const RECOVERY_TITLE_MAP: Record<string, string> = {
@@ -94,16 +96,18 @@ export class SystemAlertListener {
     try {
       const recipients = await this.recipientResolver.resolve(orgId, 'security');
       const { sendTemplateEmail } = await import('@tinyops/email');
-      const appUrl = process.env.APP_URL ?? 'https://tinyops.cc';
+      const appUrl = appConfig.frontendUrl;
 
-      for (const recipient of recipients) {
-        await sendTemplateEmail({
-          to: recipient.email,
-          subject: title,
-          templateId: 'system-alert',
-          data: { title, body: message, appUrl, severity, alertType },
-        });
-      }
+      await Promise.allSettled(
+        recipients.map(recipient =>
+          sendTemplateEmail({
+            to: recipient.email,
+            subject: title,
+            templateId: 'system-alert',
+            data: { title, body: message, appUrl, severity, alertType },
+          }),
+        ),
+      );
     } catch (err) {
       logger.error({ error: String(err) }, 'Direct email send failed for system alert');
     }

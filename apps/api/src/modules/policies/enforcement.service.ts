@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Queue } from 'bullmq';
 import { getDb, policyEvaluations } from '@tinyops/db';
 import { eq, and, gte, sql } from 'drizzle-orm';
@@ -66,6 +67,7 @@ export class EnforcementService {
     private readonly integrationsService: IntegrationsService,
     private readonly policiesService: PoliciesService,
     @InjectQueue('notification-triggers') private readonly triggerQueue: Queue,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   async evaluatePoliciesForPR(
@@ -145,7 +147,7 @@ export class EnforcementService {
         } catch (incErr) {
           log.warn({ err: incErr, policyId: policy.id }, 'Failed to increment error count');
         }
-        return this.postTimeoutStatus(orgId, repo, sha, policy.slug, policy.id);
+        return this.postTimeoutStatus(orgId, repo, sha, policy.slug, policy.id, policy.enforcementLevel);
       }
 
       try {
@@ -170,7 +172,7 @@ export class EnforcementService {
             log.error({ err: insertErr }, 'Failed to insert circuit breaker skip eval row');
           }
           circuitBreakerSkips.add(policy.id);
-          return this.postCircuitBreakerStatus(orgId, repo, sha, policy.slug, policy.id);
+          return this.postCircuitBreakerStatus(orgId, repo, sha, policy.slug, policy.id, policy.enforcementLevel);
         }
 
         const startTime = Date.now();
@@ -282,7 +284,7 @@ export class EnforcementService {
         failureErrors.set(policy.id, err instanceof Error ? err.message : String(err));
         try {
           await this.policiesService.incrementErrorCount(policy.id);
-          await this.postFailOpenStatus(orgId, repo, sha, policy.slug, policy.id);
+          await this.postFailOpenStatus(orgId, repo, sha, policy.slug, policy.id, policy.enforcementLevel);
         } catch (postErr) {
           log.error({ err: postErr, policyId: policy.id }, 'Failed to post fail-open status after error');
         }
@@ -314,6 +316,11 @@ export class EnforcementService {
           { orgId, repo, prNumber, sha, failedCount, attemptedCount, skippedCount, failedSlugs },
           'CRITICAL: Majority of policy evaluations failed — likely systemic issue',
         );
+        this.eventEmitter.emit('system.degraded', {
+          orgId,
+          type: 'policy-enforcement-degraded',
+          message: `${failedCount} of ${attemptedCount} policy evaluations failed for ${repo}#${prNumber}`,
+        });
       }
 
       for (const fp of failedPolicies) {
@@ -653,30 +660,42 @@ export class EnforcementService {
     }
   }
 
-  private async postTimeoutStatus(orgId: string, repo: string, sha: string, slug: string, policyId: string) {
+  private async postTimeoutStatus(orgId: string, repo: string, sha: string, slug: string, policyId: string, enforcementLevel: string) {
+    const isBlocking = enforcementLevel === 'block';
+    const description = isBlocking
+      ? 'Timed out — could not verify (admin notified). PR is NOT blocked.'
+      : 'Timed out — skipped to keep your PR unblocked';
     await this.postCommitStatus(orgId, repo, sha, {
       state: 'success',
       context: `TinyOps/${slug}`,
-      description: 'Timed out — skipped to keep your PR unblocked',
-      target_url: `${appConfig.frontendUrl}/policies/${policyId}`,
+      description,
+      target_url: `${appConfig.frontendUrl}/policies/${policyId}?tab=health`,
     });
   }
 
-  private async postCircuitBreakerStatus(orgId: string, repo: string, sha: string, slug: string, policyId: string) {
+  private async postCircuitBreakerStatus(orgId: string, repo: string, sha: string, slug: string, policyId: string, enforcementLevel: string) {
+    const isBlocking = enforcementLevel === 'block';
+    const description = isBlocking
+      ? 'Temporarily paused — will retry in 30 min (admin notified). PR is NOT blocked.'
+      : 'Temporarily paused — will retry automatically in 30 min';
     await this.postCommitStatus(orgId, repo, sha, {
       state: 'success',
       context: `TinyOps/${slug}`,
-      description: 'Temporarily paused — will retry automatically in 30 min',
-      target_url: `${appConfig.frontendUrl}/policies/${policyId}`,
+      description,
+      target_url: `${appConfig.frontendUrl}/policies/${policyId}?tab=health`,
     });
   }
 
-  private async postFailOpenStatus(orgId: string, repo: string, sha: string, slug: string, policyId: string) {
+  private async postFailOpenStatus(orgId: string, repo: string, sha: string, slug: string, policyId: string, enforcementLevel: string) {
+    const isBlocking = enforcementLevel === 'block';
+    const description = isBlocking
+      ? 'Auto-passed — could not evaluate (admin notified). PR is NOT blocked.'
+      : 'Skipped — auto-passed (policy error, admin notified)';
     await this.postCommitStatus(orgId, repo, sha, {
       state: 'success',
       context: `TinyOps/${slug}`,
-      description: 'Skipped — auto-passed to keep your PR unblocked (policy error, admin notified)',
-      target_url: `${appConfig.frontendUrl}/policies/${policyId}`,
+      description,
+      target_url: `${appConfig.frontendUrl}/policies/${policyId}?tab=health`,
     });
   }
 
