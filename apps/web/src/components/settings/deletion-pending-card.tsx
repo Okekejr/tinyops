@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import { apiClient } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
+import { cn } from '@/lib/utils';
 
 interface DeletionPendingCardProps {
   orgName: string;
@@ -39,6 +40,24 @@ export function DeletionPendingCard({
   const formattedScheduled = scheduledDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   const formattedDeletes = deletionDate.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 
+  const progressColor = daysRemaining <= 3
+    ? 'bg-red-500'
+    : daysRemaining <= 10
+      ? 'bg-amber-500'
+      : 'bg-amber-400/80';
+
+  const statusText = daysRemaining <= 3
+    ? `Final ${daysRemaining} day${daysRemaining === 1 ? '' : 's'}. After ${formattedDeletes}, this cannot be undone.`
+    : daysRemaining <= 10
+      ? `Deletes in ${daysRemaining} days. Cancel to keep your organization.`
+      : `Scheduled for deletion in ${daysRemaining} days.`;
+
+  const statusTextClass = daysRemaining <= 3
+    ? 'text-destructive font-medium'
+    : daysRemaining <= 10
+      ? 'text-warning'
+      : 'text-content-secondary';
+
   const handleCancel = async () => {
     setCancelling(true);
     try {
@@ -61,28 +80,36 @@ export function DeletionPendingCard({
 
   return (
     <>
-      <div className="rounded-xl border border-warning/20 bg-warning/[0.02] p-5">
+      <div className={cn(
+        'rounded-xl border p-5',
+        daysRemaining <= 3
+          ? 'border-red-500/20 bg-red-500/[0.02]'
+          : 'border-warning/20 bg-warning/[0.02]',
+      )}>
         <div className="flex items-start gap-3">
-          <Clock className="h-5 w-5 text-warning shrink-0 mt-0.5 deletion-progress-fill" />
+          <Clock className={cn(
+            'h-5 w-5 shrink-0 mt-0.5',
+            daysRemaining <= 3 ? 'text-destructive' : 'text-warning',
+          )} />
           <div className="flex-1">
             <h4 className="text-sm font-semibold text-content-primary mb-3">
               Organization scheduled for deletion
             </h4>
 
             <div className="rounded-lg border border-edge bg-surface-primary p-3 mb-3">
-              <p className="text-xs font-medium text-content-primary mb-1.5">
-                Deletes in {daysRemaining} day{daysRemaining !== 1 ? 's' : ''}
+              <p className={cn('text-xs mb-1.5', statusTextClass)}>
+                {statusText}
               </p>
               <div
-                className="relative h-2 rounded-full bg-warning/10 overflow-hidden mb-1.5"
+                className="relative h-2 rounded-full bg-surface-tertiary overflow-hidden mb-1.5"
                 role="progressbar"
                 aria-valuenow={Math.round(progressPercent)}
                 aria-valuemin={0}
                 aria-valuemax={100}
-                aria-label={`Deletion grace period: ${daysRemaining} days remaining`}
+                aria-label={`Organization deletion progress: ${daysRemaining} days remaining out of 30`}
               >
                 <div
-                  className="absolute inset-y-0 left-0 rounded-full bg-warning deletion-progress-fill"
+                  className={cn('absolute inset-y-0 left-0 rounded-full transition-all duration-500', progressColor)}
                   style={{ width: `${progressPercent}%` }}
                 />
               </div>
@@ -96,7 +123,11 @@ export function DeletionPendingCard({
             </p>
 
             {isOwner && (
-              <Button variant="primary" size="sm" onClick={() => setCancelOpen(true)}>
+              <Button
+                variant={daysRemaining <= 3 ? 'danger-solid' : 'primary'}
+                size="sm"
+                onClick={() => setCancelOpen(true)}
+              >
                 Cancel Deletion
               </Button>
             )}

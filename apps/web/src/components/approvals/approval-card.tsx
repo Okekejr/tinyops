@@ -80,8 +80,14 @@ export const ApprovalCard = forwardRef<HTMLLIElement, ApprovalCardProps>(
     ref,
   ) {
     const timeRemaining = formatTimeRemaining(approval.expiresAt);
-    const timeLeft = new Date(approval.expiresAt).getTime() - Date.now();
-    const urgency = isExpired ? 'expired' : timeLeft < 600_000 ? 'critical' : timeLeft < 1_800_000 ? 'warning' : 'normal';
+    const timeLeftMs = new Date(approval.expiresAt).getTime() - Date.now();
+    const totalWindowMs = new Date(approval.expiresAt).getTime() - new Date(approval.createdAt).getTime();
+    const fractionRemaining = totalWindowMs > 0 ? timeLeftMs / totalWindowMs : 0;
+    const urgency: 'expired' | 'critical' | 'attentive' | 'calm' = isExpired
+      ? 'expired'
+      : (fractionRemaining < 0.08 || timeLeftMs < 2 * 60 * 60 * 1000) ? 'critical'
+      : fractionRemaining < 0.25 ? 'attentive'
+      : 'calm';
     const showContext = contextOpen ?? false;
 
     return (
@@ -101,9 +107,9 @@ export const ApprovalCard = forwardRef<HTMLLIElement, ApprovalCardProps>(
         )}
       >
         {urgency === 'critical' && (
-          <div className="absolute inset-0 rounded-xl bg-gradient-to-r from-red-500/[0.06] to-transparent pointer-events-none" />
+          <div className="absolute inset-0 rounded-xl bg-gradient-to-r from-red-500/[0.06] to-transparent pointer-events-none ring-1 ring-red-500/30" />
         )}
-        {urgency === 'warning' && (
+        {urgency === 'attentive' && (
           <div className="absolute inset-0 rounded-xl bg-gradient-to-r from-amber-500/[0.05] to-transparent pointer-events-none" />
         )}
 
@@ -126,15 +132,17 @@ export const ApprovalCard = forwardRef<HTMLLIElement, ApprovalCardProps>(
           </div>
           <div className="flex items-center gap-2 shrink-0 ml-4">
             {urgency === 'critical' && (
-              <Badge variant="danger" size="sm">Expires in {Math.max(1, Math.ceil(timeLeft / 60000))}m</Badge>
+              <Badge variant="danger" size="sm" aria-label={`urgent: expiring in ${Math.max(1, Math.ceil(timeLeftMs / 60000))} minutes`}>
+                Expiring soon — {Math.max(1, Math.ceil(timeLeftMs / 60000))}m
+              </Badge>
             )}
-            {urgency === 'warning' && (
-              <Badge variant="warning" size="sm">Expires in {Math.ceil(timeLeft / 60000)}m</Badge>
+            {urgency === 'attentive' && (
+              <Badge variant="warning" size="sm">{timeRemaining} remaining</Badge>
             )}
             {urgency === 'expired' && (
               <Badge variant="danger" size="sm">Expired</Badge>
             )}
-            {urgency === 'normal' && (
+            {urgency === 'calm' && (
               <>
                 <ExpiryRing expiresAt={approval.expiresAt} className="hidden sm:block" />
                 <div className="flex items-center gap-1.5 text-2xs text-content-tertiary sm:hidden">
