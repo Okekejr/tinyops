@@ -25,6 +25,7 @@ interface UsePrScanPollingReturn {
   running: boolean;
   interrupted: boolean;
   lastSnapshot: ScanSnapshot | null;
+  cancelling: boolean;
 }
 
 function getPollInterval(elapsedMs: number): number {
@@ -136,6 +137,7 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
           clearScanSnapshot('prScan', orgIdRef.current ?? '');
           setResult(s.result);
           setRunning(false);
+          setCancelling(false);
           if (s.partial) {
             setPartial(true);
             setPartialReason(s.partialReason ?? null);
@@ -149,6 +151,7 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
           const msg = s.error ?? 'Scan failed';
           setError(msg);
           setRunning(false);
+          setCancelling(false);
           onErrorRef.current?.(msg);
           return;
         }
@@ -206,13 +209,22 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
     });
   }, [startPolling]);
 
+  const [cancelling, setCancelling] = useState(false);
+
   const cancel = useCallback(() => {
-    cleanup();
-    setRunning(false);
-    setInterrupted(false);
-    setLastSnapshot(null);
-    notFoundCountRef.current = 0;
+    apiClient.cancelOrgScan().then(({ cancelled }) => {
+      if (!cancelled) {
+        cleanup();
+        setRunning(false);
+        return;
+      }
+      setCancelling(true);
+    }).catch((err) => {
+      console.error('Failed to cancel scan', err);
+      cleanup();
+      setRunning(false);
+    });
   }, [cleanup]);
 
-  return { start, cancel, phase, progress, result, error, partial, partialReason, stalled, running, interrupted, lastSnapshot };
+  return { start, cancel, phase, progress, result, error, partial, partialReason, stalled, running, interrupted, lastSnapshot, cancelling };
 }

@@ -86,6 +86,7 @@ interface RuleRow {
   conditionRepo: string | null;
   actionRepo: string | null;
   scheduleGuard: unknown;
+  schedulerStatus?: string | null;
   createdBy: string | null;
 }
 
@@ -873,6 +874,18 @@ function RulesPageContent() {
                             </Badge>
                           </span>
                         </Tooltip>
+                      )}
+                      {rule.triggerType === 'schedule' && rule.schedulerStatus === 'registration_failed' && (
+                        <Badge variant="danger" className="gap-1 text-2xs">
+                          <AlertTriangle className="h-3 w-3" />
+                          Schedule paused
+                        </Badge>
+                      )}
+                      {rule.triggerType === 'schedule' && rule.schedulerStatus === 'pending_registration' && (
+                        <Badge variant="warning" className="gap-1 text-2xs">
+                          <Clock className="h-3 w-3 animate-pulse" />
+                          Registering
+                        </Badge>
                       )}
                       {rule.packId && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-accent/10 px-2 py-0.5 text-2xs text-accent font-medium shrink-0">

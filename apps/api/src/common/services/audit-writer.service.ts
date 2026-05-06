@@ -6,7 +6,7 @@ const auditLogger = logger.child({ module: 'audit' });
 
 interface AuditEventPayload {
   orgId: string;
-  actorId: string;
+  actorId: string | null;
   action: string;
   resourceType: string;
   resourceId: string | null;

@@ -55,11 +55,20 @@ export function RateLimitConfig({ ruleId, currentLimit, planDefault, planMax }: 
   return (
     <div className="rounded-lg border border-edge bg-surface-secondary px-4 py-3 space-y-3">
       <div className="flex items-center justify-between">
-        <label htmlFor="rate-limit-input" className="text-xs font-medium text-content-primary">
-          Rate Limit
-        </label>
+        <div className="flex items-center gap-2">
+          <label htmlFor="rate-limit-input" className="text-xs font-medium text-content-primary">
+            Rate Limit
+          </label>
+          {currentLimit === null && (
+            <span className="text-2xs px-1.5 py-0.5 rounded-md bg-accent/10 text-accent font-medium">
+              Plan default
+            </span>
+          )}
+        </div>
         <span className="text-2xs text-content-tertiary">
-          Plan allows up to {planMax === -1 ? 'unlimited' : `${planMax}/min`}
+          {currentLimit === null
+            ? `${planDefault} requests/min`
+            : `Plan allows up to ${planMax === -1 ? 'unlimited' : `${planMax}/min`}`}
         </span>
       </div>
 

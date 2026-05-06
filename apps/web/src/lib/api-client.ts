@@ -223,11 +223,11 @@ export const apiClient = {
   createRule: (yaml: string) =>
     request<RuleResponse>('/api/rules', { method: 'POST', body: JSON.stringify({ yaml }) }),
   updateRule: (id: string, yaml: string) =>
-    request<RuleResponse>(`/api/rules/${id}`, { method: 'PUT', body: JSON.stringify({ yaml }) }),
+    request<RuleResponse & { warnings?: Array<{ code: string; message: string }> }>(`/api/rules/${id}`, { method: 'PUT', body: JSON.stringify({ yaml }) }),
   deleteRule: (id: string) => request<void>(`/api/rules/${id}`, { method: 'DELETE' }),
-  toggleRule: (id: string) => request<RuleResponse>(`/api/rules/${id}/toggle`, { method: 'POST' }),
+  toggleRule: (id: string) => request<RuleResponse & { warnings?: Array<{ code: string; message: string }> }>(`/api/rules/${id}/toggle`, { method: 'POST' }),
   setRuleMode: (id: string, mode: string) =>
-    request<RuleResponse>(`/api/rules/${id}/state`, { method: 'POST', body: JSON.stringify({ mode }) }),
+    request<RuleResponse & { warnings?: Array<{ code: string; message: string }> }>(`/api/rules/${id}/state`, { method: 'POST', body: JSON.stringify({ mode }) }),
   testRule: (id: string) => request<unknown>(`/api/rules/${id}/test`, { method: 'POST' }),
   testWebhook: (id: string) => request<unknown>(`/api/rules/${id}/test-webhook`, { method: 'POST' }),
   getRuleDeliveries: (ruleId: string, limit = 50, offset = 0) =>
@@ -304,6 +304,8 @@ export const apiClient = {
   pollScanState: async (): Promise<ScanStatusResponse> => {
     return request<ScanStatusResponse>('/api/integrations/github/scan-progress');
   },
+  cancelOrgScan: () =>
+    request<{ cancelled: boolean; forced: boolean }>('/api/integrations/github/scan-cancel', { method: 'POST' }),
   invalidateScanCache: () =>
     request<{ invalidated: boolean }>('/api/integrations/github/scan-cache/invalidate', { method: 'POST' }),
   getScanStatus: () =>
@@ -988,6 +990,18 @@ export const apiClient = {
 
   getOpsHealth: () =>
     request<import('@tinyops/shared').OpsHealthResponse>('/api/system/health/ops'),
+
+  getEnforcementHealth: () =>
+    request<import('@tinyops/shared').EnforcementHealthResponse>('/api/policies/enforcement-health'),
+
+  getBillingHealth: () =>
+    request<import('@tinyops/shared').BillingHealthResponse>('/api/billing/health'),
+
+  getSystemHealthDetail: () =>
+    request<import('@tinyops/shared').SystemHealthDetailResponse>('/api/system/health/detail'),
+
+  getCriticalAlerts: () =>
+    request<{ alerts: import('@tinyops/shared').CriticalAlert[] }>('/api/system/critical-alerts'),
 
   getStaleChecks: () =>
     request<Array<{ id: string; repo: string | null; prNumber: number | null; pendingSince: string }>>('/api/policies/stale-checks'),

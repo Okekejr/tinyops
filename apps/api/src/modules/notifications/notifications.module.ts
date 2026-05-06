@@ -16,6 +16,7 @@ import { UsageLimitScheduler } from './usage-limit.scheduler';
 import { UsageLimitProcessor } from './usage-limit.processor';
 import { InvitationReminderScheduler } from './invitation-reminder.scheduler';
 import { InvitationReminderProcessor } from './invitation-reminder.processor';
+import { AuditWriterService } from '../../common/services/audit-writer.service';
 
 @Module({
   imports: [
@@ -44,6 +45,7 @@ import { InvitationReminderProcessor } from './invitation-reminder.processor';
     UsageLimitProcessor,
     InvitationReminderScheduler,
     InvitationReminderProcessor,
+    AuditWriterService,
   ],
   exports: [NotificationsService, RecipientResolver, EmailQueueService],
 })

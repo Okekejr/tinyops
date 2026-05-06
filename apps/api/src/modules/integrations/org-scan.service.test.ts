@@ -190,7 +190,7 @@ describe('OrgScanService', () => {
       expect(lateState.status).toBe('not_found');
     });
 
-    it('returns running status with last-known phase via inProgress fallback when state expired', async () => {
+    it('returns failed status for scans that exceed hard timeout', async () => {
       mockListRepos.mockImplementation(() => new Promise(() => {}));
 
       await service.startScan('org-1');
@@ -198,8 +198,7 @@ describe('OrgScanService', () => {
       await vi.advanceTimersByTimeAsync(301_000);
 
       const state = await service.getScanState('org-1');
-      expect(state.status).toBe('running');
-      expect(['connecting', 'discovering']).toContain(state.phase);
+      expect(state.status).toBe('failed');
     });
   });
 

@@ -13,6 +13,7 @@ import { formatRelative } from '@/lib/format-time';
 interface PolicyCardProps {
   policy: Policy;
   health: HealthState;
+  confidence?: number | null;
   onClick?: () => void;
   onToggle?: () => void;
   onDelete?: () => void;
@@ -25,6 +26,7 @@ interface PolicyCardProps {
 export function PolicyCard({
   policy,
   health,
+  confidence,
   onClick,
   onToggle,
   onDelete,
@@ -72,6 +74,16 @@ export function PolicyCard({
         <span className="text-sm font-medium text-content-primary truncate flex-1">
           {policy.name}
         </span>
+        {confidence !== undefined && (
+          <Tooltip content={confidence === null ? 'No evaluations yet — confidence will appear after this policy runs on a PR' : `${confidence}% evaluation confidence (24h)`}>
+            <span className={cn(
+              'text-2xs font-mono shrink-0',
+              confidence === null ? 'text-content-tertiary' : confidence >= 95 ? 'text-emerald-500' : confidence >= 80 ? 'text-amber-500' : 'text-red-500',
+            )}>
+              {confidence === null ? '—' : `${confidence}%`}
+            </span>
+          </Tooltip>
+        )}
         <EnforcementBadge level={policy.enforcementLevel} className="pointer-events-auto" />
         {showActions && (
           <div className="relative pointer-events-auto">
