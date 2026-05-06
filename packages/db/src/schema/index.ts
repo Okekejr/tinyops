@@ -24,3 +24,4 @@ export { dataExports } from './data-exports';
 export { ownershipTransfers } from './ownership-transfers';
 export { deletionRequests } from './deletion-requests';
 export { sessions } from './sessions';
+export { billingEvents } from './billing-events';

@@ -4,12 +4,16 @@ import {
   Post,
   Body,
   Req,
+  Param,
+  Query,
   UseGuards,
   Headers,
   RawBodyRequest,
+  BadRequestException,
   HttpStatus,
 } from '@nestjs/common';
 import type { Request } from 'express';
+import { z } from 'zod';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
 import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
@@ -71,6 +75,46 @@ export class BillingController {
   @UseGuards(JwtGuard, OrgGuard)
   async getWebhookStatus(@Req() req: AuthenticatedRequest) {
     return this.webhookService.getLastProcessedAt(req.user.orgId);
+  }
+
+  @Get('events')
+  @UseGuards(JwtGuard, OrgGuard)
+  async getBillingEvents(@Req() req: AuthenticatedRequest, @Query('cursor') cursor?: string) {
+    const cursorSchema = z.coerce.number().int().min(0).optional();
+    const parsed = cursorSchema.safeParse(cursor);
+    if (!parsed.success) {
+      throw new BadRequestException('Invalid cursor');
+    }
+    return this.billingService.getBillingEvents(req.user.orgId, parsed.data);
+  }
+
+  @Post('sync')
+  @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  async syncBillingWithStripe(@Req() req: AuthenticatedRequest) {
+    return this.billingService.syncOrgBillingWithStripe(req.user.orgId);
+  }
+
+  @Post('reconcile/start')
+  @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
+  @Roles('owner')
+  async startBillingReconciliation(@Req() req: AuthenticatedRequest) {
+    return this.billingService.startReconciliation(req.user.orgId);
+  }
+
+  @Get('reconcile/status/:jobId')
+  @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
+  @Roles('owner')
+  async getReconciliationStatus(@Param('jobId') jobId: string) {
+    const result = this.billingService.getReconciliationStatus(jobId);
+    return result ?? {};
+  }
+
+  @Post('reconcile/fix')
+  @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
+  @Roles('owner')
+  async fixBillingReconciliation(@Body() body: unknown) {
+    return this.billingService.fixBillingDrift(body);
   }
 
   @Public()
