@@ -153,14 +153,16 @@ export default function DashboardPage() {
       try {
         const stored = sessionStorage.getItem('dashboard-last-good-summary');
         if (stored) lastGoodSummaryRef.current = JSON.parse(stored);
-      } catch {}
+      } catch { /* sessionStorage unavailable */ }
     }
   }, []);
 
   useEffect(() => {
     if (summary && !summary.degraded) {
       lastGoodSummaryRef.current = summary;
-      try { sessionStorage.setItem('dashboard-last-good-summary', JSON.stringify(summary)); } catch {}
+      try {
+        sessionStorage.setItem('dashboard-last-good-summary', JSON.stringify(summary));
+      } catch { /* sessionStorage unavailable */ }
     }
   }, [summary]);
 
