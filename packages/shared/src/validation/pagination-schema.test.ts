@@ -38,11 +38,19 @@ describe('paginationSchema', () => {
     }
   });
 
-  it('falls back pageSize for values exceeding max', () => {
+  it('clamps pageSize to 100 for values exceeding max', () => {
     const result = paginationSchema.safeParse({ page: 1, pageSize: 200 });
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.page).toBe(1);
+      expect(result.data.pageSize).toBe(100);
+    }
+  });
+
+  it('falls back pageSize to default for non-numeric input', () => {
+    const result = paginationSchema.safeParse({ page: 1, pageSize: 'abc' });
+    expect(result.success).toBe(true);
+    if (result.success) {
       expect(result.data.pageSize).toBe(20);
     }
   });
@@ -76,20 +84,28 @@ describe('limitOffsetSchema', () => {
     }
   });
 
-  it('falls back for invalid values', () => {
+  it('falls back to defaults for invalid values', () => {
     const result = limitOffsetSchema.safeParse({ limit: 'abc', offset: 'xyz' });
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data.limit).toBe(20);
+      expect(result.data.limit).toBe(50);
       expect(result.data.offset).toBe(0);
     }
   });
 
-  it('caps limit at 100', () => {
+  it('clamps limit to 100 for values exceeding max', () => {
     const result = limitOffsetSchema.safeParse({ limit: 500 });
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data.limit).toBe(20);
+      expect(result.data.limit).toBe(100);
+    }
+  });
+
+  it('falls back limit to 50 for non-numeric input', () => {
+    const result = limitOffsetSchema.safeParse({ limit: 'abc' });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.limit).toBe(50);
     }
   });
 });

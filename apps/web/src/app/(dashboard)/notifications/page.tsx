@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   Check,
   AlertTriangle,
@@ -22,8 +22,10 @@ import { apiClient } from '@/lib/api-client';
 import { formatRelativeTime } from '@/lib/format-relative-time';
 import { formatScheduledTime } from '@/lib/format-digest-time';
 import { groupNotifications, groupByDate, type GroupedNotification } from '@/lib/group-notifications';
-import { PageTransition, timing } from '@/components/ui/motion';
+import { PageTransition } from '@/components/ui/motion';
 import { PageHeader } from '@/components/ui/page-header';
+import { Pagination } from '@/components/ui/pagination';
+import { PaginatedContent } from '@/components/ui/paginated-content';
 import { Button } from '@/components/ui/button';
 import { useNotificationShortcuts } from '@/hooks/use-notification-shortcuts';
 import { cn } from '@/lib/utils';
@@ -61,9 +63,10 @@ const SEVERITY_COLORS: Record<string, string> = {
 
 export default function NotificationsPage() {
   const router = useRouter();
+  const PAGE_SIZE = 20;
   const [category, setCategory] = useState('all');
   const [unreadOnly, setUnreadOnly] = useState(false);
-  const [page, setPage] = useState(0);
+  const [currentPage, setCurrentPage] = useState(1);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [allExpanded, setAllExpanded] = useState(false);
   const [focusedIndex, setFocusedIndex] = useState(-1);
@@ -71,7 +74,6 @@ export default function NotificationsPage() {
   const [shortcutsSeen, setShortcutsSeen] = useState(true);
   const [isMarkingCategory, setIsMarkingCategory] = useState(false);
   const [ariaAnnouncement, setAriaAnnouncement] = useState('');
-  const reducedMotion = useReducedMotion();
   const [digestStatus, setDigestStatus] = useState<{
     lastSentAt: string | null;
     nextScheduledHour: number;
@@ -91,7 +93,7 @@ export default function NotificationsPage() {
 
   useEffect(() => {
     setFocusedIndex(-1);
-  }, [page]);
+  }, [currentPage]);
 
   useEffect(() => {
     if (ariaAnnouncement) {
@@ -116,10 +118,10 @@ export default function NotificationsPage() {
     fetchNotifications({
       category: category === 'all' ? undefined : category,
       unreadOnly,
-      limit: 20,
-      offset: page * 20,
+      limit: PAGE_SIZE,
+      offset: (currentPage - 1) * PAGE_SIZE,
     });
-  }, [category, unreadOnly, page, fetchNotifications]);
+  }, [category, unreadOnly, currentPage, fetchNotifications]);
 
   const handleMarkAllRead = () => {
     markAllRead();
@@ -147,23 +149,23 @@ export default function NotificationsPage() {
   const dateSections = groupByDate(grouped);
   const flatGroups = dateSections.flatMap((s) => s.groups);
   const hasGroups = grouped.some((g) => g.count > 1);
-  const totalPages = Math.ceil(total / 20);
+  const totalPages = Math.ceil(total / PAGE_SIZE);
 
   useNotificationShortcuts({
     groups: flatGroups,
     focusedIndex,
     setFocusedIndex,
     category,
-    page,
-    setPage,
+    page: currentPage,
+    setPage: setCurrentPage,
     totalPages,
     markRead,
     markCategoryRead: apiClient.markCategoryRead,
     refetch: () => fetchNotifications({
       category: category === 'all' ? undefined : category,
       unreadOnly,
-      limit: 20,
-      offset: page * 20,
+      limit: PAGE_SIZE,
+      offset: (currentPage - 1) * PAGE_SIZE,
     }),
   });
 
@@ -245,7 +247,7 @@ export default function NotificationsPage() {
             {CATEGORIES.map((c) => (
               <button
                 key={c.id}
-                onClick={() => { setCategory(c.id); setPage(0); }}
+                onClick={() => { setCategory(c.id); setCurrentPage(1); }}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                   category === c.id
                     ? 'bg-surface-tertiary text-content-primary border border-edge'
@@ -257,7 +259,7 @@ export default function NotificationsPage() {
             ))}
           </div>
           <button
-            onClick={() => { setUnreadOnly(!unreadOnly); setPage(0); }}
+            onClick={() => { setUnreadOnly(!unreadOnly); setCurrentPage(1); }}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
               unreadOnly
                 ? 'bg-accent/10 text-accent border border-accent/20'
@@ -308,8 +310,8 @@ export default function NotificationsPage() {
                   fetchNotifications({
                     category: category === 'all' ? undefined : category,
                     unreadOnly,
-                    limit: 20,
-                    offset: page * 20,
+                    limit: PAGE_SIZE,
+                    offset: (currentPage - 1) * PAGE_SIZE,
                   });
                   if (updated > 0) {
                     toast.success(`${updated} ${catLabel} notifications marked as read`);
@@ -351,7 +353,7 @@ export default function NotificationsPage() {
               <AlertTriangle className="w-8 h-8 text-content-tertiary mb-3" />
               <p className="text-sm text-content-secondary mb-4">Couldn&apos;t load notifications.</p>
               <button
-                onClick={() => fetchNotifications({ category: category === 'all' ? undefined : category, unreadOnly, limit: 20, offset: page * 20 })}
+                onClick={() => fetchNotifications({ category: category === 'all' ? undefined : category, unreadOnly, limit: PAGE_SIZE, offset: (currentPage - 1) * PAGE_SIZE })}
                 className="px-4 py-2 rounded-lg border border-edge text-xs text-content-primary hover:bg-surface-secondary transition-colors"
               >
                 Retry
@@ -409,15 +411,7 @@ export default function NotificationsPage() {
           {!loading && !error && dateSections.length > 0 && (() => {
             let globalIdx = 0;
             return (
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={`page-${page}-${category}`}
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -4 }}
-                  transition={reducedMotion ? { duration: 0 } : timing.micro}
-                  className="divide-y divide-edge/50"
-                >
+              <PaginatedContent page={currentPage} className="divide-y divide-edge/50">
                   {dateSections.map((section) => (
                     <div key={section.label}>
                       <div className="flex items-center gap-3 px-5 py-2 bg-surface-tertiary/20">
@@ -440,36 +434,13 @@ export default function NotificationsPage() {
                       })}
                     </div>
                   ))}
-                </motion.div>
-              </AnimatePresence>
+              </PaginatedContent>
             );
           })()}
         </div>
 
         {/* Pagination */}
-        {total > 20 && (
-          <div className="flex items-center justify-between mt-4">
-            <span className="text-xs text-content-tertiary">
-              {page * 20 + 1}–{Math.min((page + 1) * 20, total)} of {total}
-            </span>
-            <div className="flex gap-2">
-              <button
-                disabled={page === 0}
-                onClick={() => setPage((p) => p - 1)}
-                className="px-3 py-1.5 rounded-lg border border-edge text-xs text-content-secondary hover:bg-surface-secondary disabled:opacity-50 transition-colors"
-              >
-                Previous
-              </button>
-              <button
-                disabled={(page + 1) * 20 >= total}
-                onClick={() => setPage((p) => p + 1)}
-                className="px-3 py-1.5 rounded-lg border border-edge text-xs text-content-secondary hover:bg-surface-secondary disabled:opacity-50 transition-colors"
-              >
-                Next
-              </button>
-            </div>
-          </div>
-        )}
+        <Pagination page={currentPage} pageSize={PAGE_SIZE} total={total} onPageChange={setCurrentPage} className="mt-4" />
       </div>
     </PageTransition>
   );

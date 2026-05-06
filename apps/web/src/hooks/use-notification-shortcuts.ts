@@ -66,7 +66,7 @@ export function useNotificationShortcuts({
         case 'j':
           e.preventDefault();
           e.stopImmediatePropagation();
-          if (fi >= g.length - 1 && page < totalPages - 1) {
+          if (fi >= g.length - 1 && page < totalPages) {
             setPage((p) => p + 1);
             setFocusedIndex(0);
           } else {
@@ -124,7 +124,7 @@ export function useNotificationShortcuts({
           }
           break;
         case 'n':
-          if (page < totalPages - 1) {
+          if (page < totalPages) {
             e.preventDefault();
             e.stopImmediatePropagation();
             setPage((p) => p + 1);
@@ -132,7 +132,7 @@ export function useNotificationShortcuts({
           }
           break;
         case 'p':
-          if (page > 0) {
+          if (page > 1) {
             e.preventDefault();
             e.stopImmediatePropagation();
             setPage((p) => p - 1);
