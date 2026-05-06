@@ -7,11 +7,13 @@ import {
   Body,
   Query,
   Req,
+  Inject,
   UseGuards,
   HttpStatus,
   type OnModuleInit,
   type OnModuleDestroy,
 } from '@nestjs/common';
+import type IORedis from 'ioredis';
 import { JwtGuard } from '../auth/guards/jwt.guard';
 import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
@@ -23,13 +25,16 @@ import { eq } from 'drizzle-orm';
 import { NotificationsService } from './notifications.service';
 import { appConfig } from '../../common/app-config';
 import { validate } from '../../common/validate';
-import { userNotificationPreferenceSchema, quietHoursSchema, markReadSchema } from '@tinyops/shared';
+import { userNotificationPreferenceSchema, quietHoursSchema, markReadSchema, limitOffsetSchema } from '@tinyops/shared';
 import { DEFAULT_PREFERENCES } from './constants';
 
 @Controller('api/notifications')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
 export class NotificationsController implements OnModuleInit, OnModuleDestroy {
-  constructor(private readonly notificationsService: NotificationsService) {}
+  constructor(
+    private readonly notificationsService: NotificationsService,
+    @Inject('REDIS') private readonly redis: IORedis | null,
+  ) {}
 
   @Post('test')
   async sendTestNotification(@Req() req: AuthenticatedRequest) {
@@ -146,8 +151,7 @@ export class NotificationsController implements OnModuleInit, OnModuleDestroy {
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ) {
-    const parsedLimit = Math.min(Math.max(parseInt(limit ?? '20', 10) || 20, 1), 100);
-    const parsedOffset = Math.max(parseInt(offset ?? '0', 10) || 0, 0);
+    const { limit: parsedLimit, offset: parsedOffset } = validate(limitOffsetSchema, { limit: limit ?? 20, offset: offset ?? 0 });
     return this.notificationsService.getNotifications(
       req.user.userId,
       req.user.orgId,
@@ -242,5 +246,24 @@ export class NotificationsController implements OnModuleInit, OnModuleDestroy {
       },
     );
     return { success: true };
+  }
+
+  @Post('revoke-unsubscribe-token')
+  async revokeUnsubscribeToken(@Req() req: AuthenticatedRequest) {
+    await this.notificationsService.revokeUnsubscribeToken(
+      req.user.userId,
+      req.user.orgId,
+    );
+    return {
+      ok: true,
+      message: 'Unsubscribe links revoked. New links will appear in your next email.',
+    };
+  }
+
+  @Get('usage-check-status')
+  async getUsageCheckStatus(@Req() req: AuthenticatedRequest) {
+    if (!this.redis) return { lastCheckedAt: null };
+    const lastChecked = await this.redis.get(`usage-check:${req.user.orgId}`);
+    return { lastCheckedAt: lastChecked ?? null };
   }
 }

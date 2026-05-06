@@ -6,9 +6,21 @@ const CODE_MESSAGES: Partial<Record<ErrorCode, (error: ApiError) => FormattedErr
   VALIDATION_FAILED: (e) => {
     const fields = e.details?.fields;
     if (fields && typeof fields === 'object') {
-      const firstField = Object.values(fields)[0];
-      if (typeof firstField === 'string') {
-        return { message: firstField };
+      const entries = Object.entries(fields).filter(([, v]) => typeof v === 'string');
+      if (entries.length > 0) {
+        const humanize = (key: string) => key.replace(/([A-Z])/g, ' $1').toLowerCase().trim();
+        const format = ([key, msg]: [string, unknown]) =>
+          key === '_root' ? String(msg) : `${humanize(key)}: ${msg}`;
+
+        const primary = format(entries[0]);
+        if (entries.length === 1) return { message: primary };
+        const overflow = entries.length - 1;
+        return {
+          message: primary,
+          description: overflow === 1
+            ? format(entries[1])
+            : `${format(entries[1])} (+${overflow - 1} more)`,
+        };
       }
     }
     return { message: e.message };

@@ -29,7 +29,7 @@ import { WebhookService } from '../webhooks/webhook.service';
 import { WebhookRateLimiter } from '../webhooks/webhook-rate-limiter';
 import { z } from 'zod';
 import type { PlanType, ConditionConfig, RuleMode, RuleResponse } from '@tinyops/shared';
-import { paginationSchema } from '@tinyops/shared';
+import { paginationSchema, limitOffsetSchema } from '@tinyops/shared';
 import { validate } from '../../common/validate';
 
 const setModeSchema = z.object({
@@ -84,14 +84,11 @@ export class RulesController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ) {
-    const pagination = validate(paginationSchema, {
-      page: page ?? 1,
-      pageSize: pageSize ?? 20,
-    });
+    const { page: p, pageSize: ps } = validate(paginationSchema, { page: page ?? 1, pageSize: pageSize ?? 20 });
     const result = await this.rulesService.findByOrg(
       req.user.orgId,
-      pagination.page,
-      pagination.pageSize,
+      p,
+      ps,
     );
     return { ...result, data: result.data.map(toRuleResponse) };
   }
@@ -183,7 +180,8 @@ export class RulesController {
 
     const org = await this.organizationsService.findById(req.user.orgId);
     const result = await this.rulesService.update(id, req.user.orgId, body.yaml, (org?.plan ?? 'free') as PlanType, req.user.userId);
-    return toRuleResponse(result);
+    const { warnings, ...rule } = result;
+    return { ...toRuleResponse(rule), warnings };
   }
 
   @Delete(':id')
@@ -236,7 +234,8 @@ export class RulesController {
     }
 
     const result = await this.rulesService.toggle(id, req.user.orgId);
-    return toRuleResponse(result);
+    const { warnings, ...rule } = result;
+    return { ...toRuleResponse(rule), warnings };
   }
 
   @Post(':id/state')
@@ -285,7 +284,8 @@ export class RulesController {
     }
 
     const result = await this.rulesService.setMode(id, req.user.orgId, mode);
-    return toRuleResponse(result);
+    const { warnings, ...rule } = result;
+    return { ...toRuleResponse(rule), warnings };
   }
 
   @Get(':id/deliveries')
@@ -298,8 +298,7 @@ export class RulesController {
     const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);
     if (!rule) throw new AppException({ code: 'NOT_FOUND', message: 'Rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });
     return this.deliveriesService.findByRuleId(id, {
-      limit: limit ? parseInt(limit, 10) : 50,
-      offset: offset ? parseInt(offset, 10) : 0,
+      ...validate(limitOffsetSchema, { limit: limit ?? 50, offset: offset ?? 0 }),
     });
   }
 

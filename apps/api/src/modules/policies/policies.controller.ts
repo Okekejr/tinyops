@@ -24,7 +24,7 @@ import { logger as rootLogger } from '../../common/logger';
 import { PoliciesService } from './policies.service';
 import { EnforcementService } from './enforcement.service';
 import { PolicyEvaluationQueueService } from './policy-evaluation-queue.service';
-import { POLICY_TEMPLATES, createPolicySchema, updatePolicySchema, policyConditionGroupSchema } from '@tinyops/shared';
+import { POLICY_TEMPLATES, createPolicySchema, updatePolicySchema, policyConditionGroupSchema, paginationSchema } from '@tinyops/shared';
 
 const log = rootLogger.child({ service: 'PoliciesController' });
 
@@ -99,8 +99,7 @@ export class PoliciesController {
     @Query('repo') repo?: string,
   ) {
     return this.policiesService.findAll(req.user.orgId, {
-      page: page ? (parseInt(page, 10) || 1) : undefined,
-      pageSize: pageSize ? Math.min(parseInt(pageSize, 10) || 20, 100) : undefined,
+      ...validate(paginationSchema, { page: page ?? 1, pageSize: pageSize ?? 20 }),
       filter,
       search,
       repo,
@@ -171,12 +170,12 @@ export class PoliciesController {
     @Query('pageSize') pageSize?: string,
   ) {
     await this.policiesService.findById(id, req.user.orgId);
-    const clampedPageSize = Math.min(parseInt(pageSize ?? '20', 10) || 20, 100);
+    const pagination = validate(paginationSchema, { page: page ?? 1, pageSize: pageSize ?? 20 });
     return this.policiesService.getEvaluations(
       id,
       req.user.orgId,
-      page ? parseInt(page, 10) : 1,
-      clampedPageSize,
+      pagination.page,
+      pagination.pageSize,
     );
   }
 

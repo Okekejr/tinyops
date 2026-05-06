@@ -1,11 +1,12 @@
 import { Injectable, HttpStatus } from '@nestjs/common';
 import { randomBytes, createHash } from 'crypto';
-import { getDb, users, organizations, orgMembers, deletionRequests } from '@tinyops/db';
-import { eq, and, count, desc, inArray, sql } from 'drizzle-orm';
+import { getDb, users, organizations, orgMembers, deletionRequests, auditEvents } from '@tinyops/db';
+import { eq, and, count, desc, inArray, sql, lt, gte, or } from 'drizzle-orm';
 import { AppException } from '../../common/app-exception';
 import { EmailQueueService } from '../notifications/email-queue.service';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
 import { appConfig } from '../../common/app-config';
+import { logger } from '../../common/logger';
 
 export interface AccountDeletionStatus {
   isPendingDeletion: boolean;
@@ -187,6 +188,10 @@ export class AccountService {
       .limit(1);
 
     if (!user) {
+      logger.warn(
+        { tokenPrefix: token.slice(0, 8), reason: 'not_found_or_expired' },
+        'Account deletion token validation failed',
+      );
       throw new AppException({
         code: 'VALIDATION_FAILED',
         message: 'This link is not valid. It may have been used already, copied incorrectly, or belongs to a different account.',
@@ -293,5 +298,122 @@ export class AccountService {
         metadata: null,
       });
     }
+  }
+
+  async resendDeletionEmail(userId: string): Promise<{ sentAt: string; expiresAt: string }> {
+    const db = getDb();
+    const [user] = await db
+      .select({
+        email: users.email,
+        name: users.name,
+        deletionStatus: users.deletionStatus,
+        deletionConfirmToken: users.deletionConfirmToken,
+        deletionConfirmTokenExpiresAt: users.deletionConfirmTokenExpiresAt,
+      })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+
+    if (!user || user.deletionStatus !== 'pending_deletion') {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'No pending deletion request to resend.',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    if (!user.deletionConfirmToken || !user.deletionConfirmTokenExpiresAt) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'No active deletion token. Please request deletion again.',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const rawToken = randomBytes(32).toString('hex');
+    const hashedToken = createHash('sha256').update(rawToken).digest('hex');
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+    await db.update(users).set({
+      deletionConfirmToken: hashedToken,
+      deletionConfirmTokenExpiresAt: expiresAt,
+    }).where(eq(users.id, userId));
+
+    const confirmUrl = `${appConfig.frontendUrl}/account/confirm-deletion?token=${rawToken}`;
+    await this.emailQueue.queueEmail({
+      to: user.email,
+      subject: 'Confirm your account deletion',
+      templateId: 'account-deletion-confirm',
+      data: { confirmUrl, expiresIn: '24 hours' },
+      notificationId: null,
+    });
+
+    return {
+      sentAt: new Date().toISOString(),
+      expiresAt: expiresAt.toISOString(),
+    };
+  }
+
+  private static readonly SECURITY_ACTIONS = [
+    'account.deletion_requested',
+    'account.deletion_confirmed',
+    'account.deletion_cancelled',
+    'notification.preference_changed',
+    'notification.bulk_preferences_changed',
+    'notification.unsubscribe_token_revoked',
+    'auth.login',
+    'auth.password_changed',
+    'auth.session_revoked',
+  ] as const;
+
+  async getSecurityEvents(
+    userId: string,
+    orgId: string,
+    options: { limit: number; before?: Date; period?: string },
+  ): Promise<{ events: any[]; hasMore: boolean }> {
+    const db = getDb();
+    const { limit, before, period } = options;
+
+    let periodStart: Date | undefined;
+    if (period === '7d') periodStart = new Date(Date.now() - 7 * 86_400_000);
+    else if (period === '30d') periodStart = new Date(Date.now() - 30 * 86_400_000);
+    else if (period === '90d') periodStart = new Date(Date.now() - 90 * 86_400_000);
+
+    const conditions = [
+      eq(auditEvents.orgId, orgId),
+      inArray(auditEvents.action, [...AccountService.SECURITY_ACTIONS]),
+      or(
+        eq(auditEvents.actorId, userId),
+        and(
+          eq(auditEvents.resourceType, 'account'),
+          eq(auditEvents.resourceId, userId),
+        ),
+      ),
+    ];
+
+    if (before) conditions.push(lt(auditEvents.createdAt, before));
+    if (periodStart) conditions.push(gte(auditEvents.createdAt, periodStart));
+
+    const events = await db
+      .select()
+      .from(auditEvents)
+      .where(and(...conditions))
+      .orderBy(desc(auditEvents.createdAt))
+      .limit(limit + 1);
+
+    const hasMore = events.length > limit;
+    if (hasMore) events.pop();
+
+    return {
+      events: events.map((event) => ({
+        id: event.id,
+        action: event.action,
+        resourceType: event.resourceType,
+        resourceId: event.resourceId,
+        metadata: event.metadata,
+        createdAt: event.createdAt?.toISOString() ?? null,
+      })),
+      hasMore,
+    };
   }
 }

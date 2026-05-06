@@ -11,6 +11,8 @@ import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
 import { AnalyticsService } from './analytics.service';
 import { AppException } from '../../common/app-exception';
+import { validate } from '../../common/validate';
+import { limitOffsetSchema } from '@tinyops/shared';
 
 const VALID_PERIODS = ['24h', '7d', '30d'] as const;
 type Period = (typeof VALID_PERIODS)[number];
@@ -62,7 +64,7 @@ export class AnalyticsController {
     @Query('limit') limitStr?: string,
     @Query('repo') repo?: string,
   ) {
-    const limit = limitStr ? Math.min(parseInt(limitStr, 10) || 50, 100) : 50;
+    const { limit } = validate(limitOffsetSchema, { limit: limitStr ?? 50, offset: 0 });
     return this.analyticsService.getHeartbeat(req.user.orgId, limit, repo);
   }
 }

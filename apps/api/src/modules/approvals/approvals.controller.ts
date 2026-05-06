@@ -15,7 +15,7 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { ApprovalsService } from './approvals.service';
 import { validate } from '../../common/validate';
-import { approvalRequestSchema, approvalCommentSchema } from '@tinyops/shared';
+import { approvalRequestSchema, approvalCommentSchema, paginationSchema } from '@tinyops/shared';
 
 @Controller('api/approvals')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
@@ -44,8 +44,7 @@ export class ApprovalsController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ) {
-    const p = Math.max(1, parseInt(page ?? '1', 10) || 1);
-    const ps = Math.min(parseInt(pageSize ?? '20', 10) || 20, 100);
+    const { page: p, pageSize: ps } = validate(paginationSchema, { page: page ?? 1, pageSize: pageSize ?? 20 });
     return this.approvalsService.listByOrg(req.user.orgId, status, p, ps);
   }
 

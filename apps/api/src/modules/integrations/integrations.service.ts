@@ -117,7 +117,7 @@ export class IntegrationsService implements IntegrationBridge {
       resourceId: created.id,
       severity: 'success',
       recipients: [],
-    }).catch((error) => log.warn({ error: String(error) }, 'Failed to send integration notification'));
+    }).catch((error) => log.error({ error: String(error) }, 'Failed to send integration notification'));
 
     return { ...created, _username: enriched._username };
   }
@@ -286,8 +286,8 @@ export class IntegrationsService implements IntegrationBridge {
           },
           suppressionKey: `integration-issue:${orgId}:${providerName}`,
           suppressionWindowMs: 3_600_000,
-        }).catch((error) => log.warn({ error: String(error) }, 'Failed to send integration issue notification'));
-      }).catch((error) => log.warn({ error: String(error) }, 'Integration issue notification pipeline error'));
+        }).catch((error) => log.error({ error: String(error) }, 'Failed to send integration issue notification'));
+      }).catch((error) => log.error({ error: String(error) }, 'Integration issue notification pipeline error'));
     } else if (wasHealthy === false && healthy) {
       void Promise.resolve().then(async () => {
         this.notificationsService.notify({
@@ -307,8 +307,10 @@ export class IntegrationsService implements IntegrationBridge {
             restoredAt: new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
             appUrl: appConfig.frontendUrl,
           },
-        }).catch((error) => log.warn({ error: String(error) }, 'Failed to send integration restored notification'));
-      }).catch((error) => log.warn({ error: String(error) }, 'Integration restored notification pipeline error'));
+          suppressionKey: `integration-restored:${orgId}:${providerName}`,
+          suppressionWindowMs: 3_600_000,
+        }).catch((error) => log.error({ error: String(error) }, 'Failed to send integration restored notification'));
+      }).catch((error) => log.error({ error: String(error) }, 'Integration restored notification pipeline error'));
     }
 
     return { healthy, checkedAt };

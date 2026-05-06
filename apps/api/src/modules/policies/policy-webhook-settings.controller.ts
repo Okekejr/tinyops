@@ -22,7 +22,7 @@ import { appConfig } from '../../common/app-config';
 import { PolicyWebhookService } from './policy-webhook.service';
 import { PolicyEvaluationQueueService } from './policy-evaluation-queue.service';
 import { validate } from '../../common/validate';
-import { rotateSecretSchema, reEvaluateSchema, alertConfigSchema } from '@tinyops/shared';
+import { rotateSecretSchema, reEvaluateSchema, alertConfigSchema, limitOffsetSchema } from '@tinyops/shared';
 
 @Controller('api/policy-webhooks')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
@@ -84,8 +84,7 @@ export class PolicyWebhookSettingsController {
     @Query('offset') offsetStr?: string,
     @Query('evalStatus') evalStatus?: string,
   ) {
-    const limit = Math.min(parseInt(limitStr ?? '20', 10) || 20, 100);
-    const offset = parseInt(offsetStr ?? '0', 10) || 0;
+    const { limit, offset } = validate(limitOffsetSchema, { limit: limitStr ?? 20, offset: offsetStr ?? 0 });
     return this.webhookService.getDeliveries(req.user.orgId, limit, offset, evalStatus);
   }
 
