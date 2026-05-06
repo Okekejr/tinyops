@@ -83,6 +83,12 @@ export class PoliciesController {
     return this.policiesService.getHealthStatus(req.user.orgId);
   }
 
+  @Get('enforcement-health')
+  @Roles('owner', 'admin')
+  async getEnforcementHealth(@Req() req: AuthenticatedRequest) {
+    return this.policiesService.getEnforcementHealth(req.user.orgId);
+  }
+
   @Get()
   async findAll(
     @Req() req: AuthenticatedRequest,

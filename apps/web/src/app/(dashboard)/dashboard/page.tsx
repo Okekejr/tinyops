@@ -37,6 +37,10 @@ import { ProtectionReport } from '@/components/dashboard/protection-report';
 import { FeedbackLink } from '@/components/dashboard/feedback-link';
 import { AnnouncementBanner } from '@/components/dashboard/announcement-banner';
 import { OpsHealthStrip } from '@/components/dashboard/ops-health-strip';
+import { SystemDegradationBanner } from '@/components/dashboard/system-degradation-banner';
+import { CriticalAlertCard } from '@/components/dashboard/critical-alert-card';
+import { SystemHealthPanel } from '@/components/dashboard/system-health-panel';
+import { useSignalPriority } from '@/hooks/use-signal-priority';
 import type { PackCategory, UsageSummary, DashboardSummary, DashboardAnalytics, HeartbeatResponse } from '@tinyops/shared';
 
 const STORAGE_KEY = 'tinyops-period';
@@ -73,6 +77,17 @@ export default function DashboardPage() {
     params.set('period', p);
     router.replace(`?${params}`, { scroll: false });
   }, [router]);
+
+  const {
+    criticalAlerts,
+    overflowCount,
+    showCriticalAlertCard,
+    showDegradationBanner,
+    overall,
+    services,
+    dismissAlert,
+  } = useSignalPriority();
+  const [healthPanelOpen, setHealthPanelOpen] = useState(false);
 
   const repoArg = activeRepo ?? undefined;
 
@@ -194,6 +209,42 @@ export default function DashboardPage() {
           <DashboardGrid>
             <AttentionBanner zones={zones} />
             <QuickStartContext activePacks={summary?.activePacks ?? 0} />
+
+            {showDegradationBanner && (
+              <div className="col-span-full">
+                <SystemDegradationBanner
+                  overall={overall}
+                  primaryMessage={
+                    services.find(s => s.status === 'critical')
+                      ? `${services.find(s => s.status === 'critical')!.name} reliability is critically low`
+                      : 'System health is below normal'
+                  }
+                  ctaLabel={
+                    services.find(s => s.status !== 'healthy')
+                      ? `View ${services.find(s => s.status !== 'healthy')!.name.toLowerCase()} health`
+                      : 'Open health panel'
+                  }
+                  onAction={() => setHealthPanelOpen(true)}
+                />
+              </div>
+            )}
+
+            {showCriticalAlertCard && (
+              <div className="col-span-full space-y-3">
+                {criticalAlerts.map(alert => (
+                  <CriticalAlertCard key={alert.id} alert={alert} onDismiss={dismissAlert} />
+                ))}
+                {overflowCount > 0 && (
+                  <button
+                    onClick={() => setHealthPanelOpen(true)}
+                    className="text-xs text-accent hover:text-accent-hover transition-colors"
+                  >
+                    and {overflowCount} more — view all
+                  </button>
+                )}
+              </div>
+            )}
+
             <OpsHealthStrip />
 
             {/* Heartbeat strip */}
@@ -339,6 +390,7 @@ export default function DashboardPage() {
           <FeedbackLink context="Dashboard" />
         </div>
       </PageTransition>
+      <SystemHealthPanel open={healthPanelOpen} onClose={() => setHealthPanelOpen(false)} />
     </DashboardReveal>
   );
 }

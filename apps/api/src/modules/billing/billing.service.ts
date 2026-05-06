@@ -4,7 +4,7 @@ import Stripe from 'stripe';
 import { getDb, organizations, rules, executions, integrations, users, orgMembers, billingEvents } from '@tinyops/db';
 import { eq, sql, and, desc, gte, isNull, isNotNull, inArray, lt } from 'drizzle-orm';
 import * as crypto from 'crypto';
-import { PLAN_LIMITS, PLAN_PRICING, type PlanType } from '@tinyops/shared';
+import { PLAN_LIMITS, PLAN_PRICING, RULE_MODES, type PlanType } from '@tinyops/shared';
 import { Queue } from 'bullmq';
 import { logger as rootLogger } from '../../common/logger';
 import { AppException } from '../../common/app-exception';
@@ -347,8 +347,9 @@ export class BillingService implements OnModuleInit {
 
     const maxRules = PLAN_LIMITS.free.maxRules;
     const orgRules = await db.select().from(rules)
-      .where(and(eq(rules.orgId, org.id), sql`${rules.mode} != 'disabled'`))
-      .orderBy(desc(rules.createdAt));
+      .where(and(eq(rules.orgId, org.id), sql`${rules.mode} != ${RULE_MODES.DISABLED}`))
+      .orderBy(desc(rules.createdAt))
+      .limit(500);
 
     const disabledCount = orgRules.length > maxRules ? orgRules.length - maxRules : 0;
 
@@ -368,7 +369,7 @@ export class BillingService implements OnModuleInit {
           .update(rules)
           .set({
             previousMode: mode,
-            mode: 'disabled',
+            mode: RULE_MODES.DISABLED,
             enabled: false,
             disabledByDowngrade: true,
             updatedAt: now,
@@ -510,7 +511,7 @@ export class BillingService implements OnModuleInit {
     const now = new Date();
     const byPreviousMode = new Map<string, string[]>();
     for (const rule of disabledRules) {
-      const mode = rule.previousMode ?? 'live';
+      const mode = rule.previousMode ?? RULE_MODES.LIVE;
       const ids = byPreviousMode.get(mode) ?? [];
       ids.push(rule.id);
       byPreviousMode.set(mode, ids);
@@ -763,6 +764,28 @@ export class BillingService implements OnModuleInit {
     }
 
     return { fixed };
+  }
+
+  // ── Health ──────────────────────────────────────────────────────────
+
+  async getBillingHealthData(orgId: string): Promise<{ syncStatus: 'synced' | 'stale' | 'drift_detected' | 'unknown'; lastEventAt: string | null }> {
+    const db = getDb();
+
+    const [lastEvent] = await db
+      .select({ createdAt: billingEvents.createdAt })
+      .from(billingEvents)
+      .where(eq(billingEvents.orgId, orgId))
+      .orderBy(desc(billingEvents.createdAt))
+      .limit(1);
+
+    const fortyEightHoursAgo = Date.now() - 48 * 3_600_000;
+    const lastEventTime = lastEvent?.createdAt?.getTime() ?? 0;
+    const isStale = lastEventTime > 0 && lastEventTime < fortyEightHoursAgo;
+
+    return {
+      syncStatus: isStale ? 'stale' : 'synced',
+      lastEventAt: lastEvent?.createdAt?.toISOString() ?? null,
+    };
   }
 
   // ── Self-service Stripe sync ────────────────────────────────────────

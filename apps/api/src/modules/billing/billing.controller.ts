@@ -95,6 +95,15 @@ export class BillingController {
     return this.billingService.syncOrgBillingWithStripe(req.user.orgId);
   }
 
+  @Get('health')
+  @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  async getBillingHealth(@Req() req: AuthenticatedRequest) {
+    const health = await this.billingService.getBillingHealthData(req.user.orgId);
+    const dedupMode = this.webhookService.getDedupMode();
+    return { ...health, dedupMode };
+  }
+
   @Post('reconcile/start')
   @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
   @Roles('owner')

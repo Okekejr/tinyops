@@ -164,8 +164,11 @@ export class StripeWebhookService {
     if (this.redis) {
       try {
         await this.redis.del(`stripe-webhook:dedup:${eventId}`);
-      } catch {
-        // Best-effort
+      } catch (err) {
+        log.warn(
+          { err, eventId },
+          'Failed to remove dedup key from Redis — stale entry may prevent retry',
+        );
       }
     }
     this.dedupMap.delete(eventId);

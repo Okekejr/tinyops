@@ -2,8 +2,11 @@ import { Controller, Get, Inject, Query, Req, UseGuards } from '@nestjs/common';
 import type IORedis from 'ioredis';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { WebhookRateLimiter } from '../webhooks/webhook-rate-limiter';
 import { WebhookDeliveriesService } from '../webhooks/webhook-deliveries.service';
+import { SystemHealthService } from './system-health.service';
 import { getDb, getPoolStats, rules, executions, policyWebhookDeliveries, approvals } from '@tinyops/db';
 import { eq, and, ne, gte, lt, inArray, sql } from 'drizzle-orm';
 import type { SystemHealthResponse, ComponentHealth, WebhookHealthStats, OpsHealthResponse } from '@tinyops/shared';
@@ -17,6 +20,7 @@ export class SystemHealthController {
     @Inject('REDIS') private readonly redis: IORedis | null,
     private readonly rateLimiter: WebhookRateLimiter,
     private readonly deliveriesService: WebhookDeliveriesService,
+    private readonly systemHealthService: SystemHealthService,
   ) {}
 
   @Get('health')
@@ -139,6 +143,20 @@ export class SystemHealthController {
         attentionCount: pendingRetries,
       },
     };
+  }
+
+  @Get('health/detail')
+  @UseGuards(JwtGuard, OrgGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  async getSystemHealthDetail(@Req() req: AuthenticatedRequest) {
+    return this.systemHealthService.getHealthDetail(req.user.orgId);
+  }
+
+  @Get('critical-alerts')
+  @UseGuards(JwtGuard, OrgGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  async getCriticalAlerts(@Req() req: AuthenticatedRequest) {
+    return this.systemHealthService.getCriticalAlerts(req.user.orgId);
   }
 
   private async checkRedis(): Promise<ComponentHealth> {

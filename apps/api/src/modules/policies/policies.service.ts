@@ -1,7 +1,7 @@
 import { Injectable, HttpStatus } from '@nestjs/common';
 import { getDb, policies, policyEvaluations, organizations } from '@tinyops/db';
-import { eq, and, sql, desc, gte } from 'drizzle-orm';
-import { PLAN_LIMITS, type PlanType, type CreatePolicyInput, type UpdatePolicyInput, type PolicySummary } from '@tinyops/shared';
+import { eq, and, sql, desc, gte, inArray } from 'drizzle-orm';
+import { PLAN_LIMITS, type PlanType, type CreatePolicyInput, type UpdatePolicyInput, type PolicySummary, type EnforcementHealthResponse, type EnforcementConfidence, type EvaluationStatus } from '@tinyops/shared';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { AppException } from '../../common/app-exception';
 
@@ -592,6 +592,101 @@ export class PoliciesService {
         ? Math.round(((stats.totalRecent - stats.errorsRecent) / stats.totalRecent) * 100)
         : null,
       recentErrorCount: stats.errorsRecent,
+    };
+  }
+
+  async getEnforcementHealth(orgId: string): Promise<EnforcementHealthResponse> {
+    const db = getDb();
+    const twentyFourHoursAgo = new Date(Date.now() - 24 * 3_600_000);
+
+    const activePolicies = await db
+      .select({ id: policies.id, slug: policies.slug })
+      .from(policies)
+      .where(and(eq(policies.orgId, orgId), eq(policies.isActive, true)))
+      .limit(100);
+
+    if (activePolicies.length === 0) {
+      return { overallConfidence: null, policies: [], recentErrors: 0, hasActiveCircuitBreakers: 0 };
+    }
+
+    const policyIds = activePolicies.map(p => p.id);
+
+    const statsRows = await db
+      .select({
+        policyId: policyEvaluations.policyId,
+        total: sql<number>`count(*)::int`,
+        errors: sql<number>`count(*) filter (where ${policyEvaluations.status} = 'error')::int`,
+        timeouts: sql<number>`count(*) filter (where ${policyEvaluations.status} = 'timeout')::int`,
+        cbSkips: sql<number>`count(*) filter (where ${policyEvaluations.status} = 'circuit_breaker_skip')::int`,
+        lastHealthy: sql<string>`max(${policyEvaluations.evaluatedAt}) filter (where ${policyEvaluations.status} = 'evaluated')`,
+      })
+      .from(policyEvaluations)
+      .where(
+        and(
+          inArray(policyEvaluations.policyId, policyIds),
+          gte(policyEvaluations.evaluatedAt, twentyFourHoursAgo),
+        ),
+      )
+      .groupBy(policyEvaluations.policyId);
+
+    const allSegments = await db
+      .select({
+        policyId: policyEvaluations.policyId,
+        evaluatedAt: policyEvaluations.evaluatedAt,
+        status: policyEvaluations.status,
+        passed: policyEvaluations.passed,
+      })
+      .from(policyEvaluations)
+      .where(
+        and(
+          inArray(policyEvaluations.policyId, policyIds),
+          gte(policyEvaluations.evaluatedAt, twentyFourHoursAgo),
+        ),
+      )
+      .orderBy(desc(policyEvaluations.evaluatedAt))
+      .limit(500);
+
+    const statsMap = new Map(statsRows.map(s => [s.policyId, s]));
+    const segmentsByPolicy = new Map<string, typeof allSegments>();
+    for (const seg of allSegments) {
+      const list = segmentsByPolicy.get(seg.policyId) ?? [];
+      if (list.length < 50) list.push(seg);
+      segmentsByPolicy.set(seg.policyId, list);
+    }
+
+    const policyConfidences: EnforcementConfidence[] = activePolicies.map(policy => {
+      const stats = statsMap.get(policy.id) ?? { total: 0, errors: 0, timeouts: 0, cbSkips: 0, lastHealthy: null };
+      const segments = segmentsByPolicy.get(policy.id) ?? [];
+      const successful = stats.total - stats.errors - stats.timeouts - stats.cbSkips;
+      const confidence = stats.total > 0 ? Math.round((successful / stats.total) * 100) : null;
+
+      return {
+        policyId: policy.id,
+        policySlug: policy.slug,
+        confidence,
+        totalAttempts: stats.total,
+        successfulEvals: successful,
+        errors: stats.errors,
+        timeouts: stats.timeouts,
+        circuitBreakerSkips: stats.cbSkips,
+        lastHealthyEval: stats.lastHealthy,
+        segments: segments.map(s => ({
+          evaluatedAt: s.evaluatedAt?.toISOString() ?? new Date().toISOString(),
+          status: s.status as EvaluationStatus,
+          passed: s.passed,
+        })),
+      };
+    });
+
+    const overallTotal = policyConfidences.reduce((a, p) => a + p.totalAttempts, 0);
+    const overallSuccessful = policyConfidences.reduce((a, p) => a + p.successfulEvals, 0);
+    const overallConfidence = overallTotal > 0 ? Math.round((overallSuccessful / overallTotal) * 100) : null;
+
+    return {
+      overallConfidence,
+      policies: policyConfidences,
+      recentErrors: policyConfidences.reduce((a, p) => a + p.errors + p.timeouts, 0),
+      hasActiveCircuitBreakers: policyConfidences.filter(p => p.circuitBreakerSkips > 0).length,
     };
   }
 
