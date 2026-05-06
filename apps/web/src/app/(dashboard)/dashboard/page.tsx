@@ -5,6 +5,7 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import { useRepoContext } from '@/contexts/repo-context';
 import { ScopeBadge } from '@/components/dashboard/scope-badge';
 import { ShieldCheck } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import { apiClient } from '@/lib/api-client';
 import { formatErrorForUser } from '@/lib/format-error';
 import { FullPageError } from '@/components/ui/full-page-error';
@@ -37,7 +38,7 @@ import { ProtectionReport } from '@/components/dashboard/protection-report';
 import { FeedbackLink } from '@/components/dashboard/feedback-link';
 import { AnnouncementBanner } from '@/components/dashboard/announcement-banner';
 import { OpsHealthStrip } from '@/components/dashboard/ops-health-strip';
-import type { PackCategory, UsageSummary, DashboardSummary, DashboardAnalytics, HeartbeatResponse } from '@tinyops/shared';
+import type { PackCategory, UsageSummary, DashboardSummary, DashboardAnalytics } from '@tinyops/shared';
 
 const STORAGE_KEY = 'tinyops-period';
 
@@ -51,12 +52,6 @@ function getInitialPeriod(searchParams: URLSearchParams): Period {
   return '7d';
 }
 
-interface DashboardData {
-  summary: DashboardSummary;
-  analytics: DashboardAnalytics;
-  heartbeat: HeartbeatResponse;
-}
-
 export default function DashboardPage() {
   const { canManageMembers } = usePermissions();
   const searchParams = useSearchParams();
@@ -64,7 +59,7 @@ export default function DashboardPage() {
 
   const { activeRepo } = useRepoContext();
   const [period, setPeriodState] = useState<Period>(() => getInitialPeriod(searchParams));
-  const [updating, setUpdating] = useState(false);
+  const [userRefreshing, setUserRefreshing] = useState<'period' | 'repo' | 'manual' | null>(null);
 
   const setPeriod = useCallback((p: Period) => {
     setPeriodState(p);
@@ -76,27 +71,108 @@ export default function DashboardPage() {
 
   const repoArg = activeRepo ?? undefined;
 
-  const { data, loading, error, refresh, isStale, lastSuccessAt } = usePoll<DashboardData>(
-    async () => {
-      const [summary, analytics, heartbeat] = await Promise.all([
-        apiClient.getDashboardSummary(repoArg),
-        apiClient.getDashboardAnalytics(period, repoArg),
-        apiClient.getHeartbeat(50, repoArg),
-      ]);
-      return { summary, analytics, heartbeat };
-    },
-    60_000,
+  const summaryFn = useCallback(
+    () => apiClient.getDashboardSummary(repoArg),
+    [repoArg],
+  );
+  const analyticsFn = useCallback(
+    () => apiClient.getDashboardAnalytics(period, repoArg),
+    [period, repoArg],
+  );
+  const heartbeatFn = useCallback(
+    () => apiClient.getHeartbeat(50, repoArg),
+    [repoArg],
   );
 
-  const refreshTimerRef = useRef<ReturnType<typeof setTimeout>>();
+  const {
+    data: summary,
+    loading: summaryLoading,
+    error: summaryError,
+    refresh: refreshSummary,
+    isStale: summaryStale,
+    lastSuccessAt: summaryLastSuccess,
+  } = usePoll(summaryFn, 60_000);
+
+  const {
+    data: analytics,
+    loading: analyticsLoading,
+    error: analyticsError,
+    refresh: refreshAnalytics,
+    isStale: analyticsStale,
+    lastSuccessAt: analyticsLastSuccess,
+  } = usePoll(analyticsFn, 60_000);
+
+  const {
+    data: heartbeat,
+    loading: heartbeatLoading,
+    refresh: refreshHeartbeat,
+  } = usePoll(heartbeatFn, 60_000);
+
+  const loading = summaryLoading && analyticsLoading && heartbeatLoading;
+  const error = summaryError || analyticsError;
+  const isStale = summaryStale || analyticsStale;
+  const lastSuccessAt: Date | null = (() => {
+    const times = [summaryLastSuccess, analyticsLastSuccess].filter(Boolean) as Date[];
+    if (times.length === 0) return null;
+    return new Date(Math.min(...times.map(d => d.getTime())));
+  })();
+
+  const refresh = useCallback(() => {
+    refreshSummary();
+    refreshAnalytics();
+    refreshHeartbeat();
+  }, [refreshSummary, refreshAnalytics, refreshHeartbeat]);
+
+  const prevPeriodRef = useRef(period);
+  const prevRepoRef = useRef(activeRepo);
+
   useEffect(() => {
-    clearTimeout(refreshTimerRef.current);
-    refreshTimerRef.current = setTimeout(() => {
-      setUpdating(true);
-      refresh().finally(() => setUpdating(false));
-    }, 300);
-    return () => clearTimeout(refreshTimerRef.current);
-  }, [period, activeRepo, refresh]);
+    if (prevPeriodRef.current === period) return;
+    prevPeriodRef.current = period;
+    setUserRefreshing('period');
+    refreshAnalytics();
+  }, [period]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (prevRepoRef.current === activeRepo) return;
+    prevRepoRef.current = activeRepo;
+    setUserRefreshing('repo');
+    refresh();
+  }, [activeRepo]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (userRefreshing === 'period' && !analyticsLoading) setUserRefreshing(null);
+    if (userRefreshing === 'repo' && !summaryLoading && !analyticsLoading) setUserRefreshing(null);
+    if (userRefreshing === 'manual' && !summaryLoading) setUserRefreshing(null);
+  }, [summaryLoading, analyticsLoading, userRefreshing]);
+
+  const lastGoodSummaryRef = useRef<DashboardSummary | null>(null);
+
+  useEffect(() => {
+    if (!lastGoodSummaryRef.current) {
+      try {
+        const stored = sessionStorage.getItem('dashboard-last-good-summary');
+        if (stored) lastGoodSummaryRef.current = JSON.parse(stored);
+      } catch { /* sessionStorage unavailable */ }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (summary && !summary.degraded) {
+      lastGoodSummaryRef.current = summary;
+      try {
+        sessionStorage.setItem('dashboard-last-good-summary', JSON.stringify(summary));
+      } catch { /* sessionStorage unavailable */ }
+    }
+  }, [summary]);
+
+  const displayZones = summary?.degraded
+    ? (lastGoodSummaryRef.current?.zones ?? summary?.zones)
+    : summary?.zones;
+
+  const isColdStartDegraded = !!(summary?.degraded && !lastGoodSummaryRef.current);
+
+  const updating = userRefreshing !== null;
 
   const { billingStatus } = useBillingStatus();
 
@@ -121,7 +197,7 @@ export default function DashboardPage() {
     };
   }, [refresh]);
 
-  if (error && !data) {
+  if (error && !summary && !analytics) {
     return (
       <PageTransition>
         <FullPageError
@@ -133,10 +209,7 @@ export default function DashboardPage() {
     );
   }
 
-  const summary = data?.summary;
-  const analytics = data?.analytics;
-  const heartbeat = data?.heartbeat;
-  const isEmpty = !loading && summary && summary.activePacks === 0;
+  const isEmpty = !summaryLoading && summary && summary.activePacks === 0;
 
   if (isEmpty) {
     return (
@@ -149,7 +222,7 @@ export default function DashboardPage() {
     );
   }
 
-  const zones = summary?.zones ?? [];
+  const zones = displayZones ?? [];
   const activatedZones = zones.filter((z) => z.activated);
   const totalExecs = analytics?.overview.totalExecutions ?? 0;
   const totalFailures = totalExecs - Math.round(totalExecs * (analytics?.overview.successRate ?? 0) / 100);
@@ -164,7 +237,7 @@ export default function DashboardPage() {
   );
 
   const allHealthy = zones.every((z) => z.healthStatus === 'healthy' || z.healthStatus === 'inactive');
-  const showAllQuiet = allHealthy && totalExecs > 0 && totalFailures === 0;
+  const showAllQuiet = !summary?.degraded && allHealthy && totalExecs > 0 && totalFailures === 0;
 
   return (
     <DashboardReveal>
@@ -190,7 +263,30 @@ export default function DashboardPage() {
           lastSuccessAt={lastSuccessAt}
         />
 
-        <div id="dashboard-content" className={updating ? 'opacity-70 transition-opacity duration-150' : 'transition-opacity duration-150'}>
+        {summary?.degraded && !isStale && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="text-xs text-muted-foreground bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 rounded-md px-3 py-2 flex items-center gap-2 mb-2"
+          >
+            <span className="size-1.5 rounded-full bg-amber-400 shrink-0" aria-hidden="true" />
+            <span>
+              Activity charts are temporarily unavailable. Protection scores and rules are running normally.
+              <button
+                onClick={() => { setUserRefreshing('manual'); refreshSummary(); }}
+                disabled={summaryLoading}
+                className={cn(
+                  'ml-1 underline hover:no-underline',
+                  summaryLoading && 'opacity-50 cursor-not-allowed no-underline',
+                )}
+              >
+                {summaryLoading ? 'Retrying...' : 'Retry now'}
+              </button>
+            </span>
+          </div>
+        )}
+
+        <div id="dashboard-content" className="transition-opacity duration-150">
           <DashboardGrid>
             <AttentionBanner zones={zones} />
             <QuickStartContext activePacks={summary?.activePacks ?? 0} />
@@ -221,7 +317,10 @@ export default function DashboardPage() {
                 />
               </WidgetErrorBoundary>
             </div>
-            <div className="col-span-full md:col-span-4 xl:col-span-4">
+            <div className={cn(
+              'col-span-full md:col-span-4 xl:col-span-4 transition-opacity duration-150',
+              (userRefreshing === 'period' || userRefreshing === 'repo') && analyticsLoading ? 'opacity-70' : '',
+            )}>
               <WidgetErrorBoundary>
                 <QuickStatsPanel
                   zones={zones}
@@ -277,7 +376,7 @@ export default function DashboardPage() {
             </div>
 
             {/* Protection Pulse */}
-            {analytics && zones.length > 0 && (
+            {analytics && !summary?.degraded && zones.length > 0 && (
               <div className="col-span-full">
                 <WidgetErrorBoundary>
                   <ProtectionPulse analytics={analytics} zones={zones} period={period} />

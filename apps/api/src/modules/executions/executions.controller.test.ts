@@ -41,10 +41,10 @@ describe('ExecutionsController', () => {
       expect(call.page).toBe(1);
     });
 
-    it('falls back pageSize for over-max values', async () => {
+    it('clamps pageSize to 100 for over-max values', async () => {
       await controller.list(mockReq, undefined, undefined, undefined, undefined, '500');
       const call = mockService.findByOrgId.mock.calls[0][1];
-      expect(call.pageSize).toBe(20);
+      expect(call.pageSize).toBe(100);
     });
   });
 });

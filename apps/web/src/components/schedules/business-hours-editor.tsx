@@ -213,6 +213,7 @@ export function BusinessHoursEditor() {
                     onChange={(e) => updateDay(day, 'end', e.target.value)}
                     className={cn(inputClass, 'w-28')}
                     aria-label={`${DAY_LABELS[day]} end time`}
+                    aria-describedby={`duration-${day}`}
                   />
                   {d.start >= d.end && d.start !== d.end && (
                     <Tooltip content={`Active from ${d.start} ${DAY_LABELS[day]} through midnight to ${d.end} the next morning`}>
@@ -229,13 +230,31 @@ export function BusinessHoursEditor() {
                   {d.start !== d.end && (() => {
                     const [sh, sm] = d.start.split(':').map(Number);
                     const [eh, em] = d.end.split(':').map(Number);
+                    if (Number.isNaN(sh) || Number.isNaN(sm) || Number.isNaN(eh) || Number.isNaN(em)) return null;
                     const startMin = sh * 60 + sm;
                     const endMin = eh * 60 + em;
-                    const duration = d.start < d.end ? endMin - startMin : (1440 - startMin) + endMin;
-                    return duration > 0 && duration < 30;
-                  })() && (
-                    <span className="text-2xs text-warning">Very short window</span>
-                  )}
+                    const isOvernight = startMin >= endMin;
+                    const duration = isOvernight ? (1440 - startMin) + endMin : endMin - startMin;
+                    if (duration <= 0) return null;
+                    const hours = Math.floor(duration / 60);
+                    const mins = duration % 60;
+                    const label = hours > 0
+                      ? `${hours}h${mins > 0 ? ` ${mins}m` : ''}`
+                      : `${mins}m`;
+                    if (duration < 120 || isOvernight) {
+                      const isWarning = duration < 30;
+                      return (
+                        <span
+                          id={`duration-${day}`}
+                          className={cn('text-2xs font-mono', isWarning ? 'text-warning' : 'text-content-tertiary')}
+                          role="status"
+                        >
+                          {label} window
+                        </span>
+                      );
+                    }
+                    return null;
+                  })()}
                 </>
               ) : (
                 <span className="text-xs text-content-tertiary">Off</span>

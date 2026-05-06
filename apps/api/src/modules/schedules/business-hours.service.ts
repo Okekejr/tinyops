@@ -137,6 +137,7 @@ export class BusinessHoursService {
     if (!schedule) return true;
 
     const [h, m] = time.split(':').map(Number);
+    if (Number.isNaN(h) || Number.isNaN(m)) return true;
     const now = new Date();
     const diff = dayOfWeek - now.getUTCDay();
     const target = new Date(now);

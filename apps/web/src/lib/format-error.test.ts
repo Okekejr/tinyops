@@ -93,6 +93,47 @@ describe('formatErrorForUser', () => {
 });
 
 describe('formatError', () => {
+  describe('VALIDATION_FAILED with fields', () => {
+    it('shows single field with humanized name', () => {
+      const err = new ApiError('Validation failed', 400, { fields: { pageSize: 'Must be positive' } }, 'VALIDATION_FAILED');
+      const result = formatError(err);
+      expect(result.message).toBe('page size: Must be positive');
+      expect(result.description).toBeUndefined();
+    });
+
+    it('shows two fields with description', () => {
+      const err = new ApiError('Validation failed', 400, { fields: { page: 'Must be positive', pageSize: 'Must be between 1 and 100' } }, 'VALIDATION_FAILED');
+      const result = formatError(err);
+      expect(result.message).toBe('page: Must be positive');
+      expect(result.description).toBe('page size: Must be between 1 and 100');
+    });
+
+    it('shows overflow count for 3+ fields', () => {
+      const err = new ApiError('Validation failed', 400, { fields: { name: 'Required', email: 'Invalid format', password: 'Too short', confirmPassword: 'Must match', phone: 'Invalid' } }, 'VALIDATION_FAILED');
+      const result = formatError(err);
+      expect(result.message).toBe('name: Required');
+      expect(result.description).toBe('email: Invalid format (+3 more)');
+    });
+
+    it('shows _root errors without field prefix', () => {
+      const err = new ApiError('Validation failed', 400, { fields: { _root: 'At least one field required' } }, 'VALIDATION_FAILED');
+      const result = formatError(err);
+      expect(result.message).toBe('At least one field required');
+    });
+
+    it('humanizes camelCase field names', () => {
+      const err = new ApiError('Validation failed', 400, { fields: { currentPassword: 'Required' } }, 'VALIDATION_FAILED');
+      const result = formatError(err);
+      expect(result.message).toBe('current password: Required');
+    });
+
+    it('falls back to e.message for empty fields', () => {
+      const err = new ApiError('Something went wrong', 400, { fields: {} }, 'VALIDATION_FAILED');
+      const result = formatError(err);
+      expect(result.message).toBe('Something went wrong');
+    });
+  });
+
   it('returns FormattedError object with description for SESSION_EXPIRED', () => {
     const err = new ApiError('expired', 401, undefined, 'SESSION_EXPIRED');
     const result = formatError(err);

@@ -15,6 +15,7 @@ import { GracePeriodCard } from '@/components/billing/grace-period-card';
 import { PaymentRecoveryForm } from '@/components/billing/payment-recovery-form';
 import { RecoveryConfirmation } from '@/components/billing/recovery-confirmation';
 import { BillingSyncStatus } from '@/components/billing/billing-sync-status';
+import { BillingActivityLog } from '@/components/billing/billing-activity-log';
 import type { PlanType } from '@tinyops/shared';
 
 export function UsageMeter({ label, used, limit }: { label: string; used: number; limit: number | string }) {
@@ -240,6 +241,8 @@ export function BillingTab() {
           to unlock more rules, faster polling, and team features.
         </p>
       )}
+
+      {hasStripeCustomer && <BillingActivityLog />}
     </div>
   );
 }
