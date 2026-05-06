@@ -281,6 +281,13 @@
       "when": 1778108700000,
       "tag": "0039_billing_events",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1778108800000,
+      "tag": "0040_unbounded_query_indexes",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Inject } from '@nestjs/common';
+import type IORedis from 'ioredis';
 import { getDb, rules, findings, organizations, users, orgMembers, notificationPreferences } from '@tinyops/db';
-import { eq, and, gt } from 'drizzle-orm';
+import { eq, and, gt, desc, sql } from 'drizzle-orm';
 import { PR_HEALTH_PACK_ID, SCORE_WEIGHTS } from '@tinyops/shared';
 import { sendTemplateEmail } from '@tinyops/email';
 import { appConfig } from '../../common/app-config';
@@ -21,44 +22,81 @@ const RULE_LABELS: Record<string, string> = {
 
 @Injectable()
 export class PrHealthDigestService {
-  constructor(private readonly notificationsService: NotificationsService) {}
+  constructor(
+    private readonly notificationsService: NotificationsService,
+    @Inject('REDIS') private readonly redis: IORedis | null,
+  ) {}
 
   async sendDigestsForAllOrgs() {
+    const startTime = Date.now();
     const db = getDb();
-
-    const allPackRules = await db
-      .select({ orgId: rules.orgId, conditionConfig: rules.conditionConfig })
-      .from(rules)
-      .where(eq(rules.packId, PR_HEALTH_PACK_ID));
+    const PAGE_SIZE = 500;
+    let offset = 0;
 
     const orgRepoMap = new Map<string, string>();
-    for (const r of allPackRules) {
-      if (orgRepoMap.has(r.orgId)) continue;
-      const repo = (r.conditionConfig as Record<string, unknown>)?.repo as string | undefined;
-      if (repo) orgRepoMap.set(r.orgId, repo);
+
+    while (true) {
+      const batch = await db
+        .select({ orgId: rules.orgId, conditionConfig: rules.conditionConfig })
+        .from(rules)
+        .where(eq(rules.packId, PR_HEALTH_PACK_ID))
+        .orderBy(rules.id)
+        .limit(PAGE_SIZE)
+        .offset(offset);
+
+      if (batch.length === 0) break;
+
+      for (const r of batch) {
+        if (orgRepoMap.has(r.orgId)) continue;
+        const repo = (r.conditionConfig as Record<string, unknown>)?.repo as string | undefined;
+        if (repo) orgRepoMap.set(r.orgId, repo);
+      }
+
+      offset += PAGE_SIZE;
+      if (batch.length < PAGE_SIZE) break;
     }
 
     const processed: string[] = [];
+    const failed: string[] = [];
 
     for (const [orgId, repo] of orgRepoMap) {
       try {
         await this.sendDigestForOrg(orgId, repo);
         processed.push(orgId);
       } catch (err) {
-        logger.warn({ orgId, err: String(err) }, 'PR Health digest failed for org, skipping');
+        logger.error({ orgId, err: String(err) }, 'PR Health digest failed for org');
+        failed.push(orgId);
       }
     }
 
-    return { processed: processed.length };
+    const durationMs = Date.now() - startTime;
+    logger.info(
+      { processed: processed.length, failed: failed.length, durationMs },
+      'PR Health digest run completed',
+    );
+
+    if (durationMs > 600_000) {
+      logger.warn({ durationMs, processed: processed.length, failed: failed.length }, 'PR Health digest job took >10 minutes');
+    }
+
+    return { processed: processed.length, failed: failed.length };
   }
 
   async sendDigestForOrg(orgId: string, repo: string) {
     const db = getDb();
 
+    const FINDINGS_LIMIT = 500;
     const activeFindings = await db
       .select()
       .from(findings)
-      .where(and(eq(findings.orgId, orgId), eq(findings.repo, repo), eq(findings.status, 'active')));
+      .where(and(eq(findings.orgId, orgId), eq(findings.repo, repo), eq(findings.status, 'active')))
+      .orderBy(desc(findings.lastSeenAt))
+      .limit(FINDINGS_LIMIT);
+
+    const findingsOverflow = activeFindings.length === FINDINGS_LIMIT;
+    if (findingsOverflow) {
+      logger.warn({ orgId, repo, limit: FINDINGS_LIMIT }, 'Active findings query hit limit — digest may be incomplete');
+    }
 
     const recentlyAlerted = activeFindings.length > 0 && activeFindings.every(
       (f) => f.lastAlertedAt && new Date(f.lastAlertedAt).getTime() > Date.now() - 20 * 60 * 60 * 1000,
@@ -74,7 +112,9 @@ export class PrHealthDigestService {
         eq(findings.repo, repo),
         eq(findings.status, 'resolved'),
         gt(findings.resolvedAt, oneDayAgo),
-      ));
+      ))
+      .orderBy(desc(findings.resolvedAt))
+      .limit(FINDINGS_LIMIT);
 
     const stale = activeFindings.filter((f) => f.rule === 'stale_pr').length;
     const oversized = activeFindings.filter((f) => f.rule === 'oversized_pr').length;
@@ -102,7 +142,15 @@ export class PrHealthDigestService {
         : `PR Health: All clear (${score}%)`;
 
     const displayIssues = activeFindings.slice(0, 5);
-    const overflowCount = Math.max(0, activeFindings.length - 5);
+    let totalActiveCount = activeFindings.length;
+    if (findingsOverflow) {
+      const [{ count }] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(findings)
+        .where(and(eq(findings.orgId, orgId), eq(findings.repo, repo), eq(findings.status, 'active')));
+      totalActiveCount = count;
+    }
+    const overflowCount = Math.max(0, totalActiveCount - 5);
 
     const mapIssue = (f: typeof activeFindings[number]) => ({
       title: `PR #${f.prNumber} ${f.prTitle ?? ''}`.trim(),
@@ -124,13 +172,26 @@ export class PrHealthDigestService {
       issues: items.map(mapIssue),
     }));
 
+    const MEMBERS_LIMIT = 500;
     const members = await db
       .select({ userId: orgMembers.userId, email: users.email, name: users.name, role: orgMembers.role })
       .from(orgMembers)
       .innerJoin(users, eq(users.id, orgMembers.userId))
-      .where(eq(orgMembers.orgId, orgId));
+      .where(eq(orgMembers.orgId, orgId))
+      .limit(MEMBERS_LIMIT);
 
     if (members.length === 0) return;
+
+    if (members.length === MEMBERS_LIMIT) {
+      if (this.redis) {
+        try {
+          await this.redis.set(`digest-members-overflow:${orgId}`, 'true', 'EX', 86400);
+        } catch (err) {
+          logger.warn({ orgId, err: String(err) }, 'Failed to store digest overflow flag in Redis');
+        }
+      }
+      logger.error({ orgId, limit: MEMBERS_LIMIT }, 'Members query hit limit — some team members will not receive digest');
+    }
 
     const memberPrefs = await db
       .select({
@@ -149,61 +210,67 @@ export class PrHealthDigestService {
     const prefsMap = new Map(memberPrefs.map((p) => [p.userId, p]));
     let sentCount = 0;
 
-    for (const member of members) {
-      try {
-        const pref = prefsMap.get(member.userId);
-        const emailEnabled = pref?.emailEnabled ?? true;
-        const emailFrequency = pref?.emailFrequency ?? 'daily_digest';
-        if (!emailEnabled || emailFrequency !== 'daily_digest' || !member.email) continue;
+    const EMAIL_BATCH_SIZE = 10;
+    const eligibleMembers = members.filter((member) => {
+      const pref = prefsMap.get(member.userId);
+      const emailEnabled = pref?.emailEnabled ?? true;
+      const emailFrequency = pref?.emailFrequency ?? 'daily_digest';
+      return emailEnabled && emailFrequency === 'daily_digest' && member.email;
+    });
 
-        let unsubscribeToken: string;
-        try {
-          unsubscribeToken = await this.notificationsService.getOrCreateUnsubscribeToken(
-            member.userId,
-            orgId,
-          );
-        } catch (err) {
-          logger.warn({ userId: member.userId, orgId, err: String(err) }, 'Failed to generate unsubscribe token, skipping member');
-          continue;
-        }
+    for (let i = 0; i < eligibleMembers.length; i += EMAIL_BATCH_SIZE) {
+      const batch = eligibleMembers.slice(i, i + EMAIL_BATCH_SIZE);
+      const results = await Promise.allSettled(
+        batch.map(async (member) => {
+          let unsubscribeToken: string;
+          try {
+            unsubscribeToken = await this.notificationsService.getOrCreateUnsubscribeToken(
+              member.userId,
+              orgId,
+            );
+          } catch (err) {
+            logger.warn({ userId: member.userId, orgId, err: String(err) }, 'Failed to generate unsubscribe token, skipping member');
+            return;
+          }
 
-        const unsubscribeUrl = `${appConfig.frontendUrl}/unsubscribe/${unsubscribeToken}`;
-        const apiBaseUrl = appConfig.apiUrl;
-        const memberFreqOptions = {
-          current: emailFrequency as 'immediate' | 'daily_digest',
-          immediateUrl: `${apiBaseUrl}/api/unsubscribe/${unsubscribeToken}/category/pr_health/frequency/immediate`,
-          digestUrl: `${apiBaseUrl}/api/unsubscribe/${unsubscribeToken}/category/pr_health/frequency/daily_digest`,
-          disableUrl: `${apiBaseUrl}/api/unsubscribe/${unsubscribeToken}/category/pr_health`,
-        };
+          const unsubscribeUrl = `${appConfig.frontendUrl}/unsubscribe/${unsubscribeToken}`;
+          const apiBaseUrl = appConfig.apiUrl;
+          const memberFreqOptions = {
+            current: 'daily_digest' as const,
+            immediateUrl: `${apiBaseUrl}/api/unsubscribe/${unsubscribeToken}/category/pr_health/frequency/immediate`,
+            digestUrl: `${apiBaseUrl}/api/unsubscribe/${unsubscribeToken}/category/pr_health/frequency/daily_digest`,
+            disableUrl: `${apiBaseUrl}/api/unsubscribe/${unsubscribeToken}/category/pr_health`,
+          };
 
-        await sendTemplateEmail({
-          to: member.email,
-          subject,
-          templateId: 'pr-health-digest',
-          unsubscribeUrl,
-          data: {
-            firstName: member.name?.split(' ')[0] || 'there',
-            date: new Date().toLocaleDateString('en-US', { dateStyle: 'long' }),
-            healthScore: score,
-            mergedCount: resolvedCount,
-            issueCount: activeFindings.length,
-            issues: displayIssues.map(mapIssue),
-            issueGroups,
-            overflowCount,
-            repos: [{ name: repo, healthPercent: score, prCount: allPrNumbers.size }],
-            appUrl: appConfig.frontendUrl,
+          await sendTemplateEmail({
+            to: member.email!,
+            subject,
+            templateId: 'pr-health-digest',
             unsubscribeUrl,
-            frequencyOptions: memberFreqOptions,
-            orgName: org.name,
-            roleName: member.role,
-          },
-        });
-        sentCount++;
-      } catch (err) {
-        logger.warn(
-          { userId: member.userId, orgId, err: String(err) },
-          'PR Health digest failed for member, skipping',
-        );
+            data: {
+              firstName: member.name?.split(' ')[0] || 'there',
+              date: new Date().toLocaleDateString('en-US', { dateStyle: 'long' }),
+              healthScore: score,
+              mergedCount: resolvedCount,
+              issueCount: activeFindings.length,
+              issues: displayIssues.map(mapIssue),
+              issueGroups,
+              overflowCount,
+              repos: [{ name: repo, healthPercent: score, prCount: allPrNumbers.size }],
+              appUrl: appConfig.frontendUrl,
+              unsubscribeUrl,
+              frequencyOptions: memberFreqOptions,
+              orgName: org.name,
+              roleName: member.role,
+            },
+          });
+          sentCount++;
+        }),
+      );
+
+      const failures = results.filter((r) => r.status === 'rejected');
+      if (failures.length > 0) {
+        logger.error({ orgId, failureCount: failures.length, batchIndex: i }, 'Some digest emails failed in batch');
       }
     }
 

@@ -65,5 +65,11 @@ export const rules = pgTable(
     index('idx_rules_org_scheduler_status')
       .on(table.orgId, table.schedulerStatus)
       .where(sql`${table.schedulerStatus} = 'registration_failed'`),
+    index('idx_rules_org_pack')
+      .on(table.orgId, table.packId)
+      .where(sql`pack_id IS NOT NULL`),
+    index('idx_rules_pack_id')
+      .on(table.packId)
+      .where(sql`pack_id IS NOT NULL`),
   ],
 );

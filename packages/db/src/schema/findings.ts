@@ -38,5 +38,6 @@ export const findings = pgTable(
     index('idx_findings_org_status').on(table.orgId, table.status),
     uniqueIndex('idx_findings_unique').on(table.orgId, table.repo, table.prNumber, table.rule),
     index('idx_findings_org_last_alerted').on(table.orgId, table.lastAlertedAt),
+    index('idx_findings_org_repo_status').on(table.orgId, table.repo, table.status),
   ],
 );

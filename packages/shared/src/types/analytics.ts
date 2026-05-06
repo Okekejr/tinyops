@@ -96,6 +96,7 @@ export interface DashboardSummary {
   evalFailureCount: number;
   evalHealth: number;
   evalTotal: number;
+  degraded?: boolean;
 }
 
 export interface PackAnalytics {
