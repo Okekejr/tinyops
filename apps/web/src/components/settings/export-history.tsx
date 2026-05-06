@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 interface ExportHistoryItem {
   id: string;
   status: string;
+  error?: string | null;
   fileName: string | null;
   fileSize: number | null;
   expiresAt: string | null;
@@ -22,12 +23,18 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function getDisplayStatus(item: { status: string; error?: string | null }) {
+  if (item.status === 'failed' && item.error === 'Cancelled by user') return 'cancelled';
+  return item.status;
+}
+
 function getStatusBadge(status: string, expiresAt: string | null): { label: string; className: string } {
   if (status === 'ready') {
     const expired = expiresAt && new Date(expiresAt) < new Date();
     if (expired) return { label: 'expired', className: 'text-content-tertiary' };
     return { label: 'ready', className: 'text-status-success' };
   }
+  if (status === 'cancelled') return { label: 'cancelled', className: 'text-content-tertiary' };
   if (status === 'failed') return { label: 'failed', className: 'text-status-warning' };
   return { label: status, className: 'text-content-tertiary' };
 }
@@ -71,9 +78,10 @@ export function ExportHistory() {
       {expanded && (
         <div className="mt-2 space-y-2">
           {history.map((item) => {
-            const badge = getStatusBadge(item.status, item.expiresAt);
-            const isExpired = item.status === 'ready' && item.expiresAt && new Date(item.expiresAt) < new Date();
-            const isReady = item.status === 'ready' && !isExpired;
+            const displayStatus = getDisplayStatus(item);
+            const badge = getStatusBadge(displayStatus, item.expiresAt);
+            const isExpired = displayStatus === 'ready' && item.expiresAt && new Date(item.expiresAt) < new Date();
+            const isReady = displayStatus === 'ready' && !isExpired;
 
             return (
               <div key={item.id} className="flex items-center gap-2 text-xs text-content-tertiary">

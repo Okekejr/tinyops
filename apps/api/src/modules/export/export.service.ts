@@ -15,7 +15,8 @@ import {
   freezeWindows,
   packSettings,
 } from '@tinyops/db';
-import { eq, and, sql, desc, gt, ne, inArray } from 'drizzle-orm';
+import { eq, and, sql, desc, gt, ne, inArray, not } from 'drizzle-orm';
+import { EXPORT_STATUS } from '@tinyops/shared';
 import { StorageService } from '../../common/services/storage.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AppException } from '../../common/app-exception';
@@ -265,8 +266,7 @@ export class ExportService {
         and(
           eq(dataExports.orgId, orgId),
           gt(dataExports.createdAt, twentyFourHoursAgo),
-          ne(dataExports.status, 'failed'),
-          ne(dataExports.status, 'expired'),
+          not(inArray(dataExports.status, [EXPORT_STATUS.FAILED, EXPORT_STATUS.EXPIRED, EXPORT_STATUS.CANCELLED])),
         ),
       )
       .orderBy(desc(dataExports.createdAt))
@@ -315,12 +315,12 @@ export class ExportService {
     const db = getDb();
     const [updated] = await db
       .update(dataExports)
-      .set({ status: 'failed', error: 'Cancelled by user' })
+      .set({ status: EXPORT_STATUS.CANCELLED, error: 'Cancelled by user' })
       .where(
         and(
           eq(dataExports.id, exportId),
           eq(dataExports.orgId, orgId),
-          inArray(dataExports.status, ['pending', 'processing']),
+          inArray(dataExports.status, [EXPORT_STATUS.PENDING, EXPORT_STATUS.PROCESSING]),
         ),
       )
       .returning({ id: dataExports.id });
