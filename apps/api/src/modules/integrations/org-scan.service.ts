@@ -5,6 +5,9 @@ import { IntegrationsService } from './integrations.service';
 import { HttpError } from './base.provider';
 import type { GitHubProvider } from './providers/github.provider';
 import { RedisStateStore } from '../../common/redis-state-store';
+import { logger } from '../../common/logger';
+
+const log = logger.child({ service: 'OrgScanService' });
 
 interface CacheEntry {
   result: OrgScanResult;
@@ -19,6 +22,7 @@ interface OrgScanState {
   result?: OrgScanResult;
   error?: string;
   completedAt?: number;
+  startedAt?: number;
 }
 
 type ActiveScanPhase = Exclude<ScanPhase, 'complete' | 'failed'>;
@@ -26,9 +30,14 @@ type ActiveScanPhase = Exclude<ScanPhase, 'complete' | 'failed'>;
 @Injectable()
 export class OrgScanService implements OnModuleDestroy {
   private static readonly PROGRESS_FLUSH_MS = 1000;
+  private static readonly HARD_SCAN_TIMEOUT = 90_000;
+  private static readonly ZOMBIE_CLEANUP_MS = 180_000;
   private readonly scanResultCache: RedisStateStore<CacheEntry>;
   private readonly scanState: RedisStateStore<OrgScanState>;
   private inProgress = new Map<string, { phase: ActiveScanPhase; progress: OrgScanState['progress'] }>();
+  private scanStartTimes = new Map<string, number>();
+  private cancelledScans = new Set<string>();
+  private cleanupIntervalHandle?: ReturnType<typeof setInterval>;
 
   async getScanState(orgId: string): Promise<ScanStatusResponse> {
     const state = await this.scanState.get(orgId);
@@ -45,6 +54,18 @@ export class OrgScanService implements OnModuleDestroy {
 
     const activeState = this.inProgress.get(orgId);
     if (activeState) {
+      const startedAt = this.scanStartTimes.get(orgId);
+      if (startedAt && Date.now() - startedAt > OrgScanService.ZOMBIE_CLEANUP_MS) {
+        this.inProgress.delete(orgId);
+        this.scanStartTimes.delete(orgId);
+        return {
+          scanId: orgId,
+          status: 'failed',
+          phase: 'failed',
+          progress: activeState.progress,
+          error: 'Scan timed out. You can start a new scan.',
+        };
+      }
       return {
         scanId: orgId,
         status: 'running',
@@ -93,6 +114,20 @@ export class OrgScanService implements OnModuleDestroy {
   ) {
     this.scanResultCache = new RedisStateStore<CacheEntry>(redis, 'org-scan-cache', 600);
     this.scanState = new RedisStateStore<OrgScanState>(redis, 'org-scan-state', 300);
+    this.startCleanupInterval();
+  }
+
+  private startCleanupInterval(): void {
+    this.cleanupIntervalHandle = setInterval(() => {
+      const now = Date.now();
+      for (const [orgId, startedAt] of this.scanStartTimes) {
+        if (now - startedAt > OrgScanService.ZOMBIE_CLEANUP_MS) {
+          this.inProgress.delete(orgId);
+          this.scanStartTimes.delete(orgId);
+          log.error({ orgId, elapsed: now - startedAt }, 'Cleaned up zombie scan entry');
+        }
+      }
+    }, 60_000);
   }
 
   private updateScanState(orgId: string, state: OrgScanState): Promise<void> {
@@ -103,9 +138,36 @@ export class OrgScanService implements OnModuleDestroy {
   }
 
   onModuleDestroy(): void {
+    if (this.cleanupIntervalHandle) clearInterval(this.cleanupIntervalHandle);
     this.scanResultCache.clear();
     this.scanState.clear();
     this.inProgress.clear();
+  }
+
+  async cancelScan(orgId: string): Promise<{ cancelled: boolean; forced: boolean }> {
+    if (!this.inProgress.has(orgId)) {
+      return { cancelled: false, forced: false };
+    }
+
+    const startedAt = this.scanStartTimes.get(orgId);
+    const isZombie = startedAt && Date.now() - startedAt > OrgScanService.ZOMBIE_CLEANUP_MS;
+
+    if (isZombie) {
+      this.inProgress.delete(orgId);
+      this.scanStartTimes.delete(orgId);
+      await this.scanState.set(orgId, {
+        scanId: orgId,
+        status: 'failed',
+        phase: 'failed',
+        progress: null,
+        error: 'Scan was stuck and has been cancelled. You can start a new scan.',
+        completedAt: Date.now(),
+      });
+      return { cancelled: true, forced: true };
+    }
+
+    this.cancelledScans.add(orgId);
+    return { cancelled: true, forced: false };
   }
 
   async startScan(orgId: string): Promise<{ scanId: string; status: 'running' | 'completed' | 'cached' }> {
@@ -119,14 +181,25 @@ export class OrgScanService implements OnModuleDestroy {
     }
 
     this.inProgress.set(orgId, { phase: 'connecting', progress: null });
+    this.scanStartTimes.set(orgId, Date.now());
     await this.updateScanState(orgId, {
       scanId: orgId,
       status: 'running',
       phase: 'connecting',
       progress: null,
+      startedAt: Date.now(),
     });
 
-    this.executeScan(orgId)
+    let hardTimeoutTimer: ReturnType<typeof setTimeout> | undefined;
+    const scanPromise = this.executeScan(orgId);
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      hardTimeoutTimer = setTimeout(
+        () => reject(new Error('Scan hard timeout exceeded')),
+        OrgScanService.HARD_SCAN_TIMEOUT,
+      );
+    });
+
+    Promise.race([scanPromise, timeoutPromise])
       .then(async (result) => {
         await this.scanResultCache.set(orgId, { result, expiresAt: Date.now() + 10 * 60 * 1000 });
         await this.scanState.set(orgId, {
@@ -149,7 +222,10 @@ export class OrgScanService implements OnModuleDestroy {
         });
       })
       .finally(() => {
+        clearTimeout(hardTimeoutTimer);
         this.inProgress.delete(orgId);
+        this.scanStartTimes.delete(orgId);
+        this.cancelledScans.delete(orgId);
       });
 
     return { scanId: orgId, status: 'running' };
@@ -237,13 +313,17 @@ export class OrgScanService implements OnModuleDestroy {
     const reposWithCI: Array<{ repo: string; checks: string[] }> = [];
 
     const semaphore = { active: 0, maxConcurrency: 5 };
+    const SLOT_TIMEOUT = 15_000;
 
     const waitForSlot = () =>
-      new Promise<void>((resolve) => {
+      new Promise<void>((resolve, reject) => {
+        const start = Date.now();
         const check = () => {
           if (semaphore.active < semaphore.maxConcurrency) {
             semaphore.active++;
             resolve();
+          } else if (Date.now() - start > SLOT_TIMEOUT) {
+            reject(new Error('Slot acquisition timeout'));
           } else {
             setTimeout(check, 50);
           }
@@ -262,6 +342,12 @@ export class OrgScanService implements OnModuleDestroy {
         return;
       }
 
+      if (this.cancelledScans.has(orgId)) {
+        partial = true;
+        partialReason = `Scan cancelled. ${reposScanned} of ${allRepos.length} repos completed.`;
+        return;
+      }
+
       const repoName = repo.fullName;
       currentRepo = repoName;
       recentRepos.push(repoName);
@@ -274,8 +360,19 @@ export class OrgScanService implements OnModuleDestroy {
         'User-Agent': 'TinyOps/1.0',
       };
 
-      await waitForSlot();
       try {
+        await waitForSlot();
+      } catch {
+        partial = true;
+        partialReason = `Some repositories could not be scanned in time. ${reposScanned} of ${allRepos.length} completed successfully.`;
+        return;
+      }
+      try {
+        if (this.cancelledScans.has(orgId)) {
+          partial = true;
+          partialReason = `Scan cancelled. ${reposScanned} of ${allRepos.length} repos completed.`;
+          return;
+        }
         // Check branch protection
         try {
           const protection = await fetchJson(

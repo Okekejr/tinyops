@@ -1,9 +1,9 @@
-import { Injectable, HttpStatus } from '@nestjs/common';
+import { Injectable, HttpStatus, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { AppException } from '../../common/app-exception';
 import { getDb, rules } from '@tinyops/db';
-import { eq, and, sql, isNull } from 'drizzle-orm';
+import { eq, and, sql, isNull, ne } from 'drizzle-orm';
 import { randomBytes } from 'crypto';
 import { PLAN_LIMITS, type PlanType, type RuleMode } from '@tinyops/shared';
 import { RuleParserService } from './rule-parser.service';
@@ -12,7 +12,9 @@ import { SchedulerService } from '../scheduler/scheduler.service';
 import { logger } from '../../common/logger';
 
 @Injectable()
-export class RulesService {
+export class RulesService implements OnModuleInit, OnModuleDestroy {
+  private auditTimer?: ReturnType<typeof setTimeout>;
+
   constructor(
     private readonly parser: RuleParserService,
     private readonly validator: RuleValidatorService,
@@ -20,6 +22,47 @@ export class RulesService {
     @InjectQueue('notification-triggers') private readonly triggerQueue: Queue,
     @InjectQueue('scheduler-retries') private readonly retryQueue: Queue,
   ) {}
+
+  async onModuleInit(): Promise<void> {
+    this.auditTimer = setTimeout(() => this.auditBrokenRules().catch((err) =>
+      logger.error({ err }, 'Broken rules audit failed')
+    ), 10_000);
+  }
+
+  onModuleDestroy(): void {
+    if (this.auditTimer) clearTimeout(this.auditTimer);
+  }
+
+  async auditBrokenRules(): Promise<void> {
+    const db = getDb();
+    const brokenRules = await db
+      .select()
+      .from(rules)
+      .where(
+        and(
+          ne(rules.mode, 'disabled'),
+          eq(rules.schedulerStatus, 'registration_failed'),
+        ),
+      )
+      .limit(100);
+
+    if (brokenRules.length === 0) return;
+
+    logger.info({ count: brokenRules.length }, 'Found rules with failed scheduler registration, attempting recovery');
+
+    for (const rule of brokenRules) {
+      try {
+        await this.scheduler.registerRule({
+          id: rule.id,
+          trigger: rule.triggerConfig as { type: 'schedule' | 'webhook' | 'poll'; cron?: string; interval?: string },
+        });
+        await this.updateSchedulerStatus(rule.id, 'registered');
+        logger.info({ ruleId: rule.id }, 'Recovered broken rule scheduler registration');
+      } catch {
+        logger.warn({ ruleId: rule.id }, 'Rule scheduler recovery failed, will remain in registration_failed state');
+      }
+    }
+  }
 
   async create(orgId: string, yamlSource: string, orgPlan: PlanType, userId?: string, callerRole?: string) {
     const parsed = this.parser.parseOne(yamlSource);
@@ -171,6 +214,7 @@ export class RulesService {
       .where(and(eq(rules.id, id), eq(rules.orgId, orgId)))
       .returning();
 
+    let schedulerFailed = false;
     if (existing.mode !== 'disabled') {
       try {
         await this.scheduler.registerRule(
@@ -181,13 +225,26 @@ export class RulesService {
           },
         );
       } catch (error) {
+        schedulerFailed = true;
         logger.error({ error: String(error), ruleId: updated.id }, 'Failed to update scheduler registration');
         await this.updateSchedulerStatus(updated.id, 'registration_failed');
         await this.scheduleRetryRegistration(updated.id, orgId, parsed.trigger, updated.name);
       }
     }
 
-    return updated;
+    if (schedulerFailed) {
+      updated.schedulerStatus = 'registration_failed';
+    }
+
+    const warnings: Array<{ code: string; message: string }> = [];
+    if (schedulerFailed) {
+      warnings.push({
+        code: 'SCHEDULER_DEGRADED',
+        message: 'Rule saved but scheduling is temporarily paused. We will retry automatically.',
+      });
+    }
+
+    return { ...updated, warnings };
   }
 
   async findByIdAndOrg(id: string, orgId: string) {
@@ -271,6 +328,7 @@ export class RulesService {
       .where(and(eq(rules.id, id), eq(rules.orgId, orgId)))
       .returning();
 
+    let schedulerFailed = false;
     try {
       if (mode === 'disabled') {
         await this.scheduler.removeRuleJob({
@@ -285,13 +343,26 @@ export class RulesService {
       }
     } catch (error) {
       if (mode !== 'disabled') {
+        schedulerFailed = true;
         logger.error({ error: String(error), ruleId: updated.id }, 'Failed to register rule with scheduler on mode change');
         await this.updateSchedulerStatus(updated.id, 'registration_failed');
         await this.scheduleRetryRegistration(updated.id, orgId, updated.triggerConfig as { type: 'schedule' | 'webhook' | 'poll'; cron?: string; interval?: string }, updated.name);
       }
     }
 
-    return updated;
+    if (schedulerFailed) {
+      updated.schedulerStatus = 'registration_failed';
+    }
+
+    const warnings: Array<{ code: string; message: string }> = [];
+    if (schedulerFailed) {
+      warnings.push({
+        code: 'SCHEDULER_DEGRADED',
+        message: 'Rule saved but scheduling is temporarily paused. We will retry automatically.',
+      });
+    }
+
+    return { ...updated, warnings };
   }
 
   async getHealthCounts(orgId: string): Promise<{ failing: number; disabled: number; total: number }> {
@@ -510,7 +581,7 @@ export class RulesService {
       attempts: 1,
       removeOnComplete: { count: 20 },
       removeOnFail: { count: 10 },
-    }).catch((err) => logger.warn({ err, ruleId }, 'Failed to queue scheduler retry'));
+    }).catch((err) => logger.error({ err, ruleId }, 'Failed to queue scheduler retry'));
   }
 
   private async enforceRuleLimit(orgId: string, orgPlan: PlanType) {
