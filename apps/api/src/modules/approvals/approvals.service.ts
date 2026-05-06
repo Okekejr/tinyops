@@ -13,8 +13,9 @@ import {
   approvalResponses,
   rules,
   orgMembers,
+  users,
 } from '@tinyops/db';
-import { eq, and, desc, sql, lt, gt } from 'drizzle-orm';
+import { eq, and, desc, sql, lt, gt, inArray } from 'drizzle-orm';
 import { classifyRetryError } from './classify-retry-error';
 import { RulesService } from '../rules/rules.service';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
@@ -73,11 +74,13 @@ export class ApprovalsService {
       metadata: { actionType: input.actionType, ruleId: input.ruleId, ruleName: rule.name },
     });
 
+    const requesterName = await this.resolveUserName(input.requestedBy);
+
     this.notificationsService.notify({
       orgId: input.orgId,
       category: 'approvals',
       title: `Approval requested: ${rule.name}`,
-      body: `Action: ${input.actionType}`,
+      body: `${requesterName} requested approval for: ${input.actionType}`,
       actionUrl: `${appConfig.frontendUrl}/approvals/${approval.id}`,
       resourceType: 'approval',
       resourceId: approval.id,
@@ -86,7 +89,7 @@ export class ApprovalsService {
       emailTemplateId: 'approval-request',
       emailSubject: `Approval requested: ${rule.name}`,
       emailData: {
-        requesterName: 'A team member',
+        requesterName,
         ruleName: rule.name,
         repoName: '',
         triggerEvent: input.actionType,
@@ -96,7 +99,7 @@ export class ApprovalsService {
         approvalId: approval.id,
         appUrl: appConfig.frontendUrl,
       },
-    }).catch((error) => log.warn({ error: String(error) }, 'Failed to send approval notification'));
+    }).catch((error) => log.error({ error: String(error) }, 'Failed to send approval notification'));
 
     return approval;
   }
@@ -179,12 +182,13 @@ export class ApprovalsService {
     });
 
     const ruleName = existing.ruleSnapshot?.name ?? 'a rule';
+    const approverName = await this.resolveUserName(responderId);
     if (finalStatus === 'approved_execution_failed') {
       this.notificationsService.notify({
         orgId: existing.orgId,
         category: 'approvals',
         title: `Action failed: ${ruleName}`,
-        body: `Your request was approved. The triggered action failed: ${executionError ?? 'Unknown error.'}`,
+        body: `${approverName} approved your request, but the triggered action failed: ${executionError ?? 'Unknown error.'}`,
         actionUrl: `${appConfig.frontendUrl}/approvals?tab=history&status=approved_execution_failed`,
         resourceType: 'approval',
         resourceId: approvalId,
@@ -195,19 +199,19 @@ export class ApprovalsService {
         emailData: {
           status: 'approved',
           ruleName,
-          responderName: 'A team member',
+          responderName: approverName,
           respondedAt: new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
           executionStatus: 'failed',
           approvalId,
           appUrl: appConfig.frontendUrl,
         },
-      }).catch((error) => log.warn({ error: String(error) }, 'Failed to send execution failure notification'));
+      }).catch((error) => log.error({ error: String(error) }, 'Failed to send execution failure notification'));
     } else if (finalStatus === 'approved') {
       this.notificationsService.notify({
         orgId: existing.orgId,
         category: 'approvals',
         title: `Approved: ${ruleName}`,
-        body: `Your approval request was approved.`,
+        body: `${approverName} approved your request.`,
         actionUrl: `${appConfig.frontendUrl}/approvals/${approvalId}`,
         resourceType: 'approval',
         resourceId: approvalId,
@@ -218,13 +222,13 @@ export class ApprovalsService {
         emailData: {
           status: 'approved',
           ruleName,
-          responderName: 'A team member',
+          responderName: approverName,
           respondedAt: new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
           executionStatus: 'success',
           approvalId,
           appUrl: appConfig.frontendUrl,
         },
-      }).catch((error) => log.warn({ error: String(error) }, 'Failed to send approval notification'));
+      }).catch((error) => log.error({ error: String(error) }, 'Failed to send approval notification'));
     } else {
       log.warn({ finalStatus, approvalId }, 'Unexpected approval status after execution');
     }
@@ -235,7 +239,7 @@ export class ApprovalsService {
   async deny(approvalId: string, orgId: string, responderId: string, comment?: string) {
     const db = getDb();
 
-    // Atomic status check — prevents race with concurrent approve/deny
+    // Atomic status + expiry check — prevents race with concurrent approve/deny and expired approvals
     const [locked] = await db
       .update(approvals)
       .set({
@@ -247,6 +251,7 @@ export class ApprovalsService {
         eq(approvals.id, approvalId),
         eq(approvals.orgId, orgId),
         eq(approvals.status, 'pending'),
+        gt(approvals.expiresAt, new Date()),
       ))
       .returning();
 
@@ -257,6 +262,7 @@ export class ApprovalsService {
         .where(and(eq(approvals.id, approvalId), eq(approvals.orgId, orgId)))
         .limit(1);
       if (!existing) throw new AppException({ code: 'NOT_FOUND', message: 'Approval not found', status: HttpStatus.NOT_FOUND, recoverable: false });
+      if (existing.expiresAt < new Date()) throw new AppException({ code: 'VALIDATION_FAILED', message: 'Approval has expired', status: HttpStatus.BAD_REQUEST });
       throw new AppException({ code: 'VALIDATION_FAILED', message: 'Approval is not pending', status: HttpStatus.BAD_REQUEST });
     }
 
@@ -276,11 +282,12 @@ export class ApprovalsService {
     });
 
     const deniedRuleName = locked.ruleSnapshot?.name ?? 'a rule';
+    const denierName = await this.resolveUserName(responderId);
     this.notificationsService.notify({
       orgId: locked.orgId,
       category: 'approvals',
       title: `Denied: ${deniedRuleName}`,
-      body: comment ? `Reason: ${comment}` : 'Your approval request was denied.',
+      body: `${denierName} denied your request.${comment ? ` Reason: ${comment}` : ''}`,
       actionUrl: `${appConfig.frontendUrl}/approvals/${approvalId}`,
       resourceType: 'approval',
       resourceId: approvalId,
@@ -291,14 +298,14 @@ export class ApprovalsService {
       emailData: {
         status: 'denied' as const,
         ruleName: deniedRuleName,
-        responderName: 'A team member',
+        responderName: denierName,
         respondedAt: new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
         comment,
         executionStatus: undefined,
         approvalId,
         appUrl: appConfig.frontendUrl,
       },
-    }).catch((error) => log.warn({ error: String(error) }, 'Failed to send approval notification'));
+    }).catch((error) => log.error({ error: String(error) }, 'Failed to send approval notification'));
 
     return updated;
   }
@@ -381,6 +388,7 @@ export class ApprovalsService {
     }
 
     const ruleName = claimed.ruleSnapshot?.name ?? 'Unknown rule';
+    const actorName = await this.resolveUserName(actorId);
 
     try {
       await this.executeApprovedAction(claimed);
@@ -414,7 +422,7 @@ export class ApprovalsService {
           orgId, actorId, action: 'approval.retry_succeeded', resourceType: 'approval',
           resourceId: approvalId, resourceName: claimed.ruleSnapshot?.name ?? null,
           metadata: { actionType: claimed.actionType, ruleId: claimed.ruleId, attempt: claimed.retryCount + 1, cronRecovered: true },
-        }).catch((error) => log.warn({ error: String(error), approvalId }, 'Failed to write cron-recovered retry audit'));
+        }).catch((error) => log.error({ error: String(error), approvalId }, 'Failed to write cron-recovered retry audit'));
         return corrected;
       }
 
@@ -439,7 +447,7 @@ export class ApprovalsService {
         emailData: {
           status: 'approved',
           ruleName,
-          responderName: 'A team member',
+          responderName: actorName,
           respondedAt: new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
           executionStatus: 'retried_success',
           approvalId,
@@ -447,7 +455,7 @@ export class ApprovalsService {
         },
         suppressionKey: `approval-retry-success:${approvalId}`,
         suppressionWindowMs: 3_600_000,
-      }).catch((error) => log.warn({ error: String(error) }, 'Failed to send retry success notification'));
+      }).catch((error) => log.error({ error: String(error) }, 'Failed to send retry success notification'));
 
       return updated;
     } catch (error) {
@@ -471,7 +479,7 @@ export class ApprovalsService {
         orgId, actorId, action: 'approval.retry_failed', resourceType: 'approval',
         resourceId: approvalId, resourceName: claimed.ruleSnapshot?.name ?? null,
         metadata: { actionType: claimed.actionType, ruleId: claimed.ruleId, attempt: claimed.retryCount + 1, rawError },
-      }).catch((error) => log.warn({ error: String(error), approvalId }, 'Failed to write retry failure audit'));
+      }).catch((error) => log.error({ error: String(error), approvalId }, 'Failed to write retry failure audit'));
 
       if (claimed.retryCount + 1 >= ApprovalsService.MAX_RETRIES) {
         this.notificationsService.notify({
@@ -495,7 +503,7 @@ export class ApprovalsService {
             approvalId,
             appUrl: appConfig.frontendUrl,
           },
-        }).catch((err) => log.warn({ error: String(err) }, 'Failed to send max-retries notification'));
+        }).catch((err) => log.error({ error: String(err) }, 'Failed to send max-retries notification'));
       }
 
       throw new AppException({
@@ -618,7 +626,7 @@ export class ApprovalsService {
             reason: 'expiry_timeout',
             expiryHours: APPROVAL_EXPIRY_HOURS,
           },
-        }).catch((error) => log.warn({ error: String(error), approvalId: approval.id }, 'Failed to write expiry audit'));
+        }).catch((error) => log.error({ error: String(error), approvalId: approval.id }, 'Failed to write expiry audit'));
 
         this.notificationsService.notify({
           orgId,
@@ -640,7 +648,7 @@ export class ApprovalsService {
             approvalId: approval.id,
             appUrl: appConfig.frontendUrl,
           },
-        }).catch((error) => log.warn({ error: String(error), approvalId: approval.id }, 'Failed to send expiry notification to requester'));
+        }).catch((error) => log.error({ error: String(error), approvalId: approval.id }, 'Failed to send expiry notification to requester'));
       }
 
       if (orgApprovals.length > 0) {
@@ -659,9 +667,9 @@ export class ApprovalsService {
           resourceId: orgApprovals[0].id,
           severity: 'info',
           recipients: approverRecipients,
-          suppressionKey: `approver-expiry-digest:${orgId}:${new Date().toISOString().slice(0, 13)}`,
-          suppressionWindowMs: 60 * 60 * 1000,
-        }).catch((error) => log.warn({ error: String(error), orgId }, 'Failed to send expiry digest to approvers'));
+          suppressionKey: `approver-expiry-digest:${orgId}:${new Date().toISOString().slice(0, 10)}`,
+          suppressionWindowMs: 4 * 60 * 60 * 1000,
+        }).catch((error) => log.error({ error: String(error), orgId }, 'Failed to send expiry digest to approvers'));
       }
     }
 
@@ -698,9 +706,22 @@ export class ApprovalsService {
 
     for (const [orgId, orgApprovals] of byOrg) {
       const recipients = await this.recipientResolver.resolve(orgId, 'approvals');
+      const requesterIds = [...new Set(orgApprovals.map((a) => a.requestedBy).filter(Boolean))] as string[];
+      const requesterNames = await this.resolveUserNames(requesterIds);
 
-      for (const approval of orgApprovals) {
+      const standardReminders = orgApprovals.filter((a) => {
+        const hoursLeft = (new Date(a.expiresAt).getTime() - now.getTime()) / 3_600_000;
+        return hoursLeft > 2 && hoursLeft <= 12;
+      });
+
+      const criticalReminders = orgApprovals.filter((a) => {
+        const hoursLeft = (new Date(a.expiresAt).getTime() - now.getTime()) / 3_600_000;
+        return hoursLeft <= 2 && hoursLeft > 0;
+      });
+
+      for (const approval of standardReminders) {
         const ruleName = approval.ruleSnapshot?.name ?? 'a rule';
+        const requesterName = (approval.requestedBy && requesterNames.get(approval.requestedBy)) ?? 'A team member';
         const hoursLeft = Math.max(1, Math.round(
           (new Date(approval.expiresAt).getTime() - Date.now()) / 3_600_000
         ));
@@ -709,7 +730,7 @@ export class ApprovalsService {
           orgId,
           category: 'approvals',
           title: `Expiring soon: ${ruleName}`,
-          body: `This approval request expires in ${hoursLeft} hours. Review it before it closes automatically.`,
+          body: `${requesterName}'s request expires in ${hoursLeft} hours. Review it before it closes automatically.`,
           actionUrl: `${appConfig.frontendUrl}/approvals`,
           resourceType: 'approval',
           resourceId: approval.id,
@@ -726,7 +747,38 @@ export class ApprovalsService {
           },
           suppressionKey: `expiry-reminder:${approval.id}`,
           suppressionWindowMs: 12 * 60 * 60 * 1000,
-        }).catch((error) => log.warn({ error: String(error), approvalId: approval.id }, 'Failed to send expiry reminder'));
+        }).catch((error) => log.error({ error: String(error), approvalId: approval.id }, 'Failed to send expiry reminder'));
+      }
+
+      for (const approval of criticalReminders) {
+        const ruleName = approval.ruleSnapshot?.name ?? 'a rule';
+        const requesterName = (approval.requestedBy && requesterNames.get(approval.requestedBy)) ?? 'A team member';
+        const minutesLeft = Math.max(1, Math.round(
+          (new Date(approval.expiresAt).getTime() - Date.now()) / 60_000
+        ));
+
+        this.notificationsService.notify({
+          orgId,
+          category: 'approvals',
+          title: `Expires very soon: ${ruleName}`,
+          body: `${requesterName}'s request expires in ${minutesLeft} minutes. Act now or it will close automatically.`,
+          actionUrl: `${appConfig.frontendUrl}/approvals`,
+          resourceType: 'approval',
+          resourceId: approval.id,
+          severity: 'danger',
+          recipients,
+          emailTemplateId: 'approval-reminder',
+          emailSubject: `Urgent: ${ruleName} expires in ${minutesLeft} minutes`,
+          emailData: {
+            ruleName,
+            requestedAt: new Date(approval.createdAt ?? new Date()).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
+            hoursRemaining: minutesLeft < 60 ? `${minutesLeft}min` : `${Math.round(minutesLeft / 60)}h`,
+            approvalId: approval.id,
+            appUrl: appConfig.frontendUrl,
+          },
+          suppressionKey: `expiry-reminder-final:${approval.id}`,
+          suppressionWindowMs: 2 * 60 * 60 * 1000,
+        }).catch((error) => log.error({ error: String(error), approvalId: approval.id }, 'Failed to send final expiry reminder'));
       }
     }
   }
@@ -780,7 +832,7 @@ export class ApprovalsService {
       resourceId: approvalId,
       severity: 'info',
       recipients: await this.recipientResolver.resolve(orgId, 'approvals'),
-    }).catch((error) => log.warn({ error: String(error), approvalId }, 'Failed to send cancel notification'));
+    }).catch((error) => log.error({ error: String(error), approvalId }, 'Failed to send cancel notification'));
 
     return cancelled;
   }
@@ -795,7 +847,7 @@ export class ApprovalsService {
       .set({
         status: 'approved_execution_failed',
         retryCount: sql`${approvals.retryCount} + 1`,
-        lastError: 'The retry timed out. You can try again.',
+        lastError: sql`COALESCE(${approvals.lastError}, 'The retry timed out. You can try again.')`,
       })
       .where(
         and(
@@ -806,10 +858,98 @@ export class ApprovalsService {
       .returning();
 
     if (recovered.length > 0) {
-      log.warn({ count: recovered.length, ids: recovered.map((r) => r.id) }, 'Recovered stale retrying approvals');
+      log.error({ count: recovered.length, ids: recovered.map((r) => r.id) }, 'Recovered stale retrying approvals');
     }
 
     return recovered.length;
+  }
+
+  async forceExecute(approvalId: string, orgId: string, actorId: string): Promise<typeof approvals.$inferSelect> {
+    const db = getDb();
+
+    const [membership] = await db
+      .select({ role: orgMembers.role })
+      .from(orgMembers)
+      .where(and(eq(orgMembers.userId, actorId), eq(orgMembers.orgId, orgId)))
+      .limit(1);
+
+    if (membership?.role !== 'owner') {
+      throw new AppException({
+        code: 'FORBIDDEN',
+        message: 'Only organization owners can force-execute approvals',
+        status: HttpStatus.FORBIDDEN,
+      });
+    }
+
+    const [claimed] = await db
+      .update(approvals)
+      .set({ status: 'retrying', lastRetryAt: new Date() })
+      .where(
+        and(
+          eq(approvals.id, approvalId),
+          eq(approvals.orgId, orgId),
+          eq(approvals.status, 'approved_execution_failed'),
+          sql`${approvals.retryCount} >= ${ApprovalsService.MAX_RETRIES}`,
+        ),
+      )
+      .returning();
+
+    if (!claimed) {
+      throw new AppException({
+        code: 'CONFLICT',
+        message: 'Approval is not at max retries or is already being retried',
+        status: HttpStatus.CONFLICT,
+      });
+    }
+
+    const ruleName = claimed.ruleSnapshot?.name ?? 'Unknown rule';
+
+    try {
+      await this.executeApprovedAction(claimed);
+
+      const [updated] = await db
+        .update(approvals)
+        .set({
+          status: 'approved',
+          executedAt: new Date(),
+          retryCount: claimed.retryCount + 1,
+          lastError: null,
+        })
+        .where(and(eq(approvals.id, approvalId), eq(approvals.status, 'retrying')))
+        .returning();
+
+      await this.auditWriter.write({
+        orgId, actorId, action: 'approval.force_executed', resourceType: 'approval',
+        resourceId: approvalId, resourceName: ruleName,
+        metadata: { actionType: claimed.actionType, ruleId: claimed.ruleId, attempt: claimed.retryCount + 1, forced: true },
+      });
+
+      return updated ?? claimed;
+    } catch (error) {
+      const rawError = error instanceof Error ? error.message : String(error);
+
+      await db
+        .update(approvals)
+        .set({
+          status: 'approved_execution_failed',
+          retryCount: claimed.retryCount + 1,
+          lastError: rawError,
+        })
+        .where(and(eq(approvals.id, approvalId), eq(approvals.status, 'retrying')));
+
+      await this.auditWriter.write({
+        orgId, actorId, action: 'approval.force_execute_failed', resourceType: 'approval',
+        resourceId: approvalId, resourceName: ruleName,
+        metadata: { actionType: claimed.actionType, ruleId: claimed.ruleId, attempt: claimed.retryCount + 1, forced: true, rawError },
+      });
+
+      const userFriendlyError = classifyRetryError(rawError);
+      throw new AppException({
+        code: 'SERVICE_UNAVAILABLE',
+        message: userFriendlyError,
+        status: HttpStatus.BAD_GATEWAY,
+      });
+    }
   }
 
   async getFailedForRule(ruleId: string, orgId: string) {
@@ -827,6 +967,26 @@ export class ApprovalsService {
       .orderBy(desc(approvals.createdAt))
       .limit(1);
     return failed ?? null;
+  }
+
+  private async resolveUserName(userId: string): Promise<string> {
+    const db = getDb();
+    const [user] = await db
+      .select({ name: users.name, email: users.email })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    return user?.name || user?.email || 'A team member';
+  }
+
+  private async resolveUserNames(userIds: string[]): Promise<Map<string, string>> {
+    if (userIds.length === 0) return new Map();
+    const db = getDb();
+    const resolved = await db
+      .select({ id: users.id, name: users.name, email: users.email })
+      .from(users)
+      .where(inArray(users.id, [...new Set(userIds)]));
+    return new Map(resolved.map((u) => [u.id, u.name || u.email || 'A team member']));
   }
 
   // All action handlers MUST be idempotent. The retry mechanism and stale recovery cron

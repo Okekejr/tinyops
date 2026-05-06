@@ -68,6 +68,14 @@ export function DeleteOrganizationModal({
   }, [step]);
 
   const inputMatches = confirmInput.toLowerCase() === orgSlug.toLowerCase();
+  const isPrefix = orgSlug.toLowerCase().startsWith(confirmInput.toLowerCase());
+  const inputBorderClass = !confirmInput
+    ? 'border-edge focus:ring-danger/40 focus:border-danger/40'
+    : inputMatches
+      ? 'border-emerald-500 focus:ring-emerald-500/40 focus:border-emerald-500'
+      : isPrefix
+        ? 'border-amber-400/40 focus:ring-amber-400/40 focus:border-amber-400/40'
+        : 'border-red-400/40 focus:ring-red-400/40 focus:border-red-400/40';
 
   const handleDelete = async () => {
     if (!inputMatches || isSubmitting) return;
@@ -195,7 +203,7 @@ export function DeleteOrganizationModal({
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && inputMatches && !isSubmitting) handleDelete();
                   }}
-                  className="w-full rounded-lg border border-edge bg-surface-primary px-3 py-2.5 text-sm text-content-primary font-mono placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-danger/40 focus:border-danger/40"
+                  className={`w-full rounded-lg border bg-surface-primary px-3 py-2.5 text-sm text-content-primary font-mono placeholder:text-content-tertiary focus:outline-none focus:ring-2 transition-colors duration-150 ${inputBorderClass}`}
                   placeholder={orgSlug}
                   aria-describedby="type-to-confirm-instruction"
                   autoComplete="off"
