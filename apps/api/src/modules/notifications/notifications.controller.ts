@@ -7,11 +7,13 @@ import {
   Body,
   Query,
   Req,
+  Inject,
   UseGuards,
   HttpStatus,
   type OnModuleInit,
   type OnModuleDestroy,
 } from '@nestjs/common';
+import type IORedis from 'ioredis';
 import { JwtGuard } from '../auth/guards/jwt.guard';
 import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
@@ -29,7 +31,10 @@ import { DEFAULT_PREFERENCES } from './constants';
 @Controller('api/notifications')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
 export class NotificationsController implements OnModuleInit, OnModuleDestroy {
-  constructor(private readonly notificationsService: NotificationsService) {}
+  constructor(
+    private readonly notificationsService: NotificationsService,
+    @Inject('REDIS') private readonly redis: IORedis | null,
+  ) {}
 
   @Post('test')
   async sendTestNotification(@Req() req: AuthenticatedRequest) {
@@ -242,5 +247,12 @@ export class NotificationsController implements OnModuleInit, OnModuleDestroy {
       },
     );
     return { success: true };
+  }
+
+  @Get('usage-check-status')
+  async getUsageCheckStatus(@Req() req: AuthenticatedRequest) {
+    if (!this.redis) return { lastCheckedAt: null };
+    const lastChecked = await this.redis.get(`usage-check:${req.user.orgId}`);
+    return { lastCheckedAt: lastChecked ?? null };
   }
 }

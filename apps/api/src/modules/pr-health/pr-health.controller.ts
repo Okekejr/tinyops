@@ -1,5 +1,6 @@
-import { Controller, Get, Post, Put, Param, Body, Query, UseGuards, Req, HttpStatus } from '@nestjs/common';
+import { Controller, Get, Post, Put, Param, Body, Query, Inject, UseGuards, Req, HttpStatus } from '@nestjs/common';
 import { z } from 'zod';
+import type IORedis from 'ioredis';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
 import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
@@ -12,6 +13,8 @@ import type { PlanType } from '@tinyops/shared';
 import { AppException } from '../../common/app-exception';
 import { snoozeFindingSchema, updateThresholdSchema } from '@tinyops/shared';
 import { validate } from '../../common/validate';
+import { getDb, findings } from '@tinyops/db';
+import { eq, and, desc } from 'drizzle-orm';
 
 const repoSchema = z.object({ newRepo: z.string().min(1).regex(/^[\w.-]+\/[\w.-]+$/) });
 const scanSchema = z.object({ repo: z.string().min(1).regex(/^[\w.-]+\/[\w.-]+$/) });
@@ -22,6 +25,7 @@ export class PrHealthController {
   constructor(
     private readonly prHealthService: PrHealthService,
     private readonly organizationsService: OrganizationsService,
+    @Inject('REDIS') private readonly redis: IORedis | null,
   ) {}
 
   @Post('switch-repo')
@@ -161,5 +165,27 @@ export class PrHealthController {
   ) {
     const { value } = validate(updateThresholdSchema, body);
     return this.prHealthService.updateRuleThreshold(req.user.orgId, ruleId, value);
+  }
+
+  @Get('digest-status')
+  async getDigestStatus(@Req() req: AuthenticatedRequest) {
+    const db = getDb();
+    const [latest] = await db
+      .select({ lastAlertedAt: findings.lastAlertedAt })
+      .from(findings)
+      .where(and(eq(findings.orgId, req.user.orgId), eq(findings.status, 'active')))
+      .orderBy(desc(findings.lastAlertedAt))
+      .limit(1);
+
+    let membersLimitHit = false;
+    if (this.redis) {
+      const flag = await this.redis.get(`digest-members-overflow:${req.user.orgId}`);
+      membersLimitHit = flag === 'true';
+    }
+
+    return {
+      lastDigestSentAt: latest?.lastAlertedAt?.toISOString() ?? null,
+      membersLimitHit,
+    };
   }
 }
