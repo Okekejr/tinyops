@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
-import { Link2 } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Link2, ChevronDown } from 'lucide-react';
 import { RepoPickerCombobox } from './repo-picker';
 import { apiClient } from '@/lib/api-client';
 import Link from 'next/link';
@@ -80,10 +80,12 @@ export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditor
   const useThreeColGrid = (isGitHub || needsChannelField) && !isWebhookPayload;
 
   const [availableChecks, setAvailableChecks] = useState<{ name: string; description: string; returnType: string; status?: string }[]>([]);
+  const [comingSoonChecks, setComingSoonChecks] = useState<{ name: string; description: string; returnType: string; status?: string }[]>([]);
   const [checksLoading, setChecksLoading] = useState(false);
   const [checksError, setChecksError] = useState(false);
   const [checksEmpty, setChecksEmpty] = useState(false);
   const [fetchKey, setFetchKey] = useState(0);
+  const [comingSoonExpanded, setComingSoonExpanded] = useState(false);
 
   useEffect(() => {
     if (condition.provider && condition.provider !== 'webhook_payload') {
@@ -93,13 +95,16 @@ export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditor
       apiClient.getProviderChecks(condition.provider)
         .then((checks) => {
           const live = checks.filter(c => (c.status ?? 'live') === 'live');
+          const upcoming = checks.filter(c => c.status === 'coming_soon');
           setAvailableChecks(live);
-          setChecksEmpty(live.length === 0);
+          setComingSoonChecks(upcoming);
+          setChecksEmpty(live.length === 0 && upcoming.length === 0);
         })
-        .catch(() => { setAvailableChecks([]); setChecksError(true); })
+        .catch(() => { setAvailableChecks([]); setComingSoonChecks([]); setChecksError(true); })
         .finally(() => setChecksLoading(false));
     } else {
       setAvailableChecks([]);
+      setComingSoonChecks([]);
     }
   }, [condition.provider, fetchKey]);
 
@@ -177,23 +182,37 @@ export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditor
                   <Link href="/integrations" className="text-accent hover:underline">Set up</Link>
                 </span>
               </div>
+            ) : availableChecks.length === 0 && comingSoonChecks.length > 0 && condition.provider ? (
+              <div className="space-y-2">
+                <div className="px-3 py-2 rounded-lg bg-surface-secondary/50 border border-edge">
+                  <p className="text-xs text-content-tertiary">
+                    All {providerLabels[condition.provider] ?? condition.provider} checks are in development. They&apos;ll be available in a future update.
+                  </p>
+                </div>
+                <ComingSoonChecks checks={comingSoonChecks} expanded={comingSoonExpanded} onToggle={() => setComingSoonExpanded(v => !v)} />
+              </div>
             ) : (
-              <select
-                value={condition.check}
-                onChange={(e) => onChange({ ...condition, check: e.target.value, channel: undefined })}
-                className={inputClass}
-                disabled={!condition.provider || availableChecks.length === 0}
-                aria-label="Select a check"
-              >
-                <option value="">
-                  {!condition.provider ? 'Select a provider first' : 'Select check...'}
-                </option>
-                {availableChecks.map((c) => (
-                  <option key={c.name} value={c.name}>
-                    {c.name} — {c.description}
+              <div className="space-y-2">
+                <select
+                  value={condition.check}
+                  onChange={(e) => onChange({ ...condition, check: e.target.value, channel: undefined })}
+                  className={inputClass}
+                  disabled={!condition.provider || availableChecks.length === 0}
+                  aria-label="Select a check"
+                >
+                  <option value="">
+                    {!condition.provider ? 'Select a provider first' : 'Select check...'}
                   </option>
-                ))}
-              </select>
+                  {availableChecks.map((c) => (
+                    <option key={c.name} value={c.name}>
+                      {c.name} — {c.description}
+                    </option>
+                  ))}
+                </select>
+                {comingSoonChecks.length > 0 && (
+                  <ComingSoonChecks checks={comingSoonChecks} expanded={comingSoonExpanded} onToggle={() => setComingSoonExpanded(v => !v)} />
+                )}
+              </div>
             )}
             {selectedCheck && (
               <p className="text-2xs text-content-tertiary">{selectedCheck.description}</p>
@@ -254,6 +273,57 @@ export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditor
         </p>
       )}
     </motion.div>
+  );
+}
+
+function ComingSoonChecks({ checks, expanded, onToggle }: {
+  checks: { name: string; description: string }[];
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <div className="mt-1">
+      <button
+        type="button"
+        onClick={onToggle}
+        className="flex items-center gap-1.5 text-2xs text-content-tertiary hover:text-content-secondary transition-colors"
+        aria-expanded={expanded}
+      >
+        <motion.span
+          animate={{ rotate: expanded ? 180 : 0 }}
+          transition={{ duration: 0.2 }}
+        >
+          <ChevronDown className="h-3 w-3" />
+        </motion.span>
+        {checks.length} more check{checks.length !== 1 ? 's' : ''} coming soon
+      </button>
+      <AnimatePresence>
+        {expanded && (
+          <motion.ul
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.2 }}
+            className="mt-1.5 space-y-1 overflow-hidden"
+          >
+            {checks.map((c) => (
+              <li
+                key={c.name}
+                className="flex items-center gap-2 px-2.5 py-1.5 rounded-md opacity-70 backdrop-blur-[1px]"
+                aria-disabled="true"
+              >
+                <span className="text-2xs text-content-tertiary truncate flex-1">
+                  {c.name} — {c.description}
+                </span>
+                <span className="rounded-full bg-amber-500/10 text-amber-500 text-2xs px-2 py-0.5 font-medium shrink-0">
+                  Coming soon
+                </span>
+              </li>
+            ))}
+          </motion.ul>
+        )}
+      </AnimatePresence>
+    </div>
   );
 }
 

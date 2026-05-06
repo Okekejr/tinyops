@@ -21,7 +21,8 @@ import {
   packSettings,
   webhookDeliveries,
 } from '@tinyops/db';
-import { eq, and, desc, gte, sql } from 'drizzle-orm';
+import { eq, and, desc, gte, sql, ne } from 'drizzle-orm';
+import { EXPORT_STATUS } from '@tinyops/shared';
 import { StorageService } from '../../common/services/storage.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { appConfig } from '../../common/app-config';
@@ -82,8 +83,9 @@ export class ExportProcessor extends WorkerHost {
       for (const dataType of includes) {
         const cancelled = await this.isCancelled(exportId);
         if (cancelled) {
+          log.info({ exportId }, 'Export cancelled by user');
           archive.abort();
-          throw new Error('Cancelled by user');
+          return;
         }
 
         const result = await this.collectDataType(orgId, dataType);
@@ -117,10 +119,10 @@ export class ExportProcessor extends WorkerHost {
       const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
       const fileName = `tinyops-${org.slug}-${now.toISOString().slice(0, 10)}.zip`;
 
-      await db
+      const [marked] = await db
         .update(dataExports)
         .set({
-          status: 'ready',
+          status: EXPORT_STATUS.READY,
           progress: 100,
           currentStep: null,
           fileKey,
@@ -129,7 +131,17 @@ export class ExportProcessor extends WorkerHost {
           expiresAt,
           completedAt: now,
         })
-        .where(eq(dataExports.id, exportId));
+        .where(and(
+          eq(dataExports.id, exportId),
+          ne(dataExports.status, EXPORT_STATUS.CANCELLED),
+        ))
+        .returning({ id: dataExports.id });
+
+      if (!marked) {
+        log.info({ exportId }, 'Export was cancelled during finalization — cleaning up file');
+        await this.storage.deleteObject(fileKey);
+        return;
+      }
 
       const [requester] = await db
         .select({ userId: dataExports.requestedBy })
@@ -185,7 +197,7 @@ export class ExportProcessor extends WorkerHost {
         .where(eq(dataExports.id, exportId))
         .limit(1);
 
-      if (requester && message !== 'Cancelled by user') {
+      if (requester) {
         const [user] = await db
           .select({ email: users.email })
           .from(users)
@@ -217,15 +229,18 @@ export class ExportProcessor extends WorkerHost {
       .from(dataExports)
       .where(eq(dataExports.id, exportId))
       .limit(1);
-    return record?.status === 'failed';
+    return record?.status === EXPORT_STATUS.CANCELLED;
   }
 
   private async markFailed(exportId: string, error: string) {
     const db = getDb();
     await db
       .update(dataExports)
-      .set({ status: 'failed', error: error.slice(0, 500) })
-      .where(eq(dataExports.id, exportId));
+      .set({ status: EXPORT_STATUS.FAILED, error: error.slice(0, 500) })
+      .where(and(
+        eq(dataExports.id, exportId),
+        ne(dataExports.status, EXPORT_STATUS.CANCELLED),
+      ));
   }
 
   private async collectDataType(orgId: string, dataType: string): Promise<{ files: Array<{ name: string; content: string }>; count: number } | null> {

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, HttpStatus } from '@nestjs/common';
 import {
   getDb,
   notifications,
@@ -13,6 +13,7 @@ import { SuppressionService } from './suppression.service';
 import { EmailQueueService } from './email-queue.service';
 import type { NotificationRecipient } from './recipient-resolver';
 import { logger } from '../../common/logger';
+import { AppException } from '../../common/app-exception';
 import { appConfig } from '../../common/app-config';
 import { MANDATORY_CATEGORIES, DEFAULT_PREFERENCES, QUIET_HOURS_EXEMPT_CATEGORIES } from './constants';
 
@@ -266,6 +267,25 @@ export class NotificationsService {
     updates: { emailEnabled?: boolean; emailFrequency?: string },
     _options?: { source?: string; actorId?: string },
   ): Promise<void> {
+    if (!(category in DEFAULT_PREFERENCES)) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: `Invalid notification category: ${category}`,
+        status: HttpStatus.BAD_REQUEST,
+        recoverable: false,
+      });
+    }
+
+    const VALID_FREQUENCIES = ['immediate', 'daily_digest'] as const;
+    if (updates.emailFrequency && !VALID_FREQUENCIES.includes(updates.emailFrequency as typeof VALID_FREQUENCIES[number])) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: `Invalid email frequency: ${updates.emailFrequency}`,
+        status: HttpStatus.BAD_REQUEST,
+        recoverable: false,
+      });
+    }
+
     if (MANDATORY_CATEGORIES.includes(category)) return;
 
     const db = getDb();

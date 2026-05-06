@@ -1,12 +1,16 @@
 import { BaseProvider } from '../base.provider';
 import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult, ValidateCredentialsResult } from '@tinyops/shared';
+import { ProviderCheckUnavailableError } from '../errors';
 
 export class SupabaseProvider extends BaseProvider {
   readonly name = 'supabase';
 
   readonly checks: ProviderCheck[] = [
-    { name: 'table.{name}.count', description: 'Row count of a table', returnType: 'number' },
-    { name: 'auth.users_count', description: 'Total auth users', returnType: 'number' },
+    { name: 'table.{name}.count', description: 'Row count of a table', returnType: 'number', status: 'live' },
+    { name: 'auth.users_count', description: 'Total auth users', returnType: 'number', status: 'live' },
+    { name: 'db.size', description: 'Database size in bytes', returnType: 'number', status: 'coming_soon' },
+    { name: 'storage.usage', description: 'Storage bucket usage in bytes', returnType: 'number', status: 'coming_soon' },
+    { name: 'edge_functions.invocations', description: 'Edge function invocation count', returnType: 'number', status: 'coming_soon' },
   ];
 
   readonly actions: ProviderAction[] = [];
@@ -45,7 +49,7 @@ export class SupabaseProvider extends BaseProvider {
       case 'db.size':
       case 'storage.usage':
       case 'edge_functions.invocations':
-        throw new Error(`Check "${check}" is not yet available for Supabase. This requires the Supabase Management API which will be supported in a future update.`);
+        throw new ProviderCheckUnavailableError(check, 'supabase');
       default:
         throw new Error(`Unsupported check: ${check}`);
     }

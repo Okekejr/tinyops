@@ -9,6 +9,7 @@ import { policyConditionGroupSchema } from '@tinyops/shared';
 import { AppException } from '../../common/app-exception';
 import { ConditionService } from '../engine/condition.service';
 import { IntegrationsService } from '../integrations/integrations.service';
+import { ProviderCheckUnavailableError } from '../integrations/errors';
 import { PoliciesService } from './policies.service';
 import { logger as rootLogger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
@@ -102,9 +103,14 @@ export class EnforcementService {
         const data = await this.integrationsService.fetchData(orgId, provider, check, { repo, prNumber });
         dataMap.set(key, data);
       } catch (err) {
-        log.warn({ check: key, orgId, err }, 'Failed to fetch data');
-        dataMap.set(key, null);
-        dataFetchErrors.push({ key, error: err instanceof Error ? err.message : String(err) });
+        if (err instanceof ProviderCheckUnavailableError) {
+          log.warn({ check, provider }, 'Skipping unavailable check in policy evaluation');
+          dataMap.set(key, { skipped: true });
+        } else {
+          log.warn({ check: key, orgId, err }, 'Failed to fetch data');
+          dataMap.set(key, null);
+          dataFetchErrors.push({ key, error: err instanceof Error ? err.message : String(err) });
+        }
       }
     });
 
