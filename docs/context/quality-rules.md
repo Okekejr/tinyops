@@ -46,10 +46,10 @@ If you're adding a new pattern that violates a rule here, you must explicitly ju
 
 ## Security & Rate Limiting
 
-### QR-005: Rate limiting must fail closed
-**Rule**: If a rate-limit check fails (Redis down, network error), the operation MUST be denied, not allowed.
-**Instead**: `catch (err) { return { success: false, error: 'Rate limit unavailable' }; }` — never proceed without rate limit.
-**Why**: Fail-open allows unlimited operations during Redis outage. Found in deploy-safety (#299).
+### QR-005: Rate limiting must fail closed (with fallback)
+**Rule**: If a rate-limit check fails (Redis down, network error), the operation MUST still be rate-limited — either denied or limited via in-memory fallback. Never proceed without any rate limit.
+**Instead**: Use in-memory fallback with the same cooldown. `catch (err) { return this.checkFallback(orgId); }` — continue enforcing the limit via memory.
+**Why**: Fail-open allows unlimited operations during Redis outage. Pure fail-closed blocks legitimate emergencies. In-memory fallback preserves both safety and usability. Pattern: `webhook-rate-limiter.ts`. Fixed in deploy-safety (#299).
 **Applies to**: Any rate-limiting guard or check.
 
 ### QR-006: Dedup/idempotency must respect TTL
