@@ -28,7 +28,8 @@ import { showErrorToast } from '@/lib/error-toast';
 import { cn } from '@/lib/utils';
 import { formatRelative } from '@/lib/format-time';
 import { computeHealth } from '@/lib/policy-health';
-import type { Policy, PolicySummary } from '@tinyops/shared';
+import { usePoll } from '@/hooks/use-poll';
+import type { Policy, PolicySummary, EnforcementHealthResponse } from '@tinyops/shared';
 
 type FilterType = 'all' | 'attention' | 'active';
 
@@ -307,6 +308,15 @@ export default function PoliciesPage() {
   const healthMap = useMemo(
     () => new Map(policies.map((p) => [p.id, computeHealth(p)])),
     [policies],
+  );
+
+  const { data: enforcementHealth } = usePoll<EnforcementHealthResponse>(
+    () => apiClient.getEnforcementHealth(),
+    60_000,
+  );
+  const confidenceMap = useMemo(
+    () => new Map((enforcementHealth?.policies ?? []).map(p => [p.policyId, p.confidence])),
+    [enforcementHealth],
   );
 
   const complianceRate = summary?.complianceRate ?? null;
@@ -978,6 +988,7 @@ export default function PoliciesPage() {
                               <PolicyCard
                                 policy={policy}
                                 health={health}
+                                confidence={confidenceMap.get(policy.id) ?? undefined}
                                 selected={selectedIds.has(policy.id)}
                                 onClick={() => router.push(`/policies/${policy.id}`)}
                                 onToggle={() => handleToggle(policy)}

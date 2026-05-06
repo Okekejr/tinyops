@@ -9,6 +9,7 @@ import {
   timestamp,
   index,
 } from 'drizzle-orm/pg-core';
+import type { ConditionEvalResult } from '@tinyops/shared';
 import { policies } from './policies';
 import { organizations } from './organizations';
 
@@ -28,7 +29,7 @@ export const policyEvaluations = pgTable(
     passed: boolean('passed').notNull(),
     status: varchar('status', { length: 20 }).notNull().default('evaluated'),
     enforcementLevel: varchar('enforcement_level', { length: 20 }).notNull(),
-    conditionResults: jsonb('condition_results').notNull(),
+    conditionResults: jsonb('condition_results').$type<ConditionEvalResult[]>().notNull(),
     statusPosted: varchar('status_posted', { length: 20 }),
     violationMessage: text('violation_message'),
     errorMessage: text('error_message'),

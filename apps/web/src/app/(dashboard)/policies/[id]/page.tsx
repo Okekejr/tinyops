@@ -44,7 +44,8 @@ type PolicyDetail = Policy & { readyToPromote: boolean; promotionProgress: Promo
 function EvaluationRow({ evaluation, isSubBlockLevel }: { evaluation: PolicyEvaluation; isSubBlockLevel: boolean }) {
   const router = useRouter();
   const [expanded, setExpanded] = useState(false);
-  const isError = evaluation.status === 'error' || evaluation.status === 'timeout';
+  const isError = evaluation.status === 'error' || evaluation.status === 'timeout' || evaluation.status === 'validation_error';
+  const isValidationError = evaluation.status === 'validation_error';
   const isSkipped = evaluation.status === 'circuit_breaker_skip';
   const isNormal = evaluation.status === 'evaluated';
   const wouldBlock = isSubBlockLevel && !evaluation.passed && isNormal;
@@ -53,6 +54,7 @@ function EvaluationRow({ evaluation, isSubBlockLevel }: { evaluation: PolicyEval
   const totalConditions = evaluation.conditionResults?.length ?? 0;
 
   const statusIcon = (() => {
+    if (isValidationError) return <AlertCircle className="h-3.5 w-3.5 text-danger" />;
     if (isError) return <AlertCircle className="h-3.5 w-3.5 text-warning" />;
     if (isSkipped) return <PauseCircle className="h-3.5 w-3.5 text-content-tertiary" />;
     if (evaluation.passed) return <Check className="h-3.5 w-3.5 text-success" />;
@@ -60,6 +62,7 @@ function EvaluationRow({ evaluation, isSubBlockLevel }: { evaluation: PolicyEval
   })();
 
   const borderClass = (() => {
+    if (isValidationError) return 'border-danger/30';
     if (isError) return 'border-warning/30';
     if (isSkipped) return 'border-edge';
     if (!evaluation.passed) return 'border-danger/30';
@@ -94,7 +97,8 @@ function EvaluationRow({ evaluation, isSubBlockLevel }: { evaluation: PolicyEval
           <div className="flex items-center gap-2">
             <span className="text-xs font-medium text-content-primary">{evaluation.repo}</span>
             <span className="text-2xs text-content-tertiary">#{evaluation.prNumber}</span>
-            {isError && <Badge variant="warning">error</Badge>}
+            {isValidationError && <Badge variant="danger">validation failed</Badge>}
+            {isError && !isValidationError && <Badge variant="warning">error</Badge>}
             {isSkipped && <Badge variant="default">skipped</Badge>}
             {wouldBlock && (
               <span className="text-2xs font-medium text-warning bg-warning/10 rounded-full px-1.5 py-0.5">
@@ -122,12 +126,15 @@ function EvaluationRow({ evaluation, isSubBlockLevel }: { evaluation: PolicyEval
           )}
         </div>
         <code className="text-2xs text-content-tertiary font-mono hidden sm:block">{evaluation.sha.slice(0, 7)}</code>
-        {isNormal && (
+        {evaluation.statusPosted === 'skipped' && (
+          <Badge variant="warning">skipped</Badge>
+        )}
+        {isNormal && evaluation.statusPosted !== 'skipped' && (
           <Badge variant={evaluation.statusPosted === 'failure' ? 'danger' : 'success'}>
             {evaluation.statusPosted}
           </Badge>
         )}
-        {isError && <Badge variant="warning">auto-passed</Badge>}
+        {isError && !isValidationError && <Badge variant="warning">auto-passed</Badge>}
         <span className="text-2xs text-content-tertiary whitespace-nowrap">{formatRelative(evaluation.evaluatedAt)}</span>
       </div>
 
@@ -153,9 +160,11 @@ function EvaluationRow({ evaluation, isSubBlockLevel }: { evaluation: PolicyEval
           <div>
             <p className="text-2xs text-content-tertiary uppercase tracking-wide">Suggested action</p>
             <p className="text-xs text-content-secondary mt-0.5">
-              {evaluation.status === 'timeout'
-                ? 'This policy took too long. Consider simplifying conditions or check integration response times.'
-                : 'Check your GitHub connection on the Integrations page.'}
+              {evaluation.status === 'validation_error'
+                ? 'Policy conditions are misconfigured or corrupted. Edit the policy and re-save to fix. If this persists, contact support.'
+                : evaluation.status === 'timeout'
+                  ? 'This policy took too long. Consider simplifying conditions or check integration response times.'
+                  : 'Check your GitHub connection on the Integrations page.'}
             </p>
           </div>
         </div>

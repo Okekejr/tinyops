@@ -13,12 +13,14 @@ export function EvaluationTimeline({ evaluations, onTickClick }: EvaluationTimel
   if (evaluations.length < 5) return null;
 
   const getTickColor = (eval_: PolicyEvaluation) => {
+    if (eval_.status === 'validation_error') return 'bg-danger';
     if (eval_.status === 'error' || eval_.status === 'timeout') return 'bg-warning';
     if (eval_.status === 'circuit_breaker_skip') return 'bg-content-tertiary';
     return eval_.passed ? 'bg-success' : 'bg-danger';
   };
 
   const getTickLabel = (eval_: PolicyEvaluation) => {
+    if (eval_.status === 'validation_error') return 'Validation failed — edit and re-save policy';
     if (eval_.status === 'error') return `Error: ${eval_.errorMessage?.slice(0, 60) ?? 'Unknown'}`;
     if (eval_.status === 'timeout') return 'Timed out';
     if (eval_.status === 'circuit_breaker_skip') return 'Circuit breaker skip';
@@ -28,7 +30,7 @@ export function EvaluationTimeline({ evaluations, onTickClick }: EvaluationTimel
   const errorClusters: Array<{ start: number; end: number }> = [];
   let clusterStart: number | null = null;
   evaluations.forEach((e, i) => {
-    const isError = e.status === 'error' || e.status === 'timeout';
+    const isError = e.status === 'error' || e.status === 'timeout' || e.status === 'validation_error';
     if (isError && clusterStart === null) clusterStart = i;
     if (!isError && clusterStart !== null) {
       if (i - clusterStart >= 3) errorClusters.push({ start: clusterStart, end: i - 1 });

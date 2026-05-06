@@ -991,6 +991,18 @@ export const apiClient = {
   getOpsHealth: () =>
     request<import('@tinyops/shared').OpsHealthResponse>('/api/system/health/ops'),
 
+  getEnforcementHealth: () =>
+    request<import('@tinyops/shared').EnforcementHealthResponse>('/api/policies/enforcement-health'),
+
+  getBillingHealth: () =>
+    request<import('@tinyops/shared').BillingHealthResponse>('/api/billing/health'),
+
+  getSystemHealthDetail: () =>
+    request<import('@tinyops/shared').SystemHealthDetailResponse>('/api/system/health/detail'),
+
+  getCriticalAlerts: () =>
+    request<{ alerts: import('@tinyops/shared').CriticalAlert[] }>('/api/system/critical-alerts'),
+
   getStaleChecks: () =>
     request<Array<{ id: string; repo: string | null; prNumber: number | null; pendingSince: string }>>('/api/policies/stale-checks'),
 
