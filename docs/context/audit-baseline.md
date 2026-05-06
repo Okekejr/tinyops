@@ -30,7 +30,7 @@ These are open GitHub issues from audit findings. They will be fixed. Do not cre
 | #289 | JWT verification missing algorithm specification | Open |
 | #293 | Rules controller missing role guards and pagination bounds | Open |
 | #298 | N+1 sequential DB updates in billing service | Open |
-| #299 | Deploy-safety rate limiting fails open on Redis error | Open |
+| #299 | Deploy-safety rate limiting fails open on Redis error | Fixed (feature/issue-299) |
 | #300 | Stripe webhook dedup fallback ignores TTL | Open |
 | #301 | Unbounded queries load all records into memory | Open |
 | #302 | Integer parsing without NaN validation in controllers | Open |
@@ -62,6 +62,7 @@ These look like findings but are intentional design decisions:
 
 | Issue | Fix Commit | Date |
 |-------|-----------|------|
+| Deploy-safety rate limiting fails open on Redis error (#299) | feature/issue-299 | 2026-05-05 |
 | TOCTOU race conditions (billing, PR health, org slug, export) | `31d25236` | 2026-05-04 |
 | Freeze window auth + audit trail | `43b50dd3` | 2026-05-04 |
 | Business hours midnight-crossing logic | `5e8be306` | 2026-05-03 |

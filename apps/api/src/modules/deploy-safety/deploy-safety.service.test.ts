@@ -5,7 +5,7 @@ vi.mock('@nestjs/common', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   return { ...actual, Injectable: () => () => {} };
 });
-vi.mock('@nestjs/event-emitter', () => ({ OnEvent: () => () => () => {} }));
+vi.mock('@nestjs/event-emitter', () => ({ OnEvent: () => () => () => {}, EventEmitter2: class {} }));
 vi.mock('@nestjs/bullmq', () => ({ InjectQueue: () => () => {} }));
 vi.mock('ioredis', () => ({ default: class {} }));
 
@@ -16,7 +16,8 @@ const mockCheck = vi.fn();
 const mockExecuteAction = vi.fn();
 const mockAuditWrite = vi.fn();
 const mockQueueAdd = vi.fn();
-let mockRedis: { set: ReturnType<typeof vi.fn> } | null;
+const mockEventEmitter = { emit: vi.fn() };
+let mockRedis: { set: ReturnType<typeof vi.fn>; pttl: ReturnType<typeof vi.fn> } | null;
 
 let DeploySafetyService: typeof import('./deploy-safety.service').DeploySafetyService;
 
@@ -28,12 +29,13 @@ function createService() {
     { write: mockAuditWrite } as never,
     { add: mockQueueAdd } as never,
     mockRedis as never,
+    mockEventEmitter as never,
   );
 }
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  mockRedis = { set: vi.fn() };
+  mockRedis = { set: vi.fn(), pttl: vi.fn() };
   const mod = await import('./deploy-safety.service');
   DeploySafetyService = mod.DeploySafetyService;
   mockGetConfig.mockResolvedValue({});
@@ -227,13 +229,14 @@ describe('DeploySafetyService', () => {
 
     it('returns error with fixed 5-minute cooldown message when rate-limit lock not acquired', async () => {
       mockRedis!.set.mockResolvedValue(null);
+      mockRedis!.pttl.mockResolvedValue(180_000);
       const svc = createService();
       const result = await svc.triggerRollback('org-1', 'my-app', 'user-1');
       expect(result.success).toBe(false);
       expect(result.error).toContain('5 minutes');
     });
 
-    it('proceeds with rollback when Redis is null (no Redis injected — skips rate-limiting)', async () => {
+    it('proceeds with rollback when Redis is null (uses in-memory fallback)', async () => {
       mockRedis = null;
       const svc = createService();
       const result = await svc.triggerRollback('org-1', 'my-app', 'user-1');
@@ -241,16 +244,15 @@ describe('DeploySafetyService', () => {
       expect(mockExecuteAction).toHaveBeenCalled();
     });
 
-    it('skips rate limiting and proceeds with rollback when redis.set throws', async () => {
+    it('uses in-memory fallback when redis.set throws', async () => {
       mockRedis!.set.mockRejectedValue(new Error('Redis connection timeout'));
       const svc = createService();
       const result = await svc.triggerRollback('org-1', 'my-app', 'user-1');
-      expect(mockRedis!.set).toHaveBeenCalledOnce();
       expect(result.success).toBe(true);
       expect(mockExecuteAction).toHaveBeenCalledWith('org-1', 'vercel', 'rollback', { project: 'my-app' });
     });
 
-    it('still writes audit log when rate limiting is bypassed due to Redis failure', async () => {
+    it('writes audit log with rateLimitMode memory-fallback when Redis fails', async () => {
       mockRedis!.set.mockRejectedValue(new Error('Redis connection timeout'));
       const svc = createService();
       await svc.triggerRollback('org-1', 'my-app', 'user-1');
@@ -258,10 +260,11 @@ describe('DeploySafetyService', () => {
         orgId: 'org-1',
         action: 'rollback',
         resourceId: 'my-app',
+        metadata: expect.objectContaining({ rateLimitMode: 'memory-fallback' }),
       }));
     });
 
-    it('still sends Slack notification when rate limiting is bypassed due to Redis failure', async () => {
+    it('sends Slack notification when rollback succeeds via fallback', async () => {
       mockRedis!.set.mockRejectedValue(new Error('Redis connection timeout'));
       mockGetConfig.mockResolvedValue({ slackChannel: '#ops' });
       const svc = createService();
@@ -270,6 +273,175 @@ describe('DeploySafetyService', () => {
       const slackCall = mockExecuteAction.mock.calls[1];
       expect(slackCall[1]).toBe('slack');
       expect(slackCall[2]).toBe('send_message');
+    });
+
+    it('denies rollback via in-memory fallback when Redis is down and org rolled back within 5 minutes', async () => {
+      mockRedis!.set.mockRejectedValue(new Error('Redis connection timeout'));
+      const svc = createService();
+      const first = await svc.triggerRollback('org-1', 'my-app', 'user-1');
+      expect(first.success).toBe(true);
+
+      const second = await svc.triggerRollback('org-1', 'my-app', 'user-1');
+      expect(second.success).toBe(false);
+      expect(second.code).toBe('ROLLBACK_COOLDOWN');
+      expect(second.retryAfterSeconds).toBeGreaterThan(0);
+      expect(second.retryAfterSeconds).toBeLessThanOrEqual(300);
+    });
+
+    it('allows rollback via fallback after cooldown expires', async () => {
+      vi.useFakeTimers();
+      mockRedis!.set.mockRejectedValue(new Error('Redis connection timeout'));
+      const svc = createService();
+
+      const first = await svc.triggerRollback('org-1', 'my-app', 'user-1');
+      expect(first.success).toBe(true);
+
+      vi.advanceTimersByTime(301_000);
+
+      const second = await svc.triggerRollback('org-1', 'my-app', 'user-1');
+      expect(second.success).toBe(true);
+
+      vi.useRealTimers();
+    });
+
+    it('returns retryAfterSeconds from Redis PTTL when rate-limited via Redis', async () => {
+      mockRedis!.set.mockResolvedValue(null);
+      mockRedis!.pttl.mockResolvedValue(180_000);
+      const svc = createService();
+      const result = await svc.triggerRollback('org-1', 'my-app', 'user-1');
+      expect(result.success).toBe(false);
+      expect(result.retryAfterSeconds).toBe(180);
+    });
+
+    it('returns conservative full-cooldown retryAfterSeconds when redis.pttl throws', async () => {
+      mockRedis!.set.mockResolvedValue(null);
+      mockRedis!.pttl.mockRejectedValue(new Error('Redis error'));
+      const svc = createService();
+      const result = await svc.triggerRollback('org-1', 'my-app', 'user-1');
+      expect(result.success).toBe(false);
+      expect(result.retryAfterSeconds).toBe(300);
+      expect(mockExecuteAction).not.toHaveBeenCalled();
+    });
+
+    it('returns code: ROLLBACK_COOLDOWN on rate-limit denial via Redis', async () => {
+      mockRedis!.set.mockResolvedValue(null);
+      mockRedis!.pttl.mockResolvedValue(200_000);
+      const svc = createService();
+      const result = await svc.triggerRollback('org-1', 'my-app', 'user-1');
+      expect(result.code).toBe('ROLLBACK_COOLDOWN');
+    });
+
+    it('returns code: ROLLBACK_COOLDOWN on rate-limit denial via fallback', async () => {
+      mockRedis!.set.mockRejectedValue(new Error('Redis down'));
+      const svc = createService();
+      await svc.triggerRollback('org-1', 'my-app', 'user-1');
+      const second = await svc.triggerRollback('org-1', 'my-app', 'user-1');
+      expect(second.code).toBe('ROLLBACK_COOLDOWN');
+    });
+
+    it('emits system.degraded event when entering fallback mode', async () => {
+      mockRedis!.set.mockRejectedValue(new Error('Redis down'));
+      const svc = createService();
+      await svc.triggerRollback('org-1', 'my-app', 'user-1');
+      expect(mockEventEmitter.emit).toHaveBeenCalledWith('system.degraded', expect.objectContaining({
+        orgId: 'org-1',
+        type: 'deploy-safety-rate-limiter-degraded',
+      }));
+    });
+
+    it('throttles system.degraded emission to once per 60s per org', async () => {
+      mockRedis!.set.mockRejectedValue(new Error('Redis down'));
+      const svc = createService();
+      await svc.triggerRollback('org-1', 'my-app', 'user-1');
+      await svc.triggerRollback('org-1', 'my-app', 'user-1');
+      const degradedCalls = mockEventEmitter.emit.mock.calls.filter(
+        (c: unknown[]) => c[0] === 'system.degraded',
+      );
+      expect(degradedCalls).toHaveLength(1);
+    });
+
+    it('emits system.recovered event after 60s of successful Redis (hysteresis)', async () => {
+      vi.useFakeTimers();
+      mockRedis!.set.mockRejectedValue(new Error('Redis down'));
+      const svc = createService();
+      await svc.triggerRollback('org-1', 'my-app', 'user-1');
+
+      mockRedis!.set.mockResolvedValue('OK');
+      vi.advanceTimersByTime(301_000);
+      await svc.triggerRollback('org-2', 'my-app', 'user-1');
+
+      vi.advanceTimersByTime(61_000);
+      await svc.triggerRollback('org-3', 'my-app', 'user-1');
+
+      expect(mockEventEmitter.emit).toHaveBeenCalledWith('system.recovered', expect.objectContaining({
+        type: 'deploy-safety-rate-limiter-recovered',
+      }));
+      vi.useRealTimers();
+    });
+
+    it('does not emit system.recovered before hysteresis period completes', async () => {
+      vi.useFakeTimers();
+      mockRedis!.set.mockRejectedValue(new Error('Redis down'));
+      const svc = createService();
+      await svc.triggerRollback('org-1', 'my-app', 'user-1');
+
+      mockRedis!.set.mockResolvedValue('OK');
+      vi.advanceTimersByTime(301_000);
+      await svc.triggerRollback('org-2', 'my-app', 'user-1');
+
+      vi.advanceTimersByTime(30_000);
+      await svc.triggerRollback('org-3', 'my-app', 'user-1');
+
+      const recoveredCalls = mockEventEmitter.emit.mock.calls.filter(
+        (c: unknown[]) => c[0] === 'system.recovered',
+      );
+      expect(recoveredCalls).toHaveLength(0);
+      vi.useRealTimers();
+    });
+
+    it('includes rateLimitMode redis in audit log metadata on normal path', async () => {
+      mockRedis!.set.mockResolvedValue('OK');
+      const svc = createService();
+      await svc.triggerRollback('org-1', 'my-app', 'user-1');
+      expect(mockAuditWrite).toHaveBeenCalledWith(expect.objectContaining({
+        metadata: expect.objectContaining({ rateLimitMode: 'redis' }),
+      }));
+    });
+
+    it('evicts oldest entry when fallback map exceeds 1000 entries', async () => {
+      mockRedis = null;
+      const svc = createService();
+      for (let i = 0; i < 1001; i++) {
+        mockExecuteAction.mockResolvedValue({ success: true, data: {} });
+        await svc.triggerRollback(`org-${i}`, 'my-app', 'user-1');
+      }
+      // org-0 should have been evicted — a new rollback for it should succeed
+      const result = await svc.triggerRollback('org-0', 'my-app', 'user-1');
+      expect(result.success).toBe(true);
+    });
+
+    it('dual-writes timestamp to fallback map on successful Redis lock', async () => {
+      mockRedis!.set.mockResolvedValue('OK');
+      const svc = createService();
+      await svc.triggerRollback('org-1', 'my-app', 'user-1');
+
+      // Force fallback to verify the timestamp was written
+      mockRedis!.set.mockRejectedValue(new Error('Redis down'));
+      const second = await svc.triggerRollback('org-1', 'my-app', 'user-1');
+      expect(second.success).toBe(false);
+      expect(second.code).toBe('ROLLBACK_COOLDOWN');
+    });
+
+    it('fallback provides conservative retryAfterSeconds (remaining cooldown time)', async () => {
+      vi.useFakeTimers();
+      mockRedis!.set.mockRejectedValue(new Error('Redis down'));
+      const svc = createService();
+      await svc.triggerRollback('org-1', 'my-app', 'user-1');
+
+      vi.advanceTimersByTime(120_000);
+      const result = await svc.triggerRollback('org-1', 'my-app', 'user-1');
+      expect(result.retryAfterSeconds).toBe(180);
+      vi.useRealTimers();
     });
 
     it('calls integrationsService.executeAction with vercel rollback', async () => {
