@@ -626,12 +626,20 @@ export class BillingService implements OnModuleInit {
 
   startReconciliation(orgId: string): { jobId: string } {
     const jobId = crypto.randomUUID();
-    const job = {
-      status: 'running' as const,
+    const job: {
+      status: 'running' | 'completed' | 'failed';
+      checked: number;
+      total: number;
+      drifted: { orgId: string; field: string; dbValue: string; stripeValue: string }[];
+      errors: string[];
+      startedAt: number;
+      completedAt?: number;
+    } = {
+      status: 'running',
       checked: 0,
       total: 0,
-      drifted: [] as { orgId: string; field: string; dbValue: string; stripeValue: string }[],
-      errors: [] as string[],
+      drifted: [],
+      errors: [],
       startedAt: Date.now(),
     };
     this.reconciliationJobs.set(jobId, job);
