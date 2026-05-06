@@ -41,6 +41,7 @@ const JOB_TIMEOUT_MS = 240_000;
   stalledInterval: 60_000,
 })
 export class DigestProcessor extends WorkerHost {
+  private static readonly INVALID_TZ_TITLE = 'Invalid timezone setting';
   constructor(
     private readonly emailQueue: EmailQueueService,
     private readonly notificationsService: NotificationsService,
@@ -115,7 +116,13 @@ export class DigestProcessor extends WorkerHost {
     timezone: string;
     ownerId: string;
   }): Promise<number> {
-    const orgHour = this.getHourInTimezone(new Date(), org.timezone);
+    if (!this.isValidTimezone(org.timezone)) {
+      logger.error({ timezone: org.timezone, orgId: org.id }, 'Invalid timezone in org — skipping digest');
+      await this.notifyInvalidTimezone(org);
+      return 0;
+    }
+
+    const orgHour = this.getHourInTimezone(new Date(), org.timezone, org.id);
     if (orgHour < 9) return 0;
 
     const db = getDb();
@@ -157,7 +164,8 @@ export class DigestProcessor extends WorkerHost {
           inArray(notifications.category, DIGEST_CATEGORIES),
         ),
       )
-      .orderBy(desc(notifications.createdAt));
+      .orderBy(desc(notifications.createdAt))
+      .limit(MAX_ITEMS_PER_CATEGORY * DIGEST_CATEGORIES.length);
 
     const userPrefs = await db
       .select({
@@ -185,7 +193,7 @@ export class DigestProcessor extends WorkerHost {
 
     if (digestEligible.length === 0) return false;
 
-    const todayStr = this.getDateStringInTimezone(new Date(), org.timezone);
+    const todayStr = this.getDateStringInTimezone(new Date(), org.timezone, org.id);
 
     const [latestMarker] = await db
       .select({ createdAt: notifications.createdAt })
@@ -201,7 +209,7 @@ export class DigestProcessor extends WorkerHost {
       .limit(1);
 
     if (latestMarker?.createdAt) {
-      const markerDateStr = this.getDateStringInTimezone(latestMarker.createdAt, org.timezone);
+      const markerDateStr = this.getDateStringInTimezone(latestMarker.createdAt, org.timezone, org.id);
       if (todayStr === markerDateStr) return false;
     }
 
@@ -242,12 +250,7 @@ export class DigestProcessor extends WorkerHost {
       templateId: 'daily-digest',
       data: {
         firstName: member.name ?? member.email.split('@')[0],
-        date: now.toLocaleDateString('en-US', {
-          month: 'long',
-          day: 'numeric',
-          year: 'numeric',
-          timeZone: org.timezone,
-        }),
+        date: this.formatDateForEmail(now, org.timezone),
         sections,
         appUrl: frontendUrl,
       },
@@ -279,24 +282,87 @@ export class DigestProcessor extends WorkerHost {
     return true;
   }
 
-  private getHourInTimezone(date: Date, timezone: string): number {
+  private isValidTimezone(timezone: string): boolean {
+    try {
+      Intl.DateTimeFormat(undefined, { timeZone: timezone });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async notifyInvalidTimezone(org: { id: string; ownerId: string; timezone: string }): Promise<void> {
+    const db = getDb();
+
+    const [recent] = await db
+      .select({ id: notifications.id })
+      .from(notifications)
+      .where(
+        and(
+          eq(notifications.orgId, org.id),
+          eq(notifications.category, 'integration_issues'),
+          eq(notifications.title, DigestProcessor.INVALID_TZ_TITLE),
+          gt(notifications.createdAt, new Date(Date.now() - 24 * 60 * 60 * 1000)),
+        ),
+      )
+      .limit(1);
+
+    if (recent) return;
+
+    await db.insert(notifications).values({
+      userId: org.ownerId,
+      orgId: org.id,
+      category: 'integration_issues',
+      title: DigestProcessor.INVALID_TZ_TITLE,
+      body: 'Your organization timezone is not recognized. Digest delivery is suspended until you select a valid timezone in Settings.',
+      severity: 'warning',
+      actionUrl: '/settings/organization',
+    });
+  }
+
+  private getHourInTimezone(date: Date, timezone: string, orgId: string): number {
     try {
       const formatted = date.toLocaleString('en-US', {
         hour: 'numeric',
         hour12: false,
         timeZone: timezone,
       });
-      return parseInt(formatted, 10);
+      const hour = parseInt(formatted, 10);
+      if (Number.isNaN(hour)) {
+        logger.error({ timezone, orgId }, 'Timezone format returned NaN — falling back to UTC');
+        return date.getUTCHours();
+      }
+      return hour;
     } catch {
+      logger.error({ timezone, orgId }, 'Timezone formatting failed — falling back to UTC');
       return date.getUTCHours();
     }
   }
 
-  private getDateStringInTimezone(date: Date, timezone: string): string {
+  private getDateStringInTimezone(date: Date, timezone: string, orgId: string): string {
     try {
       return new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(date);
     } catch {
+      logger.error({ timezone, orgId }, 'Timezone formatting failed — falling back to UTC');
       return date.toISOString().slice(0, 10);
+    }
+  }
+
+  private formatDateForEmail(date: Date, timezone: string): string {
+    try {
+      return date.toLocaleDateString('en-US', {
+        month: 'long',
+        day: 'numeric',
+        year: 'numeric',
+        timeZone: timezone,
+      });
+    } catch {
+      return date.toLocaleDateString('en-US', {
+        month: 'long',
+        day: 'numeric',
+        year: 'numeric',
+        timeZone: 'UTC',
+      });
     }
   }
 }

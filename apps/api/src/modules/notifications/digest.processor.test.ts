@@ -1,9 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { DigestProcessor } from './digest.processor';
+import { logger } from '../../common/logger';
 
 vi.mock('../../common/logger', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
+
+const mockLogger = logger as unknown as { info: ReturnType<typeof vi.fn>; warn: ReturnType<typeof vi.fn>; error: ReturnType<typeof vi.fn> };
 
 let selectResult: unknown[] = [];
 let selectIndex = 0;
@@ -115,39 +118,111 @@ describe('DigestProcessor', () => {
     });
   });
 
+  describe('isValidTimezone()', () => {
+    it('returns true for valid IANA timezone', () => {
+      const result = (processor as unknown as { isValidTimezone: (tz: string) => boolean })
+        .isValidTimezone('America/New_York');
+
+      expect(result).toBe(true);
+    });
+
+    it('returns false for invalid timezone', () => {
+      const result = (processor as unknown as { isValidTimezone: (tz: string) => boolean })
+        .isValidTimezone('Invalid/Timezone');
+
+      expect(result).toBe(false);
+    });
+
+    it('returns true for UTC', () => {
+      const result = (processor as unknown as { isValidTimezone: (tz: string) => boolean })
+        .isValidTimezone('UTC');
+
+      expect(result).toBe(true);
+    });
+  });
+
   describe('getDateStringInTimezone()', () => {
     it('returns YYYY-MM-DD format for valid timezone', () => {
       const date = new Date('2026-05-01T15:00:00Z');
-      const result = (processor as unknown as { getDateStringInTimezone: (d: Date, tz: string) => string })
-        .getDateStringInTimezone(date, 'America/New_York');
+      const result = (processor as unknown as { getDateStringInTimezone: (d: Date, tz: string, orgId: string) => string })
+        .getDateStringInTimezone(date, 'America/New_York', 'org-1');
 
       expect(result).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     });
 
-    it('falls back to UTC ISO string for invalid timezone', () => {
+    it('falls back to UTC ISO string for invalid timezone and logs error', () => {
       const date = new Date('2026-05-01T15:00:00Z');
-      const result = (processor as unknown as { getDateStringInTimezone: (d: Date, tz: string) => string })
-        .getDateStringInTimezone(date, 'Invalid/Timezone');
+      const result = (processor as unknown as { getDateStringInTimezone: (d: Date, tz: string, orgId: string) => string })
+        .getDateStringInTimezone(date, 'Invalid/Timezone', 'org-1');
 
       expect(result).toBe('2026-05-01');
+      expect(mockLogger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ timezone: 'Invalid/Timezone', orgId: 'org-1' }),
+        expect.any(String),
+      );
     });
   });
 
   describe('getHourInTimezone()', () => {
     it('returns correct hour for valid timezone', () => {
       const date = new Date('2026-05-01T15:00:00Z');
-      const result = (processor as unknown as { getHourInTimezone: (d: Date, tz: string) => number })
-        .getHourInTimezone(date, 'America/New_York');
+      const result = (processor as unknown as { getHourInTimezone: (d: Date, tz: string, orgId: string) => number })
+        .getHourInTimezone(date, 'America/New_York', 'org-1');
 
       expect(result).toBe(11); // EDT = UTC-4
     });
 
-    it('falls back to UTC hours for invalid timezone', () => {
+    it('falls back to UTC hours for invalid timezone and logs error', () => {
       const date = new Date('2026-05-01T15:00:00Z');
-      const result = (processor as unknown as { getHourInTimezone: (d: Date, tz: string) => number })
-        .getHourInTimezone(date, 'Invalid/Timezone');
+      const result = (processor as unknown as { getHourInTimezone: (d: Date, tz: string, orgId: string) => number })
+        .getHourInTimezone(date, 'Invalid/Timezone', 'org-1');
 
       expect(result).toBe(15);
+      expect(mockLogger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ timezone: 'Invalid/Timezone', orgId: 'org-1' }),
+        expect.any(String),
+      );
+    });
+  });
+
+  describe('formatDateForEmail()', () => {
+    it('formats date with valid timezone', () => {
+      const date = new Date('2026-05-01T15:00:00Z');
+      const result = (processor as unknown as { formatDateForEmail: (d: Date, tz: string) => string })
+        .formatDateForEmail(date, 'America/New_York');
+
+      expect(result).toContain('May');
+      expect(result).toContain('2026');
+    });
+
+    it('falls back to UTC formatting for invalid timezone', () => {
+      const date = new Date('2026-05-01T15:00:00Z');
+      const result = (processor as unknown as { formatDateForEmail: (d: Date, tz: string) => string })
+        .formatDateForEmail(date, 'Invalid/Timezone');
+
+      expect(result).toContain('May');
+      expect(result).toContain('2026');
+    });
+  });
+
+  describe('processOrg() with invalid timezone', () => {
+    it('skips org and returns 0 when timezone is invalid', async () => {
+      selectResult = [];
+      selectIndex = 0;
+
+      const org = { id: 'org-1', timezone: 'Invalid/Timezone', ownerId: 'owner-1' };
+
+      // Mock: dedup query returns empty (no recent notification)
+      selectResult = [[]];
+
+      const processOrg = (processor as unknown as { processOrg: (org: { id: string; timezone: string; ownerId: string }) => Promise<number> }).processOrg.bind(processor);
+      const result = await processOrg(org);
+
+      expect(result).toBe(0);
+      expect(mockLogger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ timezone: 'Invalid/Timezone', orgId: 'org-1' }),
+        'Invalid timezone in org — skipping digest',
+      );
     });
   });
 });
