@@ -7,13 +7,15 @@ import {
   users,
   organizations,
 } from '@tinyops/db';
-import { eq, and, desc, isNull, sql, inArray, or, gte, ne } from 'drizzle-orm';
+import { eq, and, desc, isNull, sql, inArray, or, gte, ne, not } from 'drizzle-orm';
 import { randomBytes } from 'crypto';
 import { SuppressionService } from './suppression.service';
 import { EmailQueueService } from './email-queue.service';
 import type { NotificationRecipient } from './recipient-resolver';
 import { logger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
+import { AuditWriterService } from '../../common/services/audit-writer.service';
+import { NOTIFICATION_UPDATE_SOURCES, type NotificationUpdateSource } from '@tinyops/shared';
 import { MANDATORY_CATEGORIES, DEFAULT_PREFERENCES, QUIET_HOURS_EXEMPT_CATEGORIES } from './constants';
 
 export interface NotifyResult {
@@ -44,6 +46,7 @@ export class NotificationsService {
   constructor(
     private readonly suppression: SuppressionService,
     private readonly emailQueue: EmailQueueService,
+    private readonly auditWriter: AuditWriterService,
   ) {}
 
   async notify(params: NotifyParams): Promise<NotifyResult> {
@@ -264,12 +267,20 @@ export class NotificationsService {
     orgId: string,
     category: string,
     updates: { emailEnabled?: boolean; emailFrequency?: string },
+    options?: { source?: NotificationUpdateSource; actorId?: string | null },
   ): Promise<void> {
     if (MANDATORY_CATEGORIES.includes(category)) return;
 
+    const source = options?.source ?? NOTIFICATION_UPDATE_SOURCES.AUTHENTICATED;
+    const actorId = options?.actorId ?? userId;
     const db = getDb();
+
     const existing = await db
-      .select({ id: notificationPreferences.id })
+      .select({
+        id: notificationPreferences.id,
+        emailEnabled: notificationPreferences.emailEnabled,
+        emailFrequency: notificationPreferences.emailFrequency,
+      })
       .from(notificationPreferences)
       .where(
         and(
@@ -283,7 +294,12 @@ export class NotificationsService {
     if (existing.length > 0) {
       await db
         .update(notificationPreferences)
-        .set({ ...updates, updatedAt: new Date() })
+        .set({
+          ...updates,
+          updatedAt: new Date(),
+          updatedBy: actorId,
+          updatedVia: source,
+        })
         .where(eq(notificationPreferences.id, existing[0].id));
     } else {
       const defaults = DEFAULT_PREFERENCES[category] ?? {
@@ -296,8 +312,72 @@ export class NotificationsService {
         category,
         emailEnabled: updates.emailEnabled ?? defaults.emailEnabled,
         emailFrequency: updates.emailFrequency ?? defaults.emailFrequency,
+        updatedBy: actorId,
+        updatedVia: source,
       });
     }
+
+    void this.auditWriter.write({
+      orgId,
+      actorId,
+      action: 'notification.preference_changed',
+      resourceType: 'notification_preference',
+      resourceId: existing[0]?.id ?? null,
+      resourceName: category,
+      metadata: {
+        category,
+        changes: updates,
+        previousValues: existing[0]
+          ? { emailEnabled: existing[0].emailEnabled, emailFrequency: existing[0].emailFrequency }
+          : null,
+        source,
+      },
+    });
+  }
+
+  async batchDisableNonMandatory(
+    userId: string,
+    orgId: string,
+    source: NotificationUpdateSource = NOTIFICATION_UPDATE_SOURCES.UNSUBSCRIBE_TOKEN,
+  ): Promise<void> {
+    const db = getDb();
+    await db
+      .update(notificationPreferences)
+      .set({
+        emailEnabled: false,
+        updatedAt: new Date(),
+        updatedBy: userId,
+        updatedVia: source,
+      })
+      .where(
+        and(
+          eq(notificationPreferences.userId, userId),
+          eq(notificationPreferences.orgId, orgId),
+          not(inArray(notificationPreferences.category, MANDATORY_CATEGORIES)),
+        ),
+      );
+
+    void this.auditWriter.write({
+      orgId,
+      actorId: userId,
+      action: 'notification.bulk_preferences_changed',
+      resourceType: 'notification_preference',
+      resourceId: null,
+      resourceName: 'all_non_mandatory',
+      metadata: { action: 'disable_all', source },
+    });
+  }
+
+  async revokeUnsubscribeToken(userId: string, orgId: string): Promise<void> {
+    const db = getDb();
+    await db
+      .delete(unsubscribeTokens)
+      .where(
+        and(
+          eq(unsubscribeTokens.userId, userId),
+          eq(unsubscribeTokens.orgId, orgId),
+        ),
+      );
   }
 
   async getAllPreferences(

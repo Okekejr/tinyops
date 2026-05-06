@@ -1,9 +1,10 @@
-import { Controller, Get, Post, Body, UseGuards, Req, HttpStatus } from '@nestjs/common';
+import { Controller, Get, Post, Body, UseGuards, Req, Query, HttpStatus } from '@nestjs/common';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { Public } from '../auth/decorators/public.decorator';
 import { SkipDeletionCheck } from '../auth/decorators/skip-deletion-check.decorator';
 import { AccountService } from './account.service';
 import { AppException } from '../../common/app-exception';
+import { AccountDeletionThrottleGuard } from '../../common/guards/account-deletion-throttle.guard';
 
 @Controller('api/auth/account')
 export class AccountController {
@@ -26,15 +27,17 @@ export class AccountController {
 
   @Public()
   @Post('confirm-deletion')
+  @UseGuards(AccountDeletionThrottleGuard)
   async confirmDeletion(@Body() body: { token?: string }) {
-    if (!body.token || typeof body.token !== 'string' || body.token.length < 32) {
+    const normalizedToken = body.token?.toLowerCase();
+    if (!normalizedToken || !/^[a-f0-9]{64}$/.test(normalizedToken)) {
       throw new AppException({
         code: 'VALIDATION_FAILED',
         message: 'Invalid or missing confirmation token',
         status: HttpStatus.BAD_REQUEST,
       });
     }
-    return this.accountService.confirmAccountDeletion(body.token);
+    return this.accountService.confirmAccountDeletion(normalizedToken);
   }
 
   @SkipDeletionCheck()
@@ -43,5 +46,29 @@ export class AccountController {
   async cancelDeletion(@Req() req: AuthenticatedRequest) {
     await this.accountService.cancelAccountDeletion(req.user.userId);
     return { message: 'Account deletion cancelled' };
+  }
+
+  @SkipDeletionCheck()
+  @Post('resend-deletion-email')
+  @UseGuards(JwtGuard, AccountDeletionThrottleGuard)
+  async resendDeletionEmail(@Req() req: AuthenticatedRequest) {
+    return this.accountService.resendDeletionEmail(req.user.userId);
+  }
+
+  @Get('security-events')
+  @UseGuards(JwtGuard)
+  async getSecurityEvents(
+    @Req() req: AuthenticatedRequest,
+    @Query('limit') limitParam?: string,
+    @Query('before') beforeParam?: string,
+    @Query('period') period?: string,
+  ) {
+    const limit = Math.min(Math.max(Number(limitParam) || 20, 1), 50);
+    const before = beforeParam ? new Date(beforeParam) : undefined;
+    return this.accountService.getSecurityEvents(
+      req.user.userId,
+      req.user.orgId,
+      { limit, before, period },
+    );
   }
 }

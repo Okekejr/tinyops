@@ -21,6 +21,8 @@ export const notificationPreferences = pgTable(
     quietHoursEnd: varchar('quiet_hours_end', { length: 5 }),
     quietHoursTimezone: varchar('quiet_hours_timezone', { length: 64 }),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
+    updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+    updatedVia: varchar('updated_via', { length: 30 }).notNull().default('authenticated'),
   },
   (table) => [
     uniqueIndex('idx_notification_prefs_user_org_cat').on(

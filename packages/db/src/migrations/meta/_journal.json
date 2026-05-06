@@ -288,6 +288,13 @@
       "when": 1778108800000,
       "tag": "0040_unbounded_query_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1778039005640,
+      "tag": "0041_brief_ego",
+      "breakpoints": true
     }
   ]
 }
