@@ -309,7 +309,7 @@ export class PolicyWebhookController {
 
     if (action === 'synchronize') {
       this.postPendingStatuses(orgId, repo, sha)
-        .catch((error) => log.warn({ error: String(error), orgId, repo, sha }, 'Failed to post pending statuses'));
+        .catch((error) => log.error({ error: String(error), orgId, repo, sha }, 'Failed to post pending statuses'));
     }
 
     const queued = await this.evalQueueService.queueEvaluation({
@@ -342,8 +342,11 @@ export class PolicyWebhookController {
           context: `TinyOps/${policy.slug}`,
           description: 'Evaluating...',
         }, { repo });
-      } catch {
-        // best-effort
+      } catch (err) {
+        log.error(
+          { err, orgId, repo, sha, policySlug: policy.slug },
+          'Failed to post pending commit status',
+        );
       }
     }
   }

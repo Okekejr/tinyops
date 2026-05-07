@@ -8,8 +8,9 @@ import { ExecutionsService } from '../executions/executions.service';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RecipientResolver } from '../notifications/recipient-resolver';
+import { FailedOperationsService } from '../system/failed-operations.service';
 import type { ActionResult, ScheduleGuard, IntegrationBridge } from '@tinyops/shared';
-import { PLAN_LIMITS, RULE_MODES, type PlanType } from '@tinyops/shared';
+import { PLAN_LIMITS, RULE_MODES, type PlanType, FAILED_OP_CATEGORIES, FAILED_OP_OPERATIONS } from '@tinyops/shared';
 import { getDb, rules, organizations } from '@tinyops/db';
 import { eq, sql, and, asc, inArray } from 'drizzle-orm';
 import { ProviderCheckUnavailableError } from '../integrations/errors';
@@ -43,6 +44,7 @@ export class ExecutorService {
     private readonly organizationsService: OrganizationsService,
     private readonly notificationsService: NotificationsService,
     private readonly recipientResolver: RecipientResolver,
+    private readonly failedOperationsService: FailedOperationsService,
     private readonly eventEmitter: EventEmitter2,
   ) {}
 
@@ -348,8 +350,21 @@ export class ExecutorService {
           suppressionKey: `exec-limit:${orgId}:${new Date().toISOString().slice(0, 10)}`,
           suppressionWindowMs: 24 * 60 * 60 * 1000,
         });
-      } catch {
-        // Non-critical — don't block execution skip on notification failure
+      } catch (err) {
+        log.error(
+          { err, orgId, todayCount, limit },
+          'Failed to send execution limit notification',
+        );
+        void this.failedOperationsService.record({
+          orgId,
+          category: FAILED_OP_CATEGORIES.EXECUTION_NOTIFICATION,
+          operation: FAILED_OP_OPERATIONS.LIMIT_REACHED,
+          severity: 'warning',
+          title: 'Execution limit notification failed',
+          detail: `Failed to notify about daily execution limit (${todayCount}/${limit}).`,
+          context: { todayCount, limit },
+          retryable: 'yes',
+        });
       }
       return false;
     }

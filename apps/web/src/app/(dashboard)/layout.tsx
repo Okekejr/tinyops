@@ -14,7 +14,9 @@ import { DashboardShortcuts } from '@/components/dashboard/dashboard-shortcuts';
 import { RepoTransitionOverlay } from '@/components/dashboard/repo-transition-overlay';
 import { ConnectionStatusProvider } from '@/components/providers/connection-status-provider';
 import { SystemHealthProvider } from '@/contexts/system-health-context';
+import { OperationsHealthProvider } from '@/contexts/operations-health-context';
 import { ConnectionWiring } from '@/components/providers/connection-wiring';
+import { DegradationBanner } from '@/components/dashboard/degradation-banner';
 import { Providers } from './providers';
 import { Toaster } from 'sonner';
 
@@ -26,6 +28,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <RepoProvider>
       <RulesDataProvider>
       <SystemHealthProvider>
+      <OperationsHealthProvider>
       <SidebarProvider>
         <div className="min-h-screen bg-surface-primary">
           <Sidebar />
@@ -33,6 +36,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <Header />
             <LoadingBar />
             <ConnectionBanner />
+            <DegradationBanner />
             <DeletionBanner />
             <PaymentBannerSlot />
             <DowngradeModal />
@@ -44,6 +48,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </div>
         <DashboardShortcuts />
       </SidebarProvider>
+      </OperationsHealthProvider>
       </SystemHealthProvider>
       </RulesDataProvider>
       </RepoProvider>

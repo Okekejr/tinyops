@@ -28,6 +28,7 @@ import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ScheduleModule } from '@nestjs/schedule';
 import { RedisModule } from './redis.module';
 import { AuditModule } from './common/interceptors/audit.module';
+import { FailedOperationsModule } from './modules/system/failed-operations.module';
 import { StorageModule } from './common/services/storage.module';
 import { HealthController } from './health.controller';
 import { JwtGuard } from './modules/auth/guards/jwt.guard';
@@ -54,6 +55,7 @@ import { OrgDeletionStatusGuard } from './modules/auth/guards/org-deletion-statu
       },
     }),
     AuditModule,
+    FailedOperationsModule,
     StorageModule,
     AuthModule,
     RulesModule,

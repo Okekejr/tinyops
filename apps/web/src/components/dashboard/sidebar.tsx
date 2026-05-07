@@ -36,6 +36,7 @@ import { Badge } from '@/components/ui/badge';
 import { LogoMark } from '@/components/brand/logo';
 import { Tooltip } from '@/components/ui/tooltip';
 import { OpsPulse } from '@/components/dashboard/ops-pulse';
+import { OperationsHealthDot } from '@/components/dashboard/operations-health-dot';
 import { useSidebar } from '@/contexts/sidebar-context';
 import { useChangelogStatus } from '@/hooks/use-changelog-status';
 
@@ -257,6 +258,8 @@ export function Sidebar() {
           </>
         )}
       </div>
+
+      <OperationsHealthDot collapsed={collapsed} />
 
       <nav className="flex-1 px-2 py-2 overflow-y-auto">
         {sections.map((section, si) => (

@@ -1082,4 +1082,16 @@ export const apiClient = {
 
   retryScheduler: (ruleId: string) =>
     request<Record<string, unknown>>(`/api/rules/${ruleId}/retry-scheduler`, { method: 'POST' }),
+
+  getOperationsHealthSummary: () =>
+    request<import('@tinyops/shared').OperationsHealthSummary>('/api/operations-health/summary'),
+
+  getOperationsHealthDetail: () =>
+    request<import('@tinyops/shared').OperationsHealthDetail>('/api/operations-health/detail'),
+
+  retryFailedOperation: (id: string) =>
+    request<{ success: boolean; reason?: string }>(`/api/operations-health/${id}/retry`, { method: 'POST' }),
+
+  dismissFailedOperation: (id: string) =>
+    request<Record<string, unknown>>(`/api/operations-health/${id}/dismiss`, { method: 'POST' }),
 };
