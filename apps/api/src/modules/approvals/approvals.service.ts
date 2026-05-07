@@ -513,6 +513,11 @@ export class ApprovalsService {
     const conditions = [eq(approvals.orgId, orgId)];
     if (status) conditions.push(eq(approvals.status, status));
 
+    const [{ count: total }] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(approvals)
+      .where(and(...conditions));
+
     const data = await db
       .select()
       .from(approvals)
@@ -521,7 +526,8 @@ export class ApprovalsService {
       .limit(pageSize)
       .offset(offset);
 
-    return { data, page, pageSize };
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    return { data, total, page, pageSize, totalPages };
   }
 
   async findById(id: string, orgId: string) {

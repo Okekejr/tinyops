@@ -12,6 +12,7 @@ import { OrgGuard } from '../auth/guards/org.guard';
 import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { Audit } from '../../common/interceptors/audit.interceptor';
 import { OverridesService } from './overrides.service';
 import { validate } from '../../common/validate';
 import { overrideRequestSchema } from '@tinyops/shared';
@@ -42,6 +43,7 @@ export class OverridesController {
 
   @Post('overrides/:id/approve')
   @Roles('owner', 'admin')
+  @Audit({ action: 'override.approved', resourceType: 'policy' })
   async approve(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
@@ -52,6 +54,7 @@ export class OverridesController {
 
   @Post('overrides/:id/deny')
   @Roles('owner', 'admin')
+  @Audit({ action: 'override.denied', resourceType: 'policy' })
   async deny(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,

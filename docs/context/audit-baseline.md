@@ -2,8 +2,8 @@
 
 **Purpose**: Audit baseline — tracks what was audited, what's fixed, what's accepted, and what's deferred
 **Use When**: Running /audit-codebase — read this FIRST to avoid re-reporting known items
-**Last Clean Audit**: 2026-05-05
-**Last Clean Commit**: 0de6bb4a
+**Last Clean Audit**: 2026-05-07
+**Last Clean Commit**: a27eeac9
 
 ---
 
@@ -41,6 +41,22 @@ These are open GitHub issues from audit findings. They will be fixed. Do not cre
 | #307 | Incomplete implementations (Supabase, export, bulk fetch) | Open |
 | #308 | Missing test coverage for critical business logic | Open |
 | #309 | Cleanup: dead code, redundant implementations, unused queries | Open |
+| #330 | team_updates notifications silently dropped from daily digest | Open |
+| #331 | GET endpoint mutates notification preferences (link prefetch risk) | Open |
+| #332 | repo.open_prs check always returns 0 or 1 instead of actual count | Open |
+| #333 | Policy webhook rate limiter fails open on Redis connection error | Open |
+| #334 | Stripe webhook uses customer ID as org ID for last-processed tracking | Open |
+| #335 | Public endpoints missing rate limiting (resend, transfer-undo, integrations) | Open |
+| #336 | Unbounded queries across multiple modules (QR-002) | Open |
+| #337 | Sequential DB operations in loops (QR-001/QR-015) | Open |
+| #338 | Missing timeout guards on polling/while loops (QR-010) | Open |
+| #339 | Fire-and-forget operations swallowing errors without logging (QR-009) | Open |
+| #340 | Notification updatePreference ignores audit trail options parameter | Open |
+| #341 | DB commit precedes fallible side-effects in billing/org deletion (QR-011) | Open |
+| #342 | Missing test coverage for export module and critical services | Open |
+| #343 | process.env used directly instead of centralized appConfig (QR-013) | Open |
+| #344 | Dead code, unused exports, and minor inconsistencies | Open |
+| #345 | JWT guard fails open on DB error — revoked sessions remain valid | Open |
 
 ---
 

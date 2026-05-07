@@ -1,5 +1,3 @@
-import { trackQueryStart, trackQueryEnd } from '@tinyops/db';
-
 interface RetryOptions {
   maxAttempts?: number;
   baseDelayMs?: number;
@@ -69,16 +67,4 @@ export async function withDbRetry<T>(
     }
   }
   throw new Error('Unreachable');
-}
-
-export async function withTrackedDbRetry<T>(
-  operation: () => Promise<T>,
-  options: RetryOptions = {},
-): Promise<T> {
-  trackQueryStart();
-  try {
-    return await withDbRetry(operation, options);
-  } finally {
-    trackQueryEnd();
-  }
 }

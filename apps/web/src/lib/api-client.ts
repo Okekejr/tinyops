@@ -744,7 +744,7 @@ export const apiClient = {
     if (status) qs.set('status', status);
     if (opts?.page) qs.set('page', String(opts.page));
     if (opts?.pageSize) qs.set('pageSize', String(opts.pageSize));
-    return request<{ data: import('@tinyops/shared').ApprovalSummary[]; page: number; pageSize: number }>(`/api/approvals?${qs}`);
+    return request<{ data: import('@tinyops/shared').ApprovalSummary[]; page: number; pageSize: number; total?: number; totalPages?: number }>(`/api/approvals?${qs}`);
   },
   getApproval: (id: string) =>
     request<import('@tinyops/shared').ApprovalSummary>(`/api/approvals/${id}`),
@@ -921,6 +921,14 @@ export const apiClient = {
       method: 'PATCH',
       body: JSON.stringify(config),
     }),
+
+  revokeUnsubscribeToken: () =>
+    request<{ ok: boolean; message: string }>('/api/notifications/revoke-unsubscribe-token', {
+      method: 'POST',
+    }),
+
+  getUsageCheckStatus: () =>
+    request<{ lastCheckedAt: string | null }>('/api/notifications/usage-check-status'),
 
   // Policy Webhook
   getPolicyWebhookStatus: () =>
