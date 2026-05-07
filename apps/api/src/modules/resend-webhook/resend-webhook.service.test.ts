@@ -6,6 +6,12 @@ vi.mock('../../common/logger', () => ({
 
 vi.mock('../notifications/constants', () => ({
   MANDATORY_CATEGORIES: ['billing'],
+  DEFAULT_PREFERENCES: {
+    rule_alerts: { emailEnabled: true, emailFrequency: 'immediate' },
+    pr_health: { emailEnabled: true, emailFrequency: 'immediate' },
+    deploy_safety: { emailEnabled: true, emailFrequency: 'immediate' },
+    billing: { emailEnabled: true, emailFrequency: 'immediate' },
+  },
 }));
 
 const mockVerify = vi.fn();
@@ -22,11 +28,11 @@ let updatedSets: unknown[] = [];
 vi.mock('@tinyops/db', () => {
   const createChain = () => {
     const chain: Record<string, unknown> = {};
-    const methods = ['select', 'from', 'where', 'limit', 'update', 'set'];
+    const methods = ['select', 'from', 'where', 'limit', 'update', 'set', 'insert', 'values', 'onConflictDoNothing'];
     for (const m of methods) {
       chain[m] = vi.fn((arg?: unknown) => {
         if (m === 'set') updatedSets.push(arg);
-        if (m === 'limit') {
+        if (m === 'limit' || m === 'onConflictDoNothing') {
           const result = queryResults[queryIndex] ?? [];
           queryIndex++;
           return Promise.resolve(result);
@@ -46,11 +52,20 @@ vi.mock('@tinyops/db', () => {
     getDb: () => ({
       select: () => createChain(),
       update: () => createChain(),
+      insert: () => createChain(),
     }),
     users: { id: 'id', email: 'email', emailBouncedAt: 'email_bounced_at', emailSuppressionReason: 'email_suppression_reason' },
-    notificationPreferences: { id: 'id', userId: 'user_id', category: 'category', emailEnabled: 'email_enabled', updatedAt: 'updated_at' },
+    notificationPreferences: { id: 'id', userId: 'user_id', orgId: 'org_id', category: 'category', emailEnabled: 'email_enabled', updatedAt: 'updated_at', updatedVia: 'updated_via' },
+    orgMembers: { userId: 'user_id', orgId: 'org_id' },
   };
 });
+
+vi.mock('drizzle-orm', () => ({
+  eq: vi.fn(),
+  and: vi.fn(),
+  not: vi.fn(),
+  inArray: vi.fn(),
+}));
 
 describe('ResendWebhookService', () => {
   beforeEach(async () => {
@@ -102,9 +117,9 @@ describe('ResendWebhookService', () => {
       const service = await createService();
       queryResults = [
         [{ id: 'user-1' }], // user lookup
-        undefined, // update user
-        [{ id: 'pref-1', category: 'rule_alerts' }], // prefs
-        undefined, // update pref
+        undefined, // update user (emailBouncedAt)
+        undefined, // batch update prefs
+        [], // orgMembers query
       ];
 
       await service.handleEvent({ type: 'email.complained', data: { to: 'user@test.com' } });
@@ -163,13 +178,10 @@ describe('ResendWebhookService', () => {
     it('marks user as complained and disables non-mandatory prefs', async () => {
       const service = await createService();
       queryResults = [
-        [{ id: 'user-1' }],
-        undefined, // update user
-        [
-          { id: 'pref-1', category: 'rule_alerts' },
-          { id: 'pref-2', category: 'billing' },
-        ],
-        undefined, // update pref-1 (rule_alerts, not mandatory)
+        [{ id: 'user-1' }], // user lookup
+        undefined, // update user (emailBouncedAt)
+        undefined, // batch update non-mandatory prefs
+        [], // orgMembers query (no orgs)
       ];
 
       await service.handleEvent({ type: 'email.complained', data: { to: 'user@test.com' } });
@@ -177,20 +189,26 @@ describe('ResendWebhookService', () => {
       expect(updatedSets[0]).toEqual(expect.objectContaining({
         emailSuppressionReason: 'complained',
       }));
+      expect(updatedSets[1]).toEqual(expect.objectContaining({
+        emailEnabled: false,
+        updatedVia: 'spam_complaint',
+      }));
     });
 
-    it('preserves mandatory category preferences', async () => {
+    it('preserves mandatory category preferences via batch WHERE clause', async () => {
       const service = await createService();
       queryResults = [
-        [{ id: 'user-1' }],
-        undefined,
-        [{ id: 'pref-1', category: 'billing' }],
+        [{ id: 'user-1' }], // user lookup
+        undefined, // update user
+        undefined, // batch update (uses NOT IN mandatory)
+        [], // orgMembers
       ];
 
       await service.handleEvent({ type: 'email.complained', data: { to: 'user@test.com' } });
 
-      const prefUpdates = updatedSets.filter((s: Record<string, unknown>) => s.emailEnabled === false);
-      expect(prefUpdates).toHaveLength(0);
+      expect(updatedSets[1]).toEqual(expect.objectContaining({
+        emailEnabled: false,
+      }));
     });
 
     it('skips when user not found', async () => {

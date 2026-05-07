@@ -757,7 +757,7 @@ export class BillingService implements OnModuleInit {
 
   async fixBillingDrift(
     body: unknown,
-  ): Promise<{ fixed: number }> {
+  ): Promise<{ fixed: number; failedOrgIds?: string[] }> {
     const { z } = await import('zod');
     const VALID_PLANS = ['free', 'pro', 'team', 'business'] as const;
     const VALID_PAYMENT_STATUSES = ['active', 'past_due', 'unpaid'] as const;
@@ -772,26 +772,63 @@ export class BillingService implements OnModuleInit {
 
     const { fixes } = fixBillingDriftSchema.parse(body);
     const db = getDb();
-    let fixed = 0;
+    const now = new Date();
+
+    type UpdateShape = { plan?: string; paymentStatus?: string };
+    const groups = new Map<string, { updates: UpdateShape; orgIds: string[]; descriptions: Map<string, string> }>();
 
     for (const fix of fixes) {
-      const updates: Record<string, unknown> = {};
+      const updates: UpdateShape = {};
       if (fix.plan) updates.plan = fix.plan;
       if (fix.paymentStatus) updates.paymentStatus = fix.paymentStatus;
+      if (Object.keys(updates).length === 0) continue;
 
-      if (Object.keys(updates).length > 0) {
-        updates.updatedAt = new Date();
-        await db.update(organizations).set(updates).where(eq(organizations.id, fix.orgId));
-        fixed++;
-        await this.logBillingEvent(
-          fix.orgId,
-          'reconciliation.fix',
-          `Billing state reconciled: ${Object.entries(updates).filter(([k]) => k !== 'updatedAt').map(([k, v]) => `${k} → ${v}`).join(', ')}`,
-        );
+      const key = JSON.stringify(updates);
+      const group = groups.get(key) ?? { updates, orgIds: [] as string[], descriptions: new Map<string, string>() };
+      group.orgIds.push(fix.orgId);
+      group.descriptions.set(
+        fix.orgId,
+        `Billing state reconciled: ${Object.entries(updates).map(([k, v]) => `${k} → ${v}`).join(', ')}`,
+      );
+      groups.set(key, group);
+    }
+
+    let fixed = 0;
+    const failedOrgIds: string[] = [];
+
+    for (const [, group] of groups) {
+      try {
+        await db
+          .update(organizations)
+          .set({ ...group.updates, updatedAt: now })
+          .where(inArray(organizations.id, group.orgIds));
+        fixed += group.orgIds.length;
+      } catch (err) {
+        log.error({ err: String(err), orgIds: group.orgIds }, 'Batch billing fix failed for group');
+        failedOrgIds.push(...group.orgIds);
       }
     }
 
-    return { fixed };
+    const successfulGroups = [...groups.values()].filter(
+      (group) => !group.orgIds.some((id) => failedOrgIds.includes(id)),
+    );
+    const auditValues = successfulGroups.flatMap((group) =>
+      group.orgIds.map((orgId) => ({
+        orgId,
+        eventType: 'reconciliation.fix',
+        description: group.descriptions.get(orgId)!,
+      })),
+    );
+
+    if (auditValues.length > 0) {
+      try {
+        await db.insert(billingEvents).values(auditValues);
+      } catch (err) {
+        log.error({ err: String(err), count: auditValues.length }, 'Failed to batch-log billing events');
+      }
+    }
+
+    return { fixed, ...(failedOrgIds.length > 0 ? { failedOrgIds } : {}) };
   }
 
   // ── Health ──────────────────────────────────────────────────────────

@@ -1,10 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { Webhook } from 'svix';
-import { getDb, users, notificationPreferences } from '@tinyops/db';
-import { eq } from 'drizzle-orm';
+import { getDb, users, notificationPreferences, orgMembers } from '@tinyops/db';
+import { eq, and, not, inArray } from 'drizzle-orm';
 import { logger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
-import { MANDATORY_CATEGORIES } from '../notifications/constants';
+import { MANDATORY_CATEGORIES, DEFAULT_PREFERENCES } from '../notifications/constants';
 
 @Injectable()
 export class ResendWebhookService {
@@ -97,25 +97,80 @@ export class ResendWebhookService {
 
     if (!user) return;
 
+    const now = new Date();
+
     await db
       .update(users)
       .set({
-        emailBouncedAt: new Date(),
+        emailBouncedAt: now,
         emailSuppressionReason: 'complained',
       })
       .where(eq(users.id, user.id));
 
-    const prefs = await db
-      .select()
-      .from(notificationPreferences)
-      .where(eq(notificationPreferences.userId, user.id));
+    // Batch disable ALL existing non-mandatory preferences in one query
+    // Intentionally cross-org: spam complaint suppresses email across ALL orgs for this user
+    await db
+      .update(notificationPreferences)
+      .set({ emailEnabled: false, updatedAt: now, updatedVia: 'spam_complaint' })
+      .where(
+        and(
+          eq(notificationPreferences.userId, user.id),
+          not(inArray(notificationPreferences.category, MANDATORY_CATEGORIES)),
+        ),
+      );
 
-    for (const pref of prefs) {
-      if (MANDATORY_CATEGORIES.includes(pref.category)) continue;
-      await db
-        .update(notificationPreferences)
-        .set({ emailEnabled: false, updatedAt: new Date() })
-        .where(eq(notificationPreferences.id, pref.id));
+    // Insert disabled rows for categories with no existing preference row per org
+    const NON_MANDATORY = Object.keys(DEFAULT_PREFERENCES).filter(
+      (c) => !MANDATORY_CATEGORIES.includes(c),
+    );
+
+    const userOrgs = await db
+      .select({ orgId: orgMembers.orgId })
+      .from(orgMembers)
+      .where(eq(orgMembers.userId, user.id));
+
+    if (userOrgs.length > 0) {
+      const existingPrefs = await db
+        .select({
+          orgId: notificationPreferences.orgId,
+          category: notificationPreferences.category,
+        })
+        .from(notificationPreferences)
+        .where(
+          and(
+            eq(notificationPreferences.userId, user.id),
+            inArray(notificationPreferences.orgId, userOrgs.map((o) => o.orgId)),
+          ),
+        );
+
+      const existingByOrg = new Map<string, Set<string>>();
+      for (const pref of existingPrefs) {
+        const set = existingByOrg.get(pref.orgId) ?? new Set();
+        set.add(pref.category);
+        existingByOrg.set(pref.orgId, set);
+      }
+
+      const insertValues = userOrgs.flatMap((org) => {
+        const existingSet = existingByOrg.get(org.orgId) ?? new Set();
+        return NON_MANDATORY
+          .filter((c) => !existingSet.has(c))
+          .map((category) => ({
+            userId: user.id,
+            orgId: org.orgId,
+            category,
+            emailEnabled: false,
+            emailFrequency: DEFAULT_PREFERENCES[category]?.emailFrequency ?? 'immediate',
+            updatedAt: now,
+            updatedVia: 'spam_complaint' as const,
+          }));
+      });
+
+      if (insertValues.length > 0) {
+        await db
+          .insert(notificationPreferences)
+          .values(insertValues)
+          .onConflictDoNothing();
+      }
     }
   }
 

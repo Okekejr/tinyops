@@ -71,7 +71,13 @@ vi.mock('drizzle-orm', () => ({
   asc: () => 'asc',
   desc: () => 'desc',
   inArray: () => 'inArray',
-  sql: Object.assign((s: TemplateStringsArray, ..._v: unknown[]) => ({ strings: s }), { raw: (s: string) => s }),
+  sql: Object.assign(
+    (s: TemplateStringsArray, ..._v: unknown[]) => ({ strings: s }),
+    {
+      raw: (s: string) => s,
+      join: (values: unknown[], separator: unknown) => ({ values, separator }),
+    }
+  ),
 }));
 
 vi.mock('../../common/logger', () => ({
@@ -121,8 +127,8 @@ describe('EnforcementGapService', () => {
         ],
         // policies lookup
         [{ id: 'policy-1', name: 'Test Policy', slug: 'test-policy', enforcementLevel: 'block' }],
-        // findGapEnd
-        [{ evaluatedAt: new Date(base.getTime() + 10 * 60_000) }],
+        // batchFindGapEnds (returns all gap ends for all policies at once)
+        [{ policyId: 'policy-1', evaluatedAt: new Date(base.getTime() + 10 * 60_000) }],
         // findAffectedPRs deliveries
         [],
       ];
@@ -148,12 +154,13 @@ describe('EnforcementGapService', () => {
         ],
         // policies lookup
         [{ id: 'policy-1', name: 'Test Policy', slug: 'test-policy', enforcementLevel: 'block' }],
-        // findGapEnd for first window
-        [{ evaluatedAt: new Date(base.getTime() + 6 * 60_000) }],
+        // batchFindGapEnds (returns gap ends for both windows at once)
+        [
+          { policyId: 'policy-1', evaluatedAt: new Date(base.getTime() + 6 * 60_000) },
+          { policyId: 'policy-1', evaluatedAt: new Date(base.getTime() + 15 * 60_000) },
+        ],
         // findAffectedPRs for first window
         [],
-        // findGapEnd for second window
-        [{ evaluatedAt: new Date(base.getTime() + 15 * 60_000) }],
         // findAffectedPRs for second window
         [],
       ];
@@ -178,7 +185,7 @@ describe('EnforcementGapService', () => {
           makeFailure({ id: 'e3', status: 'error', evaluatedAt: new Date(base.getTime() + 120_000) }),
         ],
         [{ id: 'policy-1', name: 'Test Policy', slug: 'test-policy', enforcementLevel: 'block' }],
-        [{ evaluatedAt: new Date(base.getTime() + 10 * 60_000) }],
+        [{ policyId: 'policy-1', evaluatedAt: new Date(base.getTime() + 10 * 60_000) }],
         [],
       ];
 
@@ -200,7 +207,7 @@ describe('EnforcementGapService', () => {
           makeFailure({ id: 'e3', status: 'error', evaluatedAt: new Date(base.getTime() + 120_000) }),
         ],
         [{ id: 'policy-1', name: 'Test Policy', slug: 'test-policy', enforcementLevel: 'block' }],
-        [{ evaluatedAt: new Date(base.getTime() + 10 * 60_000) }],
+        [{ policyId: 'policy-1', evaluatedAt: new Date(base.getTime() + 10 * 60_000) }],
         [],
       ];
 
@@ -221,7 +228,7 @@ describe('EnforcementGapService', () => {
       queryResults = [
         [makeFailure({ id: 'e1', evaluatedAt: base })],
         [{ id: 'policy-1', name: 'Test Policy', slug: 'test-policy', enforcementLevel: 'block' }],
-        [{ evaluatedAt: end }],
+        [{ policyId: 'policy-1', evaluatedAt: end }],
         [],
       ];
 
@@ -264,7 +271,7 @@ describe('EnforcementGapService', () => {
       queryResults = [
         [makeFailure({ id: 'e1', evaluatedAt: base })],
         [{ id: 'policy-1', name: 'Test Policy', slug: 'test-policy', enforcementLevel: 'block' }],
-        [{ evaluatedAt: end }],
+        [{ policyId: 'policy-1', evaluatedAt: end }],
         // deliveries within window
         [
           { repo: 'org/repo', prNumber: 42, receivedAt: new Date('2026-01-01T10:15:00Z'), evalStatus: 'evaluation_failed' },
@@ -294,10 +301,10 @@ describe('EnforcementGapService', () => {
       queryResults = [
         [makeFailure({ id: 'e1', repo: 'org/repo', prNumber: 42, sha: 'abc123', evaluatedAt: base })],
         [{ id: 'policy-1', name: 'Test Policy', slug: 'test-policy', enforcementLevel: 'block' }],
-        [{ evaluatedAt: end }],
+        [{ policyId: 'policy-1', evaluatedAt: end }],
         [{ repo: 'org/repo', prNumber: 42, receivedAt: new Date('2026-01-01T10:15:00Z'), evalStatus: 'evaluation_failed' }],
-        // retroCheck: success eval found
-        [{ evaluatedAt: retroTime }],
+        // retroCheck: batch query returns success eval
+        [{ repo: 'org/repo', prNumber: 42, sha: 'abc123', evaluatedAt: retroTime }],
       ];
 
       const result = await service.getAggregateGaps(
@@ -325,14 +332,15 @@ describe('EnforcementGapService', () => {
           { id: 'p1', name: 'Policy 1', slug: 'p1', enforcementLevel: 'block' },
           { id: 'p2', name: 'Policy 2', slug: 'p2', enforcementLevel: 'warn' },
         ],
-        // findGapEnd for p1
-        [{ evaluatedAt: new Date(base.getTime() + 20 * 60_000) }],
+        // batchFindGapEnds for both policies
+        [
+          { policyId: 'p1', evaluatedAt: new Date(base.getTime() + 20 * 60_000) },
+          { policyId: 'p2', evaluatedAt: new Date(base.getTime() + 15 * 60_000) },
+        ],
         // deliveries for p1
         [{ repo: 'org/repo', prNumber: 1, receivedAt: new Date(base.getTime() + 5 * 60_000), evalStatus: 'evaluation_failed' }],
         // retroCheck for p1 PR
         [],
-        // findGapEnd for p2
-        [{ evaluatedAt: new Date(base.getTime() + 15 * 60_000) }],
         // deliveries for p2
         [],
       ];
@@ -359,9 +367,12 @@ describe('EnforcementGapService', () => {
           makeFailure({ id: 'e2', evaluatedAt: new Date(base.getTime() + 12 * 60_000) }),
         ],
         [{ id: 'policy-1', name: 'Test Policy', slug: 'test-policy', enforcementLevel: 'block' }],
-        [{ evaluatedAt: new Date(base.getTime() + 6 * 60_000) }],
+        // batchFindGapEnds for both windows
+        [
+          { policyId: 'policy-1', evaluatedAt: new Date(base.getTime() + 6 * 60_000) },
+          { policyId: 'policy-1', evaluatedAt: new Date(base.getTime() + 18 * 60_000) },
+        ],
         [],
-        [{ evaluatedAt: new Date(base.getTime() + 18 * 60_000) }],
         [],
       ];
 
@@ -406,7 +417,7 @@ describe('EnforcementGapService', () => {
         queryResults = [
           [makeFailure({ id: 'eval-fixed-id', evaluatedAt: base })],
           [{ id: 'policy-1', name: 'Test Policy', slug: 'test-policy', enforcementLevel: 'block' }],
-          [{ evaluatedAt: new Date(base.getTime() + 10 * 60_000) }],
+          [{ policyId: 'policy-1', evaluatedAt: new Date(base.getTime() + 10 * 60_000) }],
           [],
         ];
         queryIndex = 0;
@@ -438,7 +449,7 @@ describe('EnforcementGapService', () => {
       queryResults = [
         [makeFailure({ id: 'e1', evaluatedAt: base })],
         [{ id: 'policy-1', name: 'Test Policy', slug: 'test-policy', enforcementLevel: 'block' }],
-        [{ evaluatedAt: new Date(base.getTime() + 10 * 60_000) }],
+        [{ policyId: 'policy-1', evaluatedAt: new Date(base.getTime() + 10 * 60_000) }],
         [],
       ];
 
@@ -463,7 +474,7 @@ describe('EnforcementGapService', () => {
       queryResults = [
         [makeFailure({ id: 'e1', evaluatedAt: base })],
         [{ id: 'policy-1', name: 'Test Policy', slug: 'test-policy', enforcementLevel: 'block' }],
-        [{ evaluatedAt: new Date(base.getTime() + 10 * 60_000) }],
+        [{ policyId: 'policy-1', evaluatedAt: new Date(base.getTime() + 10 * 60_000) }],
         [],
       ];
 

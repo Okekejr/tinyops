@@ -188,18 +188,23 @@ describe('NotificationsService', () => {
       };
 
       queryResults = [
+        // Prefetch queries (when userIds.length > 1)
+        [
+          { id: 'user-1', email: 'a@test.com', emailBouncedAt: null },
+          { id: 'user-2', email: 'b@test.com', emailBouncedAt: null },
+        ], // bulk user lookup
+        [
+          { userId: 'user-1', emailEnabled: true, emailFrequency: 'immediate' },
+          { userId: 'user-2', emailEnabled: true, emailFrequency: 'immediate' },
+        ], // bulk preferences lookup
+        [
+          { userId: 'user-1', token: 'tok-1' },
+          { userId: 'user-2', token: 'tok-2' },
+        ], // bulk tokens lookup
+
+        // Per-recipient queries (using prefetched data, so fewer queries)
         [{ id: 'notif-1' }], // insert for user-1
-        [{ email: 'a@test.com', emailBouncedAt: null }], // user lookup
-        [{ emailEnabled: true, emailFrequency: 'immediate' }], // pref check
-        [{ token: 'tok-1' }], // unsubscribe token
-        [{ token: 'tok-1' }], // frequencyOptions token
-        [{ emailEnabled: true, emailFrequency: 'immediate' }], // frequencyOptions pref
         [{ id: 'notif-2' }], // insert for user-2
-        [{ email: 'b@test.com', emailBouncedAt: null }],
-        [{ emailEnabled: true, emailFrequency: 'immediate' }],
-        [{ token: 'tok-2' }],
-        [{ token: 'tok-2' }],
-        [{ emailEnabled: true, emailFrequency: 'immediate' }],
       ];
 
       await service.notify(twoRecipients);
