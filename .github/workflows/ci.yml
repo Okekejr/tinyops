@@ -106,7 +106,11 @@ jobs:
             src/modules/deploy-safety/ \
             src/modules/billing/ \
             src/modules/integrations/ \
-            src/modules/auth/guards/
+            src/modules/auth/guards/ \
+            src/modules/export/ \
+            src/modules/deletion/ \
+            src/modules/pr-health/ \
+            src/modules/organizations/
         env:
           ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
           DATABASE_URL: postgres://localhost/noop
