@@ -41,6 +41,7 @@ function UnsubscribePageInner() {
   const [saving, setSaving] = useState<Record<string, 'saving' | 'saved' | 'error'>>({});
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [isRateLimited, setIsRateLimited] = useState(false);
+  const [bulkSuccess, setBulkSuccess] = useState(false);
   const cooldownRef = useRef<NodeJS.Timeout | null>(null);
 
   const updatedParam = searchParams.get('updated');
@@ -164,6 +165,7 @@ function UnsubscribePageInner() {
       setPreferences((prefs) =>
         prefs.map((p) => (p.mandatory ? p : { ...p, emailEnabled: false })),
       );
+      setBulkSuccess(true);
       setSaving((s) => ({ ...s, _all: 'saved' }));
       setTimeout(() => setSaving((s) => ({ ...s, _all: undefined as any })), 2000);
     } catch {
@@ -308,6 +310,15 @@ function UnsubscribePageInner() {
                     Couldn&apos;t update. Try again.
                   </span>
                 )}
+                {saving[pref.category] === 'saved' && (
+                  <div className="flex items-center gap-2 mt-1 text-2xs text-success" role="status" aria-live="polite">
+                    <Check className="w-3 h-3" aria-hidden="true" />
+                    <span>
+                      {pref.emailEnabled ? 'Re-enabled' : 'Disabled'} — you can manage all preferences after
+                      {' '}<a href="/login?redirect=/settings" className="underline">signing in</a>
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center gap-2 ml-4">
@@ -344,6 +355,18 @@ function UnsubscribePageInner() {
           ))}
         </div>
 
+        {bulkSuccess && (
+          <div className="rounded-lg border border-success/20 bg-success/5 p-4 text-sm text-content-secondary mt-4">
+            <div className="flex items-center gap-2 mb-2">
+              <Check className="w-4 h-4 text-success" />
+              <span className="font-medium text-content-primary">All non-essential notifications disabled</span>
+            </div>
+            <p className="text-2xs text-content-tertiary">
+              Security alerts remain active (required). You can re-enable any category above or in your notification settings.
+            </p>
+          </div>
+        )}
+
         <div className="mt-6 pt-6 border-t border-edge">
           <button
             onClick={unsubscribeAll}
@@ -366,7 +389,7 @@ function UnsubscribePageInner() {
 
         <p className="text-2xs text-content-tertiary text-center mt-8">
           You can also manage these in{' '}
-          <a href="/settings?tab=notifications" className="text-accent hover:underline">
+          <a href="/login?redirect=/settings?tab=notifications" className="text-accent hover:underline">
             Settings
           </a>{' '}
           when logged in.

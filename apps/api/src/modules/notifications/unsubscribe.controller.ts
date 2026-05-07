@@ -84,6 +84,7 @@ export class UnsubscribeController {
     await this.notificationsService.batchDisableNonMandatory(
       resolved.userId,
       resolved.orgId,
+      { source: NOTIFICATION_UPDATE_SOURCES.UNSUBSCRIBE_TOKEN, actorId: resolved.userId },
     );
 
     const disabledCategories = Object.keys(DEFAULT_PREFERENCES)

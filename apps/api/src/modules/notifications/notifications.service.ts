@@ -6,11 +6,14 @@ import {
   unsubscribeTokens,
   users,
   organizations,
+  auditEvents,
 } from '@tinyops/db';
 import { eq, and, desc, isNull, sql, inArray, or, gte, ne } from 'drizzle-orm';
 import { randomBytes } from 'crypto';
+import { NOTIFICATION_UPDATE_SOURCES } from '@tinyops/shared';
 import { SuppressionService } from './suppression.service';
 import { EmailQueueService } from './email-queue.service';
+import { AuditWriterService } from '../../common/services/audit-writer.service';
 import type { NotificationRecipient } from './recipient-resolver';
 import { logger } from '../../common/logger';
 import { AppException } from '../../common/app-exception';
@@ -45,6 +48,7 @@ export class NotificationsService {
   constructor(
     private readonly suppression: SuppressionService,
     private readonly emailQueue: EmailQueueService,
+    private readonly auditWriter: AuditWriterService,
   ) {}
 
   async notify(params: NotifyParams): Promise<NotifyResult> {
@@ -265,7 +269,7 @@ export class NotificationsService {
     orgId: string,
     category: string,
     updates: { emailEnabled?: boolean; emailFrequency?: string },
-    _options?: { source?: string; actorId?: string },
+    options?: { source?: string; actorId?: string },
   ): Promise<void> {
     if (!(category in DEFAULT_PREFERENCES)) {
       throw new AppException({
@@ -304,7 +308,12 @@ export class NotificationsService {
     if (existing.length > 0) {
       await db
         .update(notificationPreferences)
-        .set({ ...updates, updatedAt: new Date() })
+        .set({
+          ...updates,
+          updatedAt: new Date(),
+          updatedBy: options?.actorId ?? userId,
+          updatedVia: options?.source ?? 'authenticated',
+        })
         .where(eq(notificationPreferences.id, existing[0].id));
     } else {
       const defaults = DEFAULT_PREFERENCES[category] ?? {
@@ -317,19 +326,51 @@ export class NotificationsService {
         category,
         emailEnabled: updates.emailEnabled ?? defaults.emailEnabled,
         emailFrequency: updates.emailFrequency ?? defaults.emailFrequency,
+        updatedBy: options?.actorId ?? userId,
+        updatedVia: options?.source ?? 'authenticated',
       });
     }
+
+    void this.auditWriter.write({
+      orgId,
+      actorId: options?.actorId ?? userId,
+      action: 'notification.preference_changed',
+      resourceType: 'notification_preference',
+      resourceId: null,
+      resourceName: category,
+      metadata: {
+        ...updates,
+        category,
+        source: options?.source ?? 'authenticated',
+      },
+    }).catch((err) => logger.error({ err, userId, category }, 'Failed to write preference audit event'));
   }
 
-  async batchDisableNonMandatory(userId: string, orgId: string): Promise<void> {
-    const db = getDb();
+  async batchDisableNonMandatory(
+    userId: string,
+    orgId: string,
+    options?: { source?: string; actorId?: string },
+  ): Promise<void> {
     const categories = Object.keys(DEFAULT_PREFERENCES).filter(
       (c) => !MANDATORY_CATEGORIES.includes(c),
     );
 
     for (const category of categories) {
-      await this.updatePreference(userId, orgId, category, { emailEnabled: false });
+      await this.updatePreference(userId, orgId, category, { emailEnabled: false }, options);
     }
+
+    void this.auditWriter.write({
+      orgId,
+      actorId: options?.actorId ?? userId,
+      action: 'notification.bulk_unsubscribed',
+      resourceType: 'notification_preference',
+      resourceId: null,
+      resourceName: null,
+      metadata: {
+        categories,
+        source: options?.source ?? 'authenticated',
+      },
+    }).catch((err) => logger.error({ err, userId }, 'Failed to write bulk unsubscribe audit event'));
   }
 
   async revokeUnsubscribeToken(userId: string, orgId: string): Promise<void> {
@@ -353,6 +394,8 @@ export class NotificationsService {
       emailEnabled: boolean;
       emailFrequency: string;
       mandatory: boolean;
+      updatedAt: string | null;
+      updatedVia: string | null;
     }>
   > {
     const db = getDb();
@@ -371,7 +414,12 @@ export class NotificationsService {
         .filter((o) => o.category !== '_quiet_hours')
         .map((o) => [
           o.category,
-          { emailEnabled: o.emailEnabled, emailFrequency: o.emailFrequency },
+          {
+            emailEnabled: o.emailEnabled,
+            emailFrequency: o.emailFrequency,
+            updatedAt: o.updatedAt?.toISOString() ?? null,
+            updatedVia: o.updatedVia,
+          },
         ]),
     );
 
@@ -387,8 +435,112 @@ export class NotificationsService {
           ? 'immediate'
           : (override?.emailFrequency ?? defaults.emailFrequency),
         mandatory,
+        updatedAt: override?.updatedAt ?? null,
+        updatedVia: override?.updatedVia ?? null,
       };
     });
+  }
+
+  async getPreferenceHistory(
+    userId: string,
+    orgId: string,
+    category: string,
+    limit: number,
+  ): Promise<Array<{
+    action: string;
+    metadata: Record<string, unknown> | null;
+    createdAt: string;
+    source: string | null;
+  }>> {
+    const db = getDb();
+    const events = await db
+      .select({
+        action: auditEvents.action,
+        metadata: auditEvents.metadata,
+        createdAt: auditEvents.createdAt,
+      })
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.orgId, orgId),
+          eq(auditEvents.actorId, userId),
+          eq(auditEvents.resourceType, 'notification_preference'),
+          eq(auditEvents.resourceName, category),
+        ),
+      )
+      .orderBy(desc(auditEvents.createdAt))
+      .limit(limit);
+
+    return events.map((e) => ({
+      action: e.action,
+      metadata: e.metadata as Record<string, unknown> | null,
+      createdAt: (e.createdAt ?? new Date()).toISOString(),
+      source: (e.metadata as Record<string, unknown>)?.source as string | null,
+    }));
+  }
+
+  async undoPreferenceChange(
+    userId: string,
+    orgId: string,
+    category: string,
+  ): Promise<{ success: boolean; message: string }> {
+    const db = getDb();
+    const UNDO_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+    const [current] = await db
+      .select()
+      .from(notificationPreferences)
+      .where(
+        and(
+          eq(notificationPreferences.userId, userId),
+          eq(notificationPreferences.orgId, orgId),
+          eq(notificationPreferences.category, category),
+        ),
+      )
+      .limit(1);
+
+    if (!current) {
+      return { success: false, message: 'No preference found to undo' };
+    }
+
+    if (current.updatedVia === 'authenticated') {
+      return { success: false, message: 'Only changes made via unsubscribe link can be undone here' };
+    }
+
+    const updatedAt = current.updatedAt ? new Date(current.updatedAt).getTime() : 0;
+    if (Date.now() - updatedAt > UNDO_WINDOW_MS) {
+      return { success: false, message: 'Undo window expired (7 days)' };
+    }
+
+    const defaults = DEFAULT_PREFERENCES[category] ?? { emailEnabled: true, emailFrequency: 'immediate' };
+    await db
+      .update(notificationPreferences)
+      .set({
+        emailEnabled: defaults.emailEnabled,
+        emailFrequency: defaults.emailFrequency,
+        updatedAt: new Date(),
+        updatedBy: userId,
+        updatedVia: NOTIFICATION_UPDATE_SOURCES.AUTHENTICATED,
+      })
+      .where(eq(notificationPreferences.id, current.id));
+
+    void this.auditWriter.write({
+      orgId,
+      actorId: userId,
+      action: 'notification.preference_changed',
+      resourceType: 'notification_preference',
+      resourceId: null,
+      resourceName: category,
+      metadata: {
+        emailEnabled: defaults.emailEnabled,
+        emailFrequency: defaults.emailFrequency,
+        category,
+        source: 'undo',
+        previousSource: current.updatedVia,
+      },
+    }).catch((err) => logger.error({ err, userId, category }, 'Failed to write undo audit event'));
+
+    return { success: true, message: 'Preference restored to default' };
   }
 
   async getNotifications(
