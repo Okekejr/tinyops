@@ -5,6 +5,8 @@ import { Queue } from 'bullmq';
 import { logger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
 import { RecipientResolver } from './recipient-resolver';
+import { FailedOperationsService } from '../system/failed-operations.service';
+import { FAILED_OP_CATEGORIES, FAILED_OP_OPERATIONS } from '@tinyops/shared';
 
 const TITLE_MAP: Record<string, string> = {
   'pr-health-rollback-failed': 'PR Health monitoring broken',
@@ -23,6 +25,7 @@ export class SystemAlertListener {
   constructor(
     @InjectQueue('notification-triggers') private readonly triggerQueue: Queue,
     private readonly recipientResolver: RecipientResolver,
+    private readonly failedOperationsService: FailedOperationsService,
   ) {}
 
   @OnEvent('system.degraded')
@@ -98,7 +101,7 @@ export class SystemAlertListener {
       const { sendTemplateEmail } = await import('@tinyops/email');
       const appUrl = appConfig.frontendUrl;
 
-      await Promise.allSettled(
+      const results = await Promise.allSettled(
         recipients.map(recipient =>
           sendTemplateEmail({
             to: recipient.email,
@@ -108,6 +111,29 @@ export class SystemAlertListener {
           }),
         ),
       );
+
+      const failures = results
+        .map((r, i) => ({ result: r, recipient: recipients[i] }))
+        .filter((entry): entry is { result: PromiseRejectedResult; recipient: typeof recipients[number] } =>
+          entry.result.status === 'rejected',
+        );
+      if (failures.length > 0) {
+        logger.error(
+          { orgId, failureCount: failures.length, totalRecipients: recipients.length, reasons: failures.map(f => String(f.result.reason)) },
+          'Some direct alert emails failed to send',
+        );
+        for (const { recipient } of failures) {
+          void this.failedOperationsService.record({
+            orgId,
+            category: FAILED_OP_CATEGORIES.EMAIL_NOTIFICATION,
+            operation: FAILED_OP_OPERATIONS.SEND_ALERT_EMAIL,
+            severity: 'critical',
+            title: 'System alert email failed to deliver',
+            detail: `Failed to send "${title}" alert to ${recipient.email}`,
+            context: { recipientEmail: recipient.email, subject: title, emailData: { title, body: message, appUrl, severity, alertType } },
+          });
+        }
+      }
     } catch (err) {
       logger.error({ error: String(err) }, 'Direct email send failed for system alert');
     }

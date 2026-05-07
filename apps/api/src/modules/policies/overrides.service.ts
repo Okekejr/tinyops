@@ -2,8 +2,10 @@ import { Injectable, HttpStatus } from '@nestjs/common';
 import { getDb, policyOverrides, policyEvaluations, policies } from '@tinyops/db';
 import { eq, and, desc } from 'drizzle-orm';
 import { IntegrationsService } from '../integrations/integrations.service';
+import { FailedOperationsService } from '../system/failed-operations.service';
 import { logger as rootLogger } from '../../common/logger';
 import { AppException } from '../../common/app-exception';
+import { FAILED_OP_CATEGORIES, FAILED_OP_OPERATIONS } from '@tinyops/shared';
 
 const log = rootLogger.child({ service: 'OverridesService' });
 const OVERRIDE_DURATION_HOURS = 24;
@@ -11,7 +13,10 @@ const OVERRIDE_DURATION_HOURS = 24;
 @Injectable()
 export class OverridesService {
 
-  constructor(private readonly integrationsService: IntegrationsService) {}
+  constructor(
+    private readonly integrationsService: IntegrationsService,
+    private readonly failedOperationsService: FailedOperationsService,
+  ) {}
 
   async requestOverride(input: {
     orgId: string;
@@ -133,8 +138,20 @@ export class OverridesService {
         context: 'TinyOps/override',
         description: 'Override approved',
       }, { repo: updated.repo });
-    } catch {
-      // best-effort
+    } catch (err) {
+      log.error(
+        { err, orgId, overrideId, sha: updated.sha, repo: updated.repo },
+        'Failed to set commit status for override approval',
+      );
+      void this.failedOperationsService.record({
+        orgId,
+        category: FAILED_OP_CATEGORIES.COMMIT_STATUS,
+        operation: FAILED_OP_OPERATIONS.SET_COMMIT_STATUS,
+        severity: 'warning',
+        title: 'Commit status failed to post',
+        detail: 'Override was approved but the success status could not be posted to GitHub.',
+        context: { overrideId, sha: updated.sha, repo: updated.repo, prNumber: updated.prNumber, state: 'success', context: 'TinyOps/override', description: 'Override approved' },
+      });
     }
 
     try {
@@ -142,8 +159,20 @@ export class OverridesService {
         body: `**TinyOps Override Approved**\n\nOverride approved. Commit status updated to passing.${reason ? `\n\nReason: ${reason}` : ''}`,
         number: updated.prNumber,
       }, { repo: updated.repo });
-    } catch {
-      // best-effort
+    } catch (err) {
+      log.error(
+        { err, orgId, overrideId, prNumber: updated.prNumber, repo: updated.repo },
+        'Failed to post PR comment for override approval',
+      );
+      void this.failedOperationsService.record({
+        orgId,
+        category: FAILED_OP_CATEGORIES.PR_COMMENT,
+        operation: FAILED_OP_OPERATIONS.PR_COMMENT,
+        severity: 'info',
+        title: 'PR comment failed to post',
+        detail: 'Override approval comment could not be posted to the PR.',
+        context: { overrideId, repo: updated.repo, prNumber: updated.prNumber, body: `**TinyOps Override Approved**\n\nOverride approved. Commit status updated to passing.${reason ? `\n\nReason: ${reason}` : ''}` },
+      });
     }
 
     return updated;
@@ -189,8 +218,20 @@ export class OverridesService {
         body: `**TinyOps Override Denied**\n\nOverride request was denied.${reason ? `\n\nReason: ${reason}` : ''}\n\nPlease update your PR to meet the policy requirements, or submit a new override request with additional context.`,
         number: updated.prNumber,
       }, { repo: updated.repo });
-    } catch {
-      // best-effort
+    } catch (err) {
+      log.error(
+        { err, orgId, overrideId, prNumber: updated.prNumber, repo: updated.repo },
+        'Failed to post PR comment for override denial',
+      );
+      void this.failedOperationsService.record({
+        orgId,
+        category: FAILED_OP_CATEGORIES.PR_COMMENT,
+        operation: FAILED_OP_OPERATIONS.PR_COMMENT,
+        severity: 'info',
+        title: 'PR comment failed to post',
+        detail: 'Override denial comment could not be posted to the PR.',
+        context: { overrideId, repo: updated.repo, prNumber: updated.prNumber, body: `**TinyOps Override Denied**\n\nOverride request was denied.${reason ? `\n\nReason: ${reason}` : ''}\n\nPlease update your PR to meet the policy requirements, or submit a new override request with additional context.` },
+      });
     }
 
     return updated;

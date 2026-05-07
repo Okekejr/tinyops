@@ -203,7 +203,9 @@ export class IntegrationsService implements IntegrationBridge {
     context?: ProviderContext,
   ) {
     const creds = await this.getCredentials(orgId, provider);
-    return this.getProvider(provider).executeAction(creds, method, params, context);
+    const result = await this.getProvider(provider).executeAction(creds, method, params, context);
+    void this.recordIntegrationSuccess(orgId, provider, method);
+    return result;
   }
 
   async listRepos(
@@ -378,6 +380,29 @@ export class IntegrationsService implements IntegrationBridge {
         ),
       );
     return count;
+  }
+
+  async getIntegrationHealth(orgId: string, provider: string): Promise<{ lastSuccessAt: string } | null> {
+    if (!this.redis) return null;
+    try {
+      const raw = await this.redis.get(`integration:health:${orgId}:${provider}`);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async recordIntegrationSuccess(orgId: string, provider: string, action: string) {
+    if (!this.redis) return;
+    try {
+      await this.redis.set(
+        `integration:health:${orgId}:${provider}`,
+        JSON.stringify({ lastSuccessAt: new Date().toISOString(), action }),
+        'EX', 86400,
+      );
+    } catch (err) {
+      log.error({ err, orgId, provider }, 'Failed to record integration health in Redis');
+    }
   }
 
   getChecks(providerName: string) {
