@@ -5,7 +5,7 @@ import { AppException } from '../../common/app-exception';
 import { getDb, rules, organizations } from '@tinyops/db';
 import { eq, and, sql, isNull, ne, inArray, not } from 'drizzle-orm';
 import { randomBytes } from 'crypto';
-import { PLAN_LIMITS, RULE_MODES, type PlanType, type RuleMode } from '@tinyops/shared';
+import { PLAN_LIMITS, RULE_MODES, type PlanType, type RuleMode, type RuleInput } from '@tinyops/shared';
 import { RuleParserService } from './rule-parser.service';
 import { RuleValidatorService } from './rule-validator.service';
 import { SchedulerService } from '../scheduler/scheduler.service';
@@ -137,15 +137,65 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    const created = [];
-    for (const parsed of parsedRules) {
-      const rule = await this.create(orgId, this.serializeRule(parsed), orgPlan);
-      created.push(rule);
+    const db = getDb();
+    const rulesWithYaml = parsedRules.map((parsed) => ({
+      yaml: this.serializeRule(parsed),
+      parsed,
+    }));
+
+    const existingNames = await db
+      .select({ name: rules.name })
+      .from(rules)
+      .where(
+        and(
+          eq(rules.orgId, orgId),
+          inArray(rules.name, parsedRules.map((r) => r.name)),
+        ),
+      );
+    if (existingNames.length > 0) {
+      throw new AppException({
+        code: 'CONFLICT',
+        message: `Rules named ${existingNames.map((r) => `'${r.name}'`).join(', ')} already exist.`,
+        status: HttpStatus.CONFLICT,
+        recoverable: true,
+      });
     }
+
+    const insertValues = this.buildRuleInsertValues(orgId, rulesWithYaml);
+
+    let created: typeof rules.$inferSelect[];
+    try {
+      created = await db.insert(rules).values(insertValues).returning();
+    } catch (err) {
+      logger.error({ err, orgId }, 'Bulk rule insert failed in createBatch');
+      const isConflict = String(err).includes('unique constraint') || String(err).includes('duplicate key');
+      throw new AppException({
+        code: isConflict ? 'CONFLICT' : 'INTERNAL_ERROR',
+        message: isConflict
+          ? 'A rule name conflict occurred during creation (concurrent modification). No rules were modified. Please retry.'
+          : 'Failed to create rules. No rules were modified. Please retry.',
+        status: isConflict ? HttpStatus.CONFLICT : HttpStatus.INTERNAL_SERVER_ERROR,
+        recoverable: true,
+      });
+    }
+
+    for (let i = 0; i < created.length; i++) {
+      const rule = created[i];
+      const { parsed } = rulesWithYaml[i];
+      if (parsed.trigger.type === 'webhook') continue;
+      try {
+        await this.scheduler.registerRule({ id: rule.id, trigger: parsed.trigger });
+      } catch (error) {
+        logger.error({ error: String(error), ruleId: rule.id }, 'Scheduler registration failed in createBatch');
+        await this.updateSchedulerStatus(rule.id, 'registration_failed');
+        await this.scheduleRetryRegistration(rule.id, orgId, parsed.trigger, parsed.name);
+      }
+    }
+
     return { created, errors };
   }
 
-  private serializeRule(parsed: ReturnType<typeof this.parser.parseOne>): string {
+  private serializeRule(parsed: RuleInput): string {
     const lines = [`name: ${parsed.name}`];
     if (parsed.schedule_guard) {
       lines.push(`schedule_guard:`);
@@ -471,44 +521,62 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    const created = [];
+    const parsedRules: Array<{ yaml: string; parsed: RuleInput }> = [];
     for (const yaml of rulesYaml) {
       const parsed = this.parser.parseOne(yaml);
       this.validator.validate(parsed, orgPlan);
+      parsedRules.push({ yaml, parsed });
+    }
 
-      const [rule] = await db
-        .insert(rules)
-        .values({
-          orgId,
-          name: parsed.name,
-          description: parsed.description,
-          yamlSource: yaml,
-          parsedRule: parsed,
-          triggerType: parsed.trigger.type,
-          triggerConfig: parsed.trigger,
-          conditionConfig: parsed.condition ?? null,
-          actionConfig: parsed.action,
-          scheduleGuard: parsed.schedule_guard ? {
-            duringBusinessHours: parsed.schedule_guard.during_business_hours,
-            excludeFreezeWindows: parsed.schedule_guard.exclude_freeze_windows,
-            daysOfWeek: parsed.schedule_guard.days_of_week,
-          } : null,
-          webhookSecret: parsed.trigger.type === 'webhook' ? randomBytes(32).toString('hex') : null,
-          packId,
-        })
-        .returning();
-      created.push(rule);
+    const existingNames = await db
+      .select({ name: rules.name })
+      .from(rules)
+      .where(
+        and(
+          eq(rules.orgId, orgId),
+          inArray(rules.name, parsedRules.map((r) => r.parsed.name)),
+        ),
+      );
+    if (existingNames.length > 0) {
+      throw new AppException({
+        code: 'CONFLICT',
+        message: `Cannot activate pack: rules named ${existingNames.map((r) => `'${r.name}'`).join(', ')} already exist. Remove or rename them first.`,
+        status: HttpStatus.CONFLICT,
+        recoverable: true,
+      });
+    }
 
-      if (parsed.trigger.type !== 'webhook') {
-        try {
-          await this.scheduler.registerRule({ id: rule.id, trigger: parsed.trigger });
-        } catch (error) {
-          logger.error({ error: String(error), ruleId: rule.id }, 'Failed to register pack rule with scheduler');
-          await this.updateSchedulerStatus(rule.id, 'registration_failed');
-          await this.scheduleRetryRegistration(rule.id, orgId, parsed.trigger, rule.name);
-        }
+    const insertValues = this.buildRuleInsertValues(orgId, parsedRules, { packId });
+
+    let created: typeof rules.$inferSelect[];
+    try {
+      created = await db.insert(rules).values(insertValues).returning();
+    } catch (err) {
+      logger.error({ err, orgId, packId }, 'Bulk rule insert failed');
+      const isConflict = String(err).includes('unique constraint') || String(err).includes('duplicate key');
+      throw new AppException({
+        code: isConflict ? 'CONFLICT' : 'INTERNAL_ERROR',
+        message: isConflict
+          ? 'A rule name conflict occurred during creation (concurrent modification). No rules were modified. Please retry.'
+          : 'Failed to create rules. No rules were modified. Please retry.',
+        status: isConflict ? HttpStatus.CONFLICT : HttpStatus.INTERNAL_SERVER_ERROR,
+        recoverable: true,
+      });
+    }
+
+    for (let i = 0; i < created.length; i++) {
+      const rule = created[i];
+      const { parsed } = parsedRules[i];
+      if (parsed.trigger.type === 'webhook') continue;
+      try {
+        await this.scheduler.registerRule({ id: rule.id, trigger: parsed.trigger });
+      } catch (error) {
+        logger.error({ error: String(error), ruleId: rule.id }, 'Failed to register pack rule with scheduler');
+        await this.updateSchedulerStatus(rule.id, 'registration_failed');
+        await this.scheduleRetryRegistration(rule.id, orgId, parsed.trigger, rule.name);
       }
     }
+
     return created;
   }
 
@@ -581,6 +649,33 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
       removeOnComplete: { count: 20 },
       removeOnFail: { count: 10 },
     }).catch((err) => logger.error({ err, ruleId }, 'Failed to queue scheduler retry'));
+  }
+
+  private buildRuleInsertValues(
+    orgId: string,
+    parsedRules: Array<{ yaml: string; parsed: RuleInput }>,
+    options?: { packId?: string; createdBy?: string; callerRole?: string },
+  ) {
+    return parsedRules.map(({ yaml, parsed }) => ({
+      orgId,
+      name: parsed.name,
+      description: parsed.description ?? null,
+      yamlSource: yaml,
+      parsedRule: parsed,
+      triggerType: parsed.trigger.type,
+      triggerConfig: parsed.trigger,
+      conditionConfig: parsed.condition ?? null,
+      actionConfig: parsed.action,
+      scheduleGuard: parsed.schedule_guard ? {
+        duringBusinessHours: parsed.schedule_guard.during_business_hours,
+        excludeFreezeWindows: parsed.schedule_guard.exclude_freeze_windows,
+        daysOfWeek: parsed.schedule_guard.days_of_week,
+      } : null,
+      webhookSecret: parsed.trigger.type === 'webhook' ? randomBytes(32).toString('hex') : null,
+      packId: options?.packId ?? null,
+      createdBy: options?.createdBy ?? null,
+      ...(options?.callerRole === 'member' ? { mode: 'shadow' as const, enabled: true } : {}),
+    }));
   }
 
   private async enforceRuleLimit(orgId: string, orgPlan: PlanType) {

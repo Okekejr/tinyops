@@ -219,11 +219,14 @@ export class EnforcementGapService {
 
     const windows: EnforcementGapWindow[] = [];
 
+    const gapEndsMap = await this.batchFindGapEnds(orgId, groups);
+
     for (const group of groups) {
       const policy = policyMap.get(group.policyId);
       if (!policy) continue;
 
-      const endedAt = await this.findGapEnd(orgId, group.policyId, group.lastFailureAt);
+      const gapEndKey = `${group.policyId}:${group.lastFailureAt.toISOString()}`;
+      const endedAt = gapEndsMap.get(gapEndKey) ?? null;
       const durationMs = endedAt
         ? endedAt.getTime() - group.startedAt.getTime()
         : Date.now() - group.startedAt.getTime();
@@ -312,24 +315,48 @@ export class EnforcementGapService {
     return groups;
   }
 
-  private async findGapEnd(orgId: string, policyId: string, lastFailureAt: Date): Promise<Date | null> {
-    const db = getDb();
+  private async batchFindGapEnds(
+    orgId: string,
+    windowGroups: WindowGroup[],
+  ): Promise<Map<string, Date | null>> {
+    if (windowGroups.length === 0) return new Map();
 
-    const [row] = await db
-      .select({ evaluatedAt: policyEvaluations.evaluatedAt })
+    const db = getDb();
+    const results = new Map<string, Date | null>();
+    const policyIds = [...new Set(windowGroups.map((g) => g.policyId))];
+
+    const candidates = await db
+      .select({
+        policyId: policyEvaluations.policyId,
+        evaluatedAt: policyEvaluations.evaluatedAt,
+      })
       .from(policyEvaluations)
       .where(
         and(
           eq(policyEvaluations.orgId, orgId),
-          eq(policyEvaluations.policyId, policyId),
           eq(policyEvaluations.status, 'evaluated'),
-          gte(policyEvaluations.evaluatedAt, lastFailureAt),
+          inArray(policyEvaluations.policyId, policyIds),
+          gte(
+            policyEvaluations.evaluatedAt,
+            new Date(Math.min(...windowGroups.map((g) => g.lastFailureAt.getTime()))),
+          ),
         ),
       )
       .orderBy(asc(policyEvaluations.evaluatedAt))
-      .limit(1);
+      .limit(1000);
 
-    return row?.evaluatedAt ?? null;
+    for (const group of windowGroups) {
+      const key = `${group.policyId}:${group.lastFailureAt.toISOString()}`;
+      const match = candidates.find(
+        (c) =>
+          c.policyId === group.policyId &&
+          c.evaluatedAt != null &&
+          c.evaluatedAt >= group.lastFailureAt,
+      );
+      results.set(key, match?.evaluatedAt ?? null);
+    }
+
+    return results;
   }
 
   private async findAffectedPRs(
@@ -369,7 +396,7 @@ export class EnforcementGapService {
       }
     }
 
-    const affectedPRs: AffectedPR[] = [];
+    const uniqueDeliveries: Array<{ repo: string; prNumber: number; sha: string; receivedAt: Date }> = [];
     const seen = new Set<string>();
 
     for (const d of deliveries) {
@@ -379,43 +406,62 @@ export class EnforcementGapService {
       seen.add(key);
 
       const relatedEval = failuresByPr.get(key);
-      const sha = relatedEval?.sha ?? '';
+      uniqueDeliveries.push({
+        repo: d.repo,
+        prNumber: d.prNumber,
+        sha: relatedEval?.sha ?? '',
+        receivedAt: d.receivedAt,
+      });
+    }
 
-      let retroChecked = false;
-      let retroCheckedAt: string | null = null;
+    const deliveryTuples = uniqueDeliveries.filter((d) => d.sha !== '');
 
-      if (sha && endedAt) {
-        const [successEval] = await db
-          .select({ evaluatedAt: policyEvaluations.evaluatedAt })
-          .from(policyEvaluations)
-          .where(
-            and(
-              eq(policyEvaluations.orgId, orgId),
-              eq(policyEvaluations.policyId, policyId),
-              eq(policyEvaluations.repo, d.repo),
-              eq(policyEvaluations.prNumber, d.prNumber),
-              eq(policyEvaluations.sha, sha),
-              eq(policyEvaluations.status, 'evaluated'),
-              gte(policyEvaluations.evaluatedAt, endedAt),
-            ),
-          )
-          .orderBy(asc(policyEvaluations.evaluatedAt))
-          .limit(1);
+    const retroMap = new Map<string, Date>();
+    if (deliveryTuples.length > 0 && endedAt) {
+      const retroChecks = await db
+        .select({
+          repo: policyEvaluations.repo,
+          prNumber: policyEvaluations.prNumber,
+          sha: policyEvaluations.sha,
+          evaluatedAt: policyEvaluations.evaluatedAt,
+        })
+        .from(policyEvaluations)
+        .where(
+          and(
+            eq(policyEvaluations.orgId, orgId),
+            eq(policyEvaluations.policyId, policyId),
+            eq(policyEvaluations.status, 'evaluated'),
+            gte(policyEvaluations.evaluatedAt, endedAt),
+            sql`(${policyEvaluations.repo}, ${policyEvaluations.prNumber}, ${policyEvaluations.sha}) IN (${sql.join(
+              deliveryTuples.map((d) => sql`(${d.repo}, ${d.prNumber}, ${d.sha})`),
+              sql`, `,
+            )})`,
+          ),
+        )
+        .orderBy(asc(policyEvaluations.evaluatedAt));
 
-        if (successEval?.evaluatedAt) {
-          retroChecked = true;
-          retroCheckedAt = successEval.evaluatedAt.toISOString();
+      for (const rc of retroChecks) {
+        if (!rc.evaluatedAt) continue;
+        const key = `${rc.repo}:${rc.prNumber}:${rc.sha}`;
+        if (!retroMap.has(key)) {
+          retroMap.set(key, rc.evaluatedAt);
         }
       }
+    }
+
+    const affectedPRs: AffectedPR[] = [];
+    for (const d of uniqueDeliveries) {
+      const retroKey = `${d.repo}:${d.prNumber}:${d.sha}`;
+      const retroDate = retroMap.get(retroKey);
 
       affectedPRs.push({
         repo: d.repo,
         prNumber: d.prNumber,
-        sha,
+        sha: d.sha,
         receivedAt: d.receivedAt.toISOString(),
         prUrl: `https://github.com/${d.repo}/pull/${d.prNumber}`,
-        retroChecked,
-        retroCheckedAt,
+        retroChecked: !!retroDate,
+        retroCheckedAt: retroDate?.toISOString() ?? null,
         prTitle: null,
         mergedAt: null,
         mergedBy: null,

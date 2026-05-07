@@ -69,6 +69,9 @@ vi.mock('drizzle-orm', () => ({
   sql: Object.assign((s: TemplateStringsArray, ..._v: unknown[]) => ({ strings: s }), { raw: (s: string) => s }),
   desc: () => 'desc',
   isNull: () => 'isNull',
+  ne: () => 'ne',
+  inArray: () => 'inArray',
+  not: () => 'not',
 }));
 
 vi.mock('crypto', () => ({
@@ -248,22 +251,21 @@ describe('RulesService', () => {
       const parsed1 = createParsedRule({ name: 'Rule A' });
       const parsed2 = createParsedRule({ name: 'Rule B' });
       mockParser.parse.mockReturnValue({ rules: [parsed1, parsed2], errors: [] });
-      mockParser.parseOne.mockReturnValueOnce(parsed1).mockReturnValueOnce(parsed2);
 
       queryResults = [
         [{ count: 0 }],  // countByOrg for batch limit check
-        // create rule 1
-        [{ count: 0 }],  // enforceRuleLimit
-        [createDbRule({ name: 'Rule A', id: 'rule-a' })],
-        // create rule 2
-        [{ count: 1 }],  // enforceRuleLimit
-        [createDbRule({ name: 'Rule B', id: 'rule-b' })],
+        [],              // pre-flight name conflict check (empty = no conflicts)
+        [                // bulk insert returning both rules
+          createDbRule({ name: 'Rule A', id: 'rule-a' }),
+          createDbRule({ name: 'Rule B', id: 'rule-b' })
+        ],
       ];
 
       const result = await service.createBatch('org-1', 'batch yaml', 'pro');
 
       expect(result.created).toHaveLength(2);
       expect(result.errors).toHaveLength(0);
+      expect(mockScheduler.registerRule).toHaveBeenCalledTimes(2);
     });
 
     it('throws VALIDATION_FAILED when no valid rules found', async () => {
@@ -294,32 +296,49 @@ describe('RulesService', () => {
       mockValidator.validate.mockImplementation(() => {});
 
       queryResults = [
-        [{ count: 0 }],
-        [{ count: 0 }],
-        [createDbRule({ name: 'Rule A', id: 'rule-a' })],
-        [{ count: 1 }],
-        [createDbRule({ name: 'Rule B', id: 'rule-b' })],
+        [{ count: 0 }],  // countByOrg
+        [],              // pre-flight name conflict check
+        [                // bulk insert
+          createDbRule({ name: 'Rule A', id: 'rule-a' }),
+          createDbRule({ name: 'Rule B', id: 'rule-b' })
+        ],
       ];
 
       await service.createBatch('org-1', 'batch', 'pro');
 
-      expect(mockValidator.validate).toHaveBeenCalledTimes(4); // 2 batch + 2 individual create
+      expect(mockValidator.validate).toHaveBeenCalledTimes(2); // validates each parsed rule once
     });
 
     it('skips limit check for unlimited plans', async () => {
       const parsed1 = createParsedRule({ name: 'Rule A' });
       mockParser.parse.mockReturnValue({ rules: [parsed1], errors: [] });
-      mockParser.parseOne.mockReturnValue(parsed1);
 
       queryResults = [
-        // no countByOrg for batch (unlimited)
-        // create rule 1
-        [createDbRule({ name: 'Rule A', id: 'rule-a' })],
+        // no countByOrg for batch (unlimited plan has maxRules: -1)
+        [],  // pre-flight name conflict check
+        [createDbRule({ name: 'Rule A', id: 'rule-a' })],  // bulk insert
       ];
 
       const result = await service.createBatch('org-1', 'yaml', 'team');
 
       expect(result.created).toHaveLength(1);
+    });
+
+    it('throws CONFLICT when name already exists (pre-flight check)', async () => {
+      const parsed1 = createParsedRule({ name: 'Existing Rule' });
+      mockParser.parse.mockReturnValue({ rules: [parsed1], errors: [] });
+
+      queryResults = [
+        [{ count: 0 }],  // countByOrg
+        [{ name: 'Existing Rule' }],  // pre-flight check finds conflict
+      ];
+
+      await expect(service.createBatch('org-1', 'yaml', 'pro'))
+        .rejects.toSatisfy((err: AppException) =>
+          err instanceof AppException &&
+          err.code === 'CONFLICT' &&
+          err.message.includes('Existing Rule')
+        );
     });
   });
 
@@ -638,10 +657,13 @@ describe('RulesService', () => {
       mockParser.parseOne.mockReturnValueOnce(parsed1).mockReturnValueOnce(parsed2);
 
       queryResults = [
-        [],  // check existing pack rules (empty = not activated)
-        [{ ruleCount: 0 }],  // countByOrg for limit check
-        [createDbRule({ id: 'pack-r1', name: 'Pack Rule 1', packId: 'pack-1' })],
-        [createDbRule({ id: 'pack-r2', name: 'Pack Rule 2', packId: 'pack-1', triggerType: 'poll' })],
+        [],              // check existing pack rules (empty = not activated)
+        [{ count: 0 }],  // countByOrg for limit check
+        [],              // pre-flight name conflict check
+        [                // bulk insert returning both rules
+          createDbRule({ id: 'pack-r1', name: 'Pack Rule 1', packId: 'pack-1' }),
+          createDbRule({ id: 'pack-r2', name: 'Pack Rule 2', packId: 'pack-1', triggerType: 'poll' })
+        ],
       ];
 
       const result = await service.activatePack('org-1', 'pack-1', ['yaml1', 'yaml2'], 'pro');
@@ -667,9 +689,10 @@ describe('RulesService', () => {
       mockParser.parseOne.mockReturnValue(webhookParsed);
 
       queryResults = [
-        [],  // no existing pack rules
-        [{ ruleCount: 0 }],  // countByOrg for limit check
-        [createDbRule({ id: 'pack-r1', triggerType: 'webhook', packId: 'pack-1' })],
+        [],              // no existing pack rules
+        [{ count: 0 }],  // countByOrg for limit check
+        [],              // pre-flight name conflict check
+        [createDbRule({ id: 'pack-r1', triggerType: 'webhook', packId: 'pack-1' })],  // bulk insert
       ];
 
       await service.activatePack('org-1', 'pack-1', ['yaml1'], 'pro');
@@ -685,9 +708,10 @@ describe('RulesService', () => {
       mockParser.parseOne.mockReturnValue(scheduleParsed);
 
       queryResults = [
-        [],
-        [{ ruleCount: 0 }],  // countByOrg for limit check
-        [createDbRule({ id: 'pack-r1', triggerType: 'schedule', packId: 'pack-1' })],
+        [],              // no existing pack rules
+        [{ count: 0 }],  // countByOrg for limit check
+        [],              // pre-flight name conflict check
+        [createDbRule({ id: 'pack-r1', triggerType: 'schedule', packId: 'pack-1' })],  // bulk insert
       ];
 
       await service.activatePack('org-1', 'pack-1', ['yaml1'], 'pro');
@@ -696,6 +720,24 @@ describe('RulesService', () => {
         id: 'pack-r1',
         trigger: { type: 'schedule', cron: '0 9 * * *' },
       });
+    });
+
+    it('throws CONFLICT when pack rule name conflicts with existing rule', async () => {
+      const parsed = createParsedRule({ name: 'Conflicting Name' });
+      mockParser.parseOne.mockReturnValue(parsed);
+
+      queryResults = [
+        [],              // no existing pack rules (pack not activated)
+        [{ count: 0 }],  // countByOrg
+        [{ name: 'Conflicting Name' }],  // pre-flight check finds conflict
+      ];
+
+      await expect(service.activatePack('org-1', 'pack-1', ['yaml1'], 'pro'))
+        .rejects.toSatisfy((err: AppException) =>
+          err instanceof AppException &&
+          err.code === 'CONFLICT' &&
+          err.message.includes('Conflicting Name')
+        );
     });
   });
 

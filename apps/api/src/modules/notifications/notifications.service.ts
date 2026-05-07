@@ -26,6 +26,12 @@ export interface NotifyResult {
   failedRecipients: string[];
 }
 
+interface PrefetchedRecipientData {
+  userMap: Map<string, { id: string; email: string | null; emailBouncedAt: Date | null }>;
+  prefMap: Map<string, typeof notificationPreferences.$inferSelect>;
+  tokenMap: Map<string, string>;
+}
+
 interface NotifyParams {
   orgId: string;
   category: string;
@@ -88,6 +94,48 @@ export class NotificationsService {
     let failed = 0;
     const failedRecipients: string[] = [];
 
+    const userIds = recipients
+      .filter((r) => r.userId)
+      .map((r) => r.userId!);
+
+    let prefetchedData: PrefetchedRecipientData | null = null;
+
+    if (userIds.length > 1) {
+      try {
+        const db = getDb();
+        const [userRecords, prefRecords, tokenRecords] = await Promise.all([
+          db.select({ id: users.id, email: users.email, emailBouncedAt: users.emailBouncedAt })
+            .from(users)
+            .where(inArray(users.id, userIds)),
+          db.select()
+            .from(notificationPreferences)
+            .where(
+              and(
+                inArray(notificationPreferences.userId, userIds),
+                eq(notificationPreferences.orgId, orgId),
+                eq(notificationPreferences.category, category),
+              ),
+            ),
+          db.select()
+            .from(unsubscribeTokens)
+            .where(
+              and(
+                inArray(unsubscribeTokens.userId, userIds),
+                eq(unsubscribeTokens.orgId, orgId),
+              ),
+            ),
+        ]);
+
+        prefetchedData = {
+          userMap: new Map(userRecords.map((u) => [u.id, u])),
+          prefMap: new Map(prefRecords.map((p) => [p.userId, p])),
+          tokenMap: new Map(tokenRecords.map((t) => [t.userId, t.token])),
+        };
+      } catch (err) {
+        logger.error({ err, recipientCount: userIds.length }, 'Prefetch failed, falling back to per-recipient queries');
+      }
+    }
+
     for (const recipient of recipients) {
       try {
         await this.notifyRecipient(recipient, {
@@ -102,7 +150,7 @@ export class NotificationsService {
           emailTemplateId,
           emailData,
           emailSubject,
-        });
+        }, prefetchedData);
         sent++;
       } catch (error) {
         failed++;
@@ -127,6 +175,7 @@ export class NotificationsService {
   private async notifyRecipient(
     recipient: NotificationRecipient,
     params: Omit<NotifyParams, 'recipients' | 'suppressionKey' | 'suppressionWindowMs'>,
+    prefetched?: PrefetchedRecipientData | null,
   ): Promise<void> {
     const db = getDb();
     const {
@@ -166,19 +215,25 @@ export class NotificationsService {
 
     if (!emailTemplateId || !emailSubject) return;
 
+    let prefs: Awaited<ReturnType<typeof this.getEffectivePreference>> | null = null;
     if (recipient.userId) {
       const userId = recipient.userId;
-      const [user] = await db
-        .select({ email: users.email, emailBouncedAt: users.emailBouncedAt })
+      const cachedUser = prefetched?.userMap.get(userId);
+      const user = cachedUser ?? (await db
+        .select({ id: users.id, email: users.email, emailBouncedAt: users.emailBouncedAt })
         .from(users)
         .where(eq(users.id, userId))
-        .limit(1);
+        .limit(1)
+      ).at(0);
       if (user?.emailBouncedAt) return;
       if (!recipient.email && user?.email) {
         recipient = { ...recipient, email: user.email };
       }
 
-      const prefs = await this.getEffectivePreference(userId, orgId, category);
+      const cachedPref = prefetched?.prefMap.get(userId);
+      prefs = cachedPref
+        ? { emailEnabled: cachedPref.emailEnabled ?? true, emailFrequency: cachedPref.emailFrequency ?? 'immediate' }
+        : await this.getEffectivePreference(userId, orgId, category);
       if (!prefs.emailEnabled) return;
       if (prefs.emailFrequency === 'daily_digest') return;
     }
@@ -186,12 +241,11 @@ export class NotificationsService {
     if (!recipient.email) return;
 
     let unsubscribeUrl: string | null = null;
+    let unsubToken: string | null = null;
     if (recipient.userId) {
-      const token = await this.getOrCreateUnsubscribeToken(
-        recipient.userId,
-        orgId,
-      );
-      unsubscribeUrl = `${appConfig.frontendUrl}/unsubscribe/${token}`;
+      unsubToken = prefetched?.tokenMap.get(recipient.userId)
+        ?? await this.getOrCreateUnsubscribeToken(recipient.userId, orgId);
+      unsubscribeUrl = `${appConfig.frontendUrl}/unsubscribe/${unsubToken}`;
     }
 
     const isMandatory = MANDATORY_CATEGORIES.includes(category);
@@ -202,15 +256,13 @@ export class NotificationsService {
     const effectiveDelay = Math.max(quietHoursDelay ?? 0, readInAppDelay) || undefined;
 
     let frequencyOptions = null;
-    if (recipient.userId && unsubscribeUrl) {
-      const freqToken = await this.getOrCreateUnsubscribeToken(recipient.userId, orgId);
+    if (recipient.userId && unsubscribeUrl && unsubToken && prefs) {
       const apiBaseUrl = appConfig.apiUrl;
-      const prefs = await this.getEffectivePreference(recipient.userId, orgId, category);
       frequencyOptions = {
         current: prefs.emailFrequency as 'immediate' | 'daily_digest',
-        immediateUrl: `${apiBaseUrl}/api/unsubscribe/${freqToken}/category/${category}/frequency/immediate`,
-        digestUrl: `${apiBaseUrl}/api/unsubscribe/${freqToken}/category/${category}/frequency/daily_digest`,
-        disableUrl: `${apiBaseUrl}/api/unsubscribe/${freqToken}/category/${category}`,
+        immediateUrl: `${apiBaseUrl}/api/unsubscribe/${unsubToken}/category/${category}/frequency/immediate`,
+        digestUrl: `${apiBaseUrl}/api/unsubscribe/${unsubToken}/category/${category}/frequency/daily_digest`,
+        disableUrl: `${apiBaseUrl}/api/unsubscribe/${unsubToken}/category/${category}`,
       };
     }
 
@@ -331,6 +383,17 @@ export class NotificationsService {
       });
     }
 
+    if (updates.emailEnabled === true) {
+      const [user] = await db
+        .select({ emailBouncedAt: users.emailBouncedAt, emailSuppressionReason: users.emailSuppressionReason })
+        .from(users)
+        .where(eq(users.id, userId))
+        .limit(1);
+      if (user?.emailBouncedAt && user.emailSuppressionReason === 'complained') {
+        await db.update(users).set({ emailBouncedAt: null, emailSuppressionReason: null }).where(eq(users.id, userId));
+      }
+    }
+
     void this.auditWriter.write({
       orgId,
       actorId: options?.actorId ?? userId,
@@ -351,24 +414,52 @@ export class NotificationsService {
     orgId: string,
     options?: { source?: string; actorId?: string },
   ): Promise<void> {
+    const db = getDb();
     const categories = Object.keys(DEFAULT_PREFERENCES).filter(
       (c) => !MANDATORY_CATEGORIES.includes(c),
     );
 
-    for (const category of categories) {
-      await this.updatePreference(userId, orgId, category, { emailEnabled: false }, options);
-    }
+    const now = new Date();
+    const updatedBy = options?.actorId ?? userId;
+    const updatedVia = options?.source ?? 'authenticated';
+
+    const values = categories.map((category) => ({
+      userId,
+      orgId,
+      category,
+      emailEnabled: false,
+      emailFrequency: DEFAULT_PREFERENCES[category]?.emailFrequency ?? 'immediate',
+      updatedAt: now,
+      updatedBy,
+      updatedVia,
+    }));
+
+    await db.execute(sql`
+      INSERT INTO notification_preferences (user_id, org_id, category, email_enabled, email_frequency, updated_at, updated_by, updated_via)
+      VALUES ${sql.join(
+        values.map(
+          (v) => sql`(${v.userId}, ${v.orgId}, ${v.category}, ${v.emailEnabled}, ${v.emailFrequency}, ${v.updatedAt}, ${v.updatedBy}, ${v.updatedVia})`,
+        ),
+        sql`, `,
+      )}
+      ON CONFLICT (user_id, org_id, category)
+      DO UPDATE SET
+        email_enabled = false,
+        updated_at = EXCLUDED.updated_at,
+        updated_by = EXCLUDED.updated_by,
+        updated_via = EXCLUDED.updated_via
+    `);
 
     void this.auditWriter.write({
       orgId,
-      actorId: options?.actorId ?? userId,
+      actorId: updatedBy,
       action: 'notification.bulk_unsubscribed',
       resourceType: 'notification_preference',
       resourceId: null,
       resourceName: null,
       metadata: {
         categories,
-        source: options?.source ?? 'authenticated',
+        source: updatedVia,
       },
     }).catch((err) => logger.error({ err, userId }, 'Failed to write bulk unsubscribe audit event'));
   }
