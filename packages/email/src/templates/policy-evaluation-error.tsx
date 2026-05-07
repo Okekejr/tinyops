@@ -18,6 +18,8 @@ export interface PolicyEvaluationErrorProps {
   isCritical: boolean;
   appUrl: string;
   unsubscribeUrl?: string | null;
+  errorBehavior?: 'auto_pass' | 'require_manual' | 'block';
+  policyId?: string;
 }
 
 export function PolicyEvaluationError({
@@ -31,6 +33,8 @@ export function PolicyEvaluationError({
   isCritical,
   appUrl,
   unsubscribeUrl,
+  errorBehavior,
+  policyId,
 }: PolicyEvaluationErrorProps) {
   return (
     <Layout
@@ -54,7 +58,13 @@ export function PolicyEvaluationError({
         <InfoRow label="PR" value={`#${prNumber}`} />
         <InfoRow
           label="Status"
-          value="Auto-passed to keep PR unblocked"
+          value={
+            errorBehavior === 'block'
+              ? 'PR is blocked until policy evaluates successfully'
+              : errorBehavior === 'require_manual'
+                ? 'PR is awaiting manual team approval'
+                : 'Auto-passed to keep PR unblocked'
+          }
           last
         />
       </DataCard>
@@ -62,11 +72,18 @@ export function PolicyEvaluationError({
       <CodeBlock>{errorMessage.slice(0, 500)}</CodeBlock>
 
       <Text style={text.caption}>
-        Policies auto-pass during errors to keep PRs unblocked. Configurable fail-closed enforcement is coming soon.
+        {errorBehavior === 'block'
+          ? 'This policy is configured to block PRs when evaluation fails. To unblock: go to TinyOps → Overrides tab → approve the pending request. Or ask an admin to clear blocked PRs.'
+          : errorBehavior === 'require_manual'
+            ? 'This policy requires manual approval when evaluation fails. Go to TinyOps → Overrides tab to approve the pending request.'
+            : 'This policy auto-passes during errors to keep PRs unblocked. You can change this in policy settings.'}
       </Text>
 
-      <CtaButton href={`${appUrl}/policies`}>
-        View policy health
+      <CtaButton href={policyId
+        ? `${appUrl}/policies/${policyId}?tab=${errorBehavior === 'require_manual' ? 'overrides' : 'evaluations'}`
+        : `${appUrl}/policies`
+      }>
+        {errorBehavior === 'require_manual' ? 'Approve or deny' : errorBehavior === 'block' ? 'Clear error blocks' : 'View policy'}
       </CtaButton>
     </Layout>
   );
@@ -83,6 +100,8 @@ PolicyEvaluationError.PreviewProps = {
   isCritical: false,
   appUrl: 'https://tinyops.cc',
   unsubscribeUrl: 'https://tinyops.cc/unsubscribe/abc123',
+  errorBehavior: 'auto_pass',
+  policyId: 'abc-123',
 } satisfies PolicyEvaluationErrorProps;
 
 export default PolicyEvaluationError;

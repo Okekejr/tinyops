@@ -18,6 +18,7 @@ interface SimulationPanelProps {
   policyId: string;
   policyName: string;
   enforcementLevel: EnforcementLevel;
+  errorBehavior?: string;
   repos: string[];
   results: DryRunResult | null;
   isRunning: boolean;
@@ -213,6 +214,7 @@ export function SimulationPanel({
   open,
   onClose,
   enforcementLevel,
+  errorBehavior,
   repos,
   results,
   isRunning,
@@ -577,6 +579,25 @@ export function SimulationPanel({
                           ))}
                         </div>
                       )}
+                    </div>
+                  )}
+
+                  {/* Error behavior preview */}
+                  {errorBehavior && (
+                    <div className="border-t border-edge mt-4 pt-4">
+                      <p className="text-xs font-medium text-content-secondary mb-2">What if TinyOps can&apos;t run this check?</p>
+                      <div className="flex items-center gap-2 text-2xs text-content-tertiary">
+                        <span className={
+                          errorBehavior === 'block' ? 'inline-block h-2 w-2 rounded-full bg-danger' :
+                          errorBehavior === 'require_manual' ? 'inline-block h-2 w-2 rounded-full bg-warning' :
+                          'inline-block h-2 w-2 rounded-full bg-emerald-500'
+                        } />
+                        <span>
+                          {errorBehavior === 'auto_pass' && 'PRs would continue unblocked. Admin gets notified.'}
+                          {errorBehavior === 'require_manual' && 'PRs would wait for manual team approval.'}
+                          {errorBehavior === 'block' && 'PRs would be blocked until the policy can evaluate.'}
+                        </span>
+                      </div>
                     </div>
                   )}
 

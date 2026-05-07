@@ -24,6 +24,7 @@ import { ConditionSyntax } from '@/components/policies/condition-syntax';
 import { PolicyDiff } from '@/components/policies/policy-diff';
 import { ClauseBuilder } from '@/components/policy-builder/clause-builder';
 import { EnforcementPicker } from '@/components/policy-builder/enforcement-picker';
+import { ErrorBehaviorPicker } from '@/components/policy-builder/error-behavior-picker';
 import { ScopePicker } from '@/components/policy-builder/scope-picker';
 import { apiClient } from '@/lib/api-client';
 import { ENFORCEMENT_LABELS } from '@/lib/policy-labels';
@@ -206,6 +207,7 @@ export default function PolicyDetailPage() {
   const [editLogic, setEditLogic] = useState<'and' | 'or'>('and');
   const [editConditions, setEditConditions] = useState<Array<{ provider: string; check: string; operator: string; value: string }>>([]);
   const [editEnforcement, setEditEnforcement] = useState('advisory');
+  const [editErrorBehavior, setEditErrorBehavior] = useState<'auto_pass' | 'require_manual' | 'block'>('auto_pass');
   const [editMessage, setEditMessage] = useState('');
   const [editRepos, setEditRepos] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -358,6 +360,7 @@ export default function PolicyDetailPage() {
       provider: c.provider, check: c.check, operator: c.operator, value: String(c.value ?? ''),
     })));
     setEditEnforcement(policy.enforcementLevel);
+    setEditErrorBehavior((policy as { errorBehavior?: string }).errorBehavior as 'auto_pass' | 'require_manual' | 'block' ?? 'auto_pass');
     setEditMessage(policy.message ?? '');
     setEditRepos([...(policy.repos as string[])]);
     setEditing(true);
@@ -375,6 +378,7 @@ export default function PolicyDetailPage() {
     try {
       const updated = await apiClient.updatePolicy(policy.id, {
         enforcementLevel: editEnforcement,
+        errorBehavior: editEnforcement !== 'advisory' ? editErrorBehavior : 'auto_pass',
         conditions: {
           logic: editLogic,
           conditions: editConditions
@@ -958,8 +962,21 @@ export default function PolicyDetailPage() {
                     onConditionsChange={setEditConditions}
                   />
                   <div className="mt-4">
-                    <EnforcementPicker value={editEnforcement} onChange={setEditEnforcement} />
+                    <EnforcementPicker value={editEnforcement} onChange={(level) => {
+                      setEditEnforcement(level);
+                      if (level !== 'block' && editErrorBehavior === 'block') setEditErrorBehavior('auto_pass');
+                      if (level === 'advisory') setEditErrorBehavior('auto_pass');
+                    }} />
                   </div>
+                  {editEnforcement !== 'advisory' && (
+                    <ErrorBehaviorPicker
+                      value={editErrorBehavior}
+                      onChange={setEditErrorBehavior}
+                      enforcementLevel={editEnforcement}
+                      isInitialCreation={false}
+                      policySlug={policy?.slug}
+                    />
+                  )}
                   <div className="mt-4">
                     <label className="text-xs font-medium text-content-secondary">Violation Message</label>
                     <textarea
@@ -1096,6 +1113,7 @@ export default function PolicyDetailPage() {
           policyId={id}
           policyName={policy.name}
           enforcementLevel={policy.enforcementLevel}
+          errorBehavior={(policy as { errorBehavior?: string }).errorBehavior}
           repos={repos}
           results={dryRunResults}
           isRunning={dryRunning}

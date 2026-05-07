@@ -111,6 +111,11 @@ export class PoliciesController {
     return this.evalQueueService.getStaleChecks(req.user.orgId);
   }
 
+  @Get('org-error-blocked-count')
+  async getOrgErrorBlockedCount(@Req() req: AuthenticatedRequest) {
+    return this.policiesService.getOrgErrorBlockedCount(req.user.orgId);
+  }
+
   @Get(':id')
   async findById(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     return this.policiesService.findById(id, req.user.orgId);
@@ -252,6 +257,22 @@ export class PoliciesController {
   async resumeAll(@Req() req: AuthenticatedRequest) {
     await this.policiesService.resumeAll(req.user.orgId);
     return { resumed: true };
+  }
+
+  @Get(':id/error-blocked-count')
+  async getErrorBlockedCount(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    await this.policiesService.findById(id, req.user.orgId);
+    return this.policiesService.getPolicyErrorBlockedCount(id, req.user.orgId);
+  }
+
+  @Post(':id/clear-error-blocks')
+  @Roles('owner', 'admin')
+  @Audit({ action: 'policy.error_blocks_cleared', resourceType: 'policy' })
+  async clearErrorBlocks(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    const policy = await this.policiesService.findById(id, req.user.orgId);
+    return this.enforcementService.clearErrorBlockedEvaluations(
+      id, req.user.orgId, policy.slug, req.user.userId,
+    );
   }
 
   @Post(':id/retry-evaluation')
