@@ -204,7 +204,7 @@ export const apiClient = {
       body: JSON.stringify(data),
     }),
   invalidateSessions: () =>
-    request<{ success: boolean; message: string }>('/api/auth/invalidate-sessions', { method: 'POST' }),
+    request<{ success: boolean; revokedCount: number; message: string }>('/api/auth/invalidate-sessions', { method: 'POST' }),
   getSecurityConfig: () =>
     request<{ enabled: boolean; tokenRejectionThreshold: number; notifyRoles: ('owner' | 'admin')[]; alertCooldownHours: number }>('/api/auth/security-config'),
   updateSecurityConfig: (data: { enabled?: boolean; tokenRejectionThreshold?: number; notifyRoles?: ('owner' | 'admin')[]; alertCooldownHours?: number }) =>
@@ -216,6 +216,14 @@ export const apiClient = {
     request<{ id: string; deviceName: string | null; browser: string | null; os: string | null; ip: string | null; lastActiveAt: string; createdAt: string; isCurrent: boolean }[]>('/api/auth/sessions'),
   revokeSession: (sessionId: string) =>
     request<{ success: boolean }>(`/api/auth/sessions/${sessionId}`, { method: 'DELETE' }),
+  getAuthHealthStatus: () =>
+    request<{ status: 'healthy' | 'degraded'; lastDbCheck: string; lastRedisCheck: string }>('/api/auth/health-status'),
+  adminListSessions: (userId: string) =>
+    request<{ id: string; deviceName: string | null; browser: string | null; os: string | null; ip: string | null; lastActiveAt: string; createdAt: string; isCurrent: boolean }[]>(`/api/auth/admin/sessions/${userId}`),
+  adminRevokeSession: (userId: string, sessionId: string) =>
+    request<{ success: boolean }>(`/api/auth/admin/sessions/${userId}/${sessionId}`, { method: 'DELETE' }),
+  adminInvalidateUserSessions: (userId: string) =>
+    request<{ success: boolean; revokedCount: number }>(`/api/auth/admin/invalidate-sessions/${userId}`, { method: 'POST' }),
 
   getRules: () => request<{ data: RuleResponse[]; total: number }>('/api/rules'),
   getRuleHealthCounts: () => request<{ failing: number; disabled: number; total: number }>('/api/rules/health-counts'),
