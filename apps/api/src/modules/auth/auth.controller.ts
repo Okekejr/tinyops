@@ -15,6 +15,7 @@ import { getDb, users, orgMembers } from '@tinyops/db';
 import { eq, and } from 'drizzle-orm';
 import { hash, compare } from 'bcryptjs';
 import { logger } from '../../common/logger';
+import { appConfig } from '../../common/app-config';
 import type { AuthenticatedRequest } from './guards/jwt.guard';
 
 const RATE_LIMIT_MAX = 5;
@@ -182,8 +183,8 @@ export class AuthController implements OnModuleDestroy {
         revokedCount,
         triggeredAt,
         deviceName,
-        settingsUrl: `${process.env.NEXT_PUBLIC_APP_URL ?? 'https://tinyops.cc'}/settings?tab=security`,
-        appUrl: process.env.NEXT_PUBLIC_APP_URL ?? 'https://tinyops.cc',
+        settingsUrl: `${appConfig.frontendUrl}/settings?tab=security`,
+        appUrl: appConfig.frontendUrl,
       },
       notificationId: null,
     });
@@ -356,8 +357,8 @@ export class AuthController implements OnModuleDestroy {
         revokedCount,
         adminName: admin?.name ?? 'An administrator',
         triggeredAt,
-        settingsUrl: `${process.env.NEXT_PUBLIC_APP_URL ?? 'https://tinyops.cc'}/settings?tab=security`,
-        appUrl: process.env.NEXT_PUBLIC_APP_URL ?? 'https://tinyops.cc',
+        settingsUrl: `${appConfig.frontendUrl}/settings?tab=security`,
+        appUrl: appConfig.frontendUrl,
       },
       notificationId: null,
     });

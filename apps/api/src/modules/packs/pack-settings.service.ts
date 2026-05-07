@@ -14,7 +14,6 @@ export interface DeploySafetyConfig {
 // Ensures interface covers all schema fields — if a field is added to the
 // schema without adding it here, this check fails at compile time.
 type _AssertInterfaceCoversSchema = DeploySafetyConfig extends Record<keyof DeploySafetyConfigInput, unknown> ? true : never;
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 type _Check = _AssertInterfaceCoversSchema;
 
 @Injectable()
