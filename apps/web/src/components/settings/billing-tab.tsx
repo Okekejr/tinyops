@@ -70,6 +70,7 @@ export function BillingTab() {
   useEffect(() => {
     apiClient.getUsageCheckStatus()
       .then(setUsageCheckStatus)
+      // intentional: informational-only display, silently hidden on failure
       .catch(() => {});
   }, []);
 
