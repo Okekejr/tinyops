@@ -29,7 +29,8 @@ export class SessionService {
     const db = getDb();
     return db.select().from(sessions)
       .where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt)))
-      .orderBy(desc(sessions.lastActiveAt));
+      .orderBy(desc(sessions.lastActiveAt))
+      .limit(50);
   }
 
   async revoke(sessionId: string, userId: string): Promise<void> {

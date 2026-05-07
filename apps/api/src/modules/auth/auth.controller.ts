@@ -6,11 +6,16 @@ import { JwtGuard } from './guards/jwt.guard';
 import { OrgGuard } from './guards/org.guard';
 import { RolesGuard } from './guards/roles.guard';
 import { Roles } from './decorators/roles.decorator';
+import { HealthCheckBypass } from './decorators/health-check-bypass.decorator';
 import { SecurityAlertService } from './security-alert.service';
 import { SessionService } from './session.service';
-import { getDb, users } from '@tinyops/db';
-import { eq } from 'drizzle-orm';
+import { RevocationStoreService } from './revocation-store.service';
+import { EmailQueueService } from '../notifications/email-queue.service';
+import { getDb, users, orgMembers } from '@tinyops/db';
+import { eq, and } from 'drizzle-orm';
 import { hash, compare } from 'bcryptjs';
+import { logger } from '../../common/logger';
+import { appConfig } from '../../common/app-config';
 import type { AuthenticatedRequest } from './guards/jwt.guard';
 
 const RATE_LIMIT_MAX = 5;
@@ -26,6 +31,8 @@ export class AuthController implements OnModuleDestroy {
     @Inject('REDIS') private readonly redis: IORedis | null,
     private readonly securityAlertService: SecurityAlertService,
     private readonly sessionService: SessionService,
+    private readonly revocationStore: RevocationStoreService,
+    private readonly emailQueue: EmailQueueService,
   ) {
     this.cleanupInterval = setInterval(() => {
       const now = Date.now();
@@ -143,14 +150,44 @@ export class AuthController implements OnModuleDestroy {
     const rateLimitKey = `auth:invalidate-sessions:${req.user.userId}`;
     await this.checkSessionInvalidateRateLimit(rateLimitKey);
 
+    const now = new Date();
     const db = getDb();
     await db.update(users)
-      .set({ tokenInvalidatedAt: new Date() })
+      .set({ tokenInvalidatedAt: now })
       .where(eq(users.id, req.user.userId));
 
-    await this.sessionService.revokeAll(req.user.userId, req.user.sid);
+    const revokedCount = await this.sessionService.revokeAll(req.user.userId, req.user.sid);
 
-    return { success: true, message: 'All other sessions have been signed out.' };
+    await this.revocationStore.writeInvalidationToCache(req.user.userId, now);
+
+    this.sendSessionsRevokedEmail(req, revokedCount).catch(err =>
+      logger.error({ err, userId: req.user.userId }, 'Failed to queue sessions-revoked email'),
+    );
+
+    return { success: true, revokedCount, message: 'All other sessions have been signed out.' };
+  }
+
+  private async sendSessionsRevokedEmail(req: AuthenticatedRequest, revokedCount: number): Promise<void> {
+    const db = getDb();
+    const [user] = await db.select({ email: users.email }).from(users).where(eq(users.id, req.user.userId)).limit(1);
+    if (!user?.email) return;
+
+    const deviceName = req.headers['user-agent'] ?? 'Unknown device';
+    const triggeredAt = new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
+
+    await this.emailQueue.queueEmail({
+      to: user.email,
+      subject: 'All sessions signed out on your TinyOps account',
+      templateId: 'sessions-revoked',
+      data: {
+        revokedCount,
+        triggeredAt,
+        deviceName,
+        settingsUrl: `${appConfig.frontendUrl}/settings?tab=security`,
+        appUrl: appConfig.frontendUrl,
+      },
+      notificationId: null,
+    });
   }
 
   @Get('security-config')
@@ -201,7 +238,130 @@ export class AuthController implements OnModuleDestroy {
       throw new AppException({ code: 'VALIDATION_FAILED', message: 'Cannot revoke current session. Use sign-out instead.', status: HttpStatus.BAD_REQUEST, recoverable: false });
     }
     await this.sessionService.revoke(sessionId, req.user.userId);
+    await this.revocationStore.writeRevocationToCache(sessionId);
     return { success: true };
+  }
+
+  @Get('health-status')
+  @HealthCheckBypass()
+  @UseGuards(JwtGuard, OrgGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  getHealthStatus() {
+    return this.revocationStore.getHealthStatus();
+  }
+
+  @Get('admin/sessions/:userId')
+  @UseGuards(JwtGuard, OrgGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  async adminListSessions(
+    @Req() req: AuthenticatedRequest,
+    @Param('userId') userId: string,
+  ) {
+    await this.verifyOrgMembership(userId, req.user.orgId);
+    const sessions = await this.sessionService.listActive(userId);
+    return sessions.map(s => ({ ...s, isCurrent: false }));
+  }
+
+  @Delete('admin/sessions/:userId/:sessionId')
+  @UseGuards(JwtGuard, OrgGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  @Audit({ action: 'security.admin_session_revoked', resourceType: 'auth', getResourceId: () => null, getResourceName: () => null })
+  async adminRevokeSession(
+    @Req() req: AuthenticatedRequest,
+    @Param('userId') userId: string,
+    @Param('sessionId') sessionId: string,
+  ) {
+    const rateLimitKey = `auth:admin-revoke:${req.user.userId}`;
+    await this.checkAdminRateLimit(rateLimitKey, 20);
+    await this.verifyOrgMembership(userId, req.user.orgId);
+    await this.sessionService.revoke(sessionId, userId);
+    await this.revocationStore.writeRevocationToCache(sessionId);
+    return { success: true };
+  }
+
+  @Post('admin/invalidate-sessions/:userId')
+  @UseGuards(JwtGuard, OrgGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  @Audit({ action: 'security.admin_sessions_cleared', resourceType: 'auth', getResourceId: () => null, getResourceName: () => null })
+  async adminInvalidateSessions(
+    @Req() req: AuthenticatedRequest,
+    @Param('userId') userId: string,
+  ) {
+    const rateLimitKey = `auth:admin-invalidate:${req.user.userId}`;
+    await this.checkAdminRateLimit(rateLimitKey, 10);
+    await this.verifyOrgMembership(userId, req.user.orgId);
+
+    const now = new Date();
+    const db = getDb();
+    await db.update(users).set({ tokenInvalidatedAt: now }).where(eq(users.id, userId));
+    const revokedCount = await this.sessionService.revokeAll(userId);
+    await this.revocationStore.writeInvalidationToCache(userId, now);
+
+    this.sendAdminRevokedEmail(userId, req.user.userId, revokedCount).catch(err =>
+      logger.error({ err, userId }, 'Failed to queue admin-sessions-revoked email'),
+    );
+
+    return { success: true, revokedCount };
+  }
+
+  private async verifyOrgMembership(userId: string, orgId: string): Promise<void> {
+    const db = getDb();
+    const [member] = await db.select({ userId: orgMembers.userId })
+      .from(orgMembers)
+      .where(and(eq(orgMembers.userId, userId), eq(orgMembers.orgId, orgId)))
+      .limit(1);
+    if (!member) {
+      throw new AppException({ code: 'NOT_FOUND', message: 'User not found in organization', status: HttpStatus.NOT_FOUND, recoverable: false });
+    }
+  }
+
+  private async checkAdminRateLimit(key: string, maxCalls: number): Promise<void> {
+    const windowMs = 60_000;
+    if (this.redis) {
+      try {
+        const count = await this.redis.incr(key);
+        if (count === 1) await this.redis.pexpire(key, windowMs);
+        if (count > maxCalls) {
+          throw new AppException({ code: 'VALIDATION_FAILED', message: 'Too many requests. Please try again in a minute.', status: HttpStatus.TOO_MANY_REQUESTS });
+        }
+        return;
+      } catch (error) {
+        if (error instanceof AppException) throw error;
+      }
+    }
+    const now = Date.now();
+    const attempts = this.fallbackAttempts.get(key);
+    if (attempts && attempts.count >= maxCalls && now < attempts.resetAt) {
+      throw new AppException({ code: 'VALIDATION_FAILED', message: 'Too many requests. Please try again in a minute.', status: HttpStatus.TOO_MANY_REQUESTS });
+    }
+    if (!attempts || now >= attempts.resetAt) {
+      this.fallbackAttempts.set(key, { count: 1, resetAt: now + windowMs });
+    } else {
+      attempts.count++;
+    }
+  }
+
+  private async sendAdminRevokedEmail(userId: string, adminUserId: string, revokedCount: number): Promise<void> {
+    const db = getDb();
+    const [user] = await db.select({ email: users.email }).from(users).where(eq(users.id, userId)).limit(1);
+    if (!user?.email) return;
+
+    const [admin] = await db.select({ name: users.name }).from(users).where(eq(users.id, adminUserId)).limit(1);
+    const triggeredAt = new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
+
+    await this.emailQueue.queueEmail({
+      to: user.email,
+      subject: `An administrator signed you out of ${revokedCount} session${revokedCount !== 1 ? 's' : ''}`,
+      templateId: 'admin-sessions-revoked',
+      data: {
+        revokedCount,
+        adminName: admin?.name ?? 'An administrator',
+        triggeredAt,
+        settingsUrl: `${appConfig.frontendUrl}/settings?tab=security`,
+        appUrl: appConfig.frontendUrl,
+      },
+      notificationId: null,
+    });
   }
 
   private async checkSessionInvalidateRateLimit(key: string): Promise<void> {

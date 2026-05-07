@@ -3,20 +3,27 @@
 import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Shield, Loader2 } from 'lucide-react';
+import { useSession } from 'next-auth/react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { apiClient } from '@/lib/api-client';
 import type { PolicyWebhookStatus } from '@tinyops/shared';
+import { AuthHealthIndicator } from './auth-health-indicator';
+import { SessionsList } from './sessions-list';
+import { SignOutAllSessions } from './sign-out-all-sessions';
 import { PolicyWebhookConfig } from './policy-webhook-config';
 import { PolicyWebhookSetup } from './policy-webhook-setup';
 import { PolicyWebhookActivity } from './policy-webhook-activity';
 
 export function SecurityTab() {
+  const { data: session } = useSession();
+  const orgRole = (session as { user?: { orgRole?: string } })?.user?.orgRole ?? 'member';
   const [status, setStatus] = useState<PolicyWebhookStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [showWizard, setShowWizard] = useState(false);
   const [wizardStartStep, setWizardStartStep] = useState(1);
   const [showActivity, setShowActivity] = useState(false);
+  const [sessionCount, setSessionCount] = useState(0);
 
   const fetchStatus = useCallback(async () => {
     try {
@@ -56,6 +63,17 @@ export function SecurityTab() {
 
   return (
     <div className="space-y-8">
+      <AuthHealthIndicator orgRole={orgRole} />
+
+      <SessionsList onSessionCountChange={setSessionCount} />
+
+      <SignOutAllSessions
+        sessionCount={sessionCount}
+        onSuccess={() => setSessionCount(1)}
+      />
+
+      <div className="border-t border-edge pt-6" />
+
       <AnimatePresence mode="wait">
         {!status?.hasSecret ? (
           <motion.div

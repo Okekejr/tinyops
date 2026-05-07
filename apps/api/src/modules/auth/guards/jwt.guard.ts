@@ -6,13 +6,12 @@ import {
   Optional,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { LRUCache } from 'lru-cache';
 import { AppException } from '../../../common/app-exception';
 import { AuditWriterService } from '../../../common/services/audit-writer.service';
 import { SecurityAlertService } from '../security-alert.service';
+import { RevocationStoreService } from '../revocation-store.service';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
-import { getDb, users, sessions } from '@tinyops/db';
-import { eq } from 'drizzle-orm';
+import { IS_HEALTH_CHECK_KEY } from '../decorators/health-check-bypass.decorator';
 import * as jwt from 'jsonwebtoken';
 import type { Request } from 'express';
 
@@ -31,19 +30,10 @@ export interface AuthenticatedRequest extends Request {
 export class JwtGuard implements CanActivate {
   private static MAX_SEGMENT_LENGTH = 2048;
 
-  private invalidationCache = new LRUCache<string, { at: Date | null }>({
-    max: 500,
-    ttl: 30_000,
-  });
-
-  private sessionRevokedCache = new LRUCache<string, { revoked: boolean }>({
-    max: 1000,
-    ttl: 30_000,
-  });
-
   constructor(
     private readonly reflector: Reflector,
     private readonly auditWriter: AuditWriterService,
+    private readonly revocationStore: RevocationStoreService,
     @Optional() private readonly securityAlertService?: SecurityAlertService,
   ) {}
 
@@ -53,6 +43,11 @@ export class JwtGuard implements CanActivate {
       context.getClass(),
     ]);
     if (isPublic) return true;
+
+    const isHealthCheck = this.reflector.getAllAndOverride<boolean>(IS_HEALTH_CHECK_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
 
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const authHeader = request.headers.authorization;
@@ -74,33 +69,35 @@ export class JwtGuard implements CanActivate {
         throw new AppException({ code: 'SESSION_EXPIRED', message: 'Invalid token: missing userId', status: HttpStatus.UNAUTHORIZED, recoverable: false });
       }
 
-      const invalidatedAt = await this.getTokenInvalidatedAt(decoded.userId);
-      if (invalidatedAt && decoded.iat && decoded.iat < Math.floor(invalidatedAt.getTime() / 1000)) {
-        this.auditWriter.write({
-          orgId: decoded.orgId ?? 'system',
-          actorId: decoded.userId,
-          action: 'security.token_invalidated',
-          resourceType: 'auth',
-          resourceId: decoded.userId,
-          resourceName: null,
-          metadata: { reason: 'token_issued_before_invalidation' },
-        });
-        throw new AppException({ code: 'SESSION_EXPIRED', message: 'Session invalidated. Please sign in again.', status: HttpStatus.UNAUTHORIZED, recoverable: false });
-      }
-
-      if (decoded.sid) {
-        const isRevoked = await this.isSessionRevoked(decoded.sid);
-        if (isRevoked) {
+      if (!isHealthCheck) {
+        const invalidatedAt = await this.revocationStore.getTokenInvalidatedAt(decoded.userId);
+        if (invalidatedAt && decoded.iat && decoded.iat < Math.floor(invalidatedAt.getTime() / 1000)) {
           this.auditWriter.write({
-            orgId: decoded.orgId,
+            orgId: decoded.orgId ?? 'system',
             actorId: decoded.userId,
-            action: 'security.session_revoked',
+            action: 'security.token_invalidated',
             resourceType: 'auth',
-            resourceId: decoded.sid,
+            resourceId: decoded.userId,
             resourceName: null,
-            metadata: { reason: 'session_revoked_by_user' },
+            metadata: { reason: 'token_issued_before_invalidation' },
           });
-          throw new AppException({ code: 'SESSION_EXPIRED', message: 'This session has been revoked. Please sign in again.', status: HttpStatus.UNAUTHORIZED, recoverable: false });
+          throw new AppException({ code: 'SESSION_EXPIRED', message: 'Session invalidated. Please sign in again.', status: HttpStatus.UNAUTHORIZED, recoverable: false });
+        }
+
+        if (decoded.sid) {
+          const isRevoked = await this.revocationStore.isRevoked(decoded.sid);
+          if (isRevoked) {
+            this.auditWriter.write({
+              orgId: decoded.orgId,
+              actorId: decoded.userId,
+              action: 'security.session_revoked',
+              resourceType: 'auth',
+              resourceId: decoded.sid,
+              resourceName: null,
+              metadata: { reason: 'session_revoked_by_user' },
+            });
+            throw new AppException({ code: 'SESSION_EXPIRED', message: 'This session has been revoked. Please sign in again.', status: HttpStatus.UNAUTHORIZED, recoverable: false });
+          }
         }
       }
 
@@ -141,40 +138,6 @@ export class JwtGuard implements CanActivate {
         throw new AppException({ code: 'SESSION_EXPIRED', message: 'Invalid token', status: HttpStatus.UNAUTHORIZED, recoverable: false });
       }
       throw error;
-    }
-  }
-
-  private async getTokenInvalidatedAt(userId: string): Promise<Date | null> {
-    const cached = this.invalidationCache.get(userId);
-    if (cached !== undefined) return cached.at;
-
-    try {
-      const db = getDb();
-      const [user] = await db.select({ tokenInvalidatedAt: users.tokenInvalidatedAt })
-        .from(users).where(eq(users.id, userId)).limit(1);
-      const value = user?.tokenInvalidatedAt ?? null;
-      this.invalidationCache.set(userId, { at: value });
-      return value;
-    } catch (error) {
-      // Fail-open: prefer availability over locking all users on DB hiccup
-      return null;
-    }
-  }
-
-  private async isSessionRevoked(sessionId: string): Promise<boolean> {
-    const cached = this.sessionRevokedCache.get(sessionId);
-    if (cached !== undefined) return cached.revoked;
-
-    try {
-      const db = getDb();
-      const [session] = await db.select({ revokedAt: sessions.revokedAt })
-        .from(sessions).where(eq(sessions.id, sessionId)).limit(1);
-      const revoked = session !== undefined && session.revokedAt !== null;
-      this.sessionRevokedCache.set(sessionId, { revoked });
-      return revoked;
-    } catch (error) {
-      // Fail-open: prefer availability over locking users on DB hiccup
-      return false;
     }
   }
 

@@ -4,20 +4,16 @@ import { ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AppException } from '../../../common/app-exception';
 import { AuditWriterService } from '../../../common/services/audit-writer.service';
+import type { RevocationStoreService } from '../revocation-store.service';
 import * as jwt from 'jsonwebtoken';
 
-let mockDbResult: unknown[] = [];
+let mockTokenInvalidatedAt: Date | null = null;
+let mockIsRevoked = false;
 
-vi.mock('@tinyops/db', () => ({
-  getDb: () => ({
-    select: () => ({ from: () => ({ where: () => ({ limit: () => Promise.resolve(mockDbResult) }) }) }),
-  }),
-  users: { tokenInvalidatedAt: 'token_invalidated_at', id: 'id' },
-}));
-
-vi.mock('drizzle-orm', () => ({
-  eq: () => ({}),
-}));
+const mockRevocationStore = {
+  getTokenInvalidatedAt: vi.fn(async () => mockTokenInvalidatedAt),
+  isRevoked: vi.fn(async () => mockIsRevoked),
+} as unknown as RevocationStoreService;
 
 const SECRET = 'test-secret-key';
 
@@ -43,7 +39,9 @@ describe('JwtGuard', () => {
   beforeEach(() => {
     const reflector = { getAllAndOverride: () => false } as unknown as Reflector;
     mockAuditWriter = { write: vi.fn() };
-    guard = new JwtGuard(reflector, mockAuditWriter as unknown as AuditWriterService);
+    mockTokenInvalidatedAt = null;
+    mockIsRevoked = false;
+    guard = new JwtGuard(reflector, mockAuditWriter as unknown as AuditWriterService, mockRevocationStore);
     vi.stubEnv('NEXTAUTH_SECRET', SECRET);
   });
 
@@ -163,10 +161,7 @@ describe('JwtGuard', () => {
 
   it('rejects token issued before tokenInvalidatedAt', async () => {
     const futureInvalidation = new Date(Date.now() + 3600_000);
-    mockDbResult = [{ tokenInvalidatedAt: futureInvalidation }];
-
-    const freshReflector = { getAllAndOverride: () => false } as unknown as Reflector;
-    const freshGuard = new JwtGuard(freshReflector, mockAuditWriter as unknown as AuditWriterService);
+    mockTokenInvalidatedAt = futureInvalidation;
 
     const token = jwt.sign(
       { userId: 'invalidated-user', orgId: 'o1', orgRole: 'owner' },
@@ -174,23 +169,18 @@ describe('JwtGuard', () => {
       { algorithm: 'HS256' },
     );
     const context = createMockContext(`Bearer ${token}`);
-    await expect(freshGuard.canActivate(context)).rejects.toThrow(AppException);
+    await expect(guard.canActivate(context)).rejects.toThrow(AppException);
     expect(mockAuditWriter.write).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'security.token_invalidated',
         metadata: expect.objectContaining({ reason: 'token_issued_before_invalidation' }),
       }),
     );
-
-    mockDbResult = [];
   });
 
   it('allows token issued after tokenInvalidatedAt', async () => {
     const pastDate = new Date(Date.now() - 7200_000);
-    mockDbResult = [{ tokenInvalidatedAt: pastDate }];
-
-    const freshReflector = { getAllAndOverride: () => false } as unknown as Reflector;
-    const freshGuard = new JwtGuard(freshReflector, mockAuditWriter as unknown as AuditWriterService);
+    mockTokenInvalidatedAt = pastDate;
 
     const token = jwt.sign(
       { userId: 'valid-user', orgId: 'o1', orgRole: 'owner' },
@@ -198,8 +188,23 @@ describe('JwtGuard', () => {
       { algorithm: 'HS256' },
     );
     const context = createMockContext(`Bearer ${token}`);
-    await expect(freshGuard.canActivate(context)).resolves.toBe(true);
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+  });
 
-    mockDbResult = [];
+  it('rejects token when session is revoked', async () => {
+    mockIsRevoked = true;
+
+    const token = jwt.sign(
+      { userId: 'u1', orgId: 'o1', orgRole: 'owner', sid: 'session-123' },
+      SECRET,
+      { algorithm: 'HS256' },
+    );
+    const context = createMockContext(`Bearer ${token}`);
+    await expect(guard.canActivate(context)).rejects.toThrow(AppException);
+    expect(mockAuditWriter.write).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'security.session_revoked',
+      }),
+    );
   });
 });
