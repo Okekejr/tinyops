@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import { cn } from '@/lib/utils';
 
@@ -33,20 +33,15 @@ export function ExpiryRing({ expiresAt, totalMs = 72 * 60 * 60 * 1000, className
   const prefersReducedMotion = useReducedMotion();
   const [now, setNow] = useState(Date.now());
 
-  const timerRef = useRef<ReturnType<typeof setTimeout>>();
-
   useEffect(() => {
     const tick = () => {
       setNow(Date.now());
       const r = new Date(expiresAt).getTime() - Date.now();
-      const minutesLeft = r / 60_000;
-      const nextInterval = minutesLeft < 5 ? 1000 : minutesLeft < 60 ? 10_000 : 60_000;
-      timerRef.current = setTimeout(tick, nextInterval);
+      const nextInterval = r < 3_600_000 ? 10_000 : 60_000;
+      timer = setTimeout(tick, nextInterval);
     };
-    const r = new Date(expiresAt).getTime() - Date.now();
-    const minutesLeft = r / 60_000;
-    timerRef.current = setTimeout(tick, minutesLeft < 5 ? 1000 : minutesLeft < 60 ? 10_000 : 60_000);
-    return () => clearTimeout(timerRef.current);
+    let timer = setTimeout(tick, new Date(expiresAt).getTime() - Date.now() < 3_600_000 ? 10_000 : 60_000);
+    return () => clearTimeout(timer);
   }, [expiresAt]);
 
   const remaining = new Date(expiresAt).getTime() - now;

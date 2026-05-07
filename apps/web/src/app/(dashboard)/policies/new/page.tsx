@@ -11,7 +11,6 @@ import { PageTransition } from '@/components/ui/motion';
 import { PolicyTypePicker } from '@/components/policy-builder/policy-type-picker';
 import { ClauseBuilder } from '@/components/policy-builder/clause-builder';
 import { EnforcementPicker } from '@/components/policy-builder/enforcement-picker';
-import { ErrorBehaviorPicker } from '@/components/policy-builder/error-behavior-picker';
 import { ScopePicker } from '@/components/policy-builder/scope-picker';
 import { PolicyCard } from '@/components/policies/policy-card';
 import { computeHealth } from '@/lib/policy-health';
@@ -98,7 +97,6 @@ export default function NewPolicyPage() {
   const [logic, setLogic] = useState<'and' | 'or'>('and');
   const [conditions, setConditions] = useState([{ provider: 'github', check: '', operator: '', value: '' }]);
   const [enforcementLevel, setEnforcementLevel] = useState('advisory');
-  const [errorBehavior, setErrorBehavior] = useState<'auto_pass' | 'require_manual' | 'block'>('auto_pass');
   const [message, setMessage] = useState('');
   const [repos, setRepos] = useState<string[]>([]);
   const [templateId, setTemplateId] = useState<string | undefined>();
@@ -226,7 +224,6 @@ export default function NewPolicyPage() {
     try {
       const policy = await apiClient.createPolicy({
         name: name.trim(), type: policyType, enforcementLevel,
-        errorBehavior: enforcementLevel !== 'advisory' ? errorBehavior : 'auto_pass',
         conditions: {
           logic,
           conditions: conditions.filter((c) => c.provider && c.check && c.operator)
@@ -253,7 +250,7 @@ export default function NewPolicyPage() {
     } finally {
       setCreating(false);
     }
-  }, [isCreateReady, name, policyType, enforcementLevel, errorBehavior, logic, conditions, repos, message, templateId]);
+  }, [isCreateReady, name, policyType, enforcementLevel, logic, conditions, repos, message, templateId]);
 
   const handleDryRun = async () => {
     if (!createdPolicy) return;
@@ -302,7 +299,6 @@ export default function NewPolicyPage() {
   const mockPolicy = isCreateReady ? {
     id: 'preview', orgId: '', name: name.trim(), slug: '', type: policyType as Policy['type'],
     enforcementLevel: enforcementLevel as Policy['enforcementLevel'],
-    errorBehavior: (enforcementLevel !== 'advisory' ? errorBehavior : 'auto_pass') as Policy['errorBehavior'],
     conditions: { logic, conditions: conditions.filter((c) => c.provider && c.check && c.operator).map((c) => ({ provider: c.provider, check: c.check, operator: c.operator as Operator, value: c.value || undefined })) },
     repos, isActive: true, evaluationCount: 0, passCount: 0, failCount: 0, errorCount: 0,
     circuitBreakerTripCount: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
@@ -472,20 +468,7 @@ export default function NewPolicyPage() {
               )}
               {step === 3 && (
                 <>
-                  <EnforcementPicker value={enforcementLevel} onChange={(level) => {
-                    setEnforcementLevel(level);
-                    if (level === 'advisory') setErrorBehavior('auto_pass');
-                    if (level !== 'block' && errorBehavior === 'block') setErrorBehavior('auto_pass');
-                  }} />
-                  {enforcementLevel !== 'advisory' && (
-                    <ErrorBehaviorPicker
-                      value={errorBehavior}
-                      onChange={setErrorBehavior}
-                      enforcementLevel={enforcementLevel}
-                      isInitialCreation={true}
-                      policySlug={name ? name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') : undefined}
-                    />
-                  )}
+                  <EnforcementPicker value={enforcementLevel} onChange={setEnforcementLevel} />
                   <div className="mt-6">
                     <label className="text-xs font-medium text-content-secondary flex items-center gap-1.5">
                       Violation Message (optional)

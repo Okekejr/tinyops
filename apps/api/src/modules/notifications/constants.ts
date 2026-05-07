@@ -1,6 +1,6 @@
-export const MANDATORY_CATEGORIES = ['billing', 'ownership_transfer', 'org_lifecycle'];
+export const MANDATORY_CATEGORIES = ['billing', 'ownership_transfer'];
 
-export const QUIET_HOURS_EXEMPT_CATEGORIES = ['billing', 'security', 'rule_alerts', 'system_alerts', 'ownership_transfer', 'policy_violations', 'org_lifecycle'];
+export const QUIET_HOURS_EXEMPT_CATEGORIES = ['billing', 'security', 'rule_alerts', 'system_alerts', 'ownership_transfer', 'policy_violations'];
 
 export const DEFAULT_PREFERENCES: Record<
   string,
@@ -19,5 +19,4 @@ export const DEFAULT_PREFERENCES: Record<
   team_updates: { emailEnabled: true, emailFrequency: 'daily_digest' },
   ownership_transfer: { emailEnabled: true, emailFrequency: 'immediate' },
   product_updates: { emailEnabled: true, emailFrequency: 'immediate' },
-  org_lifecycle: { emailEnabled: true, emailFrequency: 'immediate' },
 };

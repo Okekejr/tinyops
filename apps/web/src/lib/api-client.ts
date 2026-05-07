@@ -345,7 +345,7 @@ export const apiClient = {
 
   getBillingEvents: (cursor?: number) =>
     request<{
-      events: { id: number; eventType: string; description: string; createdAt: string; stripeEventId?: string | null }[];
+      events: { id: number; eventType: string; description: string; createdAt: string }[];
       hasMore: boolean;
       nextCursor?: number;
     }>(`/api/billing/events${cursor ? `?cursor=${cursor}` : ''}`),
@@ -529,12 +529,6 @@ export const apiClient = {
   promotePolicy: (id: string) => request<Policy>(`/api/policies/${id}/promote`, { method: 'POST' }),
   resetCircuitBreaker: (id: string) =>
     request<{ reset: boolean }>(`/api/policies/${id}/reset-circuit-breaker`, { method: 'POST' }),
-  clearErrorBlocks: (policyId: string) =>
-    request<{ cleared: number }>(`/api/policies/${policyId}/clear-error-blocks`, { method: 'POST' }),
-  getErrorBlockedCount: (policyId: string) =>
-    request<{ count: number }>(`/api/policies/${policyId}/error-blocked-count`),
-  getOrgErrorBlockedCount: () =>
-    request<{ blockedCount: number }>('/api/policies/org-error-blocked-count'),
   getPolicyAttentionCount: () =>
     request<{ count: number }>('/api/policies/attention-count'),
   getPolicyErrorTrend: () =>
@@ -971,6 +965,43 @@ export const apiClient = {
     request<{ gaps: import('@tinyops/shared').EnforcementGap[] }>(
       '/api/policy-webhooks/enforcement-gaps',
     ),
+
+  getEnforcementGapTimeline: (params: {
+    from: string;
+    to: string;
+    policyId?: string;
+    cause?: string;
+    limit?: number;
+    offset?: number;
+  }) =>
+    request<import('@tinyops/shared').GapTimelineResponse>(
+      `/api/policies/gaps?${new URLSearchParams(
+        Object.entries(params).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)])
+      ).toString()}`
+    ),
+
+  getPolicyGaps: (policyId: string, params: { from: string; to: string; limit?: number; offset?: number }) =>
+    request<import('@tinyops/shared').GapTimelineResponse>(
+      `/api/policies/${policyId}/gaps?${new URLSearchParams(
+        Object.entries(params).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)])
+      ).toString()}`
+    ),
+
+  exportEnforcementGaps: (params: { from: string; to: string; policyId?: string; cause?: string }) =>
+    request<{ exportId: string; status: string; csv: string; filename: string }>('/api/policies/gaps/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...params, format: 'csv' }),
+    }),
+
+  recheckGap: (gapId: string, params: { from: string; to: string }) =>
+    request<{ queued: number; total: number; truncated: boolean; prs: Array<{ repo: string; prNumber: number }> }>(
+      `/api/policies/gaps/${gapId}/recheck`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(params) }
+    ),
+
+  hasEnforcementGaps: () =>
+    request<{ hasGaps: boolean; activeGaps: number }>('/api/policies/has-gaps'),
 
   getPolicyAlertConfig: () =>
     request<{ failureThreshold: number; commitStatusOnFailure: boolean; escalationThreshold: number }>(

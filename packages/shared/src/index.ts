@@ -49,4 +49,5 @@ export * from './validation/export-schema';
 export * from './constants/export';
 export * from './constants/rule-modes';
 export * from './types/enforcement-health';
+export * from './types/enforcement-gap';
 export { ruleSnapshotSchema, type RuleSnapshot } from './validation/rule-snapshot-schema';

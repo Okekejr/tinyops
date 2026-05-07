@@ -56,9 +56,6 @@ export function NotificationCenter() {
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [bannerDismissed, setBannerDismissed] = useState(true);
   const [isRinging, setIsRinging] = useState(false);
-  const [lastFetchFailed, setLastFetchFailed] = useState(false);
-  const [lastSuccessAt, setLastSuccessAt] = useState<Date | null>(null);
-  const [consecutiveOpenFailures, setConsecutiveOpenFailures] = useState(0);
   const [digestInfo, setDigestInfo] = useState<{
     nextScheduledHour: number;
     orgTimezone: string;
@@ -95,23 +92,14 @@ export function NotificationCenter() {
 
   useEffect(() => {
     if (isOpen) {
-      fetchNotifications({ limit: 60 })
-        .then(() => {
-          setLastFetchFailed(false);
-          setLastSuccessAt(new Date());
-          setConsecutiveOpenFailures(0);
-        })
-        .catch(() => {
-          setLastFetchFailed(true);
-          setConsecutiveOpenFailures((prev) => prev + 1);
-        });
+      fetchNotifications({ limit: 60 });
       apiClient.getDigestStatus()
         .then((d) => setDigestInfo({
           nextScheduledHour: d.nextScheduledHour,
           orgTimezone: d.orgTimezone,
           pendingItemCount: d.pendingItemCount,
         }))
-        .catch(() => void 0);
+        .catch(() => void 0); // intentional: digest status is non-critical, falls back to generic text
     }
   }, [isOpen, fetchNotifications]);
 
@@ -151,27 +139,10 @@ export function NotificationCenter() {
     });
   }, [markAllRead, undoMarkAllRead]);
 
-  const getNotificationDestination = (n: typeof notifications[number]): string | null => {
-    if (n.actionUrl) return n.actionUrl;
-    switch (n.category) {
-      case 'org_lifecycle': return '/settings?tab=danger';
-      case 'approvals': return '/approvals';
-      case 'billing': return '/settings?tab=billing';
-      case 'rule_alerts': return '/rules';
-      case 'security': return '/settings?tab=security';
-      case 'team_updates': return '/settings?tab=team';
-      case 'policy_violations': return '/policies';
-      case 'integration_issues': return '/settings?tab=integrations';
-      default: return null;
-    }
-  };
-
   const handleNotificationClick = (id: string, actionUrl: string | null, readAt: string | null) => {
     if (!readAt) markRead([id]);
     setIsOpen(false);
-    const n = notifications.find((notif) => notif.id === id);
-    const destination = n ? getNotificationDestination(n) : actionUrl;
-    if (destination) router.push(destination);
+    if (actionUrl) router.push(actionUrl);
   };
 
   const toggleGroup = (key: string) => {
@@ -187,11 +158,6 @@ export function NotificationCenter() {
     setBannerDismissed(true);
     localStorage.setItem(BANNER_KEY, 'true');
   };
-
-  const hasUrgentUnread = notifications.some(
-    (n) => !n.readAt && n.severity === 'danger' && n.category === 'approvals',
-  );
-  const showStaleIndicator = consecutiveOpenFailures >= 2;
 
   const MAX_VISIBLE_GROUPS = 5;
 
@@ -224,15 +190,10 @@ export function NotificationCenter() {
             initial={{ scale: 0 }}
             animate={{ scale: 1 }}
             transition={{ type: 'spring', stiffness: 500, damping: 25 }}
-            className={`absolute -top-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-danger text-2xs text-white font-medium ${
-              hasUrgentUnread ? 'ring-2 ring-red-500/60' : ''
-            }`}
+            className="absolute -top-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-danger text-2xs text-white font-medium"
           >
             {unreadCount > 9 ? '9+' : unreadCount}
           </motion.span>
-        )}
-        {showStaleIndicator && (
-          <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full bg-amber-400" aria-label="Notification data may be stale" />
         )}
       </button>
 
@@ -324,9 +285,6 @@ export function NotificationCenter() {
                     <Check className="h-6 w-6 text-success mx-auto mb-2" />
                   </motion.div>
                   <p className="text-xs text-content-secondary">All caught up.</p>
-                  <p className="text-2xs text-content-tertiary mt-1">
-                    Notifications are delivered when you open this panel.
-                  </p>
                   {digestInfo ? (
                     <p className="text-2xs text-content-tertiary mt-1">
                       Next digest: {formatNextDigest(digestInfo.nextScheduledHour, digestInfo.orgTimezone)}
@@ -373,27 +331,6 @@ export function NotificationCenter() {
                 </div>
               )}
             </div>
-
-            {lastFetchFailed && (
-              <div className="border-t border-edge px-3 py-2 bg-warning/5 flex items-center justify-between">
-                <p className="text-2xs text-content-tertiary">
-                  Couldn&apos;t load notifications.
-                  {lastSuccessAt && ` Last updated ${formatRelativeTime(lastSuccessAt.toISOString())}.`}
-                </p>
-                <button
-                  onClick={() => fetchNotifications({ limit: 60 }).then(() => {
-                    setLastFetchFailed(false);
-                    setLastSuccessAt(new Date());
-                    setConsecutiveOpenFailures(0);
-                  }).catch(() => {
-                    setConsecutiveOpenFailures((prev) => prev + 1);
-                  })}
-                  className="text-2xs text-accent hover:underline ml-2 shrink-0"
-                >
-                  Retry
-                </button>
-              </div>
-            )}
           </motion.div>
         )}
       </AnimatePresence>

@@ -70,8 +70,6 @@ vi.mock('@tinyops/db', () => ({
     policyId: 'policyId',
     orgId: 'orgId',
     evaluatedAt: 'evaluatedAt',
-    status: 'status',
-    statusPosted: 'statusPosted',
   },
   organizations: { id: 'id', plan: 'plan' },
 }));
@@ -79,8 +77,6 @@ vi.mock('@tinyops/db', () => ({
 vi.mock('drizzle-orm', () => ({
   eq: () => 'eq',
   and: () => 'and',
-  gte: () => 'gte',
-  inArray: () => 'inArray',
   sql: Object.assign((s: TemplateStringsArray, ..._v: unknown[]) => ({ strings: s }), { raw: (s: string) => s }),
   desc: () => 'desc',
 }));
@@ -685,118 +681,6 @@ describe('PoliciesService', () => {
       });
 
       expect(result).toEqual([]);
-    });
-  });
-
-  describe('errorBehavior validation', () => {
-    it('create: throws VALIDATION_FAILED when errorBehavior=block but enforcement is not block', async () => {
-      queryResults = [
-        [{ id: 'org-1', plan: 'pro' }],
-        [{ count: 1 }],
-      ];
-
-      await expect(
-        service.create('org-1', createInput({ errorBehavior: 'block', enforcementLevel: 'warn' })),
-      ).rejects.toMatchObject({
-        code: 'VALIDATION_FAILED',
-      });
-    });
-
-    it('create: allows errorBehavior=block when enforcement is block (Require)', async () => {
-      queryResults = [
-        [{ id: 'org-1', plan: 'pro' }],
-        [{ count: 1 }],
-        [], // generateSlug: no collision
-        [createPolicy({ enforcementLevel: 'block', errorBehavior: 'block' })],
-      ];
-
-      const result = await service.create('org-1', createInput({ errorBehavior: 'block', enforcementLevel: 'block' }));
-
-      expect(result.enforcementLevel).toBe('block');
-    });
-
-    it('create: allows errorBehavior=require_manual with any enforcement', async () => {
-      queryResults = [
-        [{ id: 'org-1', plan: 'pro' }],
-        [{ count: 1 }],
-        [],
-        [createPolicy({ enforcementLevel: 'advisory', errorBehavior: 'require_manual' })],
-      ];
-
-      const result = await service.create('org-1', createInput({ errorBehavior: 'require_manual', enforcementLevel: 'advisory' }));
-
-      expect(result).toBeDefined();
-    });
-
-    it('update: throws VALIDATION_FAILED when changing enforcement away from block while errorBehavior=block', async () => {
-      const existing = createPolicy({ enforcementLevel: 'block', errorBehavior: 'block' });
-      queryResults = [[existing]];
-
-      await expect(
-        service.update('pol-1', 'org-1', { enforcementLevel: 'warn' } as never),
-      ).rejects.toMatchObject({
-        code: 'VALIDATION_FAILED',
-      });
-    });
-
-    it('update: throws VALIDATION_FAILED when setting errorBehavior=block on non-block policy', async () => {
-      const existing = createPolicy({ enforcementLevel: 'warn' });
-      queryResults = [[existing]];
-
-      await expect(
-        service.update('pol-1', 'org-1', { errorBehavior: 'block' } as never),
-      ).rejects.toMatchObject({
-        code: 'VALIDATION_FAILED',
-      });
-    });
-
-    it('update: allows setting errorBehavior=block when enforcement is already block', async () => {
-      const existing = createPolicy({ enforcementLevel: 'block' });
-      const updated = createPolicy({ enforcementLevel: 'block', errorBehavior: 'block' });
-      queryResults = [
-        [existing],
-        [updated],
-      ];
-
-      const result = await service.update('pol-1', 'org-1', { errorBehavior: 'block' } as never);
-
-      expect(result).toBeDefined();
-    });
-  });
-
-  describe('getPolicyErrorBlockedCount', () => {
-    it('returns count of error-blocked evaluations for a policy', async () => {
-      queryResults = [[{ count: 3 }]];
-
-      const result = await service.getPolicyErrorBlockedCount('pol-1', 'org-1');
-
-      expect(result).toEqual({ count: 3 });
-    });
-
-    it('returns 0 when no error-blocked evaluations exist', async () => {
-      queryResults = [[{ count: 0 }]];
-
-      const result = await service.getPolicyErrorBlockedCount('pol-1', 'org-1');
-
-      expect(result).toEqual({ count: 0 });
-    });
-  });
-
-  describe('getOrgErrorBlockedCount', () => {
-    it('returns count of org-wide error-blocked evaluations within 30 min', async () => {
-      queryResults = [[{ count: 5 }]];
-
-      const result = await service.getOrgErrorBlockedCount('org-1');
-
-      expect(result).toEqual({ blockedCount: 5 });
-    });
-
-    it('returns 0 when no recent error-blocked evaluations', async () => {
-      queryResults = [[{ count: 0 }]];
-
-      const result = await service.getOrgErrorBlockedCount('org-1');
-
-      expect(result).toEqual({ blockedCount: 0 });
     });
   });
 

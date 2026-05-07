@@ -5,7 +5,6 @@ import { eq, and, ne, sql, count } from 'drizzle-orm';
 import type { PlanType } from '@tinyops/shared';
 import { BillingService } from '../billing/billing.service';
 import { EmailQueueService } from '../notifications/email-queue.service';
-import { NotificationsService } from '../notifications/notifications.service';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
 import { appConfig } from '../../common/app-config';
 import { logger } from '../../common/logger';
@@ -40,7 +39,6 @@ export class OrganizationsService {
   constructor(
     private readonly billingService: BillingService,
     private readonly emailQueue: EmailQueueService,
-    private readonly notificationsService: NotificationsService,
     private readonly auditWriter: AuditWriterService,
   ) {}
   async findById(id: string) {
@@ -190,70 +188,32 @@ export class OrganizationsService {
       throw new AppException({ code: 'CONFLICT', message: 'Organization is already pending deletion', status: HttpStatus.CONFLICT });
     }
 
+    await this.billingService.cancelSubscription(orgId);
+
     const now = new Date();
     const deletesAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
 
-    await db.transaction(async (tx) => {
-      await tx.update(organizations).set({
-        deletionStatus: 'pending_deletion',
-        deletionRequestedAt: now,
-        deletionScheduledFor: deletesAt,
-        deletionRequestedBy: userId,
-        deletionReason: reasons?.slug ?? null,
-        deletionReasonDetail: reasons?.detail ?? null,
-        updatedAt: now,
-      }).where(eq(organizations.id, orgId));
+    await db.update(organizations).set({
+      deletionStatus: 'pending_deletion',
+      deletionRequestedAt: now,
+      deletionScheduledFor: deletesAt,
+      deletionRequestedBy: userId,
+      deletionReason: reasons?.slug ?? null,
+      deletionReasonDetail: reasons?.detail ?? null,
+      updatedAt: now,
+    }).where(eq(organizations.id, orgId));
 
-      await tx.insert(deletionRequests).values({
-        entityType: 'organization',
-        entityId: orgId,
-        entityName: org.name,
-        reason: reasons?.slug ?? null,
-        reasonDetail: reasons?.detail ?? null,
-        requestedBy: userId,
-        requestedAt: now,
-        scheduledFor: deletesAt,
-        status: 'pending',
-      });
+    await db.insert(deletionRequests).values({
+      entityType: 'organization',
+      entityId: orgId,
+      entityName: org.name,
+      reason: reasons?.slug ?? null,
+      reasonDetail: reasons?.detail ?? null,
+      requestedBy: userId,
+      requestedAt: now,
+      scheduledFor: deletesAt,
+      status: 'pending',
     });
-
-    try {
-      await this.billingService.cancelSubscription(orgId);
-    } catch (stripeError) {
-      try {
-        await db.transaction(async (tx) => {
-          await tx.update(organizations).set({
-            deletionStatus: 'active',
-            deletionRequestedAt: null,
-            deletionScheduledFor: null,
-            deletionRequestedBy: null,
-            deletionReason: null,
-            deletionReasonDetail: null,
-            updatedAt: new Date(),
-          }).where(eq(organizations.id, orgId));
-
-          await tx.delete(deletionRequests).where(and(
-            eq(deletionRequests.entityId, orgId),
-            eq(deletionRequests.entityType, 'organization'),
-            eq(deletionRequests.status, 'pending'),
-          ));
-        });
-
-        throw new AppException({
-          code: 'SERVICE_UNAVAILABLE',
-          message: "We couldn't cancel your subscription right now. Your organization has NOT been deleted. Please try again in a few minutes, or contact support if this continues.",
-          status: HttpStatus.BAD_GATEWAY,
-        });
-      } catch (revertError) {
-        if (revertError instanceof AppException) throw revertError;
-        log.fatal({ orgId, userId, stripeError, revertError }, 'Double failure in org deletion: Stripe cancel failed AND DB revert failed');
-        throw new AppException({
-          code: 'INTERNAL_ERROR',
-          message: "We couldn't complete this action. Our team has been automatically notified and will resolve this within 24 hours. No changes have been made to your subscription.",
-          status: HttpStatus.INTERNAL_SERVER_ERROR,
-        });
-      }
-    }
 
     const memberUsers = await db
       .select({
@@ -266,31 +226,26 @@ export class OrganizationsService {
       .where(eq(orgMembers.orgId, orgId));
 
     const [owner] = await db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, org.ownerId)).limit(1);
-    const ownerName = owner?.name ?? owner?.email ?? 'The owner';
+    const appUrl = appConfig.frontendUrl;
     const deletionDateStr = deletesAt.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 
-    this.notificationsService.notify({
-      orgId,
-      category: 'org_lifecycle',
-      title: `"${org.name}" scheduled for deletion`,
-      body: `${ownerName} scheduled "${org.name}" for deletion on ${deletionDateStr}.`,
-      actionUrl: `${appConfig.frontendUrl}/settings?tab=danger`,
-      resourceType: 'organization',
-      resourceId: orgId,
-      severity: 'danger',
-      recipients: memberUsers.map((m) => ({ userId: m.userId, email: m.email, role: 'member' })),
-      emailTemplateId: 'org-deletion-initiated',
-      emailSubject: `"${org.name}" is scheduled for deletion`,
-      emailData: {
+    const emailJobs = memberUsers.map((member) => ({
+      to: member.email,
+      subject: `"${org.name}" is scheduled for deletion`,
+      templateId: 'org-deletion-initiated' as const,
+      data: {
         orgName: org.name,
-        ownerName,
+        ownerName: owner?.name ?? owner?.email ?? 'The owner',
         ownerEmail: owner?.email ?? '',
         deletionDate: deletionDateStr,
-        settingsUrl: `${appConfig.frontendUrl}/settings?tab=danger`,
+        settingsUrl: `${appUrl}/settings?tab=danger`,
+        isOwner: member.userId === org.ownerId,
+        recipientName: member.name ?? member.email.split('@')[0],
       },
-    }).catch((error) =>
-      log.error({ error, orgId }, 'Failed to send deletion notification'),
-    );
+      notificationId: null,
+    }));
+
+    await this.emailQueue.queueEmailBulk(emailJobs);
 
     await this.auditWriter.write({
       orgId,
@@ -335,33 +290,27 @@ export class OrganizationsService {
     ));
 
     const memberUsers = await db
-      .select({ userId: orgMembers.userId, email: users.email })
+      .select({ email: users.email })
       .from(orgMembers)
       .innerJoin(users, eq(users.id, orgMembers.userId))
       .where(eq(orgMembers.orgId, orgId));
 
     const [owner] = await db.select({ name: users.name }).from(users).where(eq(users.id, org.ownerId)).limit(1);
+    const appUrl = appConfig.frontendUrl;
 
-    this.notificationsService.notify({
-      orgId,
-      category: 'org_lifecycle',
-      title: `"${org.name}" deletion cancelled`,
-      body: `The scheduled deletion of "${org.name}" has been cancelled. No data was removed.`,
-      actionUrl: `${appConfig.frontendUrl}/settings`,
-      resourceType: 'organization',
-      resourceId: orgId,
-      severity: 'success',
-      recipients: memberUsers.map((m) => ({ userId: m.userId, email: m.email, role: 'member' })),
-      emailTemplateId: 'org-deletion-cancelled',
-      emailSubject: `"${org.name}" deletion has been cancelled`,
-      emailData: {
+    const emailJobs = memberUsers.map((member) => ({
+      to: member.email,
+      subject: `"${org.name}" deletion has been cancelled`,
+      templateId: 'org-deletion-cancelled' as const,
+      data: {
         orgName: org.name,
         ownerName: owner?.name ?? 'The owner',
-        dashboardUrl: appConfig.frontendUrl,
+        dashboardUrl: appUrl,
       },
-    }).catch((error) =>
-      log.error({ error, orgId }, 'Failed to send deletion cancellation notification'),
-    );
+      notificationId: null,
+    }));
+
+    await this.emailQueue.queueEmailBulk(emailJobs);
 
     await this.auditWriter.write({
       orgId,

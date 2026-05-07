@@ -24,14 +24,6 @@ export class PoliciesService {
       }
     }
 
-    if (input.errorBehavior === 'block' && input.enforcementLevel !== 'block') {
-      throw new AppException({
-        code: 'VALIDATION_FAILED',
-        message: '"Stop all merges" on error is only available when enforcement is set to "Require." Change enforcement first, or choose a different error behavior.',
-        status: HttpStatus.BAD_REQUEST,
-      });
-    }
-
     const db = getDb();
 
     // Deduplication: check for existing active policy with same template or name
@@ -78,7 +70,6 @@ export class PoliciesService {
         description: input.description,
         type: input.type,
         enforcementLevel: input.enforcementLevel ?? 'advisory',
-        errorBehavior: input.errorBehavior ?? 'auto_pass',
         conditions: input.conditions,
         repos: (input.repos ?? []) as unknown as Record<string, unknown>,
         message: input.message,
@@ -115,11 +106,6 @@ export class PoliciesService {
     if (options.filter === 'attention') {
       conditions.push(eq(policies.isActive, true));
       conditions.push(this.attentionCondition());
-    }
-
-    if (options.filter === 'error_blocking') {
-      conditions.push(eq(policies.isActive, true));
-      conditions.push(eq(policies.errorBehavior, 'block'));
     }
 
     if (options.repo) {
@@ -199,16 +185,6 @@ export class PoliciesService {
 
     const db = getDb();
     const existing = await this.findById(id, orgId);
-
-    const effectiveEnforcement = input.enforcementLevel ?? existing.enforcementLevel;
-    const effectiveErrorBehavior = input.errorBehavior ?? existing.errorBehavior ?? 'auto_pass';
-    if (effectiveErrorBehavior === 'block' && effectiveEnforcement !== 'block') {
-      throw new AppException({
-        code: 'VALIDATION_FAILED',
-        message: '"Stop all merges" on error is only available when enforcement is set to "Require." Change enforcement first, or choose a different error behavior.',
-        status: HttpStatus.BAD_REQUEST,
-      });
-    }
 
     const resetAdvisory =
       input.enforcementLevel &&
@@ -608,39 +584,6 @@ export class PoliciesService {
       failed: errors.length,
       ...(errors.length > 0 ? { errors } : {}),
     };
-  }
-
-  async getOrgErrorBlockedCount(orgId: string) {
-    const db = getDb();
-    const thirtyMinAgo = new Date(Date.now() - 30 * 60 * 1000);
-
-    const [result] = await db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(policyEvaluations)
-      .where(and(
-        eq(policyEvaluations.orgId, orgId),
-        eq(policyEvaluations.status, 'error'),
-        inArray(policyEvaluations.statusPosted, ['failure', 'pending']),
-        gte(policyEvaluations.evaluatedAt, thirtyMinAgo),
-      ))
-      .limit(1);
-
-    return { blockedCount: result?.count ?? 0 };
-  }
-
-  async getPolicyErrorBlockedCount(policyId: string, orgId: string) {
-    const db = getDb();
-    const [result] = await db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(policyEvaluations)
-      .where(and(
-        eq(policyEvaluations.policyId, policyId),
-        eq(policyEvaluations.orgId, orgId),
-        eq(policyEvaluations.status, 'error'),
-        inArray(policyEvaluations.statusPosted, ['failure', 'pending']),
-      ))
-      .limit(1);
-    return { count: result?.count ?? 0 };
   }
 
   async getAttentionCount(orgId: string): Promise<number> {

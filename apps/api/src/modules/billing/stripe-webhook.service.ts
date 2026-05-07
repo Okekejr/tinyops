@@ -52,31 +52,26 @@ export class StripeWebhookService {
         case 'checkout.session.completed':
           await this.billingService.handleCheckoutCompleted(
             event.data.object as Stripe.Checkout.Session,
-            event.id,
           );
           break;
         case 'customer.subscription.updated':
           await this.billingService.handleSubscriptionUpdated(
             event.data.object as Stripe.Subscription,
-            event.id,
           );
           break;
         case 'customer.subscription.deleted':
           await this.billingService.handleSubscriptionDeleted(
             event.data.object as Stripe.Subscription,
-            event.id,
           );
           break;
         case 'invoice.payment_failed':
           await this.billingService.handlePaymentFailed(
             event.data.object as Stripe.Invoice,
-            event.id,
           );
           break;
         case 'invoice.payment_succeeded':
           await this.billingService.handlePaymentSucceeded(
             event.data.object as Stripe.Invoice,
-            event.id,
           );
           break;
       }

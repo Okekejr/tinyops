@@ -295,13 +295,6 @@
       "when": 1778039005640,
       "tag": "0041_brief_ego",
       "breakpoints": true
-    },
-    {
-      "idx": 42,
-      "version": "7",
-      "when": 1778109444313,
-      "tag": "0042_redundant_mercury",
-      "breakpoints": true
     }
   ]
 }

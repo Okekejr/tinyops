@@ -12,7 +12,6 @@ export const policyConditionSchema = z.object({
 
 export const policyTypeEnum = z.enum(['pr', 'deploy', 'org']);
 export const enforcementLevelEnum = z.enum(['advisory', 'warn', 'block']);
-export const errorBehaviorEnum = z.enum(['auto_pass', 'require_manual', 'block']);
 
 export const policyConditionGroupSchema = z.object({
   logic: z.enum(['and', 'or']),
@@ -33,7 +32,6 @@ export const createPolicySchema = z.object({
   description: z.string().max(500).optional(),
   type: policyTypeEnum,
   enforcementLevel: enforcementLevelEnum.default('advisory'),
-  errorBehavior: errorBehaviorEnum.default('auto_pass'),
   conditions: policyConditionGroupSchema,
   repos: z
     .array(
@@ -62,7 +60,6 @@ export const updatePolicySchema = z.object({
     .optional(),
   description: z.string().max(500).optional(),
   enforcementLevel: enforcementLevelEnum.optional(),
-  errorBehavior: errorBehaviorEnum.optional(),
   conditions: policyConditionGroupSchema.optional(),
   repos: z
     .array(

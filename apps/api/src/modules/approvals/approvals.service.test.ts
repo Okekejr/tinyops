@@ -71,12 +71,10 @@ vi.mock('@tinyops/db', () => ({
   approvals: {
     id: 'id', orgId: 'orgId', ruleId: 'ruleId', requestedBy: 'requestedBy',
     status: 'status', expiresAt: 'expiresAt', createdAt: 'createdAt',
-    retryCount: 'retryCount', lastRetryAt: 'lastRetryAt', lastError: 'lastError',
   },
   approvalResponses: { approvalId: 'approvalId', createdAt: 'createdAt' },
   rules: { id: 'id' },
-  orgMembers: { userId: 'userId', orgId: 'orgId', role: 'role' },
-  users: { id: 'id', name: 'name', email: 'email' },
+  orgMembers: {},
 }));
 
 vi.mock('drizzle-orm', () => ({
@@ -86,7 +84,6 @@ vi.mock('drizzle-orm', () => ({
   sql: Object.assign((s: TemplateStringsArray, ..._v: unknown[]) => ({ strings: s }), { raw: (s: string) => s }),
   lt: () => 'lt',
   gt: () => 'gt',
-  inArray: () => 'inArray',
 }));
 
 vi.mock('../../common/logger', () => ({
@@ -414,7 +411,6 @@ describe('ApprovalsService', () => {
       queryResults = [
         [{ retryCount: 0, status: 'approved_execution_failed', expiresAt: new Date(Date.now() + 86400000) }],
         [buildApproval({ status: 'approved_execution_failed', retryCount: 0, actionType: 'enable_production_rule' })],
-        [{ id: 'user-actor', name: 'Actor', email: 'actor@test.com' }],
         [buildApproval({ status: 'approved', retryCount: 1 })],
       ];
 
@@ -474,7 +470,6 @@ describe('ApprovalsService', () => {
       queryResults = [
         [{ retryCount: 0, status: 'approved_execution_failed', expiresAt: new Date(Date.now() + 86400000) }],
         [buildApproval({ status: 'approved_execution_failed', retryCount: 0, actionType: 'enable_production_rule' })],
-        [{ id: 'user-actor', name: 'Actor', email: 'actor@test.com' }],
       ];
 
       await expect(service.retryExecution('approval-1', 'org-1', 'user-actor'))
@@ -488,7 +483,6 @@ describe('ApprovalsService', () => {
       queryResults = [
         [{ retryCount: 0, status: 'approved_execution_failed', expiresAt: new Date(Date.now() + 86400000) }],
         [buildApproval({ status: 'approved_execution_failed', retryCount: 0, actionType: 'enable_production_rule' })],
-        [{ id: 'user-actor', name: 'Actor', email: 'actor@test.com' }],
         [buildApproval({ status: 'approved', retryCount: 1 })],
       ];
 
@@ -680,10 +674,7 @@ describe('ApprovalsService', () => {
         status: 'pending',
         expiresAt: new Date(Date.now() + 6 * 60 * 60 * 1000),
       });
-      queryResults = [
-        [expiring],
-        [{ id: 'user-requester', name: 'Alice', email: 'alice@test.com' }],
-      ];
+      queryResults = [[expiring]];
 
       await service.sendExpiryReminders();
       expect(mockNotificationsService.notify).toHaveBeenCalledWith(
@@ -795,345 +786,6 @@ describe('ApprovalsService', () => {
 
       const result = await service.approve('approval-1', 'org-1', 'user-approver');
       expect(result.status).toBe('approved_execution_failed');
-    });
-  });
-
-  // ── recoverStaleRetries ──
-
-  describe('recoverStaleRetries', () => {
-    beforeEach(() => {
-      vi.useFakeTimers();
-      vi.setSystemTime(new Date('2026-05-06T12:00:00Z'));
-    });
-    afterEach(() => { vi.useRealTimers(); });
-
-    it('transitions stale retrying approvals to approved_execution_failed', async () => {
-      const staleApproval = buildApproval({
-        status: 'retrying',
-        lastRetryAt: new Date('2026-05-06T11:40:00Z'), // 20min ago (>15min threshold)
-        lastError: 'Permission denied',
-        retryCount: 1,
-      });
-      queryResults = [
-        [{ ...staleApproval, status: 'approved_execution_failed', retryCount: 2 }],
-      ];
-
-      const count = await service.recoverStaleRetries();
-      expect(count).toBe(1);
-    });
-
-    it('does nothing when no approvals are stale (returns 0)', async () => {
-      queryResults = [[]];
-
-      const count = await service.recoverStaleRetries();
-      expect(count).toBe(0);
-    });
-
-    it('preserves existing lastError via COALESCE (does not overwrite)', async () => {
-      const staleApproval = buildApproval({
-        status: 'retrying',
-        lastRetryAt: new Date('2026-05-06T11:40:00Z'),
-        lastError: 'Rate limit exceeded',
-        retryCount: 2,
-      });
-      queryResults = [
-        [{ ...staleApproval, status: 'approved_execution_failed', retryCount: 3 }],
-      ];
-
-      await service.recoverStaleRetries();
-      // The SQL uses COALESCE — we verify it was called with the sql template
-      // The actual SQL generation is tested by the drizzle mock returning the right result
-      expect(queryResults[0]).toBeDefined();
-    });
-
-    it('handles empty result set gracefully', async () => {
-      queryResults = [[]];
-
-      const count = await service.recoverStaleRetries();
-      expect(count).toBe(0);
-    });
-  });
-
-  // ── sendExpiryReminders ──
-
-  describe('sendExpiryReminders', () => {
-    beforeEach(() => {
-      vi.useFakeTimers();
-      vi.setSystemTime(new Date('2026-05-06T12:00:00Z'));
-    });
-    afterEach(() => { vi.useRealTimers(); });
-
-    it('sends 12h reminder ONLY for approvals expiring in 2-12 hours', async () => {
-      const approval8h = buildApproval({
-        id: 'a-8h',
-        orgId: 'org-1',
-        expiresAt: new Date('2026-05-06T20:00:00Z'), // 8h from now
-      });
-      queryResults = [
-        [approval8h],
-        [{ id: 'user-requester', name: 'Alice', email: 'alice@test.com' }],
-      ];
-
-      await service.sendExpiryReminders();
-
-      expect(mockNotificationsService.notify).toHaveBeenCalledWith(
-        expect.objectContaining({
-          severity: 'warning',
-          suppressionKey: 'expiry-reminder:a-8h',
-        }),
-      );
-    });
-
-    it('sends 2h critical reminder for approvals expiring in <2 hours', async () => {
-      const approval90min = buildApproval({
-        id: 'a-90min',
-        orgId: 'org-1',
-        expiresAt: new Date('2026-05-06T13:30:00Z'), // 90min from now
-      });
-      queryResults = [
-        [approval90min],
-        [{ id: 'user-requester', name: 'Alice', email: 'alice@test.com' }],
-      ];
-
-      await service.sendExpiryReminders();
-
-      expect(mockNotificationsService.notify).toHaveBeenCalledWith(
-        expect.objectContaining({
-          severity: 'danger',
-          suppressionKey: 'expiry-reminder-final:a-90min',
-        }),
-      );
-    });
-
-    it('does NOT send both reminders for the same approval (mutual exclusivity)', async () => {
-      const approval90min = buildApproval({
-        id: 'a-90min',
-        orgId: 'org-1',
-        expiresAt: new Date('2026-05-06T13:30:00Z'), // 90min from now
-      });
-      queryResults = [
-        [approval90min],
-        [{ id: 'user-requester', name: 'Alice', email: 'alice@test.com' }],
-      ];
-
-      await service.sendExpiryReminders();
-
-      const calls = mockNotificationsService.notify.mock.calls;
-      expect(calls).toHaveLength(1);
-      expect(calls[0][0].severity).toBe('danger');
-    });
-
-    it('2h reminder uses distinct suppression key (expiry-reminder-final:)', async () => {
-      const approval = buildApproval({
-        id: 'a-1h',
-        orgId: 'org-1',
-        expiresAt: new Date('2026-05-06T13:00:00Z'), // 1h from now
-      });
-      queryResults = [
-        [approval],
-        [{ id: 'user-requester', name: 'Alice', email: 'alice@test.com' }],
-      ];
-
-      await service.sendExpiryReminders();
-
-      expect(mockNotificationsService.notify).toHaveBeenCalledWith(
-        expect.objectContaining({
-          suppressionKey: 'expiry-reminder-final:a-1h',
-          suppressionWindowMs: 2 * 60 * 60 * 1000,
-        }),
-      );
-    });
-
-    it('expired approvals (hoursLeft <= 0) receive neither reminder', async () => {
-      const expiredApproval = buildApproval({
-        id: 'a-expired',
-        orgId: 'org-1',
-        expiresAt: new Date('2026-05-06T11:00:00Z'), // 1h ago (expired)
-      });
-      // The DB query filters gt(expiresAt, now), so expired ones shouldn't appear
-      // But if they do slip through, the filter guards catch them
-      queryResults = [
-        [expiredApproval],
-        [{ id: 'user-requester', name: 'Alice', email: 'alice@test.com' }],
-      ];
-
-      await service.sendExpiryReminders();
-
-      expect(mockNotificationsService.notify).not.toHaveBeenCalled();
-    });
-
-    it('returns early when no approvals are expiring soon', async () => {
-      queryResults = [[]];
-
-      await service.sendExpiryReminders();
-
-      expect(mockNotificationsService.notify).not.toHaveBeenCalled();
-    });
-  });
-
-  // ── forceExecute ──
-
-  describe('forceExecute', () => {
-    it('happy path: owner forces execution, action succeeds', async () => {
-      const failedApproval = buildApproval({
-        status: 'approved_execution_failed',
-        retryCount: 3,
-        lastError: 'Integration timeout',
-        actionType: 'enable_production_rule',
-      });
-      queryResults = [
-        [{ role: 'owner' }],  // membership check
-        [{ ...failedApproval, status: 'retrying' }], // atomic lock returning
-        // executeApprovedAction succeeds (rulesService.setMode)
-        [{ ...failedApproval, status: 'approved', executedAt: new Date(), retryCount: 4 }], // success update
-      ];
-
-      const result = await service.forceExecute('approval-1', 'org-1', 'user-owner');
-      expect(result.status).toBe('approved');
-      expect(mockAuditWriter.write).toHaveBeenCalledWith(
-        expect.objectContaining({ action: 'approval.force_executed', metadata: expect.objectContaining({ forced: true }) }),
-      );
-    });
-
-    it('throws 403 for non-owner', async () => {
-      queryResults = [
-        [{ role: 'member' }], // not an owner
-      ];
-
-      const err = await service.forceExecute('approval-1', 'org-1', 'user-member').catch((e) => e);
-      expect(err).toBeInstanceOf(AppException);
-      expect(err.code).toBe('FORBIDDEN');
-    });
-
-    it('throws 409 when approval not at max retries', async () => {
-      queryResults = [
-        [{ role: 'owner' }],  // membership check
-        [],                   // atomic lock returns nothing (retryCount < MAX)
-      ];
-
-      const err = await service.forceExecute('approval-1', 'org-1', 'user-owner').catch((e) => e);
-      expect(err).toBeInstanceOf(AppException);
-      expect(err.code).toBe('CONFLICT');
-    });
-
-    it('action fails: status stays failed, retryCount incremented', async () => {
-      mockRulesService.setMode.mockRejectedValueOnce(new Error('Integration still broken'));
-      const failedApproval = buildApproval({
-        status: 'approved_execution_failed',
-        retryCount: 3,
-        actionType: 'enable_production_rule',
-      });
-      queryResults = [
-        [{ role: 'owner' }],  // membership check
-        [{ ...failedApproval, status: 'retrying' }], // atomic lock
-        // executeApprovedAction fails
-        [],  // failure update
-      ];
-
-      const err = await service.forceExecute('approval-1', 'org-1', 'user-owner').catch((e) => e);
-      expect(err).toBeInstanceOf(AppException);
-      expect(err.code).toBe('SERVICE_UNAVAILABLE');
-      expect(err.getStatus()).toBe(502);
-      expect(mockAuditWriter.write).toHaveBeenCalledWith(
-        expect.objectContaining({ action: 'approval.force_execute_failed' }),
-      );
-    });
-
-    it('sets lastRetryAt to now (prevents stale cron interference)', async () => {
-      vi.useFakeTimers();
-      vi.setSystemTime(new Date('2026-05-06T12:00:00Z'));
-      const failedApproval = buildApproval({
-        status: 'approved_execution_failed',
-        retryCount: 3,
-        actionType: 'enable_production_rule',
-      });
-      queryResults = [
-        [{ role: 'owner' }],
-        [{ ...failedApproval, status: 'retrying', lastRetryAt: new Date('2026-05-06T12:00:00Z') }],
-        [{ ...failedApproval, status: 'approved', retryCount: 4 }],
-      ];
-
-      await service.forceExecute('approval-1', 'org-1', 'user-owner');
-      // The atomic lock sets lastRetryAt=now, verified via the mock chain
-      vi.useRealTimers();
-    });
-  });
-
-  // ── resolveUserName / resolveUserNames ──
-
-  describe('name resolution helpers (via retryExecution notification)', () => {
-    it('resolves actor name from users table', async () => {
-      queryResults = [
-        [{ retryCount: 0, status: 'approved_execution_failed', expiresAt: new Date(Date.now() + 86400000) }],
-        [buildApproval({ status: 'approved_execution_failed', retryCount: 0, actionType: 'enable_production_rule' })],
-        [{ id: 'user-actor', name: 'Jane Doe', email: 'jane@test.com' }],
-        [buildApproval({ status: 'approved', retryCount: 1 })],
-      ];
-
-      await service.retryExecution('approval-1', 'org-1', 'user-actor');
-      expect(mockNotificationsService.notify).toHaveBeenCalledWith(
-        expect.objectContaining({
-          emailData: expect.objectContaining({ responderName: 'Jane Doe' }),
-        }),
-      );
-    });
-
-    it('falls back to email when name is null', async () => {
-      queryResults = [
-        [{ retryCount: 0, status: 'approved_execution_failed', expiresAt: new Date(Date.now() + 86400000) }],
-        [buildApproval({ status: 'approved_execution_failed', retryCount: 0, actionType: 'enable_production_rule' })],
-        [{ id: 'user-actor', name: null, email: 'jane@test.com' }],
-        [buildApproval({ status: 'approved', retryCount: 1 })],
-      ];
-
-      await service.retryExecution('approval-1', 'org-1', 'user-actor');
-      expect(mockNotificationsService.notify).toHaveBeenCalledWith(
-        expect.objectContaining({
-          emailData: expect.objectContaining({ responderName: 'jane@test.com' }),
-        }),
-      );
-    });
-
-    it('falls back to "A team member" when user not found', async () => {
-      queryResults = [
-        [{ retryCount: 0, status: 'approved_execution_failed', expiresAt: new Date(Date.now() + 86400000) }],
-        [buildApproval({ status: 'approved_execution_failed', retryCount: 0, actionType: 'enable_production_rule' })],
-        [],
-        [buildApproval({ status: 'approved', retryCount: 1 })],
-      ];
-
-      await service.retryExecution('approval-1', 'org-1', 'user-actor');
-      expect(mockNotificationsService.notify).toHaveBeenCalledWith(
-        expect.objectContaining({
-          emailData: expect.objectContaining({ responderName: 'A team member' }),
-        }),
-      );
-    });
-
-    it('batch resolveUserNames populates names in expiry reminders', async () => {
-      vi.useFakeTimers();
-      vi.setSystemTime(new Date('2026-05-06T12:00:00Z'));
-
-      const approval = buildApproval({
-        id: 'a-8h',
-        orgId: 'org-1',
-        requestedBy: 'user-req-1',
-        expiresAt: new Date('2026-05-06T20:00:00Z'),
-      });
-      queryResults = [
-        [approval],
-        [{ id: 'user-req-1', name: 'Bob Smith', email: 'bob@test.com' }],
-      ];
-
-      await service.sendExpiryReminders();
-
-      expect(mockNotificationsService.notify).toHaveBeenCalledWith(
-        expect.objectContaining({
-          body: expect.stringContaining("Bob Smith's request"),
-        }),
-      );
-
-      vi.useRealTimers();
     });
   });
 });

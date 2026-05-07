@@ -176,7 +176,6 @@ describe('EnforcementService', () => {
       conditionService,
       createIntegrationsService() as never,
       createPoliciesService() as never,
-      { requestOverride: vi.fn().mockResolvedValue({ id: 'override-1' }) } as never,
       { add: vi.fn().mockResolvedValue(undefined) } as never,
       { emit: vi.fn() } as never,
     );
@@ -404,10 +403,13 @@ describe('EnforcementService', () => {
   // ─── Timeout behavior ──────────────────────────────────────────────────────
 
   describe('timeout behavior', () => {
-    it('returns success when evaluation exceeds 5s deadline (auto_pass default)', async () => {
-      mockFindByOrgAndRepo.mockResolvedValue([createPolicy({ errorBehavior: 'auto_pass' })]);
+    it('returns success when evaluation exceeds 5s deadline', async () => {
+      mockFindByOrgAndRepo.mockResolvedValue([createPolicy()]);
       mockFetchData.mockResolvedValue(200);
 
+      // First Date.now() -> deadline = 1000 + 5000 = 6000
+      // Post pending status -> still fine
+      // Second Date.now() check -> past deadline
       const now = vi.spyOn(Date, 'now');
       now.mockReturnValueOnce(1000);   // deadline calc
       now.mockReturnValueOnce(1000);   // evalStart
@@ -415,20 +417,20 @@ describe('EnforcementService', () => {
       now.mockReturnValueOnce(7000);   // durationMs calc
 
       queryResults = [
-        [{ id: 'eval-timeout' }], // timeout eval insert .returning()
+        [], // timeout eval insert
       ];
 
       await service.evaluatePoliciesForPR('org-1', 'repo-a', 1, 'sha1');
 
-      const statusCall = mockExecuteAction.mock.calls.find(
-        (c: unknown[]) => (c[3] as Record<string, unknown>).context === 'TinyOps/max-pr-size' && (c[3] as Record<string, unknown>).state !== 'pending',
+      const timeoutCall = mockExecuteAction.mock.calls.find(
+        (c: unknown[]) => ((c[3] as Record<string, unknown>).description as string)?.includes('Timed out'),
       );
-      expect(statusCall).toBeDefined();
-      expect((statusCall![3] as Record<string, string>).state).toBe('success');
+      expect(timeoutCall).toBeDefined();
+      expect((timeoutCall![3] as Record<string, string>).state).toBe('success');
     });
 
     it('increments error count on timeout', async () => {
-      mockFindByOrgAndRepo.mockResolvedValue([createPolicy({ errorBehavior: 'auto_pass' })]);
+      mockFindByOrgAndRepo.mockResolvedValue([createPolicy()]);
       mockFetchData.mockResolvedValue(200);
 
       const now = vi.spyOn(Date, 'now');
@@ -438,7 +440,7 @@ describe('EnforcementService', () => {
       now.mockReturnValueOnce(7000);
 
       queryResults = [
-        [{ id: 'eval-timeout' }], // timeout eval insert .returning()
+        [], // timeout eval insert
       ];
 
       await service.evaluatePoliciesForPR('org-1', 'repo-a', 1, 'sha1');
@@ -447,7 +449,7 @@ describe('EnforcementService', () => {
     });
 
     it('posts timeout status with policy URL', async () => {
-      mockFindByOrgAndRepo.mockResolvedValue([createPolicy({ errorBehavior: 'auto_pass' })]);
+      mockFindByOrgAndRepo.mockResolvedValue([createPolicy()]);
       mockFetchData.mockResolvedValue(200);
 
       const now = vi.spyOn(Date, 'now');
@@ -457,15 +459,15 @@ describe('EnforcementService', () => {
       now.mockReturnValueOnce(7000);
 
       queryResults = [
-        [{ id: 'eval-timeout' }], // timeout eval insert .returning()
+        [], // timeout eval insert
       ];
 
       await service.evaluatePoliciesForPR('org-1', 'repo-a', 1, 'sha1');
 
-      const statusCall = mockExecuteAction.mock.calls.find(
-        (c: unknown[]) => (c[3] as Record<string, unknown>).context === 'TinyOps/max-pr-size' && (c[3] as Record<string, unknown>).state !== 'pending',
+      const timeoutCall = mockExecuteAction.mock.calls.find(
+        (c: unknown[]) => ((c[3] as Record<string, unknown>).description as string)?.includes('Timed out'),
       );
-      expect((statusCall![3] as Record<string, string>).target_url).toContain('/policies/policy-1');
+      expect((timeoutCall![3] as Record<string, string>).target_url).toContain('/policies/policy-1');
     });
   });
 
@@ -1203,117 +1205,6 @@ describe('EnforcementService', () => {
 
       expect(result.results[0].dataConfidence!.available).toBe(0);
       expect(result.results[0].dataConfidence!.failed).toHaveLength(1);
-    });
-  });
-
-  // ─── Error behavior: determineErrorStatusState ────────────────────────────────
-
-  describe('error behavior status mapping', () => {
-    it('maps auto_pass to success', () => {
-      const state = (service as unknown as { determineErrorStatusState: (b: string) => string }).determineErrorStatusState('auto_pass');
-      expect(state).toBe('success');
-    });
-
-    it('maps require_manual to pending', () => {
-      const state = (service as unknown as { determineErrorStatusState: (b: string) => string }).determineErrorStatusState('require_manual');
-      expect(state).toBe('pending');
-    });
-
-    it('maps block to failure', () => {
-      const state = (service as unknown as { determineErrorStatusState: (b: string) => string }).determineErrorStatusState('block');
-      expect(state).toBe('failure');
-    });
-  });
-
-  // ─── Error behavior: catch block behavior ─────────────────────────────────────
-
-  describe('error behavior in evaluation errors', () => {
-    it('auto_pass: posts success status on error', async () => {
-      // Use invalid conditions to trigger parseConditions returning null → validation_error path
-      // Instead, we'll mock conditionService.evaluateGroup to throw
-      const policy = createPolicy({ errorBehavior: 'auto_pass' });
-      mockFindByOrgAndRepo.mockResolvedValue([policy]);
-      mockFetchData.mockResolvedValue(200);
-      // Make the condition evaluation throw to trigger the catch block
-      vi.spyOn(conditionService, 'evaluateGroup').mockImplementation(() => { throw new Error('Unexpected eval error'); });
-      // Query results: circuit breaker check (not tripped) + error eval insert .returning() + circuit breaker trip check
-      queryResults = [
-        [{ id: 'eval-1' }], // error eval insert .returning()
-        [{ total: 1, failed: 1 }], // circuit breaker trip check
-      ];
-
-      const batch = await service.evaluatePoliciesForPR('org-1', 'repo-a', 1, 'sha1');
-
-      expect(batch.failed).toBe(1);
-      const statusCall = mockExecuteAction.mock.calls.find(
-        (c) => c[2] === 'set_commit_status' && c[3]?.context === 'TinyOps/max-pr-size' && c[3]?.state === 'success' && (c[3]?.description as string)?.includes('Auto-passed'),
-      );
-      expect(statusCall).toBeDefined();
-    });
-
-    it('require_manual: posts pending status on error', async () => {
-      const policy = createPolicy({ errorBehavior: 'require_manual' });
-      mockFindByOrgAndRepo.mockResolvedValue([policy]);
-      mockFetchData.mockResolvedValue(200);
-      vi.spyOn(conditionService, 'evaluateGroup').mockImplementation(() => { throw new Error('Unexpected eval error'); });
-      queryResults = [
-        [{ id: 'eval-1' }], // error eval insert .returning()
-        [{ total: 1, failed: 1 }], // circuit breaker trip check
-      ];
-
-      const batch = await service.evaluatePoliciesForPR('org-1', 'repo-a', 1, 'sha1');
-
-      expect(batch.failed).toBe(1);
-      const statusCall = mockExecuteAction.mock.calls.find(
-        (c) => c[2] === 'set_commit_status' && c[3]?.context === 'TinyOps/max-pr-size' && (c[3]?.description as string)?.includes('awaiting team approval'),
-      );
-      expect(statusCall).toBeDefined();
-      expect((statusCall![3] as Record<string, string>).state).toBe('pending');
-    });
-
-    it('block: posts failure status on error', async () => {
-      const policy = createPolicy({ errorBehavior: 'block' });
-      mockFindByOrgAndRepo.mockResolvedValue([policy]);
-      mockFetchData.mockResolvedValue(200);
-      vi.spyOn(conditionService, 'evaluateGroup').mockImplementation(() => { throw new Error('Unexpected eval error'); });
-      queryResults = [
-        [{ id: 'eval-1' }], // error eval insert .returning()
-        [{ total: 1, failed: 1 }], // circuit breaker trip check
-      ];
-
-      const batch = await service.evaluatePoliciesForPR('org-1', 'repo-a', 1, 'sha1');
-
-      expect(batch.failed).toBe(1);
-      const statusCall = mockExecuteAction.mock.calls.find(
-        (c) => c[2] === 'set_commit_status' && c[3]?.context === 'TinyOps/max-pr-size' && c[3]?.state === 'failure',
-      );
-      expect(statusCall).toBeDefined();
-      expect((statusCall![3] as Record<string, string>).description).toContain('PR blocked');
-    });
-
-    it('block + circuit breaker open: downgrades to pending', async () => {
-      const policy = createPolicy({
-        errorBehavior: 'block',
-        circuitBreakerTrippedAt: new Date(),
-      });
-      mockFindByOrgAndRepo.mockResolvedValue([policy]);
-      mockFetchData.mockResolvedValue(200);
-      vi.spyOn(conditionService, 'evaluateGroup').mockImplementation(() => { throw new Error('Unexpected eval error'); });
-      // Circuit breaker is tripped: checkCircuitBreaker in the try block returns true → circuit breaker skip path
-      // But the circuit breaker skip path also now checks errorBehavior='block' → posts pending
-      queryResults = [
-        [{ id: 'cb-eval-1' }], // circuit breaker skip eval insert .returning()
-      ];
-
-      const batch = await service.evaluatePoliciesForPR('org-1', 'repo-a', 1, 'sha1');
-
-      // When circuit breaker is open + block, the policy goes through the CB skip path (not the catch block)
-      expect(batch.skipped).toBe(1);
-      const statusCalls = mockExecuteAction.mock.calls.filter(
-        (c) => c[2] === 'set_commit_status' && c[3]?.context === 'TinyOps/max-pr-size' && c[3]?.state === 'pending',
-      );
-      const safetyCall = statusCalls.find(c => (c[3] as Record<string, string>).description.includes('Safety override'));
-      expect(safetyCall).toBeDefined();
     });
   });
 });

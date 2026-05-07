@@ -304,7 +304,6 @@ export class WebhookService {
     };
   }
 
-  // HMAC normalizes variable-length inputs to fixed-size buffers for timingSafeEqual (which throws on length mismatch)
   private safeCompare(a: string, b: string): boolean {
     const hashA = createHmac('sha256', 'compare').update(a).digest();
     const hashB = createHmac('sha256', 'compare').update(b).digest();

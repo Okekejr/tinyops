@@ -109,15 +109,6 @@ export class ApprovalsController {
     return this.approvalsService.retryExecution(id, req.user.orgId, req.user.userId);
   }
 
-  @Post(':id/force-execute')
-  @Roles('owner')
-  async forceExecute(
-    @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
-  ) {
-    return this.approvalsService.forceExecute(id, req.user.orgId, req.user.userId);
-  }
-
   @Post(':id/cancel')
   async cancel(
     @Req() req: AuthenticatedRequest,

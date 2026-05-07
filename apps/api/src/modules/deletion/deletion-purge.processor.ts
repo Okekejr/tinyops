@@ -83,25 +83,7 @@ export class DeletionPurgeProcessor extends WorkerHost {
       eq(deletionRequests.status, 'pending'),
     ));
 
-    const [owner] = await db
-      .select({ email: users.email, name: users.name })
-      .from(users)
-      .where(eq(users.id, org.ownerId))
-      .limit(1);
-
     await db.delete(organizations).where(eq(organizations.id, org.id));
-
-    if (owner) {
-      this.emailQueue.queueEmail({
-        to: owner.email,
-        subject: `Your organization "${org.name}" has been permanently deleted`,
-        templateId: 'org-deletion-complete',
-        data: { orgName: org.name, ownerName: owner.name ?? owner.email.split('@')[0] },
-        notificationId: null,
-      }).catch((error) =>
-        log.error({ error, orgId: org.id }, 'Failed to send org-deletion-complete email'),
-      );
-    }
   }
 
   private async purgeUser(user: typeof users.$inferSelect) {

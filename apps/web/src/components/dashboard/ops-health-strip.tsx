@@ -17,7 +17,7 @@ function statusToPulse(status: OpsHealthStatus): 'active' | 'warning' | 'critica
 const indicators = [
   { key: 'scheduler' as const, label: 'Scheduler', href: '/rules?filter=scheduler_failed' },
   { key: 'executions' as const, label: 'Executions', href: '/rules?filter=timeout' },
-  { key: 'policies' as const, label: 'Policies', href: '/settings?tab=security&filter=evaluation_failed' },
+  { key: 'policies' as const, label: 'Policies', href: '/settings?tab=security&filter=evaluation_failed', degradedHref: '/policies/gaps' },
   { key: 'approvals' as const, label: 'Approvals', href: '/approvals?tab=history&status=approved_execution_failed' },
 ];
 
@@ -72,14 +72,15 @@ export function OpsHealthStrip() {
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        {indicators.map(({ key, label, href }) => {
+        {indicators.map(({ key, label, href, degradedHref }) => {
           const indicator = data[key];
           const isFailing = indicator.status === 'failing';
           const isDegraded = indicator.status === 'degraded';
+          const resolvedHref = (isFailing || isDegraded) && degradedHref ? degradedHref : href;
           return (
             <Link
               key={key}
-              href={href}
+              href={resolvedHref}
               className={`
                 rounded-xl border border-edge p-4 transition-all duration-300 min-w-0
                 ${isFailing ? 'bg-danger/[0.03] border-danger/20' : isDegraded ? 'bg-warning/[0.03] border-warning/20' : 'bg-surface-secondary'}
