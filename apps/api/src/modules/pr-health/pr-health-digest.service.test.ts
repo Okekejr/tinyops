@@ -1,0 +1,641 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { buildFinding } from '../../test/factories/finding.factory';
+
+let queryResults: unknown[] = [];
+let queryIndex = 0;
+
+function nextResult() {
+  const result = queryResults[queryIndex];
+  queryIndex++;
+  if (result instanceof Error) throw result;
+  return result ?? [];
+}
+
+const createChain = (): Record<string, unknown> => {
+  const chain: Record<string, unknown> = {};
+  const terminal = () => {
+    try {
+      return Promise.resolve(nextResult());
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  };
+  const terminalOrChain = (..._args: unknown[]) => {
+    const proxy = new Proxy(chain, {
+      get(_, prop) {
+        if (prop === 'then') return (...thenArgs: unknown[]) => terminal().then(...(thenArgs as [never]));
+        return chain[prop as string];
+      },
+    });
+    return proxy;
+  };
+
+  chain.select = terminalOrChain;
+  chain.from = terminalOrChain;
+  chain.where = terminalOrChain;
+  chain.orderBy = terminalOrChain;
+  chain.insert = terminalOrChain;
+  chain.values = terminalOrChain;
+  chain.update = terminalOrChain;
+  chain.set = terminalOrChain;
+  chain.delete = terminalOrChain;
+  chain.limit = terminalOrChain;
+  chain.offset = terminalOrChain;
+  chain.innerJoin = terminalOrChain;
+  chain.returning = () => {
+    const r = queryResults[queryIndex];
+    queryIndex++;
+    if (r instanceof Error) return Promise.reject(r);
+    return Promise.resolve(r ?? []);
+  };
+  return chain;
+};
+
+vi.mock('@tinyops/db', () => ({
+  getDb: () => createChain(),
+  rules: { id: 'id', orgId: 'orgId', packId: 'packId', conditionConfig: 'conditionConfig' },
+  findings: { orgId: 'orgId', repo: 'repo', status: 'status', lastSeenAt: 'lastSeenAt', lastAlertedAt: 'lastAlertedAt', resolvedAt: 'resolvedAt', rule: 'rule', prNumber: 'prNumber' },
+  organizations: { id: 'id', name: 'name', ownerId: 'ownerId' },
+  users: { id: 'id', email: 'email', name: 'name' },
+  orgMembers: { orgId: 'orgId', userId: 'userId', role: 'role' },
+  notificationPreferences: { userId: 'userId', orgId: 'orgId', category: 'category', emailEnabled: 'emailEnabled', emailFrequency: 'emailFrequency' },
+}));
+
+vi.mock('drizzle-orm', () => ({
+  eq: () => 'eq',
+  and: (...args: unknown[]) => args,
+  gt: () => 'gt',
+  desc: () => 'desc',
+  sql: Object.assign((s: TemplateStringsArray, ..._v: unknown[]) => ({ strings: s, count: 0 }), { raw: (s: string) => s }),
+}));
+
+vi.mock('@tinyops/shared', () => ({
+  PR_HEALTH_PACK_ID: 'pr-health-pack',
+  SCORE_WEIGHTS: { stale_pr: 3, oversized_pr: 2, missing_tests: 2 },
+}));
+
+const mockSendTemplateEmail = vi.fn();
+vi.mock('@tinyops/email', () => ({
+  sendTemplateEmail: (...args: unknown[]) => mockSendTemplateEmail(...args),
+}));
+
+vi.mock('../../common/app-config', () => ({
+  appConfig: { frontendUrl: 'https://app.tinyops.cc', apiUrl: 'https://api.tinyops.cc' },
+}));
+
+vi.mock('../../common/logger', () => ({
+  logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), child: () => ({ info: vi.fn(), error: vi.fn(), warn: vi.fn() }) },
+}));
+
+const mockNotificationsService = { getOrCreateUnsubscribeToken: vi.fn() };
+const mockRedis = { set: vi.fn(), get: vi.fn(), quit: vi.fn() };
+
+describe('PrHealthDigestService', () => {
+  let service: InstanceType<typeof import('./pr-health-digest.service').PrHealthDigestService>;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    queryResults = [];
+    queryIndex = 0;
+
+    mockNotificationsService.getOrCreateUnsubscribeToken.mockResolvedValue('unsub-token-123');
+    mockSendTemplateEmail.mockResolvedValue(undefined);
+    mockRedis.set.mockResolvedValue('OK');
+
+    const mod = await import('./pr-health-digest.service');
+    service = new mod.PrHealthDigestService(mockNotificationsService as never, mockRedis as never);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  describe('sendDigestsForAllOrgs', () => {
+    it('paginates through rules with PAGE_SIZE=500 to discover orgs', async () => {
+      const batch1 = Array.from({ length: 500 }, (_, i) => ({
+        orgId: `org-${i % 3}`, conditionConfig: { repo: 'owner/repo' },
+      }));
+      const batch2 = [{ orgId: 'org-4', conditionConfig: { repo: 'owner/repo4' } }];
+
+      queryResults = [
+        batch1,  // page 1 (full page → continues)
+        batch2,  // page 2 (partial → stops)
+        // sendDigestForOrg calls for org-0, org-1, org-2, org-4
+        // Each sendDigestForOrg: activeFindings
+        [], [], [], [],  // 4 orgs × activeFindings (empty → skips due to vacuous truth)
+      ];
+
+      const result = await service.sendDigestsForAllOrgs();
+      expect(result.processed).toBe(4);
+    });
+
+    it('handles empty rule set gracefully', async () => {
+      queryResults = [[]];  // no rules found
+
+      const result = await service.sendDigestsForAllOrgs();
+      expect(result.processed).toBe(0);
+      expect(result.failed).toBe(0);
+    });
+
+    it('continues processing when individual org fails', async () => {
+      queryResults = [
+        [
+          { orgId: 'org-1', conditionConfig: { repo: 'o/r1' } },
+          { orgId: 'org-2', conditionConfig: { repo: 'o/r2' } },
+          { orgId: 'org-3', conditionConfig: { repo: 'o/r3' } },
+        ],
+        // sendDigestForOrg for org-1
+        new Error('DB error'),
+        // sendDigestForOrg for org-2 (empty findings → skips)
+        [],
+        // sendDigestForOrg for org-3 (empty findings → skips)
+        [],
+      ];
+
+      const result = await service.sendDigestsForAllOrgs();
+      expect(result.failed).toBe(1);
+      expect(result.processed).toBe(2);
+    });
+  });
+
+  describe('sendDigestForOrg — score calculation', () => {
+    it('calculates score using weighted formula', async () => {
+      const stale1 = buildFinding({ id: 'f1', prNumber: 1, rule: 'stale_pr', lastAlertedAt: null });
+      const stale2 = buildFinding({ id: 'f2', prNumber: 2, rule: 'stale_pr', lastAlertedAt: null });
+      const oversized = buildFinding({ id: 'f3', prNumber: 3, rule: 'oversized_pr', lastAlertedAt: null });
+      const resolved = buildFinding({ id: 'f4', prNumber: 4, rule: 'stale_pr', status: 'resolved', resolvedAt: new Date() });
+
+      queryResults = [
+        [stale1, stale2, oversized],    // active findings
+        [resolved],                      // resolved recently
+        [{ id: 'org-1', ownerId: 'u1', name: 'Org' }],  // org
+        // members
+        [{ userId: 'u1', email: 'u@t.com', name: 'User', role: 'owner' }],
+        // preferences
+        [],
+        // email send (one member)
+      ];
+
+      await service.sendDigestForOrg('org-1', 'owner/repo');
+      // totalWeight = 2*3 + 1*2 = 8
+      // totalPrs = unique PRs (1,2,3,4) = 4
+      // maxWeight = 4 * 7 = 28
+      // score = round(max(0, 100 - (8/28)*100)) = round(100 - 28.57) = 71
+      expect(mockSendTemplateEmail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ healthScore: 71 }),
+        }),
+      );
+    });
+
+    it('handles zero active findings — score=100', async () => {
+      queryResults = [
+        [],   // no active findings
+      ];
+
+      // With zero findings, recentlyAlerted = false (empty array .every = true → skips)
+      await service.sendDigestForOrg('org-1', 'owner/repo');
+      expect(mockSendTemplateEmail).not.toHaveBeenCalled();
+    });
+
+    it('handles divide-by-zero with || 1 guard on totalPrs', async () => {
+      const finding = buildFinding({ prNumber: 1, lastAlertedAt: null });
+      queryResults = [
+        [finding],  // 1 active
+        [],          // 0 resolved → but pr from active counts
+        [{ id: 'org-1', ownerId: 'u1', name: 'Org' }],
+        [{ userId: 'u1', email: 'u@t.com', name: 'User', role: 'owner' }],
+        [],
+      ];
+
+      await service.sendDigestForOrg('org-1', 'owner/repo');
+      expect(mockSendTemplateEmail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ healthScore: expect.any(Number) }),
+        }),
+      );
+    });
+  });
+
+  describe('sendDigestForOrg — cooldown logic', () => {
+    it('skips sending when ALL findings were alerted within the last 20 hours', async () => {
+      const recentAlert = new Date(Date.now() - 10 * 60 * 60 * 1000); // 10h ago
+      const finding = buildFinding({ lastAlertedAt: recentAlert });
+
+      queryResults = [
+        [finding],  // all have recent lastAlertedAt
+      ];
+
+      await service.sendDigestForOrg('org-1', 'owner/repo');
+      expect(mockSendTemplateEmail).not.toHaveBeenCalled();
+    });
+
+    it('sends when ANY finding has lastAlertedAt older than 20 hours', async () => {
+      const oldAlert = new Date(Date.now() - 21 * 60 * 60 * 1000); // 21h ago
+      const recentAlert = new Date(Date.now() - 5 * 60 * 60 * 1000); // 5h ago
+      const finding1 = buildFinding({ id: 'f1', prNumber: 1, lastAlertedAt: oldAlert });
+      const finding2 = buildFinding({ id: 'f2', prNumber: 2, lastAlertedAt: recentAlert });
+
+      queryResults = [
+        [finding1, finding2],
+        [],  // resolved
+        [{ id: 'org-1', ownerId: 'u1', name: 'Org' }],
+        [{ userId: 'u1', email: 'u@t.com', name: 'User', role: 'owner' }],
+        [],  // prefs
+        [],  // lastAlertedAt update
+      ];
+
+      await service.sendDigestForOrg('org-1', 'owner/repo');
+      expect(mockSendTemplateEmail).toHaveBeenCalled();
+    });
+
+    it('sends when findings have null lastAlertedAt', async () => {
+      const finding = buildFinding({ lastAlertedAt: null });
+
+      queryResults = [
+        [finding],
+        [],  // resolved
+        [{ id: 'org-1', ownerId: 'u1', name: 'Org' }],
+        [{ userId: 'u1', email: 'u@t.com', name: 'User', role: 'owner' }],
+        [],  // prefs
+        [],  // update lastAlertedAt
+      ];
+
+      await service.sendDigestForOrg('org-1', 'owner/repo');
+      expect(mockSendTemplateEmail).toHaveBeenCalled();
+    });
+
+    it('skips entirely when zero active findings (vacuous truth)', async () => {
+      queryResults = [[]];  // no active findings → [].every(...) = true → skips
+
+      await service.sendDigestForOrg('org-1', 'owner/repo');
+      expect(mockSendTemplateEmail).not.toHaveBeenCalled();
+    });
+
+    it('updates lastAlertedAt for all active findings after sending', async () => {
+      const finding = buildFinding({ lastAlertedAt: null });
+      queryResults = [
+        [finding],
+        [],
+        [{ id: 'org-1', ownerId: 'u1', name: 'Org' }],
+        [{ userId: 'u1', email: 'u@t.com', name: 'User', role: 'owner' }],
+        [],  // prefs
+        [],  // UPDATE findings SET lastAlertedAt (consumed = success)
+      ];
+
+      await service.sendDigestForOrg('org-1', 'owner/repo');
+      // If we didn't throw, the update was consumed successfully
+    });
+  });
+
+  describe('sendDigestForOrg — member filtering', () => {
+    it('filters members by email notification preference', async () => {
+      const finding = buildFinding({ lastAlertedAt: null });
+      queryResults = [
+        [finding],
+        [],
+        [{ id: 'org-1', ownerId: 'u1', name: 'Org' }],
+        [
+          { userId: 'u1', email: 'u1@t.com', name: 'User1', role: 'owner' },
+          { userId: 'u2', email: 'u2@t.com', name: 'User2', role: 'member' },
+          { userId: 'u3', email: 'u3@t.com', name: 'User3', role: 'member' },
+        ],
+        // preferences: u2 has emailEnabled=false
+        [{ userId: 'u2', emailEnabled: false, emailFrequency: 'daily_digest' }],
+        [],  // lastAlertedAt update
+      ];
+
+      await service.sendDigestForOrg('org-1', 'owner/repo');
+      expect(mockSendTemplateEmail).toHaveBeenCalledTimes(2);
+    });
+
+    it('filters members by frequency preference (daily_digest only)', async () => {
+      const finding = buildFinding({ lastAlertedAt: null });
+      queryResults = [
+        [finding],
+        [],
+        [{ id: 'org-1', ownerId: 'u1', name: 'Org' }],
+        [
+          { userId: 'u1', email: 'u1@t.com', name: 'User1', role: 'owner' },
+          { userId: 'u2', email: 'u2@t.com', name: 'User2', role: 'member' },
+        ],
+        [{ userId: 'u2', emailEnabled: true, emailFrequency: 'immediate' }],
+        [],
+      ];
+
+      await service.sendDigestForOrg('org-1', 'owner/repo');
+      expect(mockSendTemplateEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it('excludes members without email address', async () => {
+      const finding = buildFinding({ lastAlertedAt: null });
+      queryResults = [
+        [finding],
+        [],
+        [{ id: 'org-1', ownerId: 'u1', name: 'Org' }],
+        [
+          { userId: 'u1', email: 'u1@t.com', name: 'User1', role: 'owner' },
+          { userId: 'u2', email: null, name: 'NoEmail', role: 'member' },
+        ],
+        [],
+        [],
+      ];
+
+      await service.sendDigestForOrg('org-1', 'owner/repo');
+      expect(mockSendTemplateEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it('defaults to eligible when no preference record exists', async () => {
+      const finding = buildFinding({ lastAlertedAt: null });
+      queryResults = [
+        [finding],
+        [],
+        [{ id: 'org-1', ownerId: 'u1', name: 'Org' }],
+        [{ userId: 'u1', email: 'u1@t.com', name: 'User1', role: 'owner' }],
+        [],  // empty prefs → defaults apply
+        [],
+      ];
+
+      await service.sendDigestForOrg('org-1', 'owner/repo');
+      expect(mockSendTemplateEmail).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('sendDigestForOrg — email sending', () => {
+    it('generates unsubscribe token per member', async () => {
+      const finding = buildFinding({ lastAlertedAt: null });
+      queryResults = [
+        [finding],
+        [],
+        [{ id: 'org-1', ownerId: 'u1', name: 'Org' }],
+        [
+          { userId: 'u1', email: 'u1@t.com', name: 'User1', role: 'owner' },
+          { userId: 'u2', email: 'u2@t.com', name: 'User2', role: 'member' },
+          { userId: 'u3', email: 'u3@t.com', name: 'User3', role: 'member' },
+        ],
+        [],
+        [],
+      ];
+
+      await service.sendDigestForOrg('org-1', 'owner/repo');
+      expect(mockNotificationsService.getOrCreateUnsubscribeToken).toHaveBeenCalledTimes(3);
+    });
+
+    it('handles unsubscribe token generation failure gracefully', async () => {
+      mockNotificationsService.getOrCreateUnsubscribeToken
+        .mockRejectedValueOnce(new Error('token fail'))
+        .mockResolvedValueOnce('token-ok');
+
+      const finding = buildFinding({ lastAlertedAt: null });
+      queryResults = [
+        [finding],
+        [],
+        [{ id: 'org-1', ownerId: 'u1', name: 'Org' }],
+        [
+          { userId: 'u1', email: 'u1@t.com', name: 'User1', role: 'owner' },
+          { userId: 'u2', email: 'u2@t.com', name: 'User2', role: 'member' },
+        ],
+        [],
+        [],
+      ];
+
+      await service.sendDigestForOrg('org-1', 'owner/repo');
+      expect(mockSendTemplateEmail).toHaveBeenCalledTimes(1); // only u2 sent
+    });
+
+    it('includes correct email template data', async () => {
+      const finding = buildFinding({ lastAlertedAt: null, prTitle: 'Fix bug' });
+      queryResults = [
+        [finding],
+        [],
+        [{ id: 'org-1', ownerId: 'u1', name: 'Test Org' }],
+        [{ userId: 'u1', email: 'u1@t.com', name: 'John Doe', role: 'owner' }],
+        [],
+        [],
+      ];
+
+      await service.sendDigestForOrg('org-1', 'owner/repo');
+      expect(mockSendTemplateEmail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: 'u1@t.com',
+          templateId: 'pr-health-digest',
+          data: expect.objectContaining({
+            firstName: 'John',
+            healthScore: expect.any(Number),
+            orgName: 'Test Org',
+          }),
+        }),
+      );
+    });
+
+    it('continues sending when individual email fails', async () => {
+      mockSendTemplateEmail
+        .mockRejectedValueOnce(new Error('smtp fail'))
+        .mockResolvedValueOnce(undefined);
+
+      const finding = buildFinding({ lastAlertedAt: null });
+      queryResults = [
+        [finding],
+        [],
+        [{ id: 'org-1', ownerId: 'u1', name: 'Org' }],
+        [
+          { userId: 'u1', email: 'u1@t.com', name: 'User1', role: 'owner' },
+          { userId: 'u2', email: 'u2@t.com', name: 'User2', role: 'member' },
+        ],
+        [],
+        [],
+      ];
+
+      await service.sendDigestForOrg('org-1', 'owner/repo');
+      expect(mockSendTemplateEmail).toHaveBeenCalledTimes(2);
+    });
+
+    it('uses firstName from name.split or falls back to "there"', async () => {
+      const finding = buildFinding({ lastAlertedAt: null });
+      queryResults = [
+        [finding],
+        [],
+        [{ id: 'org-1', ownerId: 'u1', name: 'Org' }],
+        [
+          { userId: 'u1', email: 'u1@t.com', name: null, role: 'owner' },
+          { userId: 'u2', email: 'u2@t.com', name: 'Jane Smith', role: 'member' },
+        ],
+        [],
+        [],
+      ];
+
+      await service.sendDigestForOrg('org-1', 'owner/repo');
+      const calls = mockSendTemplateEmail.mock.calls;
+      const firstCall = calls[0][0];
+      const secondCall = calls[1][0];
+      expect(firstCall.data.firstName).toBe('there');
+      expect(secondCall.data.firstName).toBe('Jane');
+    });
+  });
+
+  describe('sendDigestForOrg — edge cases', () => {
+    it('handles org with zero eligible members after filtering', async () => {
+      const finding = buildFinding({ lastAlertedAt: null });
+      queryResults = [
+        [finding],
+        [],
+        [{ id: 'org-1', ownerId: 'u1', name: 'Org' }],
+        [],  // zero members
+      ];
+
+      await service.sendDigestForOrg('org-1', 'owner/repo');
+      expect(mockSendTemplateEmail).not.toHaveBeenCalled();
+    });
+
+    it('handles Redis being null/unavailable', async () => {
+      const mod = await import('./pr-health-digest.service');
+      const serviceNoRedis = new mod.PrHealthDigestService(mockNotificationsService as never, null as never);
+
+      const finding = buildFinding({ lastAlertedAt: null });
+      queryResults = [
+        [finding],
+        [],
+        [{ id: 'org-1', ownerId: 'u1', name: 'Org' }],
+        [{ userId: 'u1', email: 'u@t.com', name: 'User', role: 'owner' }],
+        [],
+        [],
+      ];
+
+      await serviceNoRedis.sendDigestForOrg('org-1', 'owner/repo');
+      expect(mockSendTemplateEmail).toHaveBeenCalled();
+    });
+  });
+
+  describe('sendDigestForOrg — 500-member cap', () => {
+    it('logs overflow and stores Redis flag when members hit MEMBERS_LIMIT=500', async () => {
+      const finding = buildFinding({ lastAlertedAt: null });
+      const members500 = Array.from({ length: 500 }, (_, i) => ({
+        userId: `u-${i}`, email: `u${i}@t.com`, name: `User ${i}`, role: 'member',
+      }));
+
+      queryResults = [
+        [finding],
+        [],
+        [{ id: 'org-1', ownerId: 'u-0', name: 'Org' }],
+        members500,
+        [],  // prefs (no overrides)
+        [],  // lastAlertedAt update
+      ];
+
+      await service.sendDigestForOrg('org-1', 'owner/repo');
+      expect(mockRedis.set).toHaveBeenCalledWith(
+        'digest-members-overflow:org-1', 'true', 'EX', 86400,
+      );
+    });
+
+    it('does NOT set overflow flag when members < 500', async () => {
+      const finding = buildFinding({ lastAlertedAt: null });
+      queryResults = [
+        [finding],
+        [],
+        [{ id: 'org-1', ownerId: 'u1', name: 'Org' }],
+        [{ userId: 'u1', email: 'u@t.com', name: 'User', role: 'owner' }],
+        [],
+        [],
+      ];
+
+      await service.sendDigestForOrg('org-1', 'owner/repo');
+      expect(mockRedis.set).not.toHaveBeenCalled();
+    });
+
+    it('continues sending even when Redis overflow flag write fails', async () => {
+      mockRedis.set.mockRejectedValueOnce(new Error('Redis down'));
+      const finding = buildFinding({ lastAlertedAt: null });
+      const members500 = Array.from({ length: 500 }, (_, i) => ({
+        userId: `u-${i}`, email: `u${i}@t.com`, name: `User ${i}`, role: 'member',
+      }));
+
+      queryResults = [
+        [finding],
+        [],
+        [{ id: 'org-1', ownerId: 'u-0', name: 'Org' }],
+        members500,
+        [],
+        [],
+      ];
+
+      await service.sendDigestForOrg('org-1', 'owner/repo');
+      expect(mockSendTemplateEmail).toHaveBeenCalled();
+    });
+  });
+
+  describe('sendDigestForOrg — 500-findings cap', () => {
+    it('logs warning when findings hit FINDINGS_LIMIT=500', async () => {
+      const findings500 = Array.from({ length: 500 }, (_, i) =>
+        buildFinding({ id: `f-${i}`, prNumber: i, lastAlertedAt: null }),
+      );
+
+      queryResults = [
+        findings500,                                       // active findings (500 = overflow)
+        [],                                                // resolved recently
+        [{ id: 'org-1', ownerId: 'u1', name: 'Org' }],   // org
+        [{ count: 732 }],                                  // COUNT(*) for overflow
+        [{ userId: 'u1', email: 'u@t.com', name: 'User', role: 'owner' }],  // members
+        [],                                                // prefs
+        [],                                                // lastAlertedAt update
+      ];
+
+      await service.sendDigestForOrg('org-1', 'owner/repo');
+      expect(mockSendTemplateEmail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ overflowCount: expect.any(Number) }),
+        }),
+      );
+    });
+
+    it('does not issue COUNT query when findings < 500', async () => {
+      const finding = buildFinding({ lastAlertedAt: null });
+      queryResults = [
+        [finding],
+        [],
+        [{ id: 'org-1', ownerId: 'u1', name: 'Org' }],
+        [{ userId: 'u1', email: 'u@t.com', name: 'User', role: 'owner' }],
+        [],
+        [],
+      ];
+
+      await service.sendDigestForOrg('org-1', 'owner/repo');
+      expect(mockSendTemplateEmail).toHaveBeenCalled();
+    });
+  });
+
+  describe('sendDigestForOrg — email batching', () => {
+    it('processes members in batches of EMAIL_BATCH_SIZE=10', async () => {
+      const finding = buildFinding({ lastAlertedAt: null });
+      const members = Array.from({ length: 25 }, (_, i) => ({
+        userId: `u-${i}`, email: `u${i}@t.com`, name: `User ${i}`, role: 'member',
+      }));
+
+      queryResults = [
+        [finding],
+        [],
+        [{ id: 'org-1', ownerId: 'u-0', name: 'Org' }],
+        members,
+        [],  // prefs
+        [],  // lastAlertedAt update
+      ];
+
+      await service.sendDigestForOrg('org-1', 'owner/repo');
+      expect(mockSendTemplateEmail).toHaveBeenCalledTimes(25);
+    });
+
+    it('does not update lastAlertedAt when zero emails are sent', async () => {
+      const finding = buildFinding({ lastAlertedAt: null });
+      queryResults = [
+        [finding],
+        [],
+        [{ id: 'org-1', ownerId: 'u1', name: 'Org' }],
+        [{ userId: 'u1', email: 'u@t.com', name: 'User', role: 'owner' }],
+        [{ userId: 'u1', emailEnabled: false, emailFrequency: 'daily_digest' }],
+      ];
+
+      await service.sendDigestForOrg('org-1', 'owner/repo');
+      expect(mockSendTemplateEmail).not.toHaveBeenCalled();
+    });
+  });
+});

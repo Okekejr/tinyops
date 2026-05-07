@@ -204,7 +204,7 @@ export const apiClient = {
       body: JSON.stringify(data),
     }),
   invalidateSessions: () =>
-    request<{ success: boolean; message: string }>('/api/auth/invalidate-sessions', { method: 'POST' }),
+    request<{ success: boolean; revokedCount: number; message: string }>('/api/auth/invalidate-sessions', { method: 'POST' }),
   getSecurityConfig: () =>
     request<{ enabled: boolean; tokenRejectionThreshold: number; notifyRoles: ('owner' | 'admin')[]; alertCooldownHours: number }>('/api/auth/security-config'),
   updateSecurityConfig: (data: { enabled?: boolean; tokenRejectionThreshold?: number; notifyRoles?: ('owner' | 'admin')[]; alertCooldownHours?: number }) =>
@@ -216,6 +216,14 @@ export const apiClient = {
     request<{ id: string; deviceName: string | null; browser: string | null; os: string | null; ip: string | null; lastActiveAt: string; createdAt: string; isCurrent: boolean }[]>('/api/auth/sessions'),
   revokeSession: (sessionId: string) =>
     request<{ success: boolean }>(`/api/auth/sessions/${sessionId}`, { method: 'DELETE' }),
+  getAuthHealthStatus: () =>
+    request<{ status: 'healthy' | 'degraded'; lastDbCheck: string; lastRedisCheck: string }>('/api/auth/health-status'),
+  adminListSessions: (userId: string) =>
+    request<{ id: string; deviceName: string | null; browser: string | null; os: string | null; ip: string | null; lastActiveAt: string; createdAt: string; isCurrent: boolean }[]>(`/api/auth/admin/sessions/${userId}`),
+  adminRevokeSession: (userId: string, sessionId: string) =>
+    request<{ success: boolean }>(`/api/auth/admin/sessions/${userId}/${sessionId}`, { method: 'DELETE' }),
+  adminInvalidateUserSessions: (userId: string) =>
+    request<{ success: boolean; revokedCount: number }>(`/api/auth/admin/invalidate-sessions/${userId}`, { method: 'POST' }),
 
   getRules: () => request<{ data: RuleResponse[]; total: number }>('/api/rules'),
   getRuleHealthCounts: () => request<{ failing: number; disabled: number; total: number }>('/api/rules/health-counts'),
@@ -744,7 +752,7 @@ export const apiClient = {
     if (status) qs.set('status', status);
     if (opts?.page) qs.set('page', String(opts.page));
     if (opts?.pageSize) qs.set('pageSize', String(opts.pageSize));
-    return request<{ data: import('@tinyops/shared').ApprovalSummary[]; page: number; pageSize: number }>(`/api/approvals?${qs}`);
+    return request<{ data: import('@tinyops/shared').ApprovalSummary[]; page: number; pageSize: number; total?: number; totalPages?: number }>(`/api/approvals?${qs}`);
   },
   getApproval: (id: string) =>
     request<import('@tinyops/shared').ApprovalSummary>(`/api/approvals/${id}`),
@@ -886,8 +894,26 @@ export const apiClient = {
         emailEnabled: boolean;
         emailFrequency: string;
         mandatory: boolean;
+        updatedAt: string | null;
+        updatedVia: string | null;
       }>
     >('/api/notifications/preferences'),
+
+  getNotificationPreferenceHistory: (category: string, limit?: number) =>
+    request<
+      Array<{
+        action: string;
+        metadata: Record<string, unknown> | null;
+        createdAt: string;
+        source: string | null;
+      }>
+    >(`/api/notifications/preferences/${category}/history${limit ? `?limit=${limit}` : ''}`),
+
+  undoNotificationPreference: (category: string) =>
+    request<{ success: boolean; message: string }>(
+      `/api/notifications/preferences/${category}/undo`,
+      { method: 'POST' },
+    ),
 
   updateNotificationPreference: (
     category: string,
@@ -921,6 +947,14 @@ export const apiClient = {
       method: 'PATCH',
       body: JSON.stringify(config),
     }),
+
+  revokeUnsubscribeToken: () =>
+    request<{ ok: boolean; message: string }>('/api/notifications/revoke-unsubscribe-token', {
+      method: 'POST',
+    }),
+
+  getUsageCheckStatus: () =>
+    request<{ lastCheckedAt: string | null }>('/api/notifications/usage-check-status'),
 
   // Policy Webhook
   getPolicyWebhookStatus: () =>

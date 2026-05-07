@@ -1,14 +1,16 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import Link from 'next/link';
 import { Zap, ExternalLink, Check } from 'lucide-react';
 import { showErrorToast } from '@/lib/error-toast';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { apiClient } from '@/lib/api-client';
 import { cn, capitalize } from '@/lib/utils';
+import { formatRelativeTime } from '@/lib/format-relative-time';
 import { useBillingStatus } from '@/contexts/billing-status-context';
 import { useUpgrade } from '@/hooks/use-upgrade';
 import { GracePeriodCard } from '@/components/billing/grace-period-card';
@@ -61,8 +63,15 @@ function UsageMini({ label, used, limit }: { label: string; used: number; limit:
 
 export function BillingTab() {
   const [portalLoading, setPortalLoading] = useState(false);
+  const [usageCheckStatus, setUsageCheckStatus] = useState<{ lastCheckedAt: string | null } | null>(null);
   const { billingStatus, loading } = useBillingStatus();
   const { upgrade, loading: upgradeLoading } = useUpgrade();
+
+  useEffect(() => {
+    apiClient.getUsageCheckStatus()
+      .then(setUsageCheckStatus)
+      .catch(() => void 0);
+  }, []);
 
   const handleManageBilling = async () => {
     setPortalLoading(true);
@@ -162,6 +171,17 @@ export function BillingTab() {
         <UsageMeter label="Executions today" used={usage.executionsPerDay.used} limit={usage.executionsPerDay.limit} />
         <UsageMeter label="Integrations" used={usage.integrations.used} limit={usage.integrations.limit} />
       </div>
+
+      {usageCheckStatus && (
+        <div className="flex items-center gap-1.5">
+          <p className="text-2xs text-content-tertiary">
+            Usage limits last verified: {usageCheckStatus.lastCheckedAt
+              ? formatRelativeTime(usageCheckStatus.lastCheckedAt)
+              : 'Waiting for first check'}
+          </p>
+          <InfoTooltip text="Usage is checked automatically every 15 minutes during active billing periods." />
+        </div>
+      )}
 
       {/* Plan comparison */}
       <div className="space-y-3">

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import { Check, Loader2, Lock, Send, AlertTriangle, ChevronDown, ChevronRight, Moon } from 'lucide-react';
+import { Check, Loader2, Lock, Send, AlertTriangle, ChevronDown, ChevronRight, Moon, Mail, Clock, Settings2 } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
 import { toast } from 'sonner';
@@ -11,13 +11,17 @@ import { Toggle } from '@/components/ui/toggle';
 import { InlineError } from '@/components/ui/inline-error';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatScheduledTime } from '@/lib/format-digest-time';
+import { formatRelative } from '@/lib/format-time';
 import { DigestStatusCard } from './digest-status-card';
+import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 
 interface Preference {
   category: string;
   emailEnabled: boolean;
   emailFrequency: string;
   mandatory: boolean;
+  updatedAt: string | null;
+  updatedVia: string | null;
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -121,6 +125,10 @@ export function NotificationsTab() {
   const [quietHoursLoadError, setQuietHoursLoadError] = useState(false);
   const quietHoursSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSavedQuietHours = useRef<QuietHoursValue | null>(null);
+
+  const [showRevokeConfirm, setShowRevokeConfirm] = useState(false);
+  const [revoking, setRevoking] = useState(false);
+  const [revokeCooldown, setRevokeCooldown] = useState(false);
 
   const fetchPreferences = useCallback(async () => {
     try {
@@ -266,6 +274,21 @@ export function NotificationsTab() {
     }
   }, []);
 
+  const handleRevokeUnsubscribeLinks = async () => {
+    setRevoking(true);
+    try {
+      await apiClient.revokeUnsubscribeToken();
+      toast.success('All unsubscribe links revoked successfully');
+      setRevokeCooldown(true);
+      setTimeout(() => setRevokeCooldown(false), 30000);
+    } catch {
+      toast.error('Failed to revoke unsubscribe links. Please try again.');
+    } finally {
+      setRevoking(false);
+      setShowRevokeConfirm(false);
+    }
+  };
+
   const sendTest = async (channel: string) => {
     if (testCooldown[channel]) return;
     setTestState((s) => ({ ...s, [channel]: 'sending' }));
@@ -303,6 +326,28 @@ export function NotificationsTab() {
       toast.error('Could not send test digest. Try again.');
     } finally {
       setSendingTestDigest(false);
+    }
+  };
+
+  const handleUndo = async (category: string) => {
+    setSaving((s) => ({ ...s, [category]: 'saving' }));
+    try {
+      const result = await apiClient.undoNotificationPreference(category);
+      if (result.success) {
+        toast.success('Preference restored');
+        await fetchPreferences();
+        setSaving((s) => {
+          const next = { ...s };
+          delete next[category];
+          return next;
+        });
+      } else {
+        toast.error(result.message);
+        setSaving((s) => ({ ...s, [category]: 'error' }));
+      }
+    } catch {
+      showErrorToast('Failed to undo preference change');
+      setSaving((s) => ({ ...s, [category]: 'error' }));
     }
   };
 
@@ -383,28 +428,32 @@ export function NotificationsTab() {
               key={pref.category}
               className="grid grid-cols-[1fr,100px,100px,100px] gap-2 items-center px-4 py-3 rounded-lg border border-edge/50 bg-surface-secondary/50"
             >
-              <div className="flex items-center gap-2">
-                <span className="text-sm text-content-primary" title={CATEGORY_DESCRIPTIONS[pref.category]}>
-                  {CATEGORY_LABELS[pref.category] ?? pref.category}
-                  {NEEDS_DESCRIPTION.has(pref.category) && (
-                    <span className="text-content-tertiary font-normal ml-1.5 text-2xs">
-                      — {CATEGORY_DESCRIPTIONS[pref.category]}
-                    </span>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm text-content-primary" title={CATEGORY_DESCRIPTIONS[pref.category]}>
+                    {CATEGORY_LABELS[pref.category] ?? pref.category}
+                    {NEEDS_DESCRIPTION.has(pref.category) && (
+                      <span className="text-content-tertiary font-normal ml-1.5 text-2xs">
+                        — {CATEGORY_DESCRIPTIONS[pref.category]}
+                      </span>
+                    )}
+                  </span>
+                  {pref.mandatory && <span title="Required — cannot be disabled"><Lock className="w-3 h-3 text-content-tertiary" /></span>}
+                  {DND_EXEMPT_NONMANDATORY.has(pref.category) && !pref.mandatory && (
+                    <span className="text-2xs text-content-tertiary/60 ml-1.5">(bypasses DND)</span>
                   )}
-                </span>
-                {pref.mandatory && <span title="Required — cannot be disabled"><Lock className="w-3 h-3 text-content-tertiary" /></span>}
-                {DND_EXEMPT_NONMANDATORY.has(pref.category) && !pref.mandatory && (
-                  <span className="text-2xs text-content-tertiary/60 ml-1.5">(bypasses DND)</span>
-                )}
-                {saving[pref.category] === 'saving' && <Loader2 className="w-3 h-3 text-content-tertiary animate-spin" />}
-                {saving[pref.category] === 'saved' && (
-                  <motion.span
-                    initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.5 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                  >
-                    <Check className="w-3 h-3 text-success" />
-                  </motion.span>
-                )}
+                  {saving[pref.category] === 'saving' && <Loader2 className="w-3 h-3 text-content-tertiary animate-spin" />}
+                  {saving[pref.category] === 'saved' && (
+                    <motion.span
+                      initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.5 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                    >
+                      <Check className="w-3 h-3 text-success" />
+                    </motion.span>
+                  )}
+                </div>
+                <ChangedViaIndicator pref={pref} onUndo={handleUndo} undoing={saving[pref.category] === 'saving'} />
+                {!pref.mandatory && <PreferenceHistory key={`${pref.category}-${pref.updatedAt}`} category={pref.category} />}
               </div>
 
               {/* Email */}
@@ -486,6 +535,8 @@ export function NotificationsTab() {
                         <span className="text-2xs text-content-tertiary uppercase tracking-wider">In-App</span>
                         <span className="text-xs text-content-tertiary">Always on</span>
                       </div>
+                      <ChangedViaIndicator pref={pref} onUndo={handleUndo} undoing={saving[pref.category] === 'saving'} />
+                      {!pref.mandatory && <PreferenceHistory key={`${pref.category}-${pref.updatedAt}`} category={pref.category} />}
                     </div>
                   </motion.div>
                 )}
@@ -515,6 +566,62 @@ export function NotificationsTab() {
       {/* Policy Check Alert Configuration */}
       <PolicyAlertConfig />
 
+      {/* Email Security */}
+      <div className="mt-8 pt-6 border-t border-edge">
+        <div>
+          <h4 className="text-sm font-medium text-content-primary">Email Security</h4>
+          <p id="revoke-links-desc" className="text-2xs text-content-tertiary mt-1">
+            Invalidates all one-click unsubscribe links in previously sent emails.
+            Use this if you suspect unauthorized access to your email.
+          </p>
+        </div>
+        <div className="mt-3">
+          <button
+            type="button"
+            onClick={() => setShowRevokeConfirm(true)}
+            disabled={revoking || revokeCooldown}
+            aria-describedby="revoke-links-desc"
+            className={cn(
+              'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs transition-colors min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:ring-offset-2 focus-visible:ring-offset-surface-primary',
+              revoking || revokeCooldown
+                ? 'border-edge/50 text-content-tertiary opacity-50 cursor-not-allowed'
+                : 'border-edge text-content-secondary hover:text-content-primary hover:bg-surface-secondary',
+            )}
+          >
+            {revokeCooldown ? (
+              <motion.span
+                initial={prefersReducedMotion ? {} : { scale: 0.5 }}
+                animate={{ scale: 1 }}
+                className="flex items-center gap-1.5"
+              >
+                <Check className="w-3.5 h-3.5 text-success" /> Links revoked
+              </motion.span>
+            ) : revoking ? (
+              <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Revoking...</>
+            ) : (
+              <><Lock className="w-3.5 h-3.5" /> Revoke all unsubscribe links</>
+            )}
+          </button>
+        </div>
+        <p className="text-2xs text-content-quaternary mt-2">
+          New unsubscribe links will appear in your next notification email.
+        </p>
+      </div>
+
+      <ConfirmationModal
+        open={showRevokeConfirm}
+        onConfirm={handleRevokeUnsubscribeLinks}
+        onCancel={() => setShowRevokeConfirm(false)}
+        title="Revoke all unsubscribe links?"
+        description="Every one-click unsubscribe link in previously sent emails will stop working. Anyone who clicks those links will see a message explaining they have been revoked. New links will appear in your next notification email."
+        confirmLabel="Revoke links"
+        confirmingLabel="Revoking..."
+        confirming={revoking}
+        variant="warning"
+        icon={<Lock className="w-5 h-5 text-warning" />}
+        subtext="This action cannot be undone."
+      />
+
       {/* Test notifications */}
       <div className="mt-8 pt-6 border-t border-edge">
         <h4 className="text-xs font-medium text-content-primary mb-3">Test Notifications</h4>
@@ -543,6 +650,134 @@ export function NotificationsTab() {
           })}
         </div>
       </div>
+    </div>
+  );
+}
+
+function SourceIcon({ source }: { source: string | null }) {
+  if (source === 'unsubscribe_token') return <Mail className="w-3 h-3 text-content-tertiary/60" />;
+  if (source === 'system') return <AlertTriangle className="w-3 h-3 text-content-tertiary/60" />;
+  return <Settings2 className="w-3 h-3 text-content-tertiary/60" />;
+}
+
+function describeChange(event: { action: string; metadata: Record<string, unknown> | null; source: string | null }): string {
+  const meta = event.metadata ?? {};
+  if (event.action === 'notification.bulk_unsubscribed') return 'All notifications disabled';
+  if (meta.source === 'undo') return 'Preference restored (undo)';
+  if (meta.emailEnabled === false) return 'Email disabled';
+  if (meta.emailEnabled === true) return 'Email enabled';
+  if (meta.emailFrequency) return `Frequency changed to ${meta.emailFrequency === 'daily_digest' ? 'daily digest' : meta.emailFrequency}`;
+  return 'Preference updated';
+}
+
+function ChangedViaIndicator({ pref, onUndo, undoing }: {
+  pref: Preference;
+  onUndo: (category: string) => void;
+  undoing?: boolean;
+}) {
+  if (!pref.updatedVia || pref.updatedVia === 'authenticated' || pref.mandatory) return null;
+
+  const isRecent = pref.updatedAt
+    ? Date.now() - new Date(pref.updatedAt).getTime() < 7 * 24 * 60 * 60 * 1000
+    : false;
+
+  const sourceLabel = pref.updatedVia === 'unsubscribe_token'
+    ? 'email unsubscribe link'
+    : pref.updatedVia === 'system'
+      ? 'system'
+      : pref.updatedVia;
+
+  const timeAgo = pref.updatedAt ? formatRelative(pref.updatedAt) : '';
+
+  return (
+    <div className="flex items-center gap-1.5 mt-1" role="status" aria-live="polite">
+      <Mail className="w-3 h-3 text-content-tertiary/60" aria-hidden="true" />
+      <span className="text-2xs text-content-tertiary">
+        Changed via {sourceLabel}{timeAgo ? ` · ${timeAgo}` : ''}
+      </span>
+      {isRecent && (
+        <button
+          onClick={() => onUndo(pref.category)}
+          disabled={undoing}
+          className="text-2xs text-accent hover:text-accent/80 underline underline-offset-2 disabled:opacity-50 disabled:cursor-not-allowed"
+          title="Restore this preference to its default (available for 7 days after an unsubscribe-link change)"
+          aria-label={`Undo ${sourceLabel} change to ${pref.category}`}
+        >
+          {undoing ? 'Undoing...' : 'Undo'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function PreferenceHistory({ category }: { category: string }) {
+  const [history, setHistory] = useState<Array<{
+    action: string;
+    metadata: Record<string, unknown> | null;
+    createdAt: string;
+    source: string | null;
+  }> | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [error, setError] = useState(false);
+  const prefersReducedMotion = useReducedMotion();
+
+  const loadHistory = async () => {
+    if (history && !error) { setExpanded(!expanded); return; }
+    setLoading(true);
+    setError(false);
+    try {
+      const data = await apiClient.getNotificationPreferenceHistory(category, 10);
+      setHistory(data);
+      setExpanded(true);
+    } catch {
+      setError(true);
+      showErrorToast('Failed to load history');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="mt-2">
+      <button
+        onClick={loadHistory}
+        className="text-2xs text-content-tertiary hover:text-content-secondary flex items-center gap-1"
+        aria-expanded={expanded}
+        aria-label={`${expanded ? 'Hide' : 'View'} change history for ${category}`}
+      >
+        <Clock className="w-3 h-3" aria-hidden="true" />
+        {loading ? 'Loading...' : error ? 'Retry' : expanded ? 'Hide history' : 'View history'}
+      </button>
+      <AnimatePresence>
+        {expanded && history && (
+          <motion.div
+            initial={prefersReducedMotion ? false : { height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={prefersReducedMotion ? undefined : { height: 0, opacity: 0 }}
+            transition={{ duration: prefersReducedMotion ? 0 : 0.15 }}
+            className="overflow-hidden"
+          >
+            <div className="mt-2 space-y-1.5 pl-4 border-l border-edge/30" role="list" aria-label="Preference change history">
+              {history.length === 0 ? (
+                <span className="text-2xs text-content-tertiary">No changes recorded</span>
+              ) : (
+                history.map((event, i) => (
+                  <div key={i} className="flex items-center gap-2" role="listitem">
+                    <SourceIcon source={event.source} />
+                    <span className="text-2xs text-content-secondary">
+                      {describeChange(event)}
+                    </span>
+                    <span className="text-2xs text-content-tertiary">
+                      {formatRelative(event.createdAt)}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

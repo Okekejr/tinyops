@@ -25,7 +25,7 @@ import { eq } from 'drizzle-orm';
 import { NotificationsService } from './notifications.service';
 import { appConfig } from '../../common/app-config';
 import { validate } from '../../common/validate';
-import { userNotificationPreferenceSchema, quietHoursSchema, markReadSchema, limitOffsetSchema } from '@tinyops/shared';
+import { userNotificationPreferenceSchema, quietHoursSchema, markReadSchema, limitOffsetSchema, NOTIFICATION_UPDATE_SOURCES } from '@tinyops/shared';
 import { DEFAULT_PREFERENCES } from './constants';
 
 @Controller('api/notifications')
@@ -244,8 +244,52 @@ export class NotificationsController implements OnModuleInit, OnModuleDestroy {
         emailEnabled: data.emailEnabled,
         emailFrequency: data.emailFrequency,
       },
+      { source: NOTIFICATION_UPDATE_SOURCES.AUTHENTICATED, actorId: req.user.userId },
     );
     return { success: true };
+  }
+
+  @Get('preferences/:category/history')
+  async getPreferenceHistory(
+    @Req() req: AuthenticatedRequest,
+    @Param('category') category: string,
+    @Query('limit') limitParam?: string,
+  ) {
+    if (!Object.hasOwn(DEFAULT_PREFERENCES, category)) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'Unknown notification category',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const limit = Math.min(Math.max(Number(limitParam) || 20, 1), 50);
+    return this.notificationsService.getPreferenceHistory(
+      req.user.userId,
+      req.user.orgId,
+      category,
+      limit,
+    );
+  }
+
+  @Post('preferences/:category/undo')
+  async undoPreferenceChange(
+    @Req() req: AuthenticatedRequest,
+    @Param('category') category: string,
+  ) {
+    if (!Object.hasOwn(DEFAULT_PREFERENCES, category)) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'Unknown notification category',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    return this.notificationsService.undoPreferenceChange(
+      req.user.userId,
+      req.user.orgId,
+      category,
+    );
   }
 
   @Post('revoke-unsubscribe-token')

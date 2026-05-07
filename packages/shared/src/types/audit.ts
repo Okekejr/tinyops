@@ -6,7 +6,8 @@ export type AuditAction =
   | 'integration.connected' | 'integration.disconnected'
   | 'freeze.created' | 'freeze.edited' | 'freeze.deleted' | 'freeze.ended_early'
   | 'security.token_rejected' | 'security.token_invalidated' | 'security.session_revoked'
-  | 'security.sessions_cleared' | 'security.forced_signout' | 'security.config_updated';
+  | 'security.sessions_cleared' | 'security.forced_signout' | 'security.config_updated'
+  | 'notification.preference_changed' | 'notification.bulk_unsubscribed';
 
 export interface AuditEvent {
   id: string;

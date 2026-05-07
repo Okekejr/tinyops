@@ -64,7 +64,7 @@ export class ExportProcessor extends WorkerHost {
 
     await db
       .update(dataExports)
-      .set({ status: 'processing' })
+      .set({ status: EXPORT_STATUS.PROCESSING })
       .where(eq(dataExports.id, exportId));
 
     const archive = archiver('zip', { zlib: { level: 6 } });

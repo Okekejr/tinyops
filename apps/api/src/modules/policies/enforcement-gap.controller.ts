@@ -167,7 +167,7 @@ export class EnforcementGapController {
     const now = new Date();
     const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
     const summary = await this.gapService.getSummary(req.user.orgId, thirtyDaysAgo, now);
-    return { hasGaps: summary.totalGaps > 0, activeGaps: summary.totalGaps - (summary.longestGap ? 0 : 0) };
+    return { hasGaps: summary.totalGaps > 0, activeGaps: summary.totalGaps };
   }
 
   private validateDateRange(from: string, to: string): void {

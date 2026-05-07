@@ -19,7 +19,6 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
     private readonly parser: RuleParserService,
     private readonly validator: RuleValidatorService,
     private readonly scheduler: SchedulerService,
-    @InjectQueue('notification-triggers') private readonly triggerQueue: Queue,
     @InjectQueue('scheduler-retries') private readonly retryQueue: Queue,
   ) {}
 

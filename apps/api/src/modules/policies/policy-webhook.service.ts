@@ -519,13 +519,25 @@ export class PolicyWebhookService {
     };
   }
 
-  async deleteOlderThan(days: number): Promise<number> {
+  async deleteOlderThan(days: number): Promise<{ deleted: number; timedOut: boolean }> {
     const db = getDb();
     const threshold = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
     const BATCH_SIZE = 1000;
+    const MAX_ITERATIONS = 1000;
+    const TIMEOUT_MS = 240_000;
+    const startTime = Date.now();
     let totalDeleted = 0;
+    let iterations = 0;
 
     while (true) {
+      if (Date.now() - startTime > TIMEOUT_MS || iterations >= MAX_ITERATIONS) {
+        log.warn(
+          { totalDeleted, iterations, elapsedMs: Date.now() - startTime, days },
+          'deleteOlderThan stopping — timeout or iteration cap reached',
+        );
+        return { deleted: totalDeleted, timedOut: true };
+      }
+
       const batch = await db
         .select({ id: policyWebhookDeliveries.id })
         .from(policyWebhookDeliveries)
@@ -539,10 +551,11 @@ export class PolicyWebhookService {
         .where(inArray(policyWebhookDeliveries.id, batch.map((r) => r.id)));
 
       totalDeleted += batch.length;
+      iterations++;
 
       if (batch.length < BATCH_SIZE) break;
     }
 
-    return totalDeleted;
+    return { deleted: totalDeleted, timedOut: false };
   }
 }

@@ -509,26 +509,37 @@ describe('ApprovalsService', () => {
   describe('listByOrg', () => {
     it('returns paginated approvals sorted by createdAt desc', async () => {
       queryResults = [
+        [{ count: 2 }],
         [buildApproval({ id: 'a1' }), buildApproval({ id: 'a2' })],
       ];
 
       const result = await service.listByOrg('org-1');
       expect(result.data).toHaveLength(2);
       expect(result.page).toBe(1);
+      expect(result.total).toBe(2);
+      expect(result.totalPages).toBe(1);
     });
 
     it('filters by status when provided', async () => {
-      queryResults = [[buildApproval({ status: 'pending' })]];
+      queryResults = [
+        [{ count: 1 }],
+        [buildApproval({ status: 'pending' })],
+      ];
 
       const result = await service.listByOrg('org-1', 'pending');
       expect(result.data).toHaveLength(1);
     });
 
     it('returns empty array when org has no approvals', async () => {
-      queryResults = [[]];
+      queryResults = [
+        [{ count: 0 }],
+        [],
+      ];
 
       const result = await service.listByOrg('org-1');
       expect(result.data).toEqual([]);
+      expect(result.total).toBe(0);
+      expect(result.totalPages).toBe(1);
     });
   });
 

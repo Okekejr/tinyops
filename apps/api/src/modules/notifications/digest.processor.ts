@@ -13,23 +13,9 @@ import {
 import { eq, and, isNull, desc, inArray, asc, gt } from 'drizzle-orm';
 import { EmailQueueService } from './email-queue.service';
 import { NotificationsService } from './notifications.service';
-import { DEFAULT_PREFERENCES } from './constants';
+import { DEFAULT_PREFERENCES, DIGEST_CATEGORIES, CATEGORY_LABELS } from './constants';
 import { logger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
-
-const DIGEST_CATEGORIES = [
-  'pr_health',
-  'rule_alerts',
-  'policy_violations',
-  'integration_issues',
-];
-
-const CATEGORY_LABELS: Record<string, string> = {
-  pr_health: 'PR Health',
-  rule_alerts: 'Rule Alerts',
-  policy_violations: 'Policy Violations',
-  integration_issues: 'Integration Issues',
-};
 
 const MAX_ITEMS_PER_CATEGORY = 20;
 const ORG_BATCH_SIZE = 100;
