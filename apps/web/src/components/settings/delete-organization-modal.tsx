@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
-import { ShieldX, CheckCircle2, Loader2 } from 'lucide-react';
+import { ShieldX, CheckCircle2, Loader2, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { motion, AnimatePresence, presets, useReducedMotion } from '@/components/ui/motion';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
@@ -40,11 +40,13 @@ export function DeleteOrganizationModal({
   stats,
   onDeleted,
 }: DeleteOrganizationModalProps) {
-  const [step, setStep] = useState<'consequences' | 'confirm' | 'success'>('consequences');
+  const [step, setStep] = useState<'consequences' | 'confirm' | 'processing' | 'success'>('consequences');
   const [confirmInput, setConfirmInput] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [selectedReasons, setSelectedReasons] = useState<string[]>([]);
   const [deletionDate, setDeletionDate] = useState<string | null>(null);
+  const [processingStatus, setProcessingStatus] = useState<'loading' | 'failed'>('loading');
+  const [retryCount, setRetryCount] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const doneRef = useRef<HTMLButtonElement>(null);
   const shouldReduceMotion = useReducedMotion();
@@ -56,6 +58,8 @@ export function DeleteOrganizationModal({
       setSelectedReasons([]);
       setDeletionDate(null);
       setIsSubmitting(false);
+      setProcessingStatus('loading');
+      setRetryCount(0);
     }
   }, [open]);
 
@@ -69,9 +73,8 @@ export function DeleteOrganizationModal({
 
   const inputMatches = confirmInput.toLowerCase() === orgSlug.toLowerCase();
 
-  const handleDelete = async () => {
-    if (!inputMatches || isSubmitting) return;
-    setIsSubmitting(true);
+  const performDeletion = async () => {
+    setProcessingStatus('loading');
     try {
       const reason = selectedReasons[0];
       const result = await apiClient.initiateOrgDeletion(
@@ -86,11 +89,24 @@ export function DeleteOrganizationModal({
       setDeletionDate(date);
       setStep('success');
       onDeleted(result.deletesAt);
-    } catch (err) {
-      showErrorToast(err);
-    } finally {
-      setIsSubmitting(false);
+    } catch {
+      setProcessingStatus('failed');
     }
+  };
+
+  const handleDelete = async () => {
+    if (!inputMatches || isSubmitting) return;
+    setIsSubmitting(true);
+    setStep('processing');
+    await performDeletion();
+    setIsSubmitting(false);
+  };
+
+  const handleRetry = async () => {
+    setRetryCount((c) => c + 1);
+    setIsSubmitting(true);
+    await performDeletion();
+    setIsSubmitting(false);
   };
 
   const toggleReason = (slug: string) => {
@@ -105,9 +121,10 @@ export function DeleteOrganizationModal({
     <Dialog open={open} onClose={isSubmitting ? () => {} : onClose}>
       <DialogContent size="md">
         <div aria-live="polite" aria-atomic="true" className="sr-only">
-          {step === 'consequences' && 'Step 1 of 3: Review consequences'}
-          {step === 'confirm' && 'Step 2 of 3: Type organization name to confirm'}
-          {step === 'success' && 'Step 3 of 3: Deletion scheduled successfully'}
+          {step === 'consequences' && 'Step 1 of 4: Review consequences'}
+          {step === 'confirm' && 'Step 2 of 4: Type organization name to confirm'}
+          {step === 'processing' && 'Step 3 of 4: Scheduling deletion'}
+          {step === 'success' && 'Step 4 of 4: Deletion scheduled successfully'}
         </div>
 
         <AnimatePresence mode="wait">
@@ -243,6 +260,41 @@ export function DeleteOrganizationModal({
                     'Delete Organization'
                   )}
                 </Button>
+              </div>
+            </motion.div>
+          )}
+
+          {step === 'processing' && (
+            <motion.div key="processing" {...presets.stepForward}>
+              <div className="space-y-4 py-6">
+                <div className="flex items-center gap-3">
+                  {processingStatus === 'loading' && <Loader2 className="h-5 w-5 text-accent animate-spin" />}
+                  {processingStatus === 'failed' && <XCircle className="h-5 w-5 text-destructive" />}
+                  <p className="text-sm text-content-primary">
+                    {processingStatus === 'loading' && 'Scheduling deletion...'}
+                    {processingStatus === 'failed' && 'Something went wrong'}
+                  </p>
+                </div>
+                {processingStatus === 'failed' && (
+                  <div className="space-y-3 pl-8">
+                    <p className="text-sm text-content-secondary">
+                      We couldn&apos;t complete the deletion request. Your organization was not modified.
+                    </p>
+                    <div className="flex gap-2">
+                      <Button variant="danger" size="sm" onClick={handleRetry}>
+                        Try again
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={onClose}>
+                        Close
+                      </Button>
+                    </div>
+                    {retryCount >= 2 && (
+                      <p className="text-xs text-content-tertiary">
+                        If this persists, <a href="/support" className="underline">contact support</a>.
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             </motion.div>
           )}

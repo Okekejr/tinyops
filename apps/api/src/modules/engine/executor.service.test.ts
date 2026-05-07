@@ -5,18 +5,27 @@ import { ActionService } from './action.service';
 import { ExecutionGuardService } from './execution-guard.service';
 import type { IntegrationBridge } from '@tinyops/shared';
 
+vi.mock('@tinyops/shared', async (importOriginal) => {
+  const actual = await importOriginal() as Record<string, unknown>;
+  return {
+    ...actual,
+    PLAN_LIMITS: new Proxy({}, { get: () => ({ maxRules: -1, maxExecutionsPerDay: -1 }) }),
+  };
+});
+
 vi.mock('@tinyops/db', () => {
   const chain = () => {
     const handler: ProxyHandler<() => void> = {
       get: (_t, prop) => {
-        if (prop === 'then') return (resolve: (v: unknown) => void) => Promise.resolve([]).then(resolve);
+        if (prop === 'then') return (resolve: (v: unknown) => void) => Promise.resolve([{ plan: 'pro' }]).then(resolve);
         return () => new Proxy(() => {}, handler);
       },
       apply: () => new Proxy(() => {}, handler),
     };
     return new Proxy(() => {}, handler);
   };
-  return { getDb: () => ({ select: chain, insert: chain, update: chain, delete: chain }), rules: {}, executions: {} };
+  const db = { select: chain, insert: chain, update: chain, delete: chain, transaction: async (fn: (tx: unknown) => unknown) => fn({ select: chain, insert: chain, update: chain, delete: chain }) };
+  return { getDb: () => db, rules: {}, executions: {}, organizations: {} };
 });
 
 function createMockRule(overrides: Partial<StoredRule> = {}): StoredRule {

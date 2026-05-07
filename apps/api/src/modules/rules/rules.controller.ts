@@ -514,4 +514,28 @@ export class RulesController {
     }
     return `${provider}.${method} executed`;
   }
+
+  @Post('prioritize')
+  @Roles('owner', 'admin')
+  async prioritizeRules(
+    @Body() body: { keepIds: string[] },
+    @Req() req: AuthenticatedRequest,
+  ) {
+    if (!Array.isArray(body?.keepIds) || body.keepIds.length === 0) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'keepIds must be a non-empty array of rule IDs',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+    await this.rulesService.prioritizeForDowngrade(req.user.orgId, body.keepIds);
+    return { success: true };
+  }
+
+  @Post('restore-downgraded')
+  @Roles('owner', 'admin')
+  async restoreDowngraded(@Req() req: AuthenticatedRequest) {
+    await this.rulesService.restoreDowngradedRules(req.user.orgId);
+    return { success: true };
+  }
 }

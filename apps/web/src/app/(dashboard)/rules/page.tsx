@@ -30,6 +30,7 @@ import {
   ChevronDown,
   Square,
   CheckSquare,
+  PauseCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -88,6 +89,7 @@ interface RuleRow {
   scheduleGuard: unknown;
   schedulerStatus?: string | null;
   createdBy: string | null;
+  disabledByDowngrade?: boolean;
 }
 
 function getRuleRepo(rule: RuleRow): string | null {
@@ -535,7 +537,10 @@ function RulesPageContent() {
     };
   }, [updateScrollFades, repoGroups]);
 
+  const activeFilter = searchParams.get('filter');
+
   const filtered = rules.filter((r) => {
+    if (activeFilter === 'downgraded' && !r.disabledByDowngrade) return false;
     const q = search.toLowerCase();
     const repo = getRuleRepo(r) ?? '';
     const matchesSearch = r.name.toLowerCase().includes(q) || repo.toLowerCase().includes(q);
@@ -830,7 +835,8 @@ function RulesPageContent() {
                     className={cn(
                       'grid grid-cols-[minmax(200px,1fr)_100px_80px_44px] md:grid-cols-[minmax(200px,1fr)_100px_80px_100px_60px_44px] gap-x-4 items-center px-5 py-3.5 border-b border-edge last:border-0',
                       'hover:bg-surface-secondary/50 transition-colors duration-150 group',
-                      rule.mode === 'disabled' && 'opacity-50',
+                      rule.mode === 'disabled' && !rule.disabledByDowngrade && 'opacity-50',
+                      rule.disabledByDowngrade && 'opacity-70 bg-warning/[0.02]',
                       isSelected && 'bg-accent/[0.03]',
                     )}
                   >
@@ -864,6 +870,12 @@ function RulesPageContent() {
                         <Tooltip content="Runs the rule without executing actions. Used for safe testing before going live.">
                           <span><Badge variant="shadow">Watch</Badge></span>
                         </Tooltip>
+                      )}
+                      {rule.disabledByDowngrade && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-warning/10 px-2 py-0.5 text-2xs font-medium text-warning">
+                          <PauseCircle className="h-3 w-3" />
+                          Paused (plan limit)
+                        </span>
                       )}
                       {!!rule.scheduleGuard && (
                         <Tooltip content={`Time constraint: ${describeScheduleGuard(rule.scheduleGuard as Record<string, unknown>)}. Configured in Schedules.`}>

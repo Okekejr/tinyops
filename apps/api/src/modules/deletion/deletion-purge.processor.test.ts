@@ -47,6 +47,8 @@ const createChain = (): Record<string, unknown> => {
     if (r instanceof Error) return Promise.reject(r);
     return Promise.resolve(r ?? []);
   };
+  chain.execute = terminalOrChain;
+  chain.transaction = async (fn: (tx: unknown) => unknown) => fn(createChain());
   return chain;
 };
 
@@ -78,6 +80,7 @@ vi.mock('drizzle-orm', () => ({
   eq: () => 'eq',
   and: (...args: unknown[]) => args,
   lte: () => 'lte',
+  sql: Object.assign((s: TemplateStringsArray, ..._v: unknown[]) => ({ strings: s }), { raw: (s: string) => s }),
 }));
 
 vi.mock('../../common/app-config', () => ({
@@ -139,9 +142,11 @@ describe('DeletionPurgeProcessor', () => {
       const org2 = buildOrg({ id: 'org-2', name: 'Org Two' });
       queryResults = [
         [org1, org2],    // SELECT orgs with expired deletion
+        [{ deletion_status: 'pending_deletion' }], // FOR UPDATE lock org-1
         [],              // DELETE failedAuditEvents for org-1
         [],              // UPDATE deletionRequests for org-1
         [],              // DELETE organizations for org-1
+        [{ deletion_status: 'pending_deletion' }], // FOR UPDATE lock org-2
         [],              // DELETE failedAuditEvents for org-2
         [],              // UPDATE deletionRequests for org-2
         [],              // DELETE organizations for org-2
@@ -190,10 +195,13 @@ describe('DeletionPurgeProcessor', () => {
       const org3 = buildOrg({ id: 'org-3' });
       queryResults = [
         [org1, org2, org3],   // SELECT orgs
+        [{ deletion_status: 'pending_deletion' }], // FOR UPDATE lock org-1
         [],                    // DELETE failedAuditEvents for org-1
         [],                    // UPDATE deletionRequests for org-1
         [],                    // DELETE organizations for org-1
+        [{ deletion_status: 'pending_deletion' }], // FOR UPDATE lock org-2
         new Error('DB error'), // DELETE failedAuditEvents for org-2 fails
+        [{ deletion_status: 'pending_deletion' }], // FOR UPDATE lock org-3
         [],                    // DELETE failedAuditEvents for org-3
         [],                    // UPDATE deletionRequests for org-3
         [],                    // DELETE organizations for org-3
@@ -233,6 +241,7 @@ describe('DeletionPurgeProcessor', () => {
       const user = buildUser({ id: 'user-1', email: 'u@test.com' });
       queryResults = [
         [org],                 // SELECT orgs
+        [{ deletion_status: 'pending_deletion' }], // FOR UPDATE lock
         new Error('org fail'), // DELETE failedAuditEvents fails
         [user],                // SELECT users
         [],                    // SELECT owned orgs (none)
@@ -261,6 +270,7 @@ describe('DeletionPurgeProcessor', () => {
       const org = buildOrg({ deletionScheduledFor: new Date() });
       queryResults = [
         [org],  // SELECT orgs (boundary date = now)
+        [{ deletion_status: 'pending_deletion' }], // FOR UPDATE lock
         [],     // DELETE failedAuditEvents
         [],     // UPDATE deletionRequests
         [],     // DELETE organizations
@@ -277,6 +287,7 @@ describe('DeletionPurgeProcessor', () => {
       const org = buildOrg();
       queryResults = [
         [org],  // SELECT orgs
+        [{ deletion_status: 'pending_deletion' }], // FOR UPDATE lock
         [],     // DELETE failedAuditEvents
         [],     // UPDATE deletionRequests
         [],     // DELETE organizations
@@ -291,6 +302,7 @@ describe('DeletionPurgeProcessor', () => {
       const org = buildOrg();
       queryResults = [
         [org],
+        [{ deletion_status: 'pending_deletion' }], // FOR UPDATE lock
         [],  // DELETE failedAuditEvents
         [],  // UPDATE deletionRequests → status='completed', completedAt set
         [],  // DELETE organizations
@@ -306,6 +318,7 @@ describe('DeletionPurgeProcessor', () => {
       const org = buildOrg();
       queryResults = [
         [org],
+        [{ deletion_status: 'pending_deletion' }], // FOR UPDATE lock
         [],  // DELETE failedAuditEvents
         [],  // UPDATE deletionRequests
         [],  // DELETE organizations
@@ -320,6 +333,7 @@ describe('DeletionPurgeProcessor', () => {
       const org = buildOrg();
       queryResults = [
         [org],
+        [{ deletion_status: 'pending_deletion' }], // FOR UPDATE lock
         [],  // DELETE failedAuditEvents (empty is fine)
         [],  // UPDATE deletionRequests
         [],  // DELETE organizations
@@ -335,6 +349,7 @@ describe('DeletionPurgeProcessor', () => {
       const org = buildOrg();
       queryResults = [
         [org],
+        [{ deletion_status: 'pending_deletion' }], // FOR UPDATE lock
         [],                            // DELETE failedAuditEvents ok
         [],                            // UPDATE deletionRequests ok
         new Error('constraint error'), // DELETE organizations fails
@@ -467,6 +482,7 @@ describe('DeletionPurgeProcessor', () => {
       const org = buildOrg();
       queryResults = [
         [org],
+        [{ deletion_status: 'pending_deletion' }], // FOR UPDATE lock
         [],  // DELETE failedAuditEvents
         [],  // UPDATE deletionRequests
         [],  // DELETE organizations

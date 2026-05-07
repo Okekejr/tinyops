@@ -188,33 +188,77 @@ export class OrganizationsService {
       throw new AppException({ code: 'CONFLICT', message: 'Organization is already pending deletion', status: HttpStatus.CONFLICT });
     }
 
-    await this.billingService.cancelSubscription(orgId);
-
     const now = new Date();
     const deletesAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
 
-    await db.update(organizations).set({
-      deletionStatus: 'pending_deletion',
-      deletionRequestedAt: now,
-      deletionScheduledFor: deletesAt,
-      deletionRequestedBy: userId,
-      deletionReason: reasons?.slug ?? null,
-      deletionReasonDetail: reasons?.detail ?? null,
-      updatedAt: now,
-    }).where(eq(organizations.id, orgId));
+    // Step 1: DB commit FIRST — mark as pending_deletion atomically
+    await db.transaction(async (tx) => {
+      await tx.update(organizations).set({
+        deletionStatus: 'pending_deletion',
+        deletionRequestedAt: now,
+        deletionScheduledFor: deletesAt,
+        deletionRequestedBy: userId,
+        deletionReason: reasons?.slug ?? null,
+        deletionReasonDetail: reasons?.detail ?? null,
+        updatedAt: now,
+      }).where(eq(organizations.id, orgId));
 
-    await db.insert(deletionRequests).values({
-      entityType: 'organization',
-      entityId: orgId,
-      entityName: org.name,
-      reason: reasons?.slug ?? null,
-      reasonDetail: reasons?.detail ?? null,
-      requestedBy: userId,
-      requestedAt: now,
-      scheduledFor: deletesAt,
-      status: 'pending',
+      await tx.insert(deletionRequests).values({
+        entityType: 'organization',
+        entityId: orgId,
+        entityName: org.name,
+        reason: reasons?.slug ?? null,
+        reasonDetail: reasons?.detail ?? null,
+        requestedBy: userId,
+        requestedAt: now,
+        scheduledFor: deletesAt,
+        status: 'pending',
+      });
     });
 
+    // Step 2: Cancel Stripe subscription (idempotent) — revert DB on failure
+    try {
+      await this.billingService.cancelSubscriptionIdempotent(orgId);
+    } catch (error) {
+      log.error({ orgId, error }, 'Stripe cancellation failed during org deletion — reverting');
+      try {
+        await db.update(organizations).set({
+          deletionStatus: 'active',
+          deletionRequestedAt: null,
+          deletionScheduledFor: null,
+          deletionRequestedBy: null,
+          deletionReason: null,
+          deletionReasonDetail: null,
+          updatedAt: new Date(),
+        }).where(eq(organizations.id, orgId));
+
+        await db.update(deletionRequests).set({
+          status: 'failed',
+          cancelledAt: new Date(),
+        }).where(
+          and(
+            eq(deletionRequests.entityType, 'organization'),
+            eq(deletionRequests.entityId, orgId),
+            eq(deletionRequests.status, 'pending'),
+          ),
+        );
+      } catch (revertError) {
+        log.fatal(
+          { orgId, stripeError: error, revertError },
+          'CRITICAL: Stripe cancellation AND DB revert both failed — org in inconsistent state',
+        );
+      }
+
+      throw new AppException({
+        code: 'SERVICE_UNAVAILABLE',
+        message: 'Unable to cancel subscription. Please try again.',
+        status: HttpStatus.SERVICE_UNAVAILABLE,
+        recoverable: true,
+        recoveryHint: 'Try again in a few moments. If the problem persists, contact support.',
+      });
+    }
+
+    // Step 3: Notifications (non-critical)
     const memberUsers = await db
       .select({
         userId: orgMembers.userId,
@@ -245,7 +289,9 @@ export class OrganizationsService {
       notificationId: null,
     }));
 
-    await this.emailQueue.queueEmailBulk(emailJobs);
+    await this.emailQueue.queueEmailBulk(emailJobs).catch((err) =>
+      log.error({ err }, 'Failed to queue deletion notification emails'),
+    );
 
     await this.auditWriter.write({
       orgId,

@@ -17,6 +17,7 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { Audit } from '../../common/interceptors/audit.interceptor';
 import { SkipDeletionCheck } from '../auth/decorators/skip-deletion-check.decorator';
+import { SkipOrgDeletionCheck } from '../auth/decorators/skip-org-deletion-check.decorator';
 import { OrganizationsService } from './organizations.service';
 import { StorageService } from '../../common/services/storage.service';
 import { logger } from '../../common/logger';
@@ -214,6 +215,7 @@ export class OrganizationsController {
   }
 
   @SkipDeletionCheck()
+  @SkipOrgDeletionCheck()
   @Post('cancel-deletion')
   @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
   @Roles('owner')

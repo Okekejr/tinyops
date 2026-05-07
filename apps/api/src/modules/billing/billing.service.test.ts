@@ -43,6 +43,7 @@ const createChain = (): Record<string, unknown> => {
     if (r instanceof Error) return Promise.reject(r);
     return Promise.resolve(r ?? []);
   };
+  chain.transaction = async (fn: (tx: unknown) => unknown) => fn(createChain());
   return chain;
 };
 

@@ -1,7 +1,7 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import { getDb, organizations, users, failedAuditEvents, deletionRequests } from '@tinyops/db';
-import { eq, and, lte } from 'drizzle-orm';
+import { eq, and, lte, sql } from 'drizzle-orm';
 import { EmailQueueService } from '../notifications/email-queue.service';
 import { appConfig } from '../../common/app-config';
 import { logger as rootLogger } from '../../common/logger';
@@ -72,18 +72,30 @@ export class DeletionPurgeProcessor extends WorkerHost {
   private async purgeOrganization(org: typeof organizations.$inferSelect) {
     const db = getDb();
 
-    await db.delete(failedAuditEvents).where(eq(failedAuditEvents.orgId, org.id));
+    await db.transaction(async (tx) => {
+      // Lock the org row — prevents concurrent cancel-deletion
+      const [locked] = await tx.execute(
+        sql`SELECT deletion_status FROM organizations WHERE id = ${org.id} FOR UPDATE LIMIT 1`,
+      );
 
-    await db.update(deletionRequests).set({
-      status: 'completed',
-      completedAt: new Date(),
-    }).where(and(
-      eq(deletionRequests.entityId, org.id),
-      eq(deletionRequests.entityType, 'organization'),
-      eq(deletionRequests.status, 'pending'),
-    ));
+      if (!locked || locked.deletion_status !== 'pending_deletion') {
+        log.info({ orgId: org.id }, 'Org no longer pending deletion — skipping purge');
+        return;
+      }
 
-    await db.delete(organizations).where(eq(organizations.id, org.id));
+      await tx.delete(failedAuditEvents).where(eq(failedAuditEvents.orgId, org.id));
+
+      await tx.update(deletionRequests).set({
+        status: 'completed',
+        completedAt: new Date(),
+      }).where(and(
+        eq(deletionRequests.entityId, org.id),
+        eq(deletionRequests.entityType, 'organization'),
+        eq(deletionRequests.status, 'pending'),
+      ));
+
+      await tx.delete(organizations).where(eq(organizations.id, org.id));
+    });
   }
 
   private async purgeUser(user: typeof users.$inferSelect) {

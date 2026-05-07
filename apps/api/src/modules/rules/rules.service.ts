@@ -2,10 +2,10 @@ import { Injectable, HttpStatus, OnModuleInit, OnModuleDestroy } from '@nestjs/c
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { AppException } from '../../common/app-exception';
-import { getDb, rules } from '@tinyops/db';
-import { eq, and, sql, isNull, ne } from 'drizzle-orm';
+import { getDb, rules, organizations } from '@tinyops/db';
+import { eq, and, sql, isNull, ne, inArray, not } from 'drizzle-orm';
 import { randomBytes } from 'crypto';
-import { PLAN_LIMITS, type PlanType, type RuleMode } from '@tinyops/shared';
+import { PLAN_LIMITS, RULE_MODES, type PlanType, type RuleMode } from '@tinyops/shared';
 import { RuleParserService } from './rule-parser.service';
 import { RuleValidatorService } from './rule-validator.service';
 import { SchedulerService } from '../scheduler/scheduler.service';
@@ -590,6 +590,141 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
     const currentCount = await this.countByOrg(orgId);
     if (currentCount >= limit) {
       throw new AppException({ code: 'PLAN_LIMIT_EXCEEDED', message: `You've reached the ${limit}-rule limit on the ${orgPlan} plan. Upgrade to create more rules.`, status: HttpStatus.FORBIDDEN, details: { resource: 'rules' } });
+    }
+  }
+
+  async prioritizeForDowngrade(orgId: string, keepIds: string[]): Promise<void> {
+    const db = getDb();
+    const [org] = await db
+      .select({ plan: organizations.plan })
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1);
+
+    const plan = (org?.plan ?? 'free') as PlanType;
+    const limit = PLAN_LIMITS[plan].maxRules;
+
+    if (keepIds.length > limit) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: `Cannot keep more than ${limit} rules on the ${plan} plan.`,
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    if (keepIds.length === 0) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'Must keep at least 1 rule active.',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    await db.transaction(async (tx) => {
+      const rulesToRestore = await tx
+        .select()
+        .from(rules)
+        .where(
+          and(
+            eq(rules.orgId, orgId),
+            eq(rules.disabledByDowngrade, true),
+            inArray(rules.id, keepIds),
+          ),
+        )
+        .limit(500);
+
+      const restoreGroups = new Map<string, string[]>();
+      for (const rule of rulesToRestore) {
+        const targetMode = rule.previousMode ?? RULE_MODES.SHADOW;
+        const group = restoreGroups.get(targetMode) ?? [];
+        group.push(rule.id);
+        restoreGroups.set(targetMode, group);
+      }
+
+      for (const [targetMode, ids] of restoreGroups) {
+        await tx
+          .update(rules)
+          .set({
+            mode: targetMode,
+            enabled: true,
+            disabledByDowngrade: false,
+            previousMode: null,
+            updatedAt: new Date(),
+          })
+          .where(inArray(rules.id, ids));
+      }
+
+      const activeRules = await tx
+        .select()
+        .from(rules)
+        .where(
+          and(
+            eq(rules.orgId, orgId),
+            sql`${rules.mode} != ${RULE_MODES.DISABLED}`,
+            not(inArray(rules.id, keepIds)),
+          ),
+        )
+        .limit(500);
+
+      if (activeRules.length > 0) {
+        const modeGroups = new Map<string, string[]>();
+        for (const rule of activeRules) {
+          const group = modeGroups.get(rule.mode) ?? [];
+          group.push(rule.id);
+          modeGroups.set(rule.mode, group);
+        }
+
+        for (const [mode, ids] of modeGroups) {
+          await tx
+            .update(rules)
+            .set({
+              previousMode: mode,
+              mode: RULE_MODES.DISABLED,
+              enabled: false,
+              disabledByDowngrade: true,
+              updatedAt: new Date(),
+            })
+            .where(inArray(rules.id, ids));
+        }
+      }
+    });
+  }
+
+  async restoreDowngradedRules(orgId: string): Promise<void> {
+    const db = getDb();
+
+    const downgradedRules = await db
+      .select()
+      .from(rules)
+      .where(
+        and(
+          eq(rules.orgId, orgId),
+          eq(rules.disabledByDowngrade, true),
+        ),
+      )
+      .limit(500);
+
+    if (downgradedRules.length === 0) return;
+
+    const restoreGroups = new Map<string, string[]>();
+    for (const rule of downgradedRules) {
+      const targetMode = rule.previousMode ?? RULE_MODES.SHADOW;
+      const group = restoreGroups.get(targetMode) ?? [];
+      group.push(rule.id);
+      restoreGroups.set(targetMode, group);
+    }
+
+    for (const [targetMode, ids] of restoreGroups) {
+      await db
+        .update(rules)
+        .set({
+          mode: targetMode,
+          enabled: true,
+          disabledByDowngrade: false,
+          previousMode: null,
+          updatedAt: new Date(),
+        })
+        .where(inArray(rules.id, ids));
     }
   }
 }

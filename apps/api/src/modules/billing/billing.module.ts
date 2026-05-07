@@ -3,15 +3,18 @@ import { BullModule } from '@nestjs/bullmq';
 import { BillingController } from './billing.controller';
 import { BillingService } from './billing.service';
 import { StripeWebhookService } from './stripe-webhook.service';
+import { StripeWebhookProcessor } from './stripe-webhook.processor';
+import { BillingReconciliationCron } from './billing-reconciliation.cron';
 import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
   imports: [
     BullModule.registerQueue({ name: 'payment-failure-emails' }),
+    BullModule.registerQueue({ name: 'stripe-webhooks' }),
     NotificationsModule,
   ],
   controllers: [BillingController],
-  providers: [BillingService, StripeWebhookService],
+  providers: [BillingService, StripeWebhookService, StripeWebhookProcessor, BillingReconciliationCron],
   exports: [BillingService],
 })
 export class BillingModule {}

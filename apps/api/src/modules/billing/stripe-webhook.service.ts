@@ -1,11 +1,14 @@
 import { Injectable, Inject, BadRequestException } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bullmq';
 import type IORedis from 'ioredis';
 import Stripe from 'stripe';
+import { Queue } from 'bullmq';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { getStripe } from './billing.service';
 import { BillingService } from './billing.service';
 import { logger as rootLogger } from '../../common/logger';
 import { healthRegistry } from '../../common/health-registry';
+import { appConfig } from '../../common/app-config';
 
 const log = rootLogger.child({ service: 'StripeWebhookService' });
 
@@ -25,6 +28,7 @@ export class StripeWebhookService {
     private readonly billingService: BillingService,
     @Inject('REDIS') private readonly redis: IORedis | null,
     private readonly eventEmitter: EventEmitter2,
+    @InjectQueue('stripe-webhooks') private readonly webhookQueue: Queue,
   ) {
     this.dedupMode = this.redis ? 'redis' : 'memory-fallback';
     healthRegistry.register('stripe-dedup', () => ({ mode: this.dedupMode }));
@@ -42,47 +46,84 @@ export class StripeWebhookService {
   }
 
   async handleEvent(event: Stripe.Event): Promise<{ received: boolean }> {
-    const isDuplicate = await this.tryMarkProcessed(event.id);
-    if (isDuplicate) {
-      return { received: true };
+    const webhookQueueEnabled = appConfig.webhookQueueEnabled ?? false;
+    const orgId = this.extractOrgId(event);
+
+    if (webhookQueueEnabled && orgId) {
+      try {
+        await this.webhookQueue.add(
+          `stripe-webhook:${orgId}`,
+          { event, orgId },
+          {
+            jobId: event.id,
+            attempts: 3,
+            backoff: { type: 'exponential', delay: 1000 },
+          },
+        );
+      } catch (queueErr) {
+        log.warn({ eventId: event.id, queueErr }, 'Queue add failed — processing inline');
+        await this.processEventWithDedup(event);
+      }
+    } else {
+      await this.processEventWithDedup(event);
     }
 
+    return { received: true };
+  }
+
+  private async processEventWithDedup(event: Stripe.Event): Promise<void> {
+    const isDuplicate = await this.tryMarkProcessed(event.id);
+    if (isDuplicate) return;
+
     try {
-      switch (event.type) {
-        case 'checkout.session.completed':
-          await this.billingService.handleCheckoutCompleted(
-            event.data.object as Stripe.Checkout.Session,
-          );
-          break;
-        case 'customer.subscription.updated':
-          await this.billingService.handleSubscriptionUpdated(
-            event.data.object as Stripe.Subscription,
-          );
-          break;
-        case 'customer.subscription.deleted':
-          await this.billingService.handleSubscriptionDeleted(
-            event.data.object as Stripe.Subscription,
-          );
-          break;
-        case 'invoice.payment_failed':
-          await this.billingService.handlePaymentFailed(
-            event.data.object as Stripe.Invoice,
-          );
-          break;
-        case 'invoice.payment_succeeded':
-          await this.billingService.handlePaymentSucceeded(
-            event.data.object as Stripe.Invoice,
-          );
-          break;
-      }
+      await this.processEvent(event);
     } catch (error) {
       await this.unmarkProcessed(event.id);
       throw error;
     }
 
     await this.updateLastProcessedAt(event);
+  }
 
-    return { received: true };
+  async processEvent(event: Stripe.Event): Promise<void> {
+    switch (event.type) {
+      case 'checkout.session.completed':
+        await this.billingService.handleCheckoutCompleted(
+          event.data.object as Stripe.Checkout.Session,
+        );
+        break;
+      case 'customer.subscription.updated':
+        await this.billingService.handleSubscriptionUpdated(
+          event.data.object as Stripe.Subscription,
+        );
+        break;
+      case 'customer.subscription.deleted':
+        await this.billingService.handleSubscriptionDeleted(
+          event.data.object as Stripe.Subscription,
+        );
+        break;
+      case 'invoice.payment_failed':
+        await this.billingService.handlePaymentFailed(
+          event.data.object as Stripe.Invoice,
+        );
+        break;
+      case 'invoice.payment_succeeded':
+        await this.billingService.handlePaymentSucceeded(
+          event.data.object as Stripe.Invoice,
+        );
+        break;
+    }
+
+    await this.updateLastProcessedAt(event);
+  }
+
+  private extractOrgId(event: Stripe.Event): string | null {
+    const obj = event.data.object as unknown as Record<string, unknown>;
+    if (obj.metadata && typeof obj.metadata === 'object') {
+      const orgId = (obj.metadata as Record<string, string>).orgId;
+      if (orgId) return orgId;
+    }
+    return null;
   }
 
   private async tryMarkProcessed(eventId: string): Promise<boolean> {

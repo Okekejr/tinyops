@@ -48,6 +48,7 @@ const createChain = (): Record<string, unknown> => {
     if (r instanceof Error) return Promise.reject(r);
     return Promise.resolve(r ?? []);
   };
+  chain.transaction = async (fn: (tx: unknown) => unknown) => fn(createChain());
   return chain;
 };
 
@@ -676,9 +677,11 @@ describe('BillingService — Reconciliation', () => {
       mockRecipientResolver.resolve.mockResolvedValue([]);
       queryResults = [
         [createOrg({ plan: 'pro', paymentStatus: 'active', stripeCustomerId: 'cus_1' })],
+        // Transaction: UPDATE org, SELECT rules (none over limit)
         [],  // UPDATE organizations → free
-        [],  // INSERT billingEvent
         [],  // SELECT rules (none over limit)
+        // Post-transaction
+        [],  // INSERT billingEvent
         // sendDowngradeNotification
         [{ email: 'o@t.com', name: 'Owner' }],
       ];
@@ -693,10 +696,12 @@ describe('BillingService — Reconciliation', () => {
       }));
       queryResults = [
         [createOrg({ plan: 'pro', stripeCustomerId: 'cus_1', deletionStatus: 'pending_deletion' })],
-        [],  // UPDATE organizations → free
-        [],  // INSERT billingEvent
+        // Transaction: UPDATE org, SELECT rules, UPDATE rules batch
+        [],         // UPDATE organizations → free
         manyRules,  // SELECT rules (over free limit)
-        [],  // UPDATE rules (disable batch)
+        [],         // UPDATE rules (disable batch)
+        // Post-transaction (skips notification since pending_deletion)
+        [],  // INSERT billingEvent
       ];
 
       await service.handleSubscriptionDeleted({ id: 'sub_1', customer: 'cus_1' } as never);
