@@ -30,6 +30,7 @@ import { ENFORCEMENT_LABELS } from '@/lib/policy-labels';
 import { usePermissions } from '@/hooks/use-permissions';
 import { useSession } from 'next-auth/react';
 import { OverrideList } from '@/components/policies/override-list';
+import { CoverageGapsTab } from '@/components/policies/coverage-gaps-tab';
 import { cn } from '@/lib/utils';
 import { formatRelative } from '@/lib/format-time';
 import { formatErrorForUser } from '@/lib/format-error';
@@ -669,6 +670,12 @@ export default function PolicyDetailPage() {
                     <button onClick={handleResetCircuitBreaker} className="text-xs text-warning hover:text-warning/80 transition-colors">
                       Resume checks
                     </button>
+                    <button
+                      onClick={() => setActiveTab('gaps')}
+                      className="text-xs text-content-secondary hover:text-content-primary transition-colors"
+                    >
+                      View gap history
+                    </button>
                   </div>
                 </div>
               </motion.div>
@@ -847,6 +854,7 @@ export default function PolicyDetailPage() {
           tabs={[
             { id: 'overview', label: 'Rules' },
             { id: 'evaluations', label: 'Check history' },
+            { id: 'gaps', label: 'Coverage gaps' },
             { id: 'overrides', label: 'Overrides' },
             { id: 'settings', label: 'Settings' },
           ]}
@@ -1046,6 +1054,11 @@ export default function PolicyDetailPage() {
                 ))
               )}
             </div>
+          )}
+
+          {/* Coverage Gaps Tab */}
+          {activeTab === 'gaps' && (
+            <CoverageGapsTab policyId={id} policyName={policy.name} />
           )}
 
           {/* Overrides Tab */}

@@ -8,6 +8,7 @@ import { apiClient } from '@/lib/api-client';
 import {
   LayoutDashboard,
   ShieldCheck,
+  ShieldAlert,
   TrendingUp,
   Rocket,
   Zap,
@@ -69,6 +70,7 @@ const sections: NavSection[] = [
     title: 'Enforcement',
     items: [
       { label: 'Policies', href: '/policies', icon: Shield },
+      { label: 'Coverage gaps', href: '/policies/gaps', icon: ShieldAlert },
     ],
   },
   {
@@ -111,6 +113,7 @@ export function Sidebar() {
   const [approvalStale, setApprovalStale] = useState(false);
   const [attentionStale, setAttentionStale] = useState(false);
   const [failingRulesCount, setFailingRulesCount] = useState(0);
+  const [gapCount, setGapCount] = useState(0);
   const [healthStatus, setHealthStatus] = useState<{ reliabilityRate: number | null; recentErrorCount: number } | null>(null);
   const [healthStale, setHealthStale] = useState(false);
   const [failingAcked, setFailingAcked] = useState(() => {
@@ -147,6 +150,10 @@ export function Sidebar() {
       apiClient.getRuleHealthCounts().then((counts) => {
         setFailingRulesCount(counts.failing);
       }).catch(() => void 0); // intentional: endpoint may not exist yet on first deploy
+
+      apiClient.hasEnforcementGaps().then((r) => {
+        setGapCount(r.activeGaps);
+      }).catch(() => void 0);
 
       apiClient.getPolicyHealthStatus()
         .then((health) => { setHealthStatus(health); setHealthStale(false); })
@@ -197,6 +204,7 @@ export function Sidebar() {
   }, []);
   const { hasUnread: changelogUnread } = useChangelogStatus(latestEntryDate);
 
+  const allHrefs = sections.flatMap((s) => s.items.map((i) => i.href.split('?')[0]));
   const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   const isActive = (item: NavItem) => {
     if (item.exactMatch) return pathname === item.href;
@@ -209,7 +217,12 @@ export function Sidebar() {
       }
       return true;
     }
-    return pathname === item.href || pathname.startsWith(item.href + '/');
+    if (pathname === item.href) return true;
+    if (pathname.startsWith(item.href + '/')) {
+      const hasMoreSpecific = allHrefs.some((h) => h !== item.href && h.startsWith(item.href + '/') && pathname.startsWith(h));
+      return !hasMoreSpecific;
+    }
+    return false;
   };
 
   const handleNavClick = (item: NavItem) => {
@@ -331,6 +344,14 @@ export function Sidebar() {
                     )}
                     {collapsed && item.label === 'Activity' && failingRulesCount > 0 && (
                       <div className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-warning z-10" />
+                    )}
+                    {!collapsed && item.label === 'Coverage gaps' && gapCount > 0 && (
+                      <span className="relative z-10 ml-auto h-4 min-w-[16px] rounded-full bg-warning text-2xs text-surface-primary flex items-center justify-center font-medium px-1">
+                        {gapCount > 9 ? '9+' : gapCount}
+                      </span>
+                    )}
+                    {collapsed && item.label === 'Coverage gaps' && gapCount > 0 && (
+                      <div className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-warning z-10" />
                     )}
                     {!collapsed && active && item.label !== 'Audit Log' && (
                       <ChevronRight className="relative z-10 ml-auto h-3.5 w-3.5 text-content-tertiary" />

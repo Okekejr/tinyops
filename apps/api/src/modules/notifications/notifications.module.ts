@@ -12,6 +12,7 @@ import { PaymentFailureProcessor } from './payment-failure.processor';
 import { NotificationTriggerProcessor } from './notification-trigger.processor';
 import { DigestScheduler } from './digest-scheduler';
 import { SystemAlertListener } from './system-alert.listener';
+import { GapAlertListener } from './gap-alert.listener';
 import { UsageLimitScheduler } from './usage-limit.scheduler';
 import { UsageLimitProcessor } from './usage-limit.processor';
 import { InvitationReminderScheduler } from './invitation-reminder.scheduler';
@@ -41,6 +42,7 @@ import { AuditWriterService } from '../../common/services/audit-writer.service';
     NotificationTriggerProcessor,
     DigestScheduler,
     SystemAlertListener,
+    GapAlertListener,
     UsageLimitScheduler,
     UsageLimitProcessor,
     InvitationReminderScheduler,

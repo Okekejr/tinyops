@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import { Check, Loader2, Lock, Send, AlertTriangle, ChevronDown, ChevronRight, Moon, Info } from 'lucide-react';
+import { Check, Loader2, Lock, Send, AlertTriangle, ChevronDown, ChevronRight, Moon } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
 import { toast } from 'sonner';
@@ -547,107 +547,28 @@ export function NotificationsTab() {
   );
 }
 
-const FREQUENCY_DESCRIPTIONS: Record<string, string> = {
-  immediate: 'Sent as soon as the event occurs',
-  daily_digest: 'Bundled into one email, sent daily at 9 AM UTC',
-  off: 'No email notifications for this category (in-app still active)',
-};
-
 function FrequencyControl({ value, onChange, disabled, categoryId }: {
   value: string;
   onChange: (v: string) => void;
   disabled: boolean;
   categoryId: string;
 }) {
-  const [showTooltip, setShowTooltip] = useState(false);
-
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    const options = FREQUENCY_OPTIONS.map(o => o.value);
-    const currentIdx = options.indexOf(value);
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-      e.preventDefault();
-      const next = options[(currentIdx + 1) % options.length];
-      onChange(next);
-    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      const prev = options[(currentIdx - 1 + options.length) % options.length];
-      onChange(prev);
-    }
-  };
-
   return (
-    <div className="relative inline-flex items-center gap-1.5">
-      <div
-        role="radiogroup"
-        aria-labelledby={`freq-label-${categoryId}`}
-        className="relative inline-flex rounded-lg bg-surface-tertiary p-0.5"
-        onKeyDown={handleKeyDown}
-      >
-        <motion.div
-          layoutId={`freq-indicator-${categoryId}`}
-          className="absolute inset-y-0.5 rounded-md bg-accent shadow-sm"
-          style={{
-            width: `${100 / FREQUENCY_OPTIONS.length}%`,
-            left: `${(FREQUENCY_OPTIONS.findIndex(o => o.value === value) / FREQUENCY_OPTIONS.length) * 100}%`,
-          }}
-          transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-        />
-        {FREQUENCY_OPTIONS.map(opt => (
-          <button
-            key={opt.value}
-            type="button"
-            role="radio"
-            aria-checked={value === opt.value}
-            tabIndex={value === opt.value ? 0 : -1}
-            onClick={() => onChange(opt.value)}
-            disabled={disabled}
-            className={cn(
-              'relative z-10 px-2 py-1 text-2xs font-medium rounded-md transition-colors duration-150',
-              'min-h-[28px] sm:min-h-0',
-              value === opt.value
-                ? 'text-white'
-                : 'text-content-tertiary hover:text-content-secondary',
-              disabled && 'opacity-50 cursor-not-allowed',
-            )}
-          >
-            {opt.label}
-          </button>
-        ))}
-      </div>
-      <div className="relative">
-        <button
-          type="button"
-          className="text-content-tertiary hover:text-content-secondary transition-colors"
-          onMouseEnter={() => setShowTooltip(true)}
-          onMouseLeave={() => setShowTooltip(false)}
-          onFocus={() => setShowTooltip(true)}
-          onBlur={() => setShowTooltip(false)}
-          aria-label="Frequency options help"
-        >
-          <Info className="w-3 h-3" />
-        </button>
-        <AnimatePresence>
-          {showTooltip && (
-            <motion.div
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 4 }}
-              transition={{ duration: 0.15 }}
-              className="absolute right-0 top-full mt-1 z-50 w-52 p-2 rounded-lg bg-bg-raised border border-edge shadow-lg"
-            >
-              <ul className="space-y-1.5">
-                {FREQUENCY_OPTIONS.map(opt => (
-                  <li key={opt.value} className="text-2xs">
-                    <span className="font-medium text-content-primary">{opt.label}:</span>{' '}
-                    <span className="text-content-tertiary">{FREQUENCY_DESCRIPTIONS[opt.value]}</span>
-                  </li>
-                ))}
-              </ul>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
-    </div>
+    <select
+      aria-label={`Email frequency for ${CATEGORY_LABELS[categoryId] ?? categoryId}`}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      disabled={disabled}
+      className={cn(
+        'h-7 px-2 rounded-md bg-surface-tertiary border border-edge/50 text-2xs text-content-primary',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50',
+        disabled && 'opacity-50 cursor-not-allowed',
+      )}
+    >
+      {FREQUENCY_OPTIONS.map(opt => (
+        <option key={opt.value} value={opt.value}>{opt.label}</option>
+      ))}
+    </select>
   );
 }
 
