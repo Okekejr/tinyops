@@ -48,6 +48,7 @@ const createChain = (): Record<string, unknown> => {
     if (r instanceof Error) return Promise.reject(r);
     return Promise.resolve(r ?? []);
   };
+  chain.transaction = async (fn: (tx: unknown) => unknown) => fn(createChain());
   return chain;
 };
 
@@ -85,7 +86,7 @@ vi.mock('../../common/logger', () => ({
   logger: { child: () => ({ info: vi.fn(), error: vi.fn(), warn: vi.fn() }) },
 }));
 
-const mockBillingService = { cancelSubscription: vi.fn().mockResolvedValue(undefined) };
+const mockBillingService = { cancelSubscription: vi.fn().mockResolvedValue(undefined), cancelSubscriptionIdempotent: vi.fn().mockResolvedValue(undefined) };
 const mockEmailQueue = { queueEmailBulk: vi.fn().mockResolvedValue(undefined) };
 const mockAuditWriter = { write: vi.fn().mockResolvedValue(undefined) };
 
@@ -103,6 +104,10 @@ describe('OrganizationsService — Deletion Orchestration', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    mockBillingService.cancelSubscription.mockResolvedValue(undefined);
+    mockBillingService.cancelSubscriptionIdempotent.mockResolvedValue(undefined);
+    mockEmailQueue.queueEmailBulk.mockResolvedValue(undefined);
+    mockAuditWriter.write.mockResolvedValue(undefined);
     queryResults = [];
     queryIndex = 0;
 
@@ -164,7 +169,7 @@ describe('OrganizationsService — Deletion Orchestration', () => {
       ];
 
       await service.initiateOrgDeletion('org-1', 'user-1');
-      expect(mockBillingService.cancelSubscription).toHaveBeenCalledWith('org-1');
+      expect(mockBillingService.cancelSubscriptionIdempotent).toHaveBeenCalledWith('org-1');
     });
 
     it('sets deletionScheduledFor to 30 days from now', async () => {
