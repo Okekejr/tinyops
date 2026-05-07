@@ -10,6 +10,7 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Upload } from '@aws-sdk/lib-storage';
 import { Readable } from 'node:stream';
+import { appConfig } from '../app-config';
 
 const AVATAR_KEY_REGEX = /^avatars\/[a-f0-9-]+\/\d+\.(webp|jpg|png)$/;
 
@@ -20,27 +21,22 @@ export class StorageService {
   private publicUrl: string;
 
   constructor() {
-    this.bucket = process.env.STORAGE_BUCKET ?? '';
-    this.publicUrl = process.env.STORAGE_PUBLIC_URL ?? '';
+    const storage = appConfig.storage;
+    this.bucket = storage.bucket;
+    this.publicUrl = storage.publicUrl;
 
     this.client = new S3Client({
-      endpoint: process.env.STORAGE_ENDPOINT,
+      endpoint: storage.endpoint || undefined,
       region: 'auto',
       credentials: {
-        accessKeyId: process.env.STORAGE_ACCESS_KEY ?? '',
-        secretAccessKey: process.env.STORAGE_SECRET_KEY ?? '',
+        accessKeyId: storage.accessKey,
+        secretAccessKey: storage.secretKey,
       },
     });
   }
 
   isConfigured(): boolean {
-    return !!(
-      process.env.STORAGE_ENDPOINT &&
-      process.env.STORAGE_BUCKET &&
-      process.env.STORAGE_ACCESS_KEY &&
-      process.env.STORAGE_SECRET_KEY &&
-      process.env.STORAGE_PUBLIC_URL
-    );
+    return appConfig.isStorageConfigured;
   }
 
   async generateUploadUrl(key: string, contentType: string): Promise<string> {
