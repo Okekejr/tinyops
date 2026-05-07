@@ -349,7 +349,7 @@ export const apiClient = {
     }>('/api/billing/status'),
 
   getWebhookStatus: () =>
-    request<{ lastProcessedAt: number | null }>('/api/billing/webhook-status'),
+    request<import('@tinyops/shared').BillingWebhookStatus>('/api/billing/webhook-status'),
 
   getBillingEvents: (cursor?: number) =>
     request<{

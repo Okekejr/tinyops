@@ -1,0 +1,1 @@
+CREATE INDEX "idx_organizations_stripe_customer_id" ON "organizations" USING btree ("stripe_customer_id");

@@ -6,6 +6,7 @@ import { Queue } from 'bullmq';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { getStripe } from './billing.service';
 import { BillingService } from './billing.service';
+import { LAST_PROCESSED_KEY_PREFIX, FALLBACK_COUNT_KEY } from './billing.constants';
 import { logger as rootLogger } from '../../common/logger';
 import { healthRegistry } from '../../common/health-registry';
 import { appConfig } from '../../common/app-config';
@@ -21,6 +22,8 @@ const THROTTLE_DEDUP_LOG_MS = 60_000;
 @Injectable()
 export class StripeWebhookService {
   private readonly dedupMap = new Map<string, number>();
+  private readonly orgCache = new Map<string, { orgId: string | null; expiresAt: number }>();
+  private static readonly ORG_CACHE_TTL_MS = 60_000;
   private dedupMode: 'redis' | 'memory-fallback';
   private lastDegradedEmitAt = 0;
 
@@ -36,6 +39,23 @@ export class StripeWebhookService {
 
   getDedupMode(): 'redis' | 'memory-fallback' {
     return this.dedupMode;
+  }
+
+  private async resolveOrgFromCustomer(customerId: string): Promise<string | null> {
+    const cached = this.orgCache.get(customerId);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.orgId;
+    }
+
+    const orgId = await this.billingService.resolveOrgIdByCustomerId(customerId);
+    this.orgCache.set(customerId, { orgId, expiresAt: Date.now() + StripeWebhookService.ORG_CACHE_TTL_MS });
+
+    if (this.orgCache.size > 500) {
+      const firstKey = this.orgCache.keys().next().value;
+      if (firstKey) this.orgCache.delete(firstKey);
+    }
+
+    return orgId;
   }
 
   verifyAndConstruct(payload: Buffer | string, signature: string): Stripe.Event {
@@ -81,8 +101,6 @@ export class StripeWebhookService {
       await this.unmarkProcessed(event.id);
       throw error;
     }
-
-    await this.updateLastProcessedAt(event);
   }
 
   async processEvent(event: Stripe.Event): Promise<void> {
@@ -218,25 +236,73 @@ export class StripeWebhookService {
   private async updateLastProcessedAt(event: Stripe.Event): Promise<void> {
     if (!this.redis) return;
 
-    let orgId: string | undefined;
     const obj = event.data.object as unknown as Record<string, unknown>;
+    let orgId: string | undefined;
+
     if (obj.metadata && typeof obj.metadata === 'object') {
       orgId = (obj.metadata as Record<string, string>).orgId;
     }
+
     if (!orgId && typeof obj.customer === 'string') {
-      orgId = obj.customer as string;
+      try {
+        const resolved = await this.resolveOrgFromCustomer(obj.customer);
+        if (resolved) {
+          orgId = resolved;
+        } else {
+          log.warn(
+            { eventId: event.id, eventType: event.type, customerId: obj.customer },
+            'Stripe event has no orgId metadata and customer ID not found in DB — skipping last-processed tracking',
+          );
+          await this.incrementFallbackCount();
+          return;
+        }
+      } catch (err) {
+        log.warn(
+          { err: String(err), eventId: event.id, customerId: obj.customer },
+          'Failed to resolve org from customer ID — skipping last-processed tracking',
+        );
+        return;
+      }
     }
+
     if (!orgId) return;
 
     try {
       await this.redis.set(
-        `stripe-webhook:last-processed:${orgId}`,
+        `${LAST_PROCESSED_KEY_PREFIX}${orgId}`,
         Date.now().toString(),
         'EX',
         30 * 24 * 60 * 60,
       );
+    } catch (err) {
+      log.debug({ err: String(err), orgId }, 'Failed to set last-processed key — best-effort tracking');
+    }
+  }
+
+  private async incrementFallbackCount(): Promise<void> {
+    if (!this.redis) return;
+    try {
+      const newCount = await this.redis.incr(FALLBACK_COUNT_KEY);
+      await this.redis.expire(FALLBACK_COUNT_KEY, 7 * 24 * 60 * 60);
+
+      if (newCount === 5 || newCount === 20 || newCount === 50) {
+        log.error(
+          { fallbackCount: newCount, window: '7d' },
+          'Billing webhook tracking gap — multiple Stripe events could not be matched to organizations',
+        );
+      }
+    } catch (err) {
+      log.debug({ err: String(err) }, 'Failed to increment billing fallback count');
+    }
+  }
+
+  async getFallbackCount(): Promise<number> {
+    if (!this.redis) return 0;
+    try {
+      const count = await this.redis.get(FALLBACK_COUNT_KEY);
+      return count ? parseInt(count, 10) : 0;
     } catch {
-      // Best-effort
+      return 0;
     }
   }
 
@@ -244,7 +310,7 @@ export class StripeWebhookService {
     if (!this.redis) return { lastProcessedAt: null };
 
     try {
-      const ts = await this.redis.get(`stripe-webhook:last-processed:${orgId}`);
+      const ts = await this.redis.get(`${LAST_PROCESSED_KEY_PREFIX}${orgId}`);
       return { lastProcessedAt: ts ? parseInt(ts, 10) : null };
     } catch {
       return { lastProcessedAt: null };

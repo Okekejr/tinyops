@@ -101,7 +101,16 @@ export class BillingController {
   async getBillingHealth(@Req() req: AuthenticatedRequest) {
     const health = await this.billingService.getBillingHealthData(req.user.orgId);
     const dedupMode = this.webhookService.getDedupMode();
-    return { ...health, dedupMode };
+    const lastProcessed = await this.webhookService.getLastProcessedAt(req.user.orgId);
+    const fallbackCount = await this.webhookService.getFallbackCount();
+    const sparkline = await this.billingService.getBillingEventSparkline(req.user.orgId);
+    return {
+      ...health,
+      dedupMode,
+      lastProcessedAt: lastProcessed.lastProcessedAt,
+      fallbackCount,
+      sparkline,
+    };
   }
 
   @Post('reconcile/start')

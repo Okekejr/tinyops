@@ -107,7 +107,7 @@ export function BillingTab() {
   return (
     <div className="space-y-8">
       <RecoveryConfirmation />
-      {hasStripeCustomer && <BillingSyncStatus />}
+      {hasStripeCustomer && <BillingSyncStatus billingInterval={(billingStatus as Record<string, unknown>).billingInterval as 'month' | 'year' | null ?? null} />}
       {(isPastDue || isUnpaid) && <GracePeriodCard />}
       {isUnpaid && <PaymentRecoveryForm />}
 

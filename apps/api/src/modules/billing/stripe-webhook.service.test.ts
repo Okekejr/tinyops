@@ -16,7 +16,12 @@ function mockBillingService() {
     handleSubscriptionDeleted: vi.fn().mockResolvedValue(undefined),
     handlePaymentFailed: vi.fn().mockResolvedValue(undefined),
     handlePaymentSucceeded: vi.fn().mockResolvedValue(undefined),
+    resolveOrgIdByCustomerId: vi.fn().mockResolvedValue(null),
   };
+}
+
+function mockQueue() {
+  return { add: vi.fn().mockResolvedValue(undefined) } as never;
 }
 
 function makeEvent(type: string, data: unknown, id?: string): Stripe.Event {
@@ -41,7 +46,7 @@ describe('StripeWebhookService', () => {
     billing = mockBillingService();
     emitter = mockEventEmitter();
     const mod = await import('./stripe-webhook.service');
-    service = new mod.StripeWebhookService(billing as never, null, emitter as never);
+    service = new mod.StripeWebhookService(billing as never, null, emitter as never, mockQueue());
   });
 
   afterEach(() => {
@@ -168,7 +173,7 @@ describe('StripeWebhookService', () => {
     it('uses atomic SET NX PX for dedup when Redis is available', async () => {
       const mockRedis = { set: vi.fn().mockResolvedValue('OK'), del: vi.fn().mockResolvedValue(1) };
       const mod = await import('./stripe-webhook.service');
-      const redisService = new mod.StripeWebhookService(billing as never, mockRedis as never, emitter as never);
+      const redisService = new mod.StripeWebhookService(billing as never, mockRedis as never, emitter as never, mockQueue());
 
       const event = makeEvent('checkout.session.completed', {
         metadata: { orgId: 'org1' }, subscription: 'sub_123', customer: 'cus_123',
@@ -189,7 +194,7 @@ describe('StripeWebhookService', () => {
     it('treats null SET result as duplicate', async () => {
       const mockRedis = { set: vi.fn().mockResolvedValue(null) };
       const mod = await import('./stripe-webhook.service');
-      const redisService = new mod.StripeWebhookService(billing as never, mockRedis as never, emitter as never);
+      const redisService = new mod.StripeWebhookService(billing as never, mockRedis as never, emitter as never, mockQueue());
 
       const event = makeEvent('checkout.session.completed', {
         metadata: { orgId: 'org1' },
@@ -204,7 +209,7 @@ describe('StripeWebhookService', () => {
     it('falls back to in-memory when Redis throws', async () => {
       const mockRedis = { set: vi.fn().mockRejectedValue(new Error('Redis down')) };
       const mod = await import('./stripe-webhook.service');
-      const redisService = new mod.StripeWebhookService(billing as never, mockRedis as never, emitter as never);
+      const redisService = new mod.StripeWebhookService(billing as never, mockRedis as never, emitter as never, mockQueue());
 
       const event = makeEvent('checkout.session.completed', {
         metadata: { orgId: 'org1' },
@@ -224,7 +229,7 @@ describe('StripeWebhookService', () => {
         del: vi.fn().mockResolvedValue(1),
       };
       const mod = await import('./stripe-webhook.service');
-      const redisService = new mod.StripeWebhookService(billing as never, mockRedis as never, emitter as never);
+      const redisService = new mod.StripeWebhookService(billing as never, mockRedis as never, emitter as never, mockQueue());
       billing.handleCheckoutCompleted.mockRejectedValue(new Error('handler failed'));
 
       const event = makeEvent('checkout.session.completed', {
@@ -255,7 +260,7 @@ describe('StripeWebhookService', () => {
   describe('fallback map bounds', () => {
     it('evicts oldest entry when map reaches capacity', async () => {
       const mod = await import('./stripe-webhook.service');
-      const svc = new mod.StripeWebhookService(billing as never, null, emitter as never);
+      const svc = new mod.StripeWebhookService(billing as never, null, emitter as never, mockQueue());
 
       for (let i = 0; i < 10_001; i++) {
         const event = makeEvent('checkout.session.completed', {
@@ -280,7 +285,7 @@ describe('StripeWebhookService', () => {
         get: vi.fn().mockResolvedValue(null),
       };
       const mod = await import('./stripe-webhook.service');
-      const svc = new mod.StripeWebhookService(billing as never, mockRedis as never, emitter as never);
+      const svc = new mod.StripeWebhookService(billing as never, mockRedis as never, emitter as never, mockQueue());
 
       const event = makeEvent('checkout.session.completed', {
         metadata: { orgId: 'org-123' },
@@ -296,13 +301,16 @@ describe('StripeWebhookService', () => {
       expect(lastProcessedCall![3]).toBe(30 * 24 * 60 * 60);
     });
 
-    it('uses customer ID as fallback when metadata has no orgId', async () => {
+    it('resolves org via DB lookup when metadata has no orgId', async () => {
+      billing.resolveOrgIdByCustomerId.mockResolvedValue('org-resolved-uuid');
       const mockRedis = {
         set: vi.fn().mockResolvedValue('OK'),
         get: vi.fn().mockResolvedValue(null),
+        incr: vi.fn().mockResolvedValue(1),
+        expire: vi.fn().mockResolvedValue(1),
       };
       const mod = await import('./stripe-webhook.service');
-      const svc = new mod.StripeWebhookService(billing as never, mockRedis as never, emitter as never);
+      const svc = new mod.StripeWebhookService(billing as never, mockRedis as never, emitter as never, mockQueue());
 
       const event = makeEvent('customer.subscription.updated', {
         customer: 'cus_abc',
@@ -314,7 +322,32 @@ describe('StripeWebhookService', () => {
         (c: string[]) => c[0].startsWith('stripe-webhook:last-processed:'),
       );
       expect(lastProcessedCall).toBeDefined();
-      expect(lastProcessedCall![0]).toBe('stripe-webhook:last-processed:cus_abc');
+      expect(lastProcessedCall![0]).toBe('stripe-webhook:last-processed:org-resolved-uuid');
+      expect(billing.resolveOrgIdByCustomerId).toHaveBeenCalledWith('cus_abc');
+    });
+
+    it('increments fallback count when customer ID not found in DB', async () => {
+      billing.resolveOrgIdByCustomerId.mockResolvedValue(null);
+      const mockRedis = {
+        set: vi.fn().mockResolvedValue('OK'),
+        get: vi.fn().mockResolvedValue(null),
+        incr: vi.fn().mockResolvedValue(1),
+        expire: vi.fn().mockResolvedValue(1),
+      };
+      const mod = await import('./stripe-webhook.service');
+      const svc = new mod.StripeWebhookService(billing as never, mockRedis as never, emitter as never, mockQueue());
+
+      const event = makeEvent('customer.subscription.updated', {
+        customer: 'cus_unknown',
+        items: { data: [{ price: { id: 'price_1' } }] },
+      });
+      await svc.handleEvent(event);
+
+      const lastProcessedCall = mockRedis.set.mock.calls.find(
+        (c: string[]) => c[0].startsWith('stripe-webhook:last-processed:'),
+      );
+      expect(lastProcessedCall).toBeUndefined();
+      expect(mockRedis.incr).toHaveBeenCalledWith('stripe-webhook:fallback-count');
     });
 
     it('is a no-op when Redis is null', async () => {
@@ -334,7 +367,7 @@ describe('StripeWebhookService', () => {
         set: vi.fn().mockResolvedValue('OK'),
       };
       const mod = await import('./stripe-webhook.service');
-      const svc = new mod.StripeWebhookService(billing as never, mockRedis as never, emitter as never);
+      const svc = new mod.StripeWebhookService(billing as never, mockRedis as never, emitter as never, mockQueue());
 
       const result = await svc.getLastProcessedAt('org-1');
 
@@ -348,7 +381,7 @@ describe('StripeWebhookService', () => {
         set: vi.fn().mockResolvedValue('OK'),
       };
       const mod = await import('./stripe-webhook.service');
-      const svc = new mod.StripeWebhookService(billing as never, mockRedis as never, emitter as never);
+      const svc = new mod.StripeWebhookService(billing as never, mockRedis as never, emitter as never, mockQueue());
 
       const result = await svc.getLastProcessedAt('org-1');
       expect(result.lastProcessedAt).toBeNull();
