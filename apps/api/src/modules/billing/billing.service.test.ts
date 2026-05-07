@@ -151,7 +151,7 @@ describe('BillingService', () => {
     mockRedisQuit.mockResolvedValue(undefined);
 
     const mod = await import('./billing.service');
-    service = new mod.BillingService({ add: mockQueueAdd } as never, mockNotificationsService as never, mockRecipientResolver as never);
+    service = new mod.BillingService(null as never, { add: mockQueueAdd } as never, mockNotificationsService as never, mockRecipientResolver as never);
   });
 
   afterEach(() => {
