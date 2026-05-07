@@ -1,3 +1,19 @@
+export const DIGEST_CATEGORIES: string[] = [
+  'pr_health',
+  'rule_alerts',
+  'policy_violations',
+  'integration_issues',
+  'team_updates',
+];
+
+export const CATEGORY_LABELS: Record<string, string> = {
+  pr_health: 'PR Health',
+  rule_alerts: 'Rule Alerts',
+  policy_violations: 'Policy Violations',
+  integration_issues: 'Integration Issues',
+  team_updates: 'Team Updates',
+};
+
 export const MANDATORY_CATEGORIES = ['billing', 'ownership_transfer'];
 
 export const QUIET_HOURS_EXEMPT_CATEGORIES = ['billing', 'security', 'rule_alerts', 'system_alerts', 'ownership_transfer', 'policy_violations'];

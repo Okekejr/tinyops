@@ -15,7 +15,7 @@ import type { NotificationRecipient } from './recipient-resolver';
 import { logger } from '../../common/logger';
 import { AppException } from '../../common/app-exception';
 import { appConfig } from '../../common/app-config';
-import { MANDATORY_CATEGORIES, DEFAULT_PREFERENCES, QUIET_HOURS_EXEMPT_CATEGORIES } from './constants';
+import { MANDATORY_CATEGORIES, DEFAULT_PREFERENCES, QUIET_HOURS_EXEMPT_CATEGORIES, DIGEST_CATEGORIES, CATEGORY_LABELS } from './constants';
 
 export interface NotifyResult {
   sent: number;
@@ -519,12 +519,6 @@ export class NotificationsService {
     history: Array<{ sentAt: string; itemCount: number }>;
   }> {
     const db = getDb();
-    const DIGEST_CATEGORIES = [
-      'pr_health',
-      'rule_alerts',
-      'policy_violations',
-      'integration_issues',
-    ];
 
     const [
       [lastMarker],
@@ -638,9 +632,6 @@ export class NotificationsService {
     orgId: string,
   ): Promise<{ sent: boolean; itemCount: number }> {
     const db = getDb();
-    const DIGEST_CATEGORIES = [
-      'pr_health', 'rule_alerts', 'policy_violations', 'integration_issues',
-    ];
 
     const [user] = await db
       .select({ email: users.email, name: users.name, emailBouncedAt: users.emailBouncedAt })
@@ -675,13 +666,6 @@ export class NotificationsService {
     if (pendingItems.length === 0) {
       return { sent: false, itemCount: 0 };
     }
-
-    const CATEGORY_LABELS: Record<string, string> = {
-      pr_health: 'PR Health',
-      rule_alerts: 'Rule Alerts',
-      policy_violations: 'Policy Violations',
-      integration_issues: 'Integration Issues',
-    };
 
     const sections: Array<{
       category: string;

@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import type { ActionResult } from '@tinyops/shared';
 
 export interface TemplateContext {
   condition?: { result: unknown };
@@ -49,19 +48,4 @@ export class ActionService {
     return current;
   }
 
-  async executeAction(
-    provider: string,
-    method: string,
-    params: Record<string, unknown>,
-    _fetchAction?: (
-      provider: string,
-      method: string,
-      params: Record<string, unknown>,
-    ) => Promise<ActionResult>,
-  ): Promise<ActionResult> {
-    if (_fetchAction) {
-      return _fetchAction(provider, method, params);
-    }
-    throw new Error(`No action handler configured for ${provider}.${method}`);
-  }
 }

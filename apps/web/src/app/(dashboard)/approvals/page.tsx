@@ -27,7 +27,7 @@ import { formatError } from '@/lib/format-error';
 import { cn } from '@/lib/utils';
 import type { ApprovalSummary, TeamMember } from '@tinyops/shared';
 
-type PollData = { data: ApprovalSummary[]; page: number; pageSize: number };
+type PollData = { data: ApprovalSummary[]; page: number; pageSize: number; total?: number; totalPages?: number };
 
 export default function ApprovalsPage() {
   const router = useRouter();
@@ -57,6 +57,7 @@ export default function ApprovalsPage() {
   const [historyError, setHistoryError] = useState(false);
   const [historyPage, setHistoryPage] = useState(1);
   const [hasMoreHistory, setHasMoreHistory] = useState(false);
+  const [historyTotals, setHistoryTotals] = useState<Record<string, number | null>>({});
   const [selectedApprovalIds, setSelectedApprovalIds] = useState<Set<string>>(new Set());
   const [batchDenyTarget, setBatchDenyTarget] = useState<ApprovalSummary[] | null>(null);
   const [contextOpenId, setContextOpenId] = useState<string | null>(null);
@@ -168,11 +169,15 @@ export default function ApprovalsPage() {
           return bDate - aDate;
         });
       setHistory((prev) => historyPage === 1 ? all : [...prev, ...all]);
-      setHasMoreHistory(
-        approved.data.length === 25 || denied.data.length === 25 ||
-        expired.data.length === 25 || executionFailed.data.length === 25 ||
-        cancelled.data.length === 25,
+      const sources = [approved, denied, expired, executionFailed, cancelled];
+      const statuses = ['approved', 'denied', 'expired', 'approved_execution_failed', 'cancelled'];
+      const totals: Record<string, number | null> = {};
+      sources.forEach((s, i) => { totals[statuses[i]] = s.total ?? null; });
+      setHistoryTotals(totals);
+      const hasMore = sources.some((s) =>
+        s.totalPages ? historyPage < s.totalPages : s.data.length === 25,
       );
+      setHasMoreHistory(hasMore);
     }).catch(() => setHistoryError(true))
     .finally(() => setHistoryLoading(false));
   }, [activeTab, historyPage]);
@@ -500,6 +505,8 @@ export default function ApprovalsPage() {
     return counts;
   }, [history]);
 
+  const hasExactTotals = Object.values(historyTotals).some((v) => v !== null);
+
   const filteredHistory = statusFilter
     ? history.filter((a) => a.status === statusFilter)
     : history;
@@ -728,7 +735,8 @@ export default function ApprovalsPage() {
                   { id: 'cancelled', label: 'Cancelled', dot: 'bg-content-tertiary' },
                   { id: 'approved_execution_failed', label: 'Failed', dot: 'bg-amber-400' },
                 ].map((chip) => {
-                  const count = chip.id === 'all' ? history.length : (chipCounts[chip.id] ?? 0);
+                  const exactTotal = chip.id === 'all' ? null : (historyTotals[chip.id] ?? null);
+                  const count = exactTotal ?? (chip.id === 'all' ? history.length : (chipCounts[chip.id] ?? 0));
                   const isActive = statusFilter === chip.id || (chip.id === 'all' && !statusFilter);
                   return (
                     <button
@@ -749,7 +757,7 @@ export default function ApprovalsPage() {
                       {chip.label}
                       {count > 0 && (
                         <span className="text-content-tertiary">
-                          ({count}{hasMoreHistory && chip.id !== 'all' ? '+' : ''})
+                          ({count}{!hasExactTotals && hasMoreHistory && chip.id !== 'all' ? '+' : ''})
                         </span>
                       )}
                     </button>
@@ -851,10 +859,20 @@ export default function ApprovalsPage() {
                     </div>
                   ))}
 
-                  {hasMoreHistory && (
+                  {historyLoading && historyPage > 1 && (
+                    <div className="space-y-2">
+                      {[1, 2, 3].map(i => (
+                        <div key={i} className="rounded-xl border border-edge p-4 bg-surface-secondary/30 animate-pulse">
+                          <div className="h-4 w-40 bg-surface-tertiary rounded mb-2" />
+                          <div className="h-3 w-28 bg-surface-tertiary rounded" />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {hasMoreHistory && !historyLoading && (
                     <div className="flex justify-center pt-2">
-                      <Button variant="ghost" size="sm" onClick={() => setHistoryPage((p) => p + 1)} disabled={historyLoading}>
-                        {historyLoading ? 'Loading...' : 'Load more'}
+                      <Button variant="ghost" size="sm" onClick={() => setHistoryPage((p) => p + 1)}>
+                        Load more
                       </Button>
                     </div>
                   )}

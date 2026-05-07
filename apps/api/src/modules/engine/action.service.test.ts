@@ -69,17 +69,4 @@ describe('ActionService', () => {
     });
   });
 
-  describe('executeAction', () => {
-    it('throws when no action handler is configured', async () => {
-      await expect(
-        service.executeAction('slack', 'send_message', { channel: '#test' }),
-      ).rejects.toThrow('No action handler configured for slack.send_message');
-    });
-
-    it('delegates to provided fetch action callback', async () => {
-      const mockFetch = async () => ({ success: true as const, data: { sent: true } });
-      const result = await service.executeAction('slack', 'send_message', { channel: '#test' }, mockFetch);
-      expect(result.success).toBe(true);
-    });
-  });
 });

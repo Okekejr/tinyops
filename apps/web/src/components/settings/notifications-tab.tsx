@@ -12,6 +12,7 @@ import { InlineError } from '@/components/ui/inline-error';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatScheduledTime } from '@/lib/format-digest-time';
 import { DigestStatusCard } from './digest-status-card';
+import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 
 interface Preference {
   category: string;
@@ -121,6 +122,10 @@ export function NotificationsTab() {
   const [quietHoursLoadError, setQuietHoursLoadError] = useState(false);
   const quietHoursSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSavedQuietHours = useRef<QuietHoursValue | null>(null);
+
+  const [showRevokeConfirm, setShowRevokeConfirm] = useState(false);
+  const [revoking, setRevoking] = useState(false);
+  const [revokeCooldown, setRevokeCooldown] = useState(false);
 
   const fetchPreferences = useCallback(async () => {
     try {
@@ -265,6 +270,21 @@ export function NotificationsTab() {
       quietHoursSaveTimer.current = setTimeout(doSave, 800);
     }
   }, []);
+
+  const handleRevokeUnsubscribeLinks = async () => {
+    setRevoking(true);
+    try {
+      await apiClient.revokeUnsubscribeToken();
+      toast.success('All unsubscribe links revoked successfully');
+      setRevokeCooldown(true);
+      setTimeout(() => setRevokeCooldown(false), 30000);
+    } catch {
+      toast.error('Failed to revoke unsubscribe links. Please try again.');
+    } finally {
+      setRevoking(false);
+      setShowRevokeConfirm(false);
+    }
+  };
 
   const sendTest = async (channel: string) => {
     if (testCooldown[channel]) return;
@@ -514,6 +534,62 @@ export function NotificationsTab() {
 
       {/* Policy Check Alert Configuration */}
       <PolicyAlertConfig />
+
+      {/* Email Security */}
+      <div className="mt-8 pt-6 border-t border-edge">
+        <div>
+          <h4 className="text-sm font-medium text-content-primary">Email Security</h4>
+          <p id="revoke-links-desc" className="text-2xs text-content-tertiary mt-1">
+            Invalidates all one-click unsubscribe links in previously sent emails.
+            Use this if you suspect unauthorized access to your email.
+          </p>
+        </div>
+        <div className="mt-3">
+          <button
+            type="button"
+            onClick={() => setShowRevokeConfirm(true)}
+            disabled={revoking || revokeCooldown}
+            aria-describedby="revoke-links-desc"
+            className={cn(
+              'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs transition-colors min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:ring-offset-2 focus-visible:ring-offset-surface-primary',
+              revoking || revokeCooldown
+                ? 'border-edge/50 text-content-tertiary opacity-50 cursor-not-allowed'
+                : 'border-edge text-content-secondary hover:text-content-primary hover:bg-surface-secondary',
+            )}
+          >
+            {revokeCooldown ? (
+              <motion.span
+                initial={prefersReducedMotion ? {} : { scale: 0.5 }}
+                animate={{ scale: 1 }}
+                className="flex items-center gap-1.5"
+              >
+                <Check className="w-3.5 h-3.5 text-success" /> Links revoked
+              </motion.span>
+            ) : revoking ? (
+              <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Revoking...</>
+            ) : (
+              <><Lock className="w-3.5 h-3.5" /> Revoke all unsubscribe links</>
+            )}
+          </button>
+        </div>
+        <p className="text-2xs text-content-quaternary mt-2">
+          New unsubscribe links will appear in your next notification email.
+        </p>
+      </div>
+
+      <ConfirmationModal
+        open={showRevokeConfirm}
+        onConfirm={handleRevokeUnsubscribeLinks}
+        onCancel={() => setShowRevokeConfirm(false)}
+        title="Revoke all unsubscribe links?"
+        description="Every one-click unsubscribe link in previously sent emails will stop working. Anyone who clicks those links will see a message explaining they have been revoked. New links will appear in your next notification email."
+        confirmLabel="Revoke links"
+        confirmingLabel="Revoking..."
+        confirming={revoking}
+        variant="warning"
+        icon={<Lock className="w-5 h-5 text-warning" />}
+        subtext="This action cannot be undone."
+      />
 
       {/* Test notifications */}
       <div className="mt-8 pt-6 border-t border-edge">
