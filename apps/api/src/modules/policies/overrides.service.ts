@@ -1,6 +1,6 @@
 import { Injectable, HttpStatus } from '@nestjs/common';
 import { getDb, policyOverrides, policyEvaluations, policies } from '@tinyops/db';
-import { eq, and, desc } from 'drizzle-orm';
+import { eq, and, desc, lte } from 'drizzle-orm';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { logger as rootLogger } from '../../common/logger';
 import { AppException } from '../../common/app-exception';
@@ -20,7 +20,7 @@ export class OverridesService {
     repo: string;
     prNumber: number;
     sha: string;
-    requestedBy: string;
+    requestedBy: string | null;
     requestReason: string;
   }) {
     const db = getDb();
@@ -90,7 +90,7 @@ export class OverridesService {
 
     if (!existing) throw new AppException({ code: 'NOT_FOUND', message: 'Override not found', status: HttpStatus.NOT_FOUND, recoverable: false });
     if (existing.expiresAt && existing.expiresAt < new Date()) throw new AppException({ code: 'FORBIDDEN', message: 'Override has expired', status: HttpStatus.FORBIDDEN, recoverable: false });
-    if (existing.requestedBy === approvedBy) throw new AppException({ code: 'FORBIDDEN', message: 'Cannot approve your own override request', status: HttpStatus.FORBIDDEN, recoverable: false });
+    if (existing.requestedBy && existing.requestedBy === approvedBy) throw new AppException({ code: 'FORBIDDEN', message: 'Cannot approve your own override request', status: HttpStatus.FORBIDDEN, recoverable: false });
 
     const [updated] = await db
       .update(policyOverrides)
@@ -133,6 +133,25 @@ export class OverridesService {
         context: 'TinyOps/override',
         description: 'Override approved',
       }, { repo: updated.repo });
+    } catch {
+      // best-effort
+    }
+
+    try {
+      const [policy] = await db
+        .select({ slug: policies.slug })
+        .from(policies)
+        .where(eq(policies.id, updated.policyId))
+        .limit(1);
+
+      if (policy) {
+        await this.integrationsService.executeAction(orgId, 'github', 'set_commit_status', {
+          sha: updated.sha,
+          state: 'success',
+          context: `TinyOps/${policy.slug}`,
+          description: 'Override approved — error cleared.',
+        }, { repo: updated.repo });
+      }
     } catch {
       // best-effort
     }
@@ -221,5 +240,62 @@ export class OverridesService {
       .limit(1);
     if (!override) throw new AppException({ code: 'NOT_FOUND', message: 'Override not found', status: HttpStatus.NOT_FOUND, recoverable: false });
     return override;
+  }
+
+  async expireManualOverrides() {
+    const db = getDb();
+    const fourHoursAgo = new Date(Date.now() - 4 * 60 * 60 * 1000);
+
+    const expired = await db
+      .select()
+      .from(policyOverrides)
+      .where(and(
+        eq(policyOverrides.status, 'pending'),
+        lte(policyOverrides.createdAt, fourHoursAgo),
+      ))
+      .limit(50);
+
+    let processed = 0;
+    for (const override of expired) {
+      try {
+        const [updated] = await db
+          .update(policyOverrides)
+          .set({ status: 'approved', approvedBy: null, approvalReason: 'Auto-approved: no response within 4 hours', resolvedAt: new Date() })
+          .where(and(eq(policyOverrides.id, override.id), eq(policyOverrides.status, 'pending')))
+          .returning({ id: policyOverrides.id });
+
+        if (!updated) continue;
+
+        await this.integrationsService.executeAction(override.orgId, 'github', 'set_commit_status', {
+          sha: override.sha,
+          state: 'success',
+          context: 'TinyOps/override',
+          description: 'Auto-approved: awaiting review timed out after 4 hours',
+        }, { repo: override.repo });
+
+        const [policy] = await db
+          .select({ slug: policies.slug })
+          .from(policies)
+          .where(eq(policies.id, override.policyId))
+          .limit(1);
+
+        if (policy) {
+          await this.integrationsService.executeAction(override.orgId, 'github', 'set_commit_status', {
+            sha: override.sha,
+            state: 'success',
+            context: `TinyOps/${policy.slug}`,
+            description: 'Auto-approved: awaiting review timed out after 4 hours',
+          }, { repo: override.repo });
+        }
+        processed++;
+      } catch (err) {
+        log.error({ err, overrideId: override.id }, 'Failed to expire manual override');
+      }
+    }
+
+    if (processed > 0) {
+      log.info({ processed, total: expired.length }, 'Expired manual overrides');
+    }
+    return { processed };
   }
 }

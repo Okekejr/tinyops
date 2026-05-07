@@ -529,6 +529,12 @@ export const apiClient = {
   promotePolicy: (id: string) => request<Policy>(`/api/policies/${id}/promote`, { method: 'POST' }),
   resetCircuitBreaker: (id: string) =>
     request<{ reset: boolean }>(`/api/policies/${id}/reset-circuit-breaker`, { method: 'POST' }),
+  clearErrorBlocks: (policyId: string) =>
+    request<{ cleared: number }>(`/api/policies/${policyId}/clear-error-blocks`, { method: 'POST' }),
+  getErrorBlockedCount: (policyId: string) =>
+    request<{ count: number }>(`/api/policies/${policyId}/error-blocked-count`),
+  getOrgErrorBlockedCount: () =>
+    request<{ blockedCount: number }>('/api/policies/org-error-blocked-count'),
   getPolicyAttentionCount: () =>
     request<{ count: number }>('/api/policies/attention-count'),
   getPolicyErrorTrend: () =>

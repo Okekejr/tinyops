@@ -13,6 +13,7 @@ import { PolicyEvaluationQueueService } from './policy-evaluation-queue.service'
 import { PolicyEvaluationProcessor } from './policy-evaluation.processor';
 import { PolicyWebhookRetentionScheduler } from './policy-webhook-retention.scheduler';
 import { PolicyWebhookRetentionProcessor } from './policy-webhook-retention.processor';
+import { OverrideExpiryScheduler } from './override-expiry.scheduler';
 import { IntegrationsModule } from '../integrations/integrations.module';
 import { EngineModule } from '../engine/engine.module';
 
@@ -36,6 +37,7 @@ import { EngineModule } from '../engine/engine.module';
     PolicyEvaluationProcessor,
     PolicyWebhookRetentionScheduler,
     PolicyWebhookRetentionProcessor,
+    OverrideExpiryScheduler,
   ],
   exports: [PoliciesService, EnforcementService, OverridesService, PolicyWebhookService, PolicyEvaluationQueueService],
 })

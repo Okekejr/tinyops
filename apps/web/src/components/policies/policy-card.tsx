@@ -85,6 +85,16 @@ export function PolicyCard({
           </Tooltip>
         )}
         <EnforcementBadge level={policy.enforcementLevel} className="pointer-events-auto" />
+        {(policy as { errorBehavior?: string }).errorBehavior === 'block' && (
+          <span className="rounded-full bg-danger/10 px-2 py-0.5 text-2xs font-medium text-danger">
+            Strict
+          </span>
+        )}
+        {(policy as { errorBehavior?: string }).errorBehavior === 'require_manual' && (
+          <span className="rounded-full bg-warning/10 px-2 py-0.5 text-2xs font-medium text-warning">
+            Manual review
+          </span>
+        )}
         {showActions && (
           <div className="relative pointer-events-auto">
             <button

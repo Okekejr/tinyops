@@ -3,14 +3,15 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Queue } from 'bullmq';
 import { getDb, policyEvaluations } from '@tinyops/db';
-import { eq, and, gte, sql } from 'drizzle-orm';
-import type { EnforcementLevel, ConditionEvalResult, PolicyConditionGroup, ConditionConfig, DryRunResult } from '@tinyops/shared';
+import { eq, and, gte, sql, desc, inArray } from 'drizzle-orm';
+import type { EnforcementLevel, ErrorBehavior, ConditionEvalResult, PolicyConditionGroup, ConditionConfig, DryRunResult } from '@tinyops/shared';
 import { policyConditionGroupSchema } from '@tinyops/shared';
 import { AppException } from '../../common/app-exception';
 import { ConditionService } from '../engine/condition.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { ProviderCheckUnavailableError } from '../integrations/errors';
 import { PoliciesService } from './policies.service';
+import { OverridesService } from './overrides.service';
 import { logger as rootLogger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
 
@@ -69,6 +70,7 @@ export class EnforcementService {
     private readonly conditionService: ConditionService,
     private readonly integrationsService: IntegrationsService,
     private readonly policiesService: PoliciesService,
+    private readonly overridesService: OverridesService,
     @InjectQueue('notification-triggers') private readonly triggerQueue: Queue,
     private readonly eventEmitter: EventEmitter2,
   ) {}
@@ -131,57 +133,103 @@ export class EnforcementService {
       });
 
       if (Date.now() > deadline) {
+        const errorBehavior = (policy as { errorBehavior?: string }).errorBehavior ?? 'auto_pass';
+        let circuitOpen = false;
+        try {
+          circuitOpen = await this.checkCircuitBreaker(policy);
+        } catch {
+          // Default to non-circuit-breaker behavior if check fails
+        }
+        const effectiveBehavior: ErrorBehavior = (errorBehavior === 'block' && circuitOpen)
+          ? 'require_manual'
+          : errorBehavior as ErrorBehavior;
+        const passed = effectiveBehavior === 'auto_pass';
+        const statusPosted = this.determineErrorStatusState(effectiveBehavior);
+
+        let timeoutEvalId: string | undefined;
         try {
           const db = getDb();
-          await db.insert(policyEvaluations).values({
+          const [inserted] = await db.insert(policyEvaluations).values({
             orgId,
             policyId: policy.id,
             repo,
             prNumber,
             sha,
-            passed: true,
+            passed,
             status: 'timeout',
             enforcementLevel: policy.enforcementLevel as EnforcementLevel,
             conditionResults: [] as unknown as ConditionEvalResult[],
-            statusPosted: 'success',
+            statusPosted,
             errorMessage: `Evaluation timed out after ${EVALUATION_TIMEOUT_MS}ms`,
             durationMs: Date.now() - evalStart,
-          });
+          }).returning({ id: policyEvaluations.id });
+          timeoutEvalId = inserted?.id;
         } catch (insertErr) {
           log.error({ err: insertErr }, 'Failed to insert timeout eval row');
         }
         failureErrors.set(policy.id, `Evaluation timed out after ${EVALUATION_TIMEOUT_MS}ms`);
         try {
           await this.policiesService.incrementErrorCount(policy.id);
-        } catch (incErr) {
-          log.warn({ err: incErr, policyId: policy.id }, 'Failed to increment error count');
+          await this.postErrorBehaviorStatus(orgId, repo, sha, policy.slug, policy.id, effectiveBehavior);
+          if (effectiveBehavior === 'require_manual' && timeoutEvalId) {
+            await this.createErrorOverrideRequest(orgId, policy.id, timeoutEvalId, repo, prNumber, sha,
+              new Error(`Evaluation timed out after ${EVALUATION_TIMEOUT_MS}ms`));
+          }
+        } catch (postErr) {
+          log.error({ err: postErr, policyId: policy.id }, 'Failed to post timeout status');
         }
-        return this.postTimeoutStatus(orgId, repo, sha, policy.slug, policy.id, policy.enforcementLevel);
+        return;
       }
 
       try {
         const circuitOpen = await this.checkCircuitBreaker(policy);
         if (circuitOpen) {
+          const errorBehavior = (policy as { errorBehavior?: string }).errorBehavior ?? 'auto_pass';
+          const effectiveStatus = errorBehavior === 'block' ? 'pending' : 'success';
+          const passed = effectiveStatus === 'success';
+
+          let cbEvalId: string | undefined;
           try {
             const db = getDb();
-            await db.insert(policyEvaluations).values({
+            const [inserted] = await db.insert(policyEvaluations).values({
               orgId,
               policyId: policy.id,
               repo,
               prNumber,
               sha,
-              passed: true,
+              passed,
               status: 'circuit_breaker_skip',
               enforcementLevel: policy.enforcementLevel as EnforcementLevel,
               conditionResults: [] as unknown as ConditionEvalResult[],
-              statusPosted: 'success',
-              errorMessage: 'Skipped — circuit breaker is active',
-            });
+              statusPosted: effectiveStatus,
+              durationMs: 0,
+              errorMessage: errorBehavior === 'block'
+                ? 'Circuit breaker active — downgraded from block to pending (safety override)'
+                : 'Skipped — circuit breaker is active',
+            }).returning({ id: policyEvaluations.id });
+            cbEvalId = inserted?.id;
           } catch (insertErr) {
             log.error({ err: insertErr }, 'Failed to insert circuit breaker skip eval row');
           }
           circuitBreakerSkips.add(policy.id);
-          return this.postCircuitBreakerStatus(orgId, repo, sha, policy.slug, policy.id, policy.enforcementLevel);
+
+          if (errorBehavior === 'block') {
+            await this.postCommitStatus(orgId, repo, sha, {
+              state: 'pending',
+              context: `TinyOps/${policy.slug}`,
+              description: 'Safety override — errors persisted, awaiting team approval instead of blocking.',
+              target_url: `${appConfig.frontendUrl}/policies/${policy.id}?tab=evaluations`,
+            });
+            if (cbEvalId) {
+              await this.createErrorOverrideRequest(
+                orgId, policy.id, cbEvalId, repo, prNumber, sha,
+                new Error('Circuit breaker active — downgraded from block to pending'),
+              );
+            }
+            return;
+          } else {
+            return this.postCircuitBreakerStatus(orgId, repo, sha, policy.slug, policy.id, policy.enforcementLevel);
+          }
         }
 
         const startTime = Date.now();
@@ -293,32 +341,57 @@ export class EnforcementService {
           }
         }
       } catch (err) {
-        log.error({ policySlug: policy.slug, err }, 'Fail-open for policy');
+        log.error({ policySlug: policy.slug, err }, 'Policy evaluation error');
+        const errorBehavior = (policy as { errorBehavior?: string }).errorBehavior ?? 'auto_pass';
+        const enforcementLevel = policy.enforcementLevel as EnforcementLevel;
+
+        let circuitOpen = false;
+        try {
+          circuitOpen = await this.checkCircuitBreaker(policy);
+        } catch (cbErr) {
+          log.error({ err: cbErr, policyId: policy.id }, 'Circuit breaker check failed in error handler');
+        }
+
+        const effectiveBehavior: ErrorBehavior = (errorBehavior === 'block' && circuitOpen)
+          ? 'require_manual'
+          : errorBehavior as ErrorBehavior;
+
+        const passed = effectiveBehavior === 'auto_pass';
+        const statusPosted = this.determineErrorStatusState(effectiveBehavior);
+
+        let evaluationId: string | undefined;
         try {
           const db = getDb();
-          await db.insert(policyEvaluations).values({
+          const [inserted] = await db.insert(policyEvaluations).values({
             orgId,
             policyId: policy.id,
             repo,
             prNumber,
             sha,
-            passed: true,
+            passed,
             status: 'error',
-            enforcementLevel: policy.enforcementLevel as EnforcementLevel,
+            enforcementLevel,
             conditionResults: [] as unknown as ConditionEvalResult[],
-            statusPosted: 'success',
+            statusPosted,
             errorMessage: err instanceof Error ? err.message : String(err),
             durationMs: Date.now() - evalStart,
-          });
+          }).returning({ id: policyEvaluations.id });
+          evaluationId = inserted?.id;
         } catch (insertErr) {
           log.error({ err: insertErr }, 'Failed to insert error eval row');
         }
+
         failureErrors.set(policy.id, err instanceof Error ? err.message : String(err));
+
         try {
           await this.policiesService.incrementErrorCount(policy.id);
-          await this.postFailOpenStatus(orgId, repo, sha, policy.slug, policy.id, policy.enforcementLevel);
+          await this.postErrorBehaviorStatus(orgId, repo, sha, policy.slug, policy.id, effectiveBehavior);
+
+          if (effectiveBehavior === 'require_manual' && evaluationId) {
+            await this.createErrorOverrideRequest(orgId, policy.id, evaluationId, repo, prNumber, sha, err);
+          }
         } catch (postErr) {
-          log.error({ err: postErr, policyId: policy.id }, 'Failed to post fail-open status after error');
+          log.error({ err: postErr, policyId: policy.id }, 'Failed to post error status');
         }
       }
     });
@@ -356,6 +429,7 @@ export class EnforcementService {
       }
 
       for (const fp of failedPolicies) {
+        const fpErrorBehavior = (fp as { errorBehavior?: string }).errorBehavior ?? 'auto_pass';
         this.triggerQueue
           .add('policy-eval-failure', {
             type: 'policy_evaluation_failure',
@@ -367,6 +441,7 @@ export class EnforcementService {
             prNumber,
             sha,
             errorMessage: sanitizeErrorForNotification(failureErrors.get(fp.id) ?? 'Unknown evaluation error'),
+            errorBehavior: fpErrorBehavior,
             failedAt: new Date().toISOString(),
             batchFailedCount: failedCount,
             batchAttemptedCount: attemptedCount,
@@ -714,19 +789,6 @@ export class EnforcementService {
     }
   }
 
-  private async postTimeoutStatus(orgId: string, repo: string, sha: string, slug: string, policyId: string, enforcementLevel: string) {
-    const isBlocking = enforcementLevel === 'block';
-    const description = isBlocking
-      ? 'Timed out — could not verify (admin notified). PR is NOT blocked.'
-      : 'Timed out — skipped to keep your PR unblocked';
-    await this.postCommitStatus(orgId, repo, sha, {
-      state: 'success',
-      context: `TinyOps/${slug}`,
-      description,
-      target_url: `${appConfig.frontendUrl}/policies/${policyId}?tab=health`,
-    });
-  }
-
   private async postCircuitBreakerStatus(orgId: string, repo: string, sha: string, slug: string, policyId: string, enforcementLevel: string) {
     const isBlocking = enforcementLevel === 'block';
     const description = isBlocking
@@ -791,5 +853,145 @@ export class EnforcementService {
           'Failed to post retry-pending commit status'),
       );
     }
+  }
+
+  private readonly ERROR_DESCRIPTIONS: Record<'failure' | 'pending' | 'success', string> = {
+    failure: 'Check failed — PR blocked. Ask an admin to clear at TinyOps.',
+    pending: 'Check failed — awaiting team approval. Approve at TinyOps.',
+    success: 'Auto-passed — could not evaluate (admin notified). PR is NOT blocked.',
+  };
+
+  private determineErrorStatusState(behavior: ErrorBehavior): 'failure' | 'pending' | 'success' {
+    switch (behavior) {
+      case 'block':
+        return 'failure';
+      case 'require_manual':
+        return 'pending';
+      case 'auto_pass':
+        return 'success';
+    }
+  }
+
+  private async postErrorBehaviorStatus(
+    orgId: string,
+    repo: string,
+    sha: string,
+    slug: string,
+    policyId: string,
+    behavior: ErrorBehavior,
+  ) {
+    const state = this.determineErrorStatusState(behavior);
+    const description = this.ERROR_DESCRIPTIONS[state];
+    const tab = behavior === 'require_manual' ? 'overrides' : 'evaluations';
+
+    await this.postCommitStatus(orgId, repo, sha, {
+      state,
+      context: `TinyOps/${slug}`,
+      description,
+      target_url: `${appConfig.frontendUrl}/policies/${policyId}?tab=${tab}`,
+    });
+  }
+
+  private async createErrorOverrideRequest(
+    orgId: string,
+    policyId: string,
+    evaluationId: string,
+    repo: string,
+    prNumber: number,
+    sha: string,
+    err: unknown,
+  ) {
+    try {
+      await this.overridesService.requestOverride({
+        orgId,
+        policyId,
+        evaluationId,
+        repo,
+        prNumber,
+        sha,
+        requestedBy: null,
+        requestReason: `Automatic: policy could not run check — ${err instanceof Error ? err.message : String(err)}`,
+      });
+
+      this.eventEmitter.emit('notification.send', {
+        orgId,
+        type: 'override_approval_needed',
+        metadata: { policyId, repo, prNumber, systemInitiated: true },
+      });
+    } catch (overrideErr) {
+      log.error({ err: overrideErr, policyId }, 'Failed to create error override request');
+    }
+  }
+
+  async clearErrorStatuses(
+    orgId: string,
+    repo: string,
+    sha: string,
+    slug: string,
+  ) {
+    await this.postCommitStatus(orgId, repo, sha, {
+      state: 'success',
+      context: `TinyOps/${slug}`,
+      description: 'Error cleared — manually unblocked by admin.',
+    });
+  }
+
+  async clearErrorBlockedEvaluations(
+    policyId: string,
+    orgId: string,
+    slug: string,
+    clearedByUserId: string,
+  ): Promise<{ cleared: number }> {
+    const db = getDb();
+
+    const stuckEvals = await db
+      .select({
+        id: policyEvaluations.id,
+        repo: policyEvaluations.repo,
+        sha: policyEvaluations.sha,
+        prNumber: policyEvaluations.prNumber,
+      })
+      .from(policyEvaluations)
+      .where(and(
+        eq(policyEvaluations.policyId, policyId),
+        eq(policyEvaluations.orgId, orgId),
+        eq(policyEvaluations.status, 'error'),
+        inArray(policyEvaluations.statusPosted, ['failure', 'pending']),
+      ))
+      .limit(50);
+
+    if (stuckEvals.length === 0) return { cleared: 0 };
+
+    const postedKeys = new Set<string>();
+    const clearedIds: string[] = [];
+    for (const stuck of stuckEvals) {
+      const key = `${stuck.repo}:${stuck.sha}`;
+      try {
+        if (!postedKeys.has(key)) {
+          await this.postCommitStatus(orgId, stuck.repo, stuck.sha, {
+            state: 'success',
+            context: `TinyOps/${slug}`,
+            description: 'Error cleared — manually unblocked by admin.',
+          });
+          postedKeys.add(key);
+        }
+        clearedIds.push(stuck.id);
+      } catch (err) {
+        log.error({ err, evalId: stuck.id }, 'Failed to clear error status for evaluation');
+      }
+    }
+
+    if (clearedIds.length > 0) {
+      await db
+        .update(policyEvaluations)
+        .set({
+          statusPosted: 'success',
+          overrideBy: clearedByUserId,
+          overrideReason: 'Admin cleared error blocks',
+        })
+        .where(inArray(policyEvaluations.id, clearedIds));
+    }
+
+    return { cleared: clearedIds.length };
   }
 }
