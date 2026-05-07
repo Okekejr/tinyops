@@ -151,4 +151,20 @@ export class BillingController {
       });
     }
   }
+
+  // ── Admin Reconciliation (Mismatch Detection) ──────────────────────────────────────
+
+  @Get('admin/reconciliation/mismatches')
+  @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
+  @Roles('owner')
+  async getReconciliationMismatches() {
+    return this.billingService.getReconciliationMismatches();
+  }
+
+  @Post('admin/reconciliation/resolve')
+  @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
+  @Roles('owner')
+  async resolveReconciliationMismatch(@Body() body: { orgId: string; action: string }) {
+    return this.billingService.resolveReconciliationMismatch(body.orgId, body.action);
+  }
 }

@@ -59,4 +59,7 @@ export const appConfig = {
   get resendWebhookSecret(): string | undefined {
     return process.env.RESEND_WEBHOOK_SECRET;
   },
+  get webhookQueueEnabled(): boolean {
+    return process.env.WEBHOOK_QUEUE_ENABLED === 'true';
+  },
 };

@@ -336,47 +336,50 @@ export class BillingService implements OnModuleInit {
     const [org] = await db.select().from(organizations).where(eq(organizations.stripeCustomerId, customerId)).limit(1);
     if (!org) return;
 
-    await db.update(organizations).set({
-      plan: 'free',
-      paymentStatus: 'unpaid',
-      stripeSubscriptionId: null,
-      updatedAt: new Date(),
-    }).where(eq(organizations.id, org.id));
+    // Atomic: plan downgrade + rule disabling in single transaction
+    const disabledCount = await db.transaction(async (tx) => {
+      await tx.update(organizations).set({
+        plan: 'free',
+        paymentStatus: 'unpaid',
+        stripeSubscriptionId: null,
+        updatedAt: new Date(),
+      }).where(eq(organizations.id, org.id));
 
-    await this.logBillingEvent(org.id, 'subscription.deleted', 'Subscription canceled — downgraded to Free');
+      const maxRules = PLAN_LIMITS.free.maxRules;
+      const activeRules = await tx.select().from(rules)
+        .where(and(eq(rules.orgId, org.id), sql`${rules.mode} != ${RULE_MODES.DISABLED}`))
+        .orderBy(desc(rules.createdAt))
+        .limit(500);
 
-    const maxRules = PLAN_LIMITS.free.maxRules;
-    const orgRules = await db.select().from(rules)
-      .where(and(eq(rules.orgId, org.id), sql`${rules.mode} != ${RULE_MODES.DISABLED}`))
-      .orderBy(desc(rules.createdAt))
-      .limit(500);
+      const excessRules = activeRules.slice(maxRules);
 
-    const disabledCount = orgRules.length > maxRules ? orgRules.length - maxRules : 0;
+      if (excessRules.length > 0) {
+        const now = new Date();
+        const modeGroups = new Map<string, string[]>();
+        for (const rule of excessRules) {
+          const ids = modeGroups.get(rule.mode) ?? [];
+          ids.push(rule.id);
+          modeGroups.set(rule.mode, ids);
+        }
 
-    if (orgRules.length > maxRules) {
-      const toDisable = orgRules.slice(maxRules);
-      const now = new Date();
-
-      const byMode = new Map<string, string[]>();
-      for (const rule of toDisable) {
-        const ids = byMode.get(rule.mode) ?? [];
-        ids.push(rule.id);
-        byMode.set(rule.mode, ids);
+        for (const [mode, ids] of modeGroups) {
+          await tx
+            .update(rules)
+            .set({
+              previousMode: mode,
+              mode: RULE_MODES.DISABLED,
+              enabled: false,
+              disabledByDowngrade: true,
+              updatedAt: now,
+            })
+            .where(inArray(rules.id, ids));
+        }
       }
 
-      for (const [mode, ids] of byMode) {
-        await db
-          .update(rules)
-          .set({
-            previousMode: mode,
-            mode: RULE_MODES.DISABLED,
-            enabled: false,
-            disabledByDowngrade: true,
-            updatedAt: now,
-          })
-          .where(inArray(rules.id, ids));
-      }
-    }
+      return excessRules.length;
+    });
+
+    await this.logBillingEvent(org.id, 'subscription.deleted', 'Subscription canceled — downgraded to Free', subscription.id);
 
     if (org.deletionStatus === 'pending_deletion') {
       log.info({ orgId: org.id }, 'Skipping downgrade notification — org is pending deletion');
@@ -394,6 +397,31 @@ export class BillingService implements OnModuleInit {
     await stripe.subscriptions.cancel(org.stripeSubscriptionId, {
       invoice_now: true,
     });
+  }
+
+  async cancelSubscriptionIdempotent(orgId: string): Promise<void> {
+    const stripe = getStripe();
+    const db = getDb();
+
+    const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
+    if (!org?.stripeSubscriptionId) return;
+
+    try {
+      const subscription = await stripe.subscriptions.retrieve(org.stripeSubscriptionId);
+
+      if (subscription.status === 'canceled' || subscription.status === 'incomplete_expired') {
+        return;
+      }
+
+      await stripe.subscriptions.cancel(org.stripeSubscriptionId, {
+        invoice_now: true,
+      });
+    } catch (error: unknown) {
+      if (error instanceof Stripe.errors.StripeError && error.code === 'resource_missing') {
+        return;
+      }
+      throw error;
+    }
   }
 
   async handlePaymentFailed(invoice: Stripe.Invoice) {
@@ -890,5 +918,129 @@ export class BillingService implements OnModuleInit {
     const nextCursor = hasMore ? events[events.length - 1].id : undefined;
 
     return { events, hasMore, nextCursor };
+  }
+
+  // ── Reconciliation ──────────────────────────────────────────
+
+  async getReconciliationMismatches() {
+    const db = getDb();
+    const stripe = getStripe();
+
+    const orgsWithSubs = await db
+      .select({
+        id: organizations.id,
+        name: organizations.name,
+        plan: organizations.plan,
+        paymentStatus: organizations.paymentStatus,
+        stripeSubscriptionId: organizations.stripeSubscriptionId,
+      })
+      .from(organizations)
+      .where(isNotNull(organizations.stripeSubscriptionId))
+      .limit(200);
+
+    const mismatches: Array<{
+      orgId: string;
+      orgName: string;
+      dbStatus: string;
+      stripeStatus: string;
+      action: string;
+      detectedAt: string;
+    }> = [];
+
+    const throttle = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const startTime = Date.now();
+    const MAX_DURATION_MS = 60_000;
+
+    let isPartial = false;
+    for (const org of orgsWithSubs) {
+      if (Date.now() - startTime > MAX_DURATION_MS) {
+        isPartial = true;
+        log.warn({ checked: orgsWithSubs.indexOf(org), total: orgsWithSubs.length }, 'Reconciliation loop timed out — partial results');
+        break;
+      }
+      await throttle(100);
+      try {
+        const sub = await stripe.subscriptions.retrieve(org.stripeSubscriptionId!);
+        const dbStatus = org.paymentStatus ?? 'active';
+
+        if (sub.status === 'past_due' && dbStatus === 'active') {
+          mismatches.push({
+            orgId: org.id,
+            orgName: org.name,
+            dbStatus,
+            stripeStatus: sub.status,
+            action: 'set_past_due',
+            detectedAt: new Date().toISOString(),
+          });
+        } else if (
+          (sub.status === 'unpaid' || sub.status === 'canceled') &&
+          dbStatus === 'active'
+        ) {
+          mismatches.push({
+            orgId: org.id,
+            orgName: org.name,
+            dbStatus,
+            stripeStatus: sub.status,
+            action: 'set_unpaid',
+            detectedAt: new Date().toISOString(),
+          });
+        }
+      } catch (err) {
+        log.warn({ orgId: org.id, err }, 'Failed to check Stripe status for reconciliation');
+      }
+    }
+
+    return { mismatches, checkedAt: new Date().toISOString(), total: orgsWithSubs.length, isPartial };
+  }
+
+  async resolveReconciliationMismatch(orgId: string, action: string) {
+    const validActions = ['set_past_due', 'set_unpaid'];
+    if (!orgId || !validActions.includes(action)) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: `Invalid action "${action}". Must be one of: ${validActions.join(', ')}`,
+        status: 400,
+      });
+    }
+
+    const db = getDb();
+
+    if (action === 'set_past_due') {
+      await db.update(organizations).set({
+        paymentStatus: 'past_due',
+        paymentFailedAt: new Date(),
+        paymentFailAttempts: 1,
+        updatedAt: new Date(),
+      }).where(eq(organizations.id, orgId));
+    } else if (action === 'set_unpaid') {
+      await db.update(organizations).set({
+        paymentStatus: 'unpaid',
+        updatedAt: new Date(),
+      }).where(eq(organizations.id, orgId));
+    }
+
+    const [org] = await db
+      .select({ ownerId: organizations.ownerId, name: organizations.name })
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1);
+
+    if (org) {
+      await this.notificationsService.notify({
+        orgId,
+        category: 'billing',
+        title: 'Billing status corrected',
+        body: `We detected and corrected a billing status discrepancy for ${org.name}. Your account now shows the correct status.`,
+        actionUrl: '/settings/billing',
+        resourceType: 'organization',
+        resourceId: orgId,
+        severity: 'info',
+        recipients: [{ userId: org.ownerId, email: '', role: 'owner' }],
+      }).catch((err) => log.error({ err }, 'Failed to notify owner of reconciliation fix'));
+
+      await this.logBillingEvent(orgId, 'reconciliation.resolved', `Billing status reconciled: ${action}`);
+    }
+
+    return { resolved: true };
   }
 }

@@ -32,6 +32,7 @@ import { StorageModule } from './common/services/storage.module';
 import { HealthController } from './health.controller';
 import { JwtGuard } from './modules/auth/guards/jwt.guard';
 import { DeletionStatusGuard } from './modules/auth/guards/deletion-status.guard';
+import { OrgDeletionStatusGuard } from './modules/auth/guards/org-deletion-status.guard';
 
 @Module({
   imports: [
@@ -82,6 +83,7 @@ import { DeletionStatusGuard } from './modules/auth/guards/deletion-status.guard
   providers: [
     { provide: APP_GUARD, useClass: JwtGuard },
     { provide: APP_GUARD, useClass: DeletionStatusGuard },
+    { provide: APP_GUARD, useClass: OrgDeletionStatusGuard },
   ],
 })
 export class AppModule {}

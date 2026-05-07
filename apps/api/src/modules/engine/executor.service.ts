@@ -9,9 +9,9 @@ import { OrganizationsService } from '../organizations/organizations.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RecipientResolver } from '../notifications/recipient-resolver';
 import type { ActionResult, ScheduleGuard, IntegrationBridge } from '@tinyops/shared';
-import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
-import { getDb, rules } from '@tinyops/db';
-import { eq, sql } from 'drizzle-orm';
+import { PLAN_LIMITS, RULE_MODES, type PlanType } from '@tinyops/shared';
+import { getDb, rules, organizations } from '@tinyops/db';
+import { eq, sql, and, asc, inArray } from 'drizzle-orm';
 import { ProviderCheckUnavailableError } from '../integrations/errors';
 import { logger as rootLogger } from '../../common/logger';
 
@@ -57,6 +57,9 @@ export class ExecutorService {
   ): Promise<void> {
     const actualRule = findRule ? await findRule(rule.id) : rule;
     if (!actualRule || actualRule.mode === 'disabled') return;
+
+    const planCompliant = await this.checkRulePlanCompliance(actualRule);
+    if (!planCompliant) return;
 
     const limitAllowed = await this.checkExecutionLimit(actualRule.orgId);
     if (!limitAllowed) {
@@ -215,6 +218,110 @@ export class ExecutorService {
     } catch (emitErr) {
       log.warn({ err: emitErr, ruleId: actualRule.id }, 'Event emission failed');
     }
+  }
+
+  private orgPlanCache = new Map<string, { plan: PlanType; fetchedAt: number }>();
+  private static readonly PLAN_CACHE_TTL = 30_000;
+
+  private async getOrgPlanCached(orgId: string): Promise<PlanType | null> {
+    const cached = this.orgPlanCache.get(orgId);
+    if (cached && Date.now() - cached.fetchedAt < ExecutorService.PLAN_CACHE_TTL) {
+      return cached.plan;
+    }
+
+    const db = getDb();
+    const [org] = await db
+      .select({ plan: organizations.plan })
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1);
+
+    if (!org) return null;
+
+    const plan = (org.plan ?? 'free') as PlanType;
+    this.orgPlanCache.set(orgId, { plan, fetchedAt: Date.now() });
+    return plan;
+  }
+
+  private async checkRulePlanCompliance(
+    rule: { id: string; orgId: string; mode: string; name: string },
+  ): Promise<boolean> {
+    const db = getDb();
+    const plan = await this.getOrgPlanCached(rule.orgId);
+    if (!plan) return false;
+
+    const maxRules = PLAN_LIMITS[plan].maxRules;
+    if (maxRules === -1) return true;
+
+    const isAllowed = await db.transaction(async (tx) => {
+      const [{ count: activeCount }] = await tx
+        .select({ count: sql<number>`count(*)` })
+        .from(rules)
+        .where(
+          and(
+            eq(rules.orgId, rule.orgId),
+            sql`${rules.mode} != ${RULE_MODES.DISABLED}`,
+          ),
+        );
+
+      if (Number(activeCount) <= maxRules) return true;
+
+      const allowedRules = await tx
+        .select({ id: rules.id })
+        .from(rules)
+        .where(
+          and(
+            eq(rules.orgId, rule.orgId),
+            sql`${rules.mode} != ${RULE_MODES.DISABLED}`,
+          ),
+        )
+        .orderBy(asc(rules.createdAt))
+        .limit(maxRules);
+
+      return allowedRules.some((r) => r.id === rule.id);
+    });
+
+    if (!isAllowed) {
+      const [fullRule] = await db
+        .select({ createdBy: rules.createdBy })
+        .from(rules)
+        .where(eq(rules.id, rule.id))
+        .limit(1);
+
+      await db
+        .update(rules)
+        .set({
+          previousMode: rule.mode,
+          mode: RULE_MODES.DISABLED,
+          enabled: false,
+          disabledByDowngrade: true,
+          updatedAt: new Date(),
+        })
+        .where(eq(rules.id, rule.id));
+
+      log.warn(
+        { ruleId: rule.id, orgId: rule.orgId, plan },
+        'Rule exceeded plan limit at execution time — auto-disabled',
+      );
+
+      await this.notificationsService.notify({
+        orgId: rule.orgId,
+        category: 'billing',
+        title: `Rule paused: ${rule.name}`,
+        body: `This rule was paused because your organization exceeded its plan limit (${maxRules} active rules on ${plan}).`,
+        actionUrl: `/rules/${rule.id}`,
+        resourceType: 'rule',
+        resourceId: rule.id,
+        severity: 'warning',
+        recipients: fullRule?.createdBy
+          ? [{ userId: fullRule.createdBy, email: '', role: 'author' }]
+          : [],
+      }).catch((err) => log.error({ err }, 'Failed to notify rule author of plan-limit disable'));
+
+      return false;
+    }
+
+    return true;
   }
 
   private async checkExecutionLimit(orgId: string): Promise<boolean> {
