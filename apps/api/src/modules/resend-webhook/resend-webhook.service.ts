@@ -3,6 +3,7 @@ import { Webhook } from 'svix';
 import { getDb, users, notificationPreferences } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
 import { logger } from '../../common/logger';
+import { appConfig } from '../../common/app-config';
 import { MANDATORY_CATEGORIES } from '../notifications/constants';
 
 @Injectable()
@@ -10,7 +11,7 @@ export class ResendWebhookService {
   private readonly svixWebhook: Webhook | null;
 
   constructor() {
-    const secret = process.env.RESEND_WEBHOOK_SECRET;
+    const secret = appConfig.resendWebhookSecret;
     this.svixWebhook = secret ? new Webhook(secret) : null;
   }
 

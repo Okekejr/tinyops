@@ -4,6 +4,7 @@ import { getDb, organizations, orgMembers, users } from '@tinyops/db';
 import { eq, and } from 'drizzle-orm';
 import { sendTemplateEmail } from '@tinyops/email';
 import { logger } from '../../common/logger';
+import { appConfig } from '../../common/app-config';
 
 const alertLogger = logger.child({ module: 'security-alert' });
 
@@ -126,7 +127,7 @@ export class SecurityAlertService {
 
       const recipients = members.filter(m => notifyRoles.includes(m.role as 'owner' | 'admin'));
 
-      const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'https://tinyops.cc';
+      const appUrl = appConfig.frontendUrl;
       const now = new Date();
       const windowStart = new Date(now.getTime() - 3600_000);
 

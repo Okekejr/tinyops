@@ -15,11 +15,48 @@ function getApiUrl(): string {
   return process.env.API_URL ?? getFrontendUrl().replace('://', '://api.');
 }
 
+interface StorageConfig {
+  bucket: string;
+  publicUrl: string;
+  endpoint: string;
+  accessKey: string;
+  secretKey: string;
+}
+
+function getStorageConfig(): StorageConfig {
+  return {
+    bucket: process.env.STORAGE_BUCKET ?? '',
+    publicUrl: process.env.STORAGE_PUBLIC_URL ?? '',
+    endpoint: process.env.STORAGE_ENDPOINT ?? '',
+    accessKey: process.env.STORAGE_ACCESS_KEY ?? '',
+    secretKey: process.env.STORAGE_SECRET_KEY ?? '',
+  };
+}
+
+function isStorageConfigured(): boolean {
+  return !!(
+    process.env.STORAGE_ENDPOINT &&
+    process.env.STORAGE_BUCKET &&
+    process.env.STORAGE_ACCESS_KEY &&
+    process.env.STORAGE_SECRET_KEY &&
+    process.env.STORAGE_PUBLIC_URL
+  );
+}
+
 export const appConfig = {
   get frontendUrl(): string {
     return getFrontendUrl();
   },
   get apiUrl(): string {
     return getApiUrl();
+  },
+  get storage(): StorageConfig {
+    return getStorageConfig();
+  },
+  get isStorageConfigured(): boolean {
+    return isStorageConfigured();
+  },
+  get resendWebhookSecret(): string | undefined {
+    return process.env.RESEND_WEBHOOK_SECRET;
   },
 };
