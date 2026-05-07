@@ -894,8 +894,26 @@ export const apiClient = {
         emailEnabled: boolean;
         emailFrequency: string;
         mandatory: boolean;
+        updatedAt: string | null;
+        updatedVia: string | null;
       }>
     >('/api/notifications/preferences'),
+
+  getNotificationPreferenceHistory: (category: string, limit?: number) =>
+    request<
+      Array<{
+        action: string;
+        metadata: Record<string, unknown> | null;
+        createdAt: string;
+        source: string | null;
+      }>
+    >(`/api/notifications/preferences/${category}/history${limit ? `?limit=${limit}` : ''}`),
+
+  undoNotificationPreference: (category: string) =>
+    request<{ success: boolean; message: string }>(
+      `/api/notifications/preferences/${category}/undo`,
+      { method: 'POST' },
+    ),
 
   updateNotificationPreference: (
     category: string,

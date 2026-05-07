@@ -289,12 +289,16 @@ describe('NotificationsService', () => {
         emailEnabled: true,
         emailFrequency: 'immediate',
         mandatory: false,
+        updatedAt: null,
+        updatedVia: null,
       });
       expect(result.find((p) => p.category === 'billing')).toEqual({
         category: 'billing',
         emailEnabled: true,
         emailFrequency: 'immediate',
         mandatory: true,
+        updatedAt: null,
+        updatedVia: null,
       });
     });
 
