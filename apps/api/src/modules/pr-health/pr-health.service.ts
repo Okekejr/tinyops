@@ -61,6 +61,7 @@ export class PrHealthService implements OnModuleDestroy {
   private readonly SWITCH_COOLDOWN_MS = 5 * 60 * 1000;
   private readonly UNDO_WINDOW_MS = 30 * 1000;
   private readonly SCAN_TIMEOUT_MS = 90_000;
+  private readonly SCAN_WAIT_TIMEOUT_MS = 30_000;
   private static readonly PROGRESS_FLUSH_MS = 1000;
   private static readonly MAX_RECOVERY_ATTEMPTS = 3;
 
@@ -284,8 +285,14 @@ export class PrHealthService implements OnModuleDestroy {
     if (this.scanInProgress.has(orgId)) {
       try {
         await new Promise<void>((resolve) => {
+          const start = Date.now();
           const check = () => {
             if (!this.scanInProgress.has(orgId)) { resolve(); return; }
+            if (Date.now() - start > this.SCAN_WAIT_TIMEOUT_MS) {
+              logger.warn({ orgId, waitedMs: Date.now() - start }, 'Scan-wait timeout — proceeding with fresh scan');
+              resolve();
+              return;
+            }
             setTimeout(check, 500);
           };
           check();

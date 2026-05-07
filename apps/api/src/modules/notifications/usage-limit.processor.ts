@@ -3,15 +3,21 @@ import { Inject } from '@nestjs/common';
 import { Job } from 'bullmq';
 import type IORedis from 'ioredis';
 import { getDb, organizations, executions, users } from '@tinyops/db';
-import { eq, and, gte, sql } from 'drizzle-orm';
+import { eq, and, gte, gt, sql } from 'drizzle-orm';
 import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
 import { NotificationsService } from './notifications.service';
 import { RecipientResolver } from './recipient-resolver';
 import { logger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
 
-@Processor('usage-limit', { concurrency: 1 })
+@Processor('usage-limit', { concurrency: 1, lockDuration: 300_000, stalledInterval: 60_000 })
 export class UsageLimitProcessor extends WorkerHost {
+  private static readonly JOB_TIMEOUT_MS = 240_000;
+  private static readonly PAGE_SIZE = 1000;
+  private static readonly BATCH_SIZE = 10;
+  private static readonly CURSOR_KEY = 'usage-limit:cursor';
+  private static readonly CURSOR_TTL_SECONDS = 7200;
+
   constructor(
     private readonly notificationsService: NotificationsService,
     private readonly recipientResolver: RecipientResolver,
@@ -22,33 +28,67 @@ export class UsageLimitProcessor extends WorkerHost {
 
   async process(_job: Job): Promise<void> {
     const db = getDb();
-    const PAGE_SIZE = 1000;
-    const BATCH_SIZE = 10;
-    let offset = 0;
+    const startTime = Date.now();
     let totalProcessed = 0;
+    let timedOut = false;
+
+    let cursor = await this.redis?.get(UsageLimitProcessor.CURSOR_KEY) ?? null;
 
     while (true) {
-      const orgs = await db
-        .select({ id: organizations.id, plan: organizations.plan, name: organizations.name })
-        .from(organizations)
-        .orderBy(organizations.id)
-        .limit(PAGE_SIZE)
-        .offset(offset);
+      if (Date.now() - startTime > UsageLimitProcessor.JOB_TIMEOUT_MS) {
+        logger.warn(
+          { totalProcessed, cursor, elapsedMs: Date.now() - startTime },
+          'Usage-limit job approaching timeout — stopping. Will resume from cursor on next run.',
+        );
+        timedOut = true;
+        break;
+      }
+
+      const orgs = cursor
+        ? await db
+            .select({ id: organizations.id, plan: organizations.plan, name: organizations.name })
+            .from(organizations)
+            .where(gt(organizations.id, cursor))
+            .orderBy(organizations.id)
+            .limit(UsageLimitProcessor.PAGE_SIZE)
+        : await db
+            .select({ id: organizations.id, plan: organizations.plan, name: organizations.name })
+            .from(organizations)
+            .orderBy(organizations.id)
+            .limit(UsageLimitProcessor.PAGE_SIZE);
 
       if (orgs.length === 0) break;
 
-      for (let i = 0; i < orgs.length; i += BATCH_SIZE) {
-        const batch = orgs.slice(i, i + BATCH_SIZE);
+      for (let i = 0; i < orgs.length; i += UsageLimitProcessor.BATCH_SIZE) {
+        if (Date.now() - startTime > UsageLimitProcessor.JOB_TIMEOUT_MS) {
+          timedOut = true;
+          break;
+        }
+        const batch = orgs.slice(i, i + UsageLimitProcessor.BATCH_SIZE);
         await Promise.allSettled(batch.map((org) => this.checkOrgUsage(org)));
+        totalProcessed += batch.length;
       }
 
-      totalProcessed += orgs.length;
-      offset += PAGE_SIZE;
+      if (timedOut) break;
+      cursor = orgs[orgs.length - 1].id;
+      await this.redis?.set(
+        UsageLimitProcessor.CURSOR_KEY,
+        cursor,
+        'EX',
+        UsageLimitProcessor.CURSOR_TTL_SECONDS,
+      );
 
-      if (orgs.length < PAGE_SIZE) break;
+      if (orgs.length < UsageLimitProcessor.PAGE_SIZE) break;
     }
 
-    logger.info({ totalProcessed }, 'Usage limit check completed');
+    if (!timedOut) {
+      await this.redis?.del(UsageLimitProcessor.CURSOR_KEY);
+    }
+
+    logger.info(
+      { totalProcessed, timedOut, durationMs: Date.now() - startTime },
+      timedOut ? 'Usage limit check stopped at timeout' : 'Usage limit check completed',
+    );
   }
 
   private async checkOrgUsage(org: { id: string; plan: string | null; name: string }) {
