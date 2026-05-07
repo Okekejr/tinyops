@@ -31,6 +31,7 @@ import {
   Users,
   AlertTriangle,
   FolderGit2,
+  HeartPulse,
 } from 'lucide-react';
 import { useCommandPalette } from '@/hooks/use-command-palette';
 import { useSidebar } from '@/contexts/sidebar-context';
@@ -185,6 +186,7 @@ export function CommandPalette() {
     { id: 'quick-deploy-status', label: 'Is it safe to deploy?', icon: Rocket, group: 'Quick Access', action: () => router.push('/dashboard/deploy-safety') },
     { id: 'quick-cost-status', label: 'Cost Guard status', icon: TrendingUp, group: 'Quick Access', action: () => router.push('/dashboard/cost-guard') },
     { id: 'quick-pr-score', label: 'PR health score', icon: ShieldCheck, group: 'Quick Access', action: () => router.push('/dashboard/pr-health') },
+    { id: 'quick-billing-health', label: 'View billing health', icon: HeartPulse, group: 'Quick Access', action: () => router.push('/settings?tab=billing#billing-activity') },
     { id: 'quick-export-report', label: 'Export protection report', icon: BarChart3, group: 'Quick Access', action: () => window.open('/dashboard/report', '_blank') },
     { id: 'settings-profile', label: 'Settings: Profile', icon: User, group: 'Settings', action: () => router.push('/settings') },
     { id: 'settings-organization', label: 'Settings: Organization', icon: Building2, group: 'Settings', action: () => router.push('/settings?tab=organization') },

@@ -28,6 +28,13 @@ export interface BillingHealthResponse {
   syncStatus: 'synced' | 'stale' | 'drift_detected' | 'unknown';
   lastEventAt: string | null;
   dedupMode: 'redis' | 'memory-fallback';
+  lastProcessedAt: number | null;
+  fallbackCount: number;
+  sparkline: number[];
+}
+
+export interface BillingWebhookStatus {
+  lastProcessedAt: number | null;
 }
 
 export interface SystemHealthDetailResponse {

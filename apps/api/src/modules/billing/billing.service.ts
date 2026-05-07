@@ -1,11 +1,13 @@
-import { Injectable, HttpStatus, type OnModuleInit } from '@nestjs/common';
+import { Injectable, Inject, HttpStatus, type OnModuleInit } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
+import type IORedis from 'ioredis';
 import Stripe from 'stripe';
 import { getDb, organizations, rules, executions, integrations, users, orgMembers, billingEvents } from '@tinyops/db';
 import { eq, sql, and, desc, gte, isNull, isNotNull, inArray, lt } from 'drizzle-orm';
 import * as crypto from 'crypto';
 import { PLAN_LIMITS, PLAN_PRICING, RULE_MODES, type PlanType } from '@tinyops/shared';
 import { Queue } from 'bullmq';
+import { LAST_PROCESSED_KEY_PREFIX } from './billing.constants';
 import { logger as rootLogger } from '../../common/logger';
 import { AppException } from '../../common/app-exception';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -52,6 +54,7 @@ export function isStripeConfigured(): boolean {
 @Injectable()
 export class BillingService implements OnModuleInit {
   constructor(
+    @Inject('REDIS') private readonly redis: IORedis | null,
     @InjectQueue('payment-failure-emails') private readonly paymentFailureQueue: Queue,
     private readonly notificationsService: NotificationsService,
     private readonly recipientResolver: RecipientResolver,
@@ -174,6 +177,16 @@ export class BillingService implements OnModuleInit {
     };
   }
 
+  async resolveOrgIdByCustomerId(customerId: string): Promise<string | null> {
+    const db = getDb();
+    const [org] = await db
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(eq(organizations.stripeCustomerId, customerId))
+      .limit(1);
+    return org?.id ?? null;
+  }
+
   // ── Billing Status (Phase 4) ────────────────────────────────────────
 
   async getBillingStatus(orgId: string, userId: string) {
@@ -198,6 +211,17 @@ export class BillingService implements OnModuleInit {
 
     const usage = await this.getUsage(orgId);
 
+    let billingInterval: 'month' | 'year' | null = null;
+    if (org.stripeSubscriptionId) {
+      try {
+        const stripe = getStripe();
+        const sub = await stripe.subscriptions.retrieve(org.stripeSubscriptionId);
+        billingInterval = (sub.items.data[0]?.plan?.interval as 'month' | 'year') ?? null;
+      } catch {
+        // Non-blocking — default threshold applies
+      }
+    }
+
     return {
       orgId,
       plan: (org.plan ?? 'free') as PlanType,
@@ -209,6 +233,7 @@ export class BillingService implements OnModuleInit {
       hasStripeCustomer: !!org.stripeCustomerId,
       hasActiveSubscription: !!org.stripeSubscriptionId,
       stripeConfigured: isStripeConfigured(),
+      billingInterval,
       usage,
     };
   }
@@ -258,6 +283,7 @@ export class BillingService implements OnModuleInit {
 
     await this.logBillingEvent(orgId, 'checkout.completed', `Plan upgraded to ${newPlan}`);
     await this.reEnableDowngradeDisabledRules(orgId);
+    await this.refreshLastProcessedKey(orgId);
   }
 
   async handleSubscriptionUpdated(subscription: Stripe.Subscription) {
@@ -293,6 +319,8 @@ export class BillingService implements OnModuleInit {
         })
         .where(eq(organizations.id, org.id));
     }
+
+    await this.refreshLastProcessedKey(org.id);
   }
 
   private async verifySubscriptionDeleted(subscriptionId: string): Promise<boolean> {
@@ -380,6 +408,7 @@ export class BillingService implements OnModuleInit {
     });
 
     await this.logBillingEvent(org.id, 'subscription.deleted', 'Subscription canceled — downgraded to Free', subscription.id);
+    await this.refreshLastProcessedKey(org.id);
 
     if (org.deletionStatus === 'pending_deletion') {
       log.info({ orgId: org.id }, 'Skipping downgrade notification — org is pending deletion');
@@ -455,6 +484,7 @@ export class BillingService implements OnModuleInit {
       .where(eq(organizations.id, org.id));
 
     await this.logBillingEvent(org.id, 'payment.failed', `Payment failed (attempt ${attemptCount})`);
+    await this.refreshLastProcessedKey(org.id);
 
     await this.sendPaymentFailureNotification(org, attemptCount);
 
@@ -523,6 +553,7 @@ export class BillingService implements OnModuleInit {
       .where(eq(organizations.id, org.id));
 
     await this.logBillingEvent(org.id, 'payment.succeeded', 'Payment received — subscription restored');
+    await this.refreshLastProcessedKey(org.id);
   }
 
   // ── Rule re-enablement helper ───────────────────────────────────────
@@ -831,6 +862,48 @@ export class BillingService implements OnModuleInit {
     return { fixed, ...(failedOrgIds.length > 0 ? { failedOrgIds } : {}) };
   }
 
+  // ── Webhook tracking helpers ─────────────────────────────────────────
+
+  private async refreshLastProcessedKey(orgId: string): Promise<void> {
+    if (!this.redis) return;
+    try {
+      await this.redis.set(
+        `${LAST_PROCESSED_KEY_PREFIX}${orgId}`,
+        Date.now().toString(),
+        'EX',
+        30 * 24 * 60 * 60,
+      );
+    } catch (err) {
+      log.debug({ err: String(err), orgId }, 'Belt-and-suspenders Redis write failed — primary tracking not affected');
+    }
+  }
+
+  async getBillingEventSparkline(orgId: string): Promise<number[]> {
+    const db = getDb();
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+
+    const rows = await db
+      .select({
+        day: sql<string>`to_char(${billingEvents.createdAt}, 'YYYY-MM-DD')`,
+        count: sql<number>`cast(count(*) as int)`,
+      })
+      .from(billingEvents)
+      .where(and(
+        eq(billingEvents.orgId, orgId),
+        gte(billingEvents.createdAt, sevenDaysAgo),
+      ))
+      .groupBy(sql`to_char(${billingEvents.createdAt}, 'YYYY-MM-DD')`)
+      .orderBy(sql`to_char(${billingEvents.createdAt}, 'YYYY-MM-DD')`);
+
+    const counts: number[] = [];
+    for (let i = 6; i >= 0; i--) {
+      const date = new Date(Date.now() - i * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+      const row = rows.find(r => r.day === date);
+      counts.push(row?.count ?? 0);
+    }
+    return counts;
+  }
+
   // ── Health ──────────────────────────────────────────────────────────
 
   async getBillingHealthData(orgId: string): Promise<{ syncStatus: 'synced' | 'stale' | 'drift_detected' | 'unknown'; lastEventAt: string | null }> {
@@ -900,6 +973,7 @@ export class BillingService implements OnModuleInit {
         await this.logBillingEvent(orgId, 'billing.sync', `Synced with Stripe: ${changes.map(c => `${c.field}: ${c.from} → ${c.to}`).join(', ')}`);
       }
 
+      await this.refreshLastProcessedKey(orgId);
       return { synced: true, changes };
     } catch (err: unknown) {
       if (err instanceof Stripe.errors.StripeError && err.code === 'resource_missing') {

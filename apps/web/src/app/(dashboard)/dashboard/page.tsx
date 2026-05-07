@@ -31,6 +31,7 @@ import { EmptyDashboard } from '@/components/dashboard/empty-dashboard';
 import { DashboardReveal } from '@/components/dashboard/dashboard-reveal';
 import { EvaluationHealthWidget } from '@/components/dashboard/evaluation-health-widget';
 import { WebhookHealthWidget } from '@/components/dashboard/webhook-health-widget';
+import { BillingHealthCard } from '@/components/dashboard/billing-health-card';
 import { WelcomeBanner } from '@/components/dashboard/welcome-banner';
 import { QuickStartContext } from '@/components/dashboard/quick-start-context';
 import { ProtectionPulse } from '@/components/dashboard/protection-pulse';
@@ -425,6 +426,15 @@ export default function DashboardPage() {
                 <WebhookHealthWidget />
               </WidgetErrorBoundary>
             </div>
+
+            {/* Billing Health */}
+            {billingStatus?.hasStripeCustomer && billingStatus?.isBillingManager && (
+              <div className="col-span-full">
+                <WidgetErrorBoundary>
+                  <BillingHealthCard />
+                </WidgetErrorBoundary>
+              </div>
+            )}
 
             {/* Protection Pulse */}
             {analytics && !summary?.degraded && zones.length > 0 && (

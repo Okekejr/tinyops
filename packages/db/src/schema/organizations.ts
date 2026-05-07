@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, text, integer, timestamp, uniqueIndex, jsonb } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, text, integer, timestamp, uniqueIndex, index, jsonb } from 'drizzle-orm/pg-core';
 import { users } from './users';
 
 export const organizations = pgTable('organizations', {
@@ -48,7 +48,9 @@ export const organizations = pgTable('organizations', {
   deletionReasonDetail: text('deletion_reason_detail'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
-});
+}, (table) => [
+  index('idx_organizations_stripe_customer_id').on(table.stripeCustomerId),
+]);
 
 export const orgMembers = pgTable(
   'org_members',

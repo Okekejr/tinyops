@@ -94,7 +94,7 @@ export function BillingActivityLog() {
         setSyncResult(`Synced ${res.changes.length} change${res.changes.length > 1 ? 's' : ''} from Stripe`);
         await fetchEvents();
       } else {
-        setSyncResult('Your billing is up to date');
+        setSyncResult("Your billing is up to date. Contact support if something still looks wrong.");
       }
       setTimeout(() => setSyncResult(null), 5000);
     } catch (e) {
@@ -106,7 +106,7 @@ export function BillingActivityLog() {
 
   if (loading) {
     return (
-      <section className="space-y-1">
+      <section className="space-y-1" id="billing-activity">
         <h3 className="text-xs font-medium text-content-tertiary mb-3">Recent Activity</h3>
         <div className="space-y-3 pl-6">
           {Array.from({ length: 4 }).map((_, i) => (
@@ -125,7 +125,7 @@ export function BillingActivityLog() {
 
   if (error) {
     return (
-      <section className="space-y-1">
+      <section className="space-y-1" id="billing-activity">
         <h3 className="text-xs font-medium text-content-tertiary mb-3">Recent Activity</h3>
         <div className="text-center py-4">
           <p className="text-xs text-content-tertiary mb-2">Couldn&apos;t load billing activity</p>
@@ -136,7 +136,7 @@ export function BillingActivityLog() {
   }
 
   return (
-    <section className="space-y-1">
+    <section className="space-y-1" id="billing-activity">
       <h3 className="text-xs font-medium text-content-tertiary mb-3">Recent Activity</h3>
 
       {events.length === 0 ? (
