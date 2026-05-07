@@ -13,11 +13,11 @@ export class PolicyWebhookRetentionProcessor extends WorkerHost {
     super();
   }
 
-  async process(_job: Job): Promise<{ purged: number }> {
-    const purged = await this.policyWebhookService.deleteOlderThan(RETENTION_DAYS);
+  async process(_job: Job): Promise<{ purged: number; timedOut: boolean }> {
+    const { deleted: purged, timedOut } = await this.policyWebhookService.deleteOlderThan(RETENTION_DAYS);
     if (purged > 0) {
-      log.info({ purged, retentionDays: RETENTION_DAYS }, 'Purged old policy webhook deliveries');
+      log.info({ purged, timedOut, retentionDays: RETENTION_DAYS }, 'Purged old policy webhook deliveries');
     }
-    return { purged };
+    return { purged, timedOut };
   }
 }
