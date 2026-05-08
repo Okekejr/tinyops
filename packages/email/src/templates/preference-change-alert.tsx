@@ -12,6 +12,7 @@ export interface PreferenceChangeAlertProps {
   resetUrl: string;
   securityUrl: string;
   revokeUrl: string;
+  undoUrl?: string | null;
   unsubscribeUrl?: string | null;
 }
 
@@ -22,6 +23,7 @@ export function PreferenceChangeAlert({
   resetUrl,
   securityUrl,
   revokeUrl,
+  undoUrl,
   unsubscribeUrl,
 }: PreferenceChangeAlertProps) {
   const categoryCount = categories.length;
@@ -59,6 +61,16 @@ export function PreferenceChangeAlert({
         If you made this change, no action needed.
       </Text>
 
+      {undoUrl && (
+        <Text style={text.body}>
+          Changed by mistake?{' '}
+          <a href={undoUrl} style={{ color: '#6366f1' }}>
+            Undo this change
+          </a>{' '}
+          (available for 7 days).
+        </Text>
+      )}
+
       <AlertBox severity="warning" title="Didn't do this?">
         If you didn't make this change, you can re-enable notifications in your
         settings, revoke all unsubscribe links, or review recent account activity.
@@ -87,11 +99,12 @@ export function PreferenceChangeAlert({
 
 PreferenceChangeAlert.PreviewProps = {
   userName: 'Emmanuel',
-  categories: ['rule_alerts', 'deploy_safety', 'pr_health'],
+  categories: ['rule_alerts'],
   timestamp: new Date().toISOString(),
   resetUrl: 'https://tinyops.cc/app/settings/notifications',
   securityUrl: 'https://tinyops.cc/app/settings/account',
   revokeUrl: 'https://tinyops.cc/app/settings/notifications?action=revoke',
+  undoUrl: 'https://tinyops.cc/unsubscribe/abc123/confirm?category=rule_alerts&frequency=immediate',
   unsubscribeUrl: null,
 } satisfies PreferenceChangeAlertProps;
 

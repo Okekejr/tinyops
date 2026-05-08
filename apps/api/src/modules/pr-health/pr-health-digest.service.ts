@@ -237,8 +237,8 @@ export class PrHealthDigestService {
           const apiBaseUrl = appConfig.apiUrl;
           const memberFreqOptions = {
             current: 'daily_digest' as const,
-            immediateUrl: `${apiBaseUrl}/api/unsubscribe/${unsubscribeToken}/category/pr_health/frequency/immediate`,
-            digestUrl: `${apiBaseUrl}/api/unsubscribe/${unsubscribeToken}/category/pr_health/frequency/daily_digest`,
+            immediateUrl: `${appConfig.frontendUrl}/unsubscribe/${unsubscribeToken}/confirm?category=pr_health&frequency=immediate`,
+            digestUrl: `${appConfig.frontendUrl}/unsubscribe/${unsubscribeToken}/confirm?category=pr_health&frequency=daily_digest`,
             disableUrl: `${apiBaseUrl}/api/unsubscribe/${unsubscribeToken}/category/pr_health`,
           };
 

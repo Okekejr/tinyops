@@ -18,7 +18,7 @@ import type { NotificationRecipient } from './recipient-resolver';
 import { logger } from '../../common/logger';
 import { AppException } from '../../common/app-exception';
 import { appConfig } from '../../common/app-config';
-import { MANDATORY_CATEGORIES, DEFAULT_PREFERENCES, QUIET_HOURS_EXEMPT_CATEGORIES, DIGEST_CATEGORIES, CATEGORY_LABELS } from './constants';
+import { MANDATORY_CATEGORIES, DEFAULT_PREFERENCES, QUIET_HOURS_EXEMPT_CATEGORIES, DIGEST_CATEGORIES, CATEGORY_LABELS, VALID_FREQUENCIES, ValidFrequency } from './constants';
 
 export interface NotifyResult {
   sent: number;
@@ -260,8 +260,8 @@ export class NotificationsService {
       const apiBaseUrl = appConfig.apiUrl;
       frequencyOptions = {
         current: prefs.emailFrequency as 'immediate' | 'daily_digest',
-        immediateUrl: `${apiBaseUrl}/api/unsubscribe/${unsubToken}/category/${category}/frequency/immediate`,
-        digestUrl: `${apiBaseUrl}/api/unsubscribe/${unsubToken}/category/${category}/frequency/daily_digest`,
+        immediateUrl: `${appConfig.frontendUrl}/unsubscribe/${unsubToken}/confirm?category=${category}&frequency=immediate`,
+        digestUrl: `${appConfig.frontendUrl}/unsubscribe/${unsubToken}/confirm?category=${category}&frequency=daily_digest`,
         disableUrl: `${apiBaseUrl}/api/unsubscribe/${unsubToken}/category/${category}`,
       };
     }
@@ -332,8 +332,7 @@ export class NotificationsService {
       });
     }
 
-    const VALID_FREQUENCIES = ['immediate', 'daily_digest'] as const;
-    if (updates.emailFrequency && !VALID_FREQUENCIES.includes(updates.emailFrequency as typeof VALID_FREQUENCIES[number])) {
+    if (updates.emailFrequency && !VALID_FREQUENCIES.includes(updates.emailFrequency as ValidFrequency)) {
       throw new AppException({
         code: 'VALIDATION_FAILED',
         message: `Invalid email frequency: ${updates.emailFrequency}`,
