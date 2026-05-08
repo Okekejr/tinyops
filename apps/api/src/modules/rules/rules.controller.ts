@@ -135,6 +135,19 @@ export class RulesController {
     });
   }
 
+  @Get(':id/evaluations')
+  async getEvaluations(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Query('limit') limitParam?: string,
+  ) {
+    const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);
+    if (!rule) return { evaluations: [] };
+    const limit = Math.min(Math.max(parseInt(limitParam ?? '30', 10) || 30, 1), 100);
+    const evaluations = await this.executionsService.findByRule(rule.id, req.user.orgId, limit);
+    return { evaluations };
+  }
+
   @Get(':id')
   async findOne(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);

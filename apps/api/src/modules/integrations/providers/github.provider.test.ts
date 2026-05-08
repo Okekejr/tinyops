@@ -54,6 +54,37 @@ describe('GitHubProvider', () => {
       await expect(provider.fetchData(credsNoRepo, 'repo.open_issues')).rejects.toThrow('No repository specified');
     });
 
+    it('fetches repo.open_prs using Search API', async () => {
+      const fetchSpy = mockFetch({ total_count: 7, incomplete_results: false, items: [] });
+      const result = await provider.fetchData(creds, 'repo.open_prs');
+      expect(result).toBe(7);
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringContaining('search/issues'),
+        expect.anything(),
+      );
+    });
+
+    it('repo.open_prs encodes repo in search query', async () => {
+      const fetchSpy = mockFetch({ total_count: 3, incomplete_results: false, items: [] });
+      await provider.fetchData(credsNoRepo, 'repo.open_prs', { repo: 'org/my-repo' });
+      const url = fetchSpy.mock.calls[0][0] as string;
+      expect(url).toContain('repo:org%2Fmy-repo');
+      expect(url).toContain('type:pr');
+      expect(url).toContain('state:open');
+    });
+
+    it('repo.open_prs returns 0 when no open PRs', async () => {
+      mockFetch({ total_count: 0, incomplete_results: false, items: [] });
+      const result = await provider.fetchData(creds, 'repo.open_prs');
+      expect(result).toBe(0);
+    });
+
+    it('repo.open_prs returns large counts correctly', async () => {
+      mockFetch({ total_count: 150, incomplete_results: false, items: [] });
+      const result = await provider.fetchData(creds, 'repo.open_prs');
+      expect(result).toBe(150);
+    });
+
     it('fetches actions.status', async () => {
       mockFetch({ workflow_runs: [{ conclusion: 'success' }] });
       const result = await provider.fetchData(creds, 'actions.status');

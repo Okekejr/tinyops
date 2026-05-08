@@ -49,6 +49,6 @@ import { AuditWriterService } from '../../common/services/audit-writer.service';
     InvitationReminderProcessor,
     AuditWriterService,
   ],
-  exports: [NotificationsService, RecipientResolver, EmailQueueService],
+  exports: [NotificationsService, RecipientResolver, EmailQueueService, SuppressionService],
 })
 export class NotificationsModule {}

@@ -181,6 +181,27 @@ export class ExecutionsService {
     return matched.map((r) => r.id);
   }
 
+  async findByRule(ruleId: string, orgId: string, limit: number = 30) {
+    const db = getDb();
+    return db
+      .select({
+        id: executions.id,
+        status: executions.status,
+        mode: executions.mode,
+        conditionResult: executions.conditionResult,
+        conditionData: executions.conditionData,
+        actionResult: executions.actionResult,
+        error: executions.error,
+        durationMs: executions.durationMs,
+        startedAt: executions.startedAt,
+        completedAt: executions.completedAt,
+      })
+      .from(executions)
+      .where(and(eq(executions.ruleId, ruleId), eq(executions.orgId, orgId)))
+      .orderBy(desc(executions.startedAt))
+      .limit(limit);
+  }
+
   private async getStartedAt(id: string): Promise<Date | null> {
     const db = getDb();
     const [row] = await db

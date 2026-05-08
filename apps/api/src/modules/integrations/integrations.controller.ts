@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Param, Body, Query, UseGuards, Req, Header } from '@nestjs/common';
+import { Controller, Get, Post, Param, Body, Query, UseGuards, Req, Header, BadRequestException } from '@nestjs/common';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
 import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
@@ -8,9 +8,11 @@ import { Audit } from '../../common/interceptors/audit.interceptor';
 import { IntegrationsService } from './integrations.service';
 import { Public } from '../auth/decorators/public.decorator';
 import { IntegrationsPublicThrottleGuard } from '../../common/guards/integrations-public-throttle.guard';
+import { PreviewCheckThrottleGuard } from '../../common/guards/preview-check-throttle.guard';
 import { OrgScanService } from './org-scan.service';
 import { validate } from '../../common/validate';
 import { providerEnum, connectIntegrationSchema, listReposQuerySchema } from '@tinyops/shared';
+import { logger } from '../../common/logger';
 
 @Controller('api/integrations')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
@@ -113,6 +115,33 @@ export class IntegrationsController {
       search,
     });
     return this.integrationsService.listRepos(req.user.orgId, provider, query);
+  }
+
+  @Get(':provider/preview-check')
+  @UseGuards(PreviewCheckThrottleGuard)
+  async previewCheck(
+    @Req() req: AuthenticatedRequest,
+    @Param('provider') provider: string,
+    @Query('check') check?: string,
+    @Query('repo') repo?: string,
+    @Query('channel') channel?: string,
+  ) {
+    if (!check) throw new BadRequestException('check query param is required');
+    if (provider === 'webhook_payload') {
+      throw new BadRequestException('Preview not supported for webhook payload triggers');
+    }
+    try {
+      const value = await this.integrationsService.fetchData(
+        req.user.orgId,
+        provider,
+        check,
+        { repo, channel },
+      );
+      return { value, fetchedAt: new Date().toISOString() };
+    } catch (error) {
+      logger.warn({ err: error, provider, check, orgId: req.user.orgId }, 'Preview check failed');
+      return { value: null, error: (error as Error).message, fetchedAt: new Date().toISOString() };
+    }
   }
 
   @Get(':provider/health')

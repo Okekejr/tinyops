@@ -226,6 +226,20 @@ export const apiClient = {
     request<{ success: boolean; revokedCount: number }>(`/api/auth/admin/invalidate-sessions/${userId}`, { method: 'POST' }),
 
   getRules: () => request<{ data: RuleResponse[]; total: number }>('/api/rules'),
+  getRuleEvaluations: (ruleId: string, limit?: number) =>
+    request<{ evaluations: Array<{
+      id: string;
+      status: string;
+      mode: string;
+      conditionResult: boolean | null;
+      conditionData: unknown;
+      actionResult: unknown;
+      error: string | null;
+      durationMs: number | null;
+      startedAt: string;
+      completedAt: string | null;
+    }> }>(`/api/rules/${ruleId}/evaluations${limit ? `?limit=${limit}` : ''}`),
+
   getRuleHealthCounts: () => request<{ failing: number; disabled: number; total: number }>('/api/rules/health-counts'),
   getRule: (id: string) => request<RuleResponse>(`/api/rules/${id}`),
   createRule: (yaml: string) =>
@@ -318,6 +332,15 @@ export const apiClient = {
     request<{ invalidated: boolean }>('/api/integrations/github/scan-cache/invalidate', { method: 'POST' }),
   getScanStatus: () =>
     request<{ lastScanAt: string | null; repoCount: number }>('/api/integrations/github/scan-status'),
+  previewCheck: (provider: string, check: string, repo?: string, channel?: string) => {
+    const params = new URLSearchParams({ check });
+    if (repo) params.set('repo', repo);
+    if (channel) params.set('channel', channel);
+    return request<{ value: unknown; error?: string; fetchedAt: string }>(
+      `/api/integrations/${provider}/preview-check?${params.toString()}`,
+    );
+  },
+
   getProviderChecks: (provider: string) =>
     request<{ name: string; description: string; returnType: string; status?: string }[]>(
       `/api/integrations/${provider}/checks`,

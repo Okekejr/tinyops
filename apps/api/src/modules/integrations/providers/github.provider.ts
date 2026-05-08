@@ -195,8 +195,11 @@ export class GitHubProvider extends BaseProvider {
         }
         case 'repo.open_prs': {
           const repo = this.resolveRepo(creds, context);
-          const data = await this.httpGet(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=1`, h) as unknown[];
-          return Array.isArray(data) ? data.length : 0;
+          const data = await this.httpGet(
+            `https://api.github.com/search/issues?q=repo:${encodeURIComponent(repo)}+type:pr+state:open`,
+            h,
+          ) as { total_count: number; incomplete_results: boolean; items: unknown[] };
+          return data.total_count;
         }
         case 'actions.status': {
           const repo = this.resolveRepo(creds, context);

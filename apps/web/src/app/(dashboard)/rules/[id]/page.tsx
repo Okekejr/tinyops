@@ -38,6 +38,8 @@ import { StaleDataBanner } from '@/components/ui/stale-indicator';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { RuleStateControl } from '@/components/rules/rule-state-control';
+import { RuleHealthIndicator } from '@/components/rules/rule-health-indicator';
+import { EvaluationHistory } from '@/components/rules/evaluation-history';
 import { SimulationSummary } from '@/components/rules/simulation-summary';
 import { ShadowEmptyState } from '@/components/rules/shadow-empty-state';
 import { WebhookUrlDisplay } from '@/components/rules/webhook-url-display';
@@ -530,6 +532,12 @@ export default function RuleDetailPage() {
               <Badge variant={rule.mode === 'live' ? 'accent' : rule.mode === 'shadow' ? 'shadow' : 'default'}>
                 {rule.mode === 'live' ? 'Live' : rule.mode === 'shadow' ? 'Watch' : 'Off'}
               </Badge>
+              <RuleHealthIndicator
+                lastRunAt={rule.lastRunAt}
+                lastStatus={rule.lastStatus}
+                mode={rule.mode}
+                runCount={rule.runCount ?? 0}
+              />
             </div>
             {rule.description && (
               <p className="text-xs text-content-tertiary mt-0.5">{rule.description}</p>
@@ -1254,6 +1262,10 @@ export default function RuleDetailPage() {
 
         </div>
         )}
+
+        <div className="mt-8">
+          <EvaluationHistory ruleId={rule.id} triggerType={rule.triggerType} />
+        </div>
 
         {showDeleteConfirm && (
           <motion.div

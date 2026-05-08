@@ -62,4 +62,7 @@ export const appConfig = {
   get webhookQueueEnabled(): boolean {
     return process.env.WEBHOOK_QUEUE_ENABLED === 'true';
   },
+  get openPrsFixDeployedAt(): string {
+    return process.env.OPEN_PRS_FIX_DEPLOYED_AT ?? '2026-05-08T00:00:00Z';
+  },
 };
