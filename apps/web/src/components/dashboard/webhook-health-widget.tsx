@@ -55,6 +55,7 @@ export function WebhookHealthWidget() {
   const successRate = stats.total > 0 ? Math.round((stats.accepted / stats.total) * 100) : 0;
   const rateLimitedTotal = stats.rateLimited + stats.throttledDegraded;
   const isBackup = healthData?.rateLimiter === 'memory-fallback';
+  const isPolicyBackup = healthData?.policyRateLimiter === 'memory-fallback';
   const dedupMode = (healthData as unknown as { dedup?: { mode: string } } | undefined)?.dedup?.mode;
 
   return (
@@ -75,6 +76,17 @@ export function WebhookHealthWidget() {
         />
       </div>
 
+      {isPolicyBackup && (
+        <div className="rounded-lg bg-status-warning/5 px-3 py-2 mb-2">
+          <div className="flex items-center gap-2" role="status">
+            <span className="h-1.5 w-1.5 rounded-full bg-status-warning motion-safe:animate-pulse" />
+            <span className="text-2xs text-content-secondary font-medium">
+              Policy Rate Limiter: Backup ⚠
+            </span>
+          </div>
+        </div>
+      )}
+
       <div className="space-y-1.5">
         <div className="flex items-center gap-2" role="status">
           <span className={`h-1.5 w-1.5 rounded-full ${isBackup ? 'bg-status-warning motion-safe:animate-pulse' : 'bg-status-success'}`} />
@@ -82,6 +94,14 @@ export function WebhookHealthWidget() {
             Rate Limiter: {isBackup ? 'Backup ⚠' : 'Redis ✓'}
           </span>
         </div>
+        {!isPolicyBackup && (
+          <div className="flex items-center gap-2" role="status">
+            <span className="h-1.5 w-1.5 rounded-full bg-status-success" />
+            <span className="text-2xs text-content-tertiary">
+              Policy Rate Limiter: Redis ✓
+            </span>
+          </div>
+        )}
         <div className="flex items-center gap-2" role="status">
           <span className={`h-1.5 w-1.5 rounded-full ${dedupMode === 'memory-fallback' ? 'bg-status-warning motion-safe:animate-pulse' : 'bg-status-success'}`} />
           <span className="text-2xs text-content-tertiary">

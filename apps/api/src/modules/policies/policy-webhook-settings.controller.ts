@@ -157,6 +157,18 @@ export class PolicyWebhookSettingsController {
     return { ok: true, queued: count };
   }
 
+  @Get('rate-limit-status')
+  @Roles('owner', 'admin', 'member')
+  async getRateLimitStatus(@Req() req: AuthenticatedRequest) {
+    return this.webhookService.getRateLimitStatus(req.user.orgId);
+  }
+
+  @Get('health-history')
+  @Roles('owner', 'admin', 'member')
+  async getHealthHistory(@Req() req: AuthenticatedRequest) {
+    return this.webhookService.getHealthHistory(req.user.orgId);
+  }
+
   @Get('enforcement-gaps')
   @Roles('owner', 'admin')
   async getEnforcementGaps(@Req() req: AuthenticatedRequest) {

@@ -1,4 +1,5 @@
-import { Injectable, Inject } from '@nestjs/common';
+import { Injectable, Inject, OnModuleDestroy } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import type IORedis from 'ioredis';
 import { eq, sql, desc, and, gte, lt, inArray } from 'drizzle-orm';
@@ -14,6 +15,15 @@ const MAX_DEDUP_ENTRIES = 10_000;
 const DEDUP_TTL_MS = 10 * 60 * 1000;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX = 120;
+const MAX_FALLBACK_ENTRIES = 1000;
+const FALLBACK_CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
+const HYSTERESIS_MS = 60_000;
+const LOG_THROTTLE_MS = 60_000;
+const DEGRADED_EVENT_THROTTLE_MS = 60_000;
+const MAX_DEGRADED_ORGS = 1000;
+const INFRA_RETRY_AFTER_SECONDS = 30;
+const FLAP_WINDOW_MS = 5 * 60 * 1000;
+const FLAP_THRESHOLD = 3;
 
 const RATE_LIMIT_SCRIPT = `
 local current = redis.call('INCR', KEYS[1])
@@ -39,13 +49,39 @@ interface DeliveryInput {
   signatureValid?: string | null;
   evalStatus?: string | null;
   evalMaxAttempts?: number | null;
+  responseRetryAfter?: number | null;
+  responseRateLimitRemaining?: number | null;
 }
 
 @Injectable()
-export class PolicyWebhookService {
+export class PolicyWebhookService implements OnModuleDestroy {
   private readonly dedupMap = new Map<string, number>();
+  private readonly fallbackCounters = new Map<string, { count: number; resetAt: number }>();
+  private readonly degradedOrgs = new Map<string, number>();
+  private usingFallback = false;
+  private redisRestoredAt = 0;
+  private lastLoggedAt = 0;
+  private fallbackCleanupInterval: ReturnType<typeof setInterval> | null = null;
+  private transitionTimestamps: number[] = [];
 
-  constructor(@Inject('REDIS') private readonly redis: IORedis | null) {}
+  constructor(
+    @Inject('REDIS') private readonly redis: IORedis | null,
+    private readonly eventEmitter: EventEmitter2,
+  ) {
+    this.fallbackCleanupInterval = setInterval(
+      () => this.cleanupFallbackCounters(),
+      FALLBACK_CLEANUP_INTERVAL_MS,
+    );
+  }
+
+  onModuleDestroy() {
+    if (this.fallbackCleanupInterval) {
+      clearInterval(this.fallbackCleanupInterval);
+    }
+    this.fallbackCounters.clear();
+    this.degradedOrgs.clear();
+    this.transitionTimestamps = [];
+  }
 
   async generateSecret(orgId: string): Promise<string> {
     const plaintext = randomBytes(32).toString('hex');
@@ -184,29 +220,176 @@ export class PolicyWebhookService {
     allowed: boolean;
     remaining: number;
     retryAfterSeconds: number;
+    mode: 'redis' | 'memory-fallback';
   }> {
     if (!this.redis) {
-      return { allowed: true, remaining: RATE_LIMIT_MAX, retryAfterSeconds: 0 };
+      return this.checkFallback(orgId, undefined, false);
     }
 
-    const key = `policy-webhook:rate:${orgId}`;
-    const current = (await this.redis.eval(
-      RATE_LIMIT_SCRIPT,
-      1,
-      key,
-      RATE_LIMIT_WINDOW_MS.toString(),
-    )) as number;
+    try {
+      const key = `policy-webhook:rate:${orgId}`;
+      const current = (await this.redis.eval(
+        RATE_LIMIT_SCRIPT,
+        1,
+        key,
+        RATE_LIMIT_WINDOW_MS.toString(),
+      )) as number;
 
-    const allowed = current <= RATE_LIMIT_MAX;
-    const remaining = Math.max(0, RATE_LIMIT_MAX - current);
+      const allowed = current <= RATE_LIMIT_MAX;
+      const remaining = Math.max(0, RATE_LIMIT_MAX - current);
 
-    let retryAfterSeconds = 0;
-    if (!allowed) {
-      const ttl = await this.redis.pttl(key);
-      retryAfterSeconds = Math.ceil(Math.max(0, ttl) / 1000);
+      let retryAfterSeconds = 0;
+      if (!allowed) {
+        const ttl = await this.redis.pttl(key);
+        retryAfterSeconds = Math.ceil(Math.max(0, ttl) / 1000);
+      }
+
+      if (this.usingFallback) {
+        if (!this.redisRestoredAt) {
+          this.redisRestoredAt = Date.now();
+        } else if (Date.now() - this.redisRestoredAt >= HYSTERESIS_MS) {
+          this.usingFallback = false;
+          this.redisRestoredAt = 0;
+          this.fallbackCounters.clear();
+          this.degradedOrgs.clear();
+          this.recordTransition();
+          this.eventEmitter.emit('system.recovered', {
+            orgId,
+            type: 'policy-rate-limiter-recovered',
+          });
+        }
+      }
+
+      return { allowed, remaining, retryAfterSeconds, mode: 'redis' };
+    } catch (err) {
+      this.redisRestoredAt = 0;
+      return this.checkFallback(orgId, err, true);
+    }
+  }
+
+  getRateLimiterMode(): 'redis' | 'memory-fallback' {
+    if (!this.redis || this.usingFallback) return 'memory-fallback';
+    return 'redis';
+  }
+
+  get isFlapping(): boolean {
+    return this.transitionTimestamps.length >= FLAP_THRESHOLD;
+  }
+
+  async getRateLimitStatus(orgId: string): Promise<{
+    mode: 'redis' | 'memory-fallback';
+    current: number;
+    limit: number;
+    resetsInMs: number;
+  }> {
+    const mode = this.getRateLimiterMode();
+    if (mode === 'memory-fallback') {
+      const key = `policy-rate:${orgId}`;
+      const entry = this.fallbackCounters.get(key);
+      const current = entry ? entry.count : 0;
+      const resetsInMs = entry ? Math.max(0, entry.resetAt - Date.now()) : 0;
+      return { mode, current, limit: RATE_LIMIT_MAX, resetsInMs };
     }
 
-    return { allowed, remaining, retryAfterSeconds };
+    if (!this.redis) {
+      return { mode, current: 0, limit: RATE_LIMIT_MAX, resetsInMs: 0 };
+    }
+
+    try {
+      const key = `policy-webhook:rate:${orgId}`;
+      const raw = await this.redis.get(key);
+      const parsed = raw ? parseInt(raw, 10) : 0;
+      const current = Number.isNaN(parsed) ? 0 : parsed;
+      const pttl = await this.redis.pttl(key);
+      const resetsInMs = pttl > 0 ? pttl : 0;
+      return { mode, current, limit: RATE_LIMIT_MAX, resetsInMs };
+    } catch {
+      return { mode: 'memory-fallback', current: 0, limit: RATE_LIMIT_MAX, resetsInMs: 0 };
+    }
+  }
+
+  private checkFallback(
+    orgId: string,
+    err: unknown | undefined,
+    emitEvents: boolean,
+  ): {
+    allowed: boolean;
+    remaining: number;
+    retryAfterSeconds: number;
+    mode: 'memory-fallback';
+  } {
+    if (!this.usingFallback) {
+      this.usingFallback = true;
+      this.recordTransition();
+    }
+
+    const now = Date.now();
+
+    if (now - this.lastLoggedAt >= LOG_THROTTLE_MS) {
+      this.lastLoggedAt = now;
+      log.warn(
+        { orgId, err: err ? String(err) : 'Redis not configured' },
+        'Policy rate limit check failed — using memory fallback',
+      );
+    }
+
+    if (emitEvents) {
+      this.emitDegradedForOrg(orgId);
+    }
+
+    const key = `policy-rate:${orgId}`;
+    const entry = this.fallbackCounters.get(key);
+
+    if (!entry || now >= entry.resetAt) {
+      if (this.fallbackCounters.size >= MAX_FALLBACK_ENTRIES) {
+        const firstKey = this.fallbackCounters.keys().next().value;
+        if (firstKey) this.fallbackCounters.delete(firstKey);
+      }
+      this.fallbackCounters.set(key, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+      return { allowed: true, remaining: RATE_LIMIT_MAX - 1, retryAfterSeconds: 0, mode: 'memory-fallback' };
+    }
+
+    entry.count++;
+    const allowed = entry.count <= RATE_LIMIT_MAX;
+    const remaining = Math.max(0, RATE_LIMIT_MAX - entry.count);
+    const retryAfterSeconds = allowed ? 0 : INFRA_RETRY_AFTER_SECONDS;
+
+    return { allowed, remaining, retryAfterSeconds, mode: 'memory-fallback' };
+  }
+
+  private emitDegradedForOrg(orgId: string): void {
+    const now = Date.now();
+    const lastEmitted = this.degradedOrgs.get(orgId);
+    if (lastEmitted && now - lastEmitted < DEGRADED_EVENT_THROTTLE_MS) {
+      return;
+    }
+
+    if (this.degradedOrgs.size >= MAX_DEGRADED_ORGS) {
+      const firstKey = this.degradedOrgs.keys().next().value;
+      if (firstKey) this.degradedOrgs.delete(firstKey);
+    }
+
+    this.degradedOrgs.set(orgId, now);
+    this.eventEmitter.emit('system.degraded', {
+      orgId,
+      type: 'policy-rate-limiter-degraded',
+      message: 'Policy webhook rate limiting is using a backup method. Your webhooks continue processing normally. This resolves automatically.',
+    });
+  }
+
+  private recordTransition(): void {
+    const now = Date.now();
+    this.transitionTimestamps = this.transitionTimestamps.filter(t => now - t < FLAP_WINDOW_MS);
+    this.transitionTimestamps.push(now);
+  }
+
+  private cleanupFallbackCounters(): void {
+    const now = Date.now();
+    for (const [key, entry] of this.fallbackCounters) {
+      if (now >= entry.resetAt) {
+        this.fallbackCounters.delete(key);
+      }
+    }
   }
 
   async logDelivery(delivery: DeliveryInput): Promise<{ id: string } | null> {
@@ -228,6 +411,8 @@ export class PolicyWebhookService {
         signatureValid: delivery.signatureValid ?? null,
         evalStatus: delivery.evalStatus ?? null,
         evalMaxAttempts: delivery.evalMaxAttempts ?? null,
+        responseRetryAfter: delivery.responseRetryAfter ?? null,
+        responseRateLimitRemaining: delivery.responseRateLimitRemaining ?? null,
       }).returning({ id: policyWebhookDeliveries.id });
       return row ?? null;
     } catch (err) {
@@ -396,6 +581,32 @@ export class PolicyWebhookService {
       evalSuccessRate,
       evalFailedCount: evalFailed,
     };
+  }
+
+  async getHealthHistory(orgId: string): Promise<{ timestamp: string; successRate: number }[]> {
+    const db = getDb();
+    const since = new Date(Date.now() - 60 * 60 * 1000);
+
+    const buckets = await db
+      .select({
+        bucket: sql<string>`(date_trunc('hour', ${policyWebhookDeliveries.receivedAt}) +
+          (floor(extract(minute from ${policyWebhookDeliveries.receivedAt}) / 5) * interval '5 minutes'))::text`,
+        total: sql<number>`count(*)::int`,
+        successful: sql<number>`count(*) filter (where ${policyWebhookDeliveries.status} = 'accepted')::int`,
+      })
+      .from(policyWebhookDeliveries)
+      .where(and(
+        eq(policyWebhookDeliveries.orgId, orgId),
+        gte(policyWebhookDeliveries.receivedAt, since),
+      ))
+      .groupBy(sql`1`)
+      .orderBy(sql`1`)
+      .limit(12);
+
+    return buckets.map(b => ({
+      timestamp: b.bucket,
+      successRate: b.total > 0 ? Math.round((b.successful / b.total) * 100) : 100,
+    }));
   }
 
   async getEnforcementGaps(orgId: string) {

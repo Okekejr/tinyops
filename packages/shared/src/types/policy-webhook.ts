@@ -28,6 +28,8 @@ export interface PolicyWebhookDelivery {
   evalNextRetryAt: string | null;
   evalRetryHistory: EvaluationAttempt[] | null;
   commitStatusPosted: string | null;
+  responseRetryAfter: number | null;
+  responseRateLimitRemaining: number | null;
   receivedAt: string;
 }
 

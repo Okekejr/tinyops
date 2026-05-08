@@ -33,7 +33,7 @@ export function OpsPulse({ className, collapsed }: OpsPulseProps) {
   const prefersReducedMotion = useReducedMotion();
   const { getName } = useRulesData();
   const systemHealth = useSystemHealth();
-  const infraDegraded = systemHealth.data?.rateLimiter === 'memory-fallback';
+  const infraDegraded = systemHealth.data?.rateLimiter === 'memory-fallback' || systemHealth.data?.policyRateLimiter === 'memory-fallback';
   const infraUnavailable = systemHealth.isStale;
   const [health, setHealth] = useState<'healthy' | 'attention' | 'critical' | null>(null);
   const [recentFailures, setRecentFailures] = useState<RecentFailure[]>([]);
