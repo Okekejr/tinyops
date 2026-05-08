@@ -31,7 +31,7 @@ type ExportCardState =
   | { status: 'selecting' }
   | { status: 'submitting' }
   | { status: 'processing'; exportId: string; progress: number; currentStep: string | null; startedAt: number }
-  | { status: 'ready'; exportId: string; fileName: string; fileSize: number; expiresAt: string }
+  | { status: 'ready'; exportId: string; fileName: string; fileSize: number; expiresAt: string; truncated?: boolean; truncations?: Array<{ section: string; exported: number; total: number }> }
   | { status: 'rate-limited'; nextAvailableAt: string }
   | { status: 'cancelled'; previousIncludes?: string[] }
   | { status: 'failed'; error: string; exportId: string };
@@ -125,12 +125,15 @@ export function ExportCard({ initialExportId, userRole = 'owner' }: ExportCardPr
         }
 
         if (data.status === 'ready') {
+          const statusData = data as typeof data & { truncated?: boolean; truncations?: Array<{ section: string; exported: number; total: number }> };
           setState({
             status: 'ready',
             exportId,
             fileName: data.fileName ?? 'export.zip',
             fileSize: data.fileSize ?? 0,
             expiresAt: data.expiresAt ?? '',
+            truncated: statusData.truncated,
+            truncations: statusData.truncations,
           });
           return;
         }
@@ -335,6 +338,23 @@ export function ExportCard({ initialExportId, userRole = 'owner' }: ExportCardPr
               <>
                 <h3 className="text-sm font-semibold text-content-primary mb-1">Your export is ready</h3>
                 <p className="text-xs font-mono text-content-primary mb-1">{state.fileName} ({formatBytes(state.fileSize)})</p>
+                {state.truncated && state.truncations && state.truncations.length > 0 && (
+                  <div className="rounded-lg border border-warning/20 bg-warning/5 px-3 py-2 mb-2">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="h-3.5 w-3.5 text-warning shrink-0 mt-0.5" />
+                      <div>
+                        <p className="text-xs font-medium text-content-primary mb-1">Some sections were truncated</p>
+                        <ul className="text-2xs text-content-secondary space-y-0.5">
+                          {state.truncations.map((t) => (
+                            <li key={t.section}>
+                              {t.section}: {t.exported.toLocaleString()} of {t.total.toLocaleString()} records exported
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+                  </div>
+                )}
                 <Button variant="primary" size="sm" onClick={handleDownload} disabled={downloading} className="mb-2">
                   {downloading ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : <Download className="h-3.5 w-3.5 mr-1" />}
                   {downloading ? 'Downloading...' : 'Download Archive'}

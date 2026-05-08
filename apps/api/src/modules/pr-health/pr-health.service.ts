@@ -1,6 +1,6 @@
 import { Injectable, Inject, HttpStatus, OnModuleDestroy } from '@nestjs/common';
 import { getDb, findings, rules, organizations } from '@tinyops/db';
-import { eq, and, lt, gt, max, isNotNull, sql } from 'drizzle-orm';
+import { eq, and, lt, gt, max, isNotNull, sql, desc } from 'drizzle-orm';
 import type IORedis from 'ioredis';
 import {
   PR_HEALTH_PACK_ID,
@@ -807,7 +807,9 @@ export class PrHealthService implements OnModuleDestroy {
         recoveryAttempts: organizations.prHealthRecoveryAttempts,
       })
       .from(organizations)
-      .where(isNotNull(organizations.prHealthDegradedAt));
+      .where(isNotNull(organizations.prHealthDegradedAt))
+      .orderBy(organizations.prHealthDegradedAt)
+      .limit(500);
   }
 
   // ── Unchanged methods ──────────────────────────────────────────────
@@ -891,35 +893,62 @@ export class PrHealthService implements OnModuleDestroy {
 
   async getHealthScore(orgId: string, repoFullName: string) {
     const db = getDb();
-    const activeFindings = await db
-      .select()
-      .from(findings)
-      .where(and(eq(findings.orgId, orgId), eq(findings.repo, repoFullName), eq(findings.status, 'active')));
 
-    const stale = activeFindings.filter((f) => f.rule === 'stale_pr').length;
-    const oversized = activeFindings.filter((f) => f.rule === 'oversized_pr').length;
-    const missingTests = activeFindings.filter((f) => f.rule === 'missing_tests').length;
-
-    const totalWeight = stale * 3 + oversized * 2 + missingTests * 2;
-    const allFindings = await db
-      .select({ prNumber: findings.prNumber })
+    const breakdownRows = await db
+      .select({
+        rule: findings.rule,
+        count: sql<number>`count(*)::int`,
+      })
       .from(findings)
-      .where(and(eq(findings.orgId, orgId), eq(findings.repo, repoFullName)));
-    const totalPrs = new Set(allFindings.map((f) => f.prNumber)).size || 1;
-    const maxWeight = totalPrs * 7;
+      .where(
+        and(
+          eq(findings.orgId, orgId),
+          eq(findings.repo, repoFullName),
+          eq(findings.status, 'active'),
+        ),
+      )
+      .groupBy(findings.rule);
+
+    const breakdown = { stale: 0, oversized: 0, missingTests: 0 };
+    let totalIssues = 0;
+    for (const row of breakdownRows) {
+      if (row.rule === 'stale_pr') breakdown.stale = row.count;
+      else if (row.rule === 'oversized_pr') breakdown.oversized = row.count;
+      else if (row.rule === 'missing_tests') breakdown.missingTests = row.count;
+      totalIssues += row.count;
+    }
+
+    const totalWeight = breakdown.stale * 3 + breakdown.oversized * 2 + breakdown.missingTests * 2;
+
+    const [{ totalPrs }] = await db
+      .select({
+        totalPrs: sql<number>`count(DISTINCT ${findings.prNumber})::int`,
+      })
+      .from(findings)
+      .where(
+        and(
+          eq(findings.orgId, orgId),
+          eq(findings.repo, repoFullName),
+        ),
+      );
+
+    const effectiveTotalPrs = totalPrs || 1;
+    const maxWeight = effectiveTotalPrs * 7;
     const score = Math.round(Math.max(0, 100 - (totalWeight / maxWeight) * 100));
 
-    const lastSeen =
-      activeFindings.length > 0
-        ? activeFindings.reduce((mx, f) => (f.lastSeenAt > mx ? f.lastSeenAt : mx), activeFindings[0].lastSeenAt)
-        : null;
+    const [lastScan] = await db
+      .select({ scannedAt: findings.lastSeenAt })
+      .from(findings)
+      .where(and(eq(findings.orgId, orgId), eq(findings.repo, repoFullName), eq(findings.status, 'active')))
+      .orderBy(desc(findings.lastSeenAt))
+      .limit(1);
 
     return {
       score,
-      totalPrs,
-      issues: activeFindings.length,
-      scannedAt: lastSeen?.toISOString() ?? null,
-      breakdown: { stale, oversized, missingTests },
+      totalPrs: effectiveTotalPrs,
+      issues: totalIssues,
+      scannedAt: lastScan?.scannedAt?.toISOString() ?? null,
+      breakdown,
     };
   }
 
@@ -947,22 +976,46 @@ export class PrHealthService implements OnModuleDestroy {
       .where(and(eq(findings.id, findingId), eq(findings.orgId, orgId)));
   }
 
-  async getSnoozedFindings(orgId: string) {
+  async getSnoozedFindings(orgId: string, options?: { limit?: number; offset?: number }) {
     const db = getDb();
-    return db
+    const limit = options?.limit ?? 200;
+    const offset = options?.offset ?? 0;
+
+    const data = await db
       .select()
       .from(findings)
       .where(and(eq(findings.orgId, orgId), eq(findings.status, 'snoozed'), gt(findings.snoozedUntil, new Date())))
-      .orderBy(findings.snoozedUntil);
+      .orderBy(findings.snoozedUntil)
+      .limit(limit)
+      .offset(offset);
+
+    const [{ total }] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(findings)
+      .where(and(eq(findings.orgId, orgId), eq(findings.status, 'snoozed'), gt(findings.snoozedUntil, new Date())));
+
+    return { data, total };
   }
 
-  async getActiveFindings(orgId: string, repo: string) {
+  async getActiveFindings(orgId: string, repo: string, options?: { limit?: number; offset?: number }) {
     const db = getDb();
-    return db
+    const limit = options?.limit ?? 200;
+    const offset = options?.offset ?? 0;
+
+    const data = await db
       .select()
       .from(findings)
       .where(and(eq(findings.orgId, orgId), eq(findings.repo, repo), eq(findings.status, 'active')))
-      .orderBy(findings.lastSeenAt);
+      .orderBy(findings.lastSeenAt)
+      .limit(limit)
+      .offset(offset);
+
+    const [{ total }] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(findings)
+      .where(and(eq(findings.orgId, orgId), eq(findings.repo, repo), eq(findings.status, 'active')));
+
+    return { data, total };
   }
 
   async updateRuleThreshold(orgId: string, ruleId: string, value: number) {

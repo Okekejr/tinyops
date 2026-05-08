@@ -1,7 +1,7 @@
 import { Injectable, HttpStatus } from '@nestjs/common';
 import { getDb, freezeWindows, organizations, users } from '@tinyops/db';
 import { isInRecurringFreezeWindow } from '@tinyops/shared';
-import { eq, and, sql, getTableColumns } from 'drizzle-orm';
+import { eq, and, sql, desc, getTableColumns } from 'drizzle-orm';
 import type { FreezeWindowStatus, RecurrenceRule } from '@tinyops/shared';
 import { AppException } from '../../common/app-exception';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
@@ -62,7 +62,9 @@ export class FreezeWindowService {
       })
       .from(freezeWindows)
       .leftJoin(users, eq(freezeWindows.createdBy, users.id))
-      .where(eq(freezeWindows.orgId, orgId));
+      .where(eq(freezeWindows.orgId, orgId))
+      .orderBy(desc(freezeWindows.createdAt))
+      .limit(this.MAX_WINDOWS_PER_ORG);
     return windows.map((w) => this.withComputedStatus(w));
   }
 

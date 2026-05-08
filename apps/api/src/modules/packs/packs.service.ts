@@ -117,7 +117,8 @@ export class PacksService {
       .select()
       .from(rules)
       .where(and(eq(rules.orgId, orgId), eq(rules.packId, packId)))
-      .orderBy(desc(rules.createdAt));
+      .orderBy(desc(rules.createdAt))
+      .limit(100);
   }
 
   private generatePackYaml(

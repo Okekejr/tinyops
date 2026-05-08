@@ -680,6 +680,9 @@ export class ApprovalsService {
     const now = new Date();
     const twelveHoursFromNow = new Date(Date.now() + 12 * 60 * 60 * 1000);
 
+    const EXPIRY_BATCH_LIMIT = 500;
+    const SEND_BATCH_SIZE = 10;
+
     const expiringSoon = await db
       .select()
       .from(approvals)
@@ -689,9 +692,18 @@ export class ApprovalsService {
           gt(approvals.expiresAt, now),
           lt(approvals.expiresAt, twelveHoursFromNow),
         ),
-      );
+      )
+      .orderBy(approvals.expiresAt)
+      .limit(EXPIRY_BATCH_LIMIT);
 
     if (expiringSoon.length === 0) return;
+
+    if (expiringSoon.length === EXPIRY_BATCH_LIMIT) {
+      log.warn(
+        { limit: EXPIRY_BATCH_LIMIT },
+        'Expiry reminders hit batch limit — some approvals may not receive reminders this cycle',
+      );
+    }
 
     log.info({ count: expiringSoon.length }, 'Sending expiry reminder notifications');
 
@@ -705,34 +717,39 @@ export class ApprovalsService {
     for (const [orgId, orgApprovals] of byOrg) {
       const recipients = await this.recipientResolver.resolve(orgId, 'approvals');
 
-      for (const approval of orgApprovals) {
-        const ruleName = approval.ruleSnapshot?.name ?? 'a rule';
-        const hoursLeft = Math.max(1, Math.round(
-          (new Date(approval.expiresAt).getTime() - Date.now()) / 3_600_000
-        ));
+      for (let i = 0; i < orgApprovals.length; i += SEND_BATCH_SIZE) {
+        const batch = orgApprovals.slice(i, i + SEND_BATCH_SIZE);
+        await Promise.allSettled(
+          batch.map((approval) => {
+            const ruleName = approval.ruleSnapshot?.name ?? 'a rule';
+            const hoursLeft = Math.max(1, Math.round(
+              (new Date(approval.expiresAt).getTime() - Date.now()) / 3_600_000,
+            ));
 
-        this.notificationsService.notify({
-          orgId,
-          category: 'approvals',
-          title: `Expiring soon: ${ruleName}`,
-          body: `This approval request expires in ${hoursLeft} hours. Review it before it closes automatically.`,
-          actionUrl: `${appConfig.frontendUrl}/approvals`,
-          resourceType: 'approval',
-          resourceId: approval.id,
-          severity: 'warning',
-          recipients,
-          emailTemplateId: 'approval-reminder',
-          emailSubject: `Expiring soon: ${ruleName}`,
-          emailData: {
-            ruleName,
-            requestedAt: new Date(approval.createdAt ?? new Date()).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
-            hoursRemaining: hoursLeft,
-            approvalId: approval.id,
-            appUrl: appConfig.frontendUrl,
-          },
-          suppressionKey: `expiry-reminder:${approval.id}`,
-          suppressionWindowMs: 12 * 60 * 60 * 1000,
-        }).catch((error) => log.warn({ error: String(error), approvalId: approval.id }, 'Failed to send expiry reminder'));
+            return this.notificationsService.notify({
+              orgId,
+              category: 'approvals',
+              title: `Expiring soon: ${ruleName}`,
+              body: `This approval request expires in ${hoursLeft} hours. Review it before it closes automatically.`,
+              actionUrl: `${appConfig.frontendUrl}/approvals`,
+              resourceType: 'approval',
+              resourceId: approval.id,
+              severity: 'warning',
+              recipients,
+              emailTemplateId: 'approval-reminder',
+              emailSubject: `Expiring soon: ${ruleName}`,
+              emailData: {
+                ruleName,
+                requestedAt: new Date(approval.createdAt ?? new Date()).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
+                hoursRemaining: hoursLeft,
+                approvalId: approval.id,
+                appUrl: appConfig.frontendUrl,
+              },
+              suppressionKey: `expiry-reminder:${approval.id}`,
+              suppressionWindowMs: 12 * 60 * 60 * 1000,
+            });
+          }),
+        );
       }
     }
   }

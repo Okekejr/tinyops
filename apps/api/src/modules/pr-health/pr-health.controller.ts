@@ -112,14 +112,27 @@ export class PrHealthController {
   }
 
   @Get('findings')
-  async getFindings(@Req() req: AuthenticatedRequest, @Query('repo') repo: string) {
+  async getFindings(
+    @Req() req: AuthenticatedRequest,
+    @Query('repo') repo: string,
+    @Query('limit') limitParam?: string,
+    @Query('offset') offsetParam?: string,
+  ) {
     if (!repo) throw new AppException({ code: 'VALIDATION_FAILED', message: 'repo query param is required', status: HttpStatus.BAD_REQUEST });
-    return this.prHealthService.getActiveFindings(req.user.orgId, repo);
+    const limit = limitParam ? Math.min(Math.max(parseInt(limitParam, 10) || 200, 1), 200) : 200;
+    const offset = offsetParam ? Math.max(parseInt(offsetParam, 10) || 0, 0) : 0;
+    return this.prHealthService.getActiveFindings(req.user.orgId, repo, { limit, offset });
   }
 
   @Get('findings/snoozed')
-  async getSnoozedFindings(@Req() req: AuthenticatedRequest) {
-    return this.prHealthService.getSnoozedFindings(req.user.orgId);
+  async getSnoozedFindings(
+    @Req() req: AuthenticatedRequest,
+    @Query('limit') limitParam?: string,
+    @Query('offset') offsetParam?: string,
+  ) {
+    const limit = limitParam ? Math.min(Math.max(parseInt(limitParam, 10) || 200, 1), 200) : 200;
+    const offset = offsetParam ? Math.max(parseInt(offsetParam, 10) || 0, 0) : 0;
+    return this.prHealthService.getSnoozedFindings(req.user.orgId, { limit, offset });
   }
 
   @Post('findings/:id/snooze')

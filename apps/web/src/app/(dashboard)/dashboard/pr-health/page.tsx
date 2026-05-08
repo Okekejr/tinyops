@@ -39,6 +39,7 @@ import { RefreshCw, Settings, AlertCircle, Moon, ChevronDown } from 'lucide-reac
 
 const STORAGE_KEY = 'tinyops-period';
 const PR_HEALTH_PACK_ID = 'pr-health';
+const FINDINGS_PAGE_SIZE = 25;
 
 export default function PrHealthPage() {
   const router = useRouter();
@@ -56,6 +57,10 @@ export default function PrHealthPage() {
   const [recoverySuccess, setRecoverySuccess] = useState(false);
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
   const [snoozedFindings, setSnoozedFindings] = useState<Finding[]>([]);
+  const [findingsTotal, setFindingsTotal] = useState(0);
+  const [findingsOffset, setFindingsOffset] = useState(0);
+  const [snoozedTotal, setSnoozedTotal] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [showSnoozed, setShowSnoozed] = useState(() => {
     if (typeof window !== 'undefined') return localStorage.getItem('tinyops-show-snoozed') === 'true';
     return false;
@@ -135,14 +140,17 @@ export default function PrHealthPage() {
           }
         } catch { /* ignore */ }
         try {
-          const [score, activeFindings, snoozed] = await Promise.all([
+          const [score, activeFindingsRes, snoozedRes] = await Promise.all([
             apiClient.getPrHealthScore(status.repo) as Promise<HealthScore>,
-            apiClient.getPrHealthFindings(status.repo) as Promise<Finding[]>,
-            apiClient.getSnoozedFindings().catch(() => [] as Finding[]),
+            apiClient.getPrHealthFindings(status.repo, { limit: FINDINGS_PAGE_SIZE, offset: 0 }),
+            apiClient.getSnoozedFindings().catch(() => ({ data: [] as Finding[], total: 0 })),
           ]);
           setHealthScore(score);
-          setFindings(activeFindings);
-          setSnoozedFindings(snoozed as Finding[]);
+          setFindings(activeFindingsRes.data);
+          setFindingsTotal(activeFindingsRes.total);
+          setFindingsOffset(activeFindingsRes.data.length);
+          setSnoozedFindings(snoozedRes.data);
+          setSnoozedTotal(snoozedRes.total);
           setConnectionError(null);
         } catch (e) {
           const msg = (e as Error).message ?? '';
@@ -173,14 +181,17 @@ export default function PrHealthPage() {
             setTimeout(pollUntilDone, 2000);
             return;
           }
-          const [score, activeFindings, snoozed] = await Promise.all([
+          const [score, activeFindingsRes, snoozedRes] = await Promise.all([
             apiClient.getPrHealthScore(packStatus.repo!) as Promise<HealthScore>,
-            apiClient.getPrHealthFindings(packStatus.repo!) as Promise<Finding[]>,
-            apiClient.getSnoozedFindings().catch(() => [] as Finding[]),
+            apiClient.getPrHealthFindings(packStatus.repo!, { limit: FINDINGS_PAGE_SIZE, offset: 0 }),
+            apiClient.getSnoozedFindings().catch(() => ({ data: [] as Finding[], total: 0 })),
           ]);
           setHealthScore(score);
-          setFindings(activeFindings);
-          setSnoozedFindings(snoozed as Finding[]);
+          setFindings(activeFindingsRes.data);
+          setFindingsTotal(activeFindingsRes.total);
+          setFindingsOffset(activeFindingsRes.data.length);
+          setSnoozedFindings(snoozedRes.data);
+          setSnoozedTotal(snoozedRes.total);
           setScanInProgress(false);
         } catch {
           if (pollCount < 3) {
@@ -203,6 +214,8 @@ export default function PrHealthPage() {
     try {
       await apiClient.snoozeFinding(findingId, days);
       setFindings((prev) => prev.filter((f) => f.id !== findingId));
+      setFindingsTotal((prev) => Math.max(0, prev - 1));
+      setSnoozedTotal((prev) => prev + 1);
       const until = new Date(Date.now() + days * 86400000).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
       toast.success(finding ? `PR #${finding.prNumber} snoozed until ${until}. It won't come back until then.` : `Snoozed until ${until}. It won't come back until then.`);
     } catch (e) {
@@ -221,6 +234,7 @@ export default function PrHealthPage() {
     try {
       await apiClient.dismissFinding(findingId);
       setFindings((prev) => prev.filter((f) => f.id !== findingId));
+      setFindingsTotal((prev) => Math.max(0, prev - 1));
       toast.success(finding ? `PR #${finding.prNumber} dismissed` : 'Finding dismissed');
     } catch (e) {
       showErrorToast(e, {
@@ -238,7 +252,11 @@ export default function PrHealthPage() {
     try {
       await apiClient.wakeFinding(findingId);
       setSnoozedFindings((prev) => prev.filter((f) => f.id !== findingId));
-      if (woken) setFindings((prev) => [...prev, { ...woken, status: 'active', snoozedUntil: null }]);
+      setSnoozedTotal((prev) => Math.max(0, prev - 1));
+      if (woken) {
+        setFindings((prev) => [...prev, { ...woken, status: 'active', snoozedUntil: null }]);
+        setFindingsTotal((prev) => prev + 1);
+      }
       toast.success('Moved back to active alerts');
     } catch (e) {
       showErrorToast(e, { onRetry: () => handleWake(findingId) });
@@ -254,18 +272,24 @@ export default function PrHealthPage() {
       if (newStatus.activated && newStatus.repo) {
         setSwitchedRepo(newStatus.repo);
         setTimeout(() => setSwitchedRepo(null), 4000);
-        const [newScore, newFindings, snoozed] = await Promise.all([
+        const [newScore, newFindingsRes, snoozedRes] = await Promise.all([
           apiClient.getPrHealthScore(newStatus.repo) as Promise<HealthScore>,
-          apiClient.getPrHealthFindings(newStatus.repo) as Promise<Finding[]>,
-          apiClient.getSnoozedFindings().catch(() => [] as Finding[]),
+          apiClient.getPrHealthFindings(newStatus.repo, { limit: FINDINGS_PAGE_SIZE, offset: 0 }),
+          apiClient.getSnoozedFindings().catch(() => ({ data: [] as Finding[], total: 0 })),
         ]);
         setHealthScore(newScore);
-        setFindings(newFindings);
-        setSnoozedFindings(snoozed as Finding[]);
+        setFindings(newFindingsRes.data);
+        setFindingsTotal(newFindingsRes.total);
+        setFindingsOffset(newFindingsRes.data.length);
+        setSnoozedFindings(snoozedRes.data);
+        setSnoozedTotal(snoozedRes.total);
       } else {
         setHealthScore(null);
         setFindings([]);
+        setFindingsTotal(0);
+        setFindingsOffset(0);
         setSnoozedFindings([]);
+        setSnoozedTotal(0);
       }
     } catch {
       // Switch succeeded but dashboard refresh failed — data will refresh on next page load
@@ -516,37 +540,71 @@ export default function PrHealthPage() {
           <h2 className="text-xs font-medium uppercase tracking-wider text-content-tertiary">
             Active Alerts
           </h2>
-          <span className="text-xs text-content-tertiary">{findings.length} total</span>
+          <span className="text-xs text-content-tertiary">
+            {findingsTotal > findings.length
+              ? `Showing ${findings.length} of ${findingsTotal}`
+              : `${findingsTotal} total`}
+          </span>
         </div>
 
         {findings.length === 0 ? (
           <div className="text-center py-8">
             <ShieldCheck className="h-8 w-8 text-success mx-auto mb-2" />
             <p className="text-sm text-content-secondary">
-              {snoozedFindings.length > 0 ? 'No active alerts right now' : 'No open PRs — your repo is healthy!'}
+              {snoozedTotal > 0 ? 'No active alerts right now' : 'No open PRs — your repo is healthy!'}
             </p>
             <p className="text-xs text-content-tertiary">
-              {snoozedFindings.length > 0
-                ? `${snoozedFindings.length} finding${snoozedFindings.length > 1 ? 's' : ''} snoozed`
+              {snoozedTotal > 0
+                ? `${snoozedTotal} finding${snoozedTotal > 1 ? 's' : ''} snoozed`
                 : "We'll notify you when a new PR needs attention."}
             </p>
           </div>
         ) : (
-          <div className="space-y-0.5">
-            {findings.map((f, i) => (
-              <AlertCard
-                key={f.id ?? `${f.prNumber}-${f.rule}`}
-                finding={f}
-                index={i}
-                onSnooze={canManagePacks ? handleSnooze : undefined}
-                onDismiss={canManagePacks ? handleDismiss : undefined}
-                pending={pendingIds.has(f.id ?? '')}
-              />
-            ))}
-          </div>
+          <>
+            <div className="space-y-0.5">
+              {findings.map((f, i) => (
+                <AlertCard
+                  key={f.id ?? `${f.prNumber}-${f.rule}`}
+                  finding={f}
+                  index={i}
+                  onSnooze={canManagePacks ? handleSnooze : undefined}
+                  onDismiss={canManagePacks ? handleDismiss : undefined}
+                  pending={pendingIds.has(f.id ?? '')}
+                />
+              ))}
+            </div>
+            {findings.length < findingsTotal && (
+              <div className="flex justify-center mt-4">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={loadingMore}
+                  onClick={async () => {
+                    if (!packStatus?.repo) return;
+                    setLoadingMore(true);
+                    try {
+                      const res = await apiClient.getPrHealthFindings(packStatus.repo, {
+                        limit: FINDINGS_PAGE_SIZE,
+                        offset: findingsOffset,
+                      });
+                      setFindings((prev) => [...prev, ...res.data]);
+                      setFindingsOffset((prev) => prev + res.data.length);
+                      setFindingsTotal(res.total);
+                    } catch (e) {
+                      showErrorToast(e);
+                    } finally {
+                      setLoadingMore(false);
+                    }
+                  }}
+                >
+                  {loadingMore ? 'Loading...' : `Show more (${findingsTotal - findings.length} remaining)`}
+                </Button>
+              </div>
+            )}
+          </>
         )}
 
-        {snoozedFindings.length > 0 && (
+        {snoozedTotal > 0 && (
           <div className="mt-4">
             <button
               onClick={() => {
@@ -558,7 +616,7 @@ export default function PrHealthPage() {
               className="flex items-center gap-2 text-sm text-content-secondary hover:text-content-primary transition-colors"
             >
               <Moon className="h-3.5 w-3.5" />
-              <span>{snoozedFindings.length} snoozed</span>
+              <span>{snoozedTotal} snoozed</span>
               <ChevronDown className={cn('h-3 w-3 transition-transform', showSnoozed && 'rotate-180')} />
             </button>
             <AnimatePresence>

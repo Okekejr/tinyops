@@ -21,7 +21,7 @@ import {
   packSettings,
   webhookDeliveries,
 } from '@tinyops/db';
-import { eq, and, desc, gte, sql, ne } from 'drizzle-orm';
+import { eq, and, desc, gte, sql, ne, inArray } from 'drizzle-orm';
 import { EXPORT_STATUS } from '@tinyops/shared';
 import { StorageService } from '../../common/services/storage.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -31,6 +31,15 @@ import { logger as rootLogger } from '../../common/logger';
 const log = rootLogger.child({ service: 'ExportProcessor' });
 
 const BATCH_SIZE = 1000;
+const EXPORT_BATCH_SIZE = 10_000;
+const EXPORT_TEAM_LIMIT = 10_000;
+const EXPORT_INTEGRATIONS_LIMIT = 1_000;
+
+interface TruncationInfo {
+  section: string;
+  exported: number;
+  total: number;
+}
 
 interface ExportJobData {
   exportId: string;
@@ -76,6 +85,7 @@ export class ExportProcessor extends WorkerHost {
       .catch((err) => { log.debug({ err, exportId }, 'Upload stream rejected (expected during cancellation)'); });
 
     const fileSizes: Record<string, number> = {};
+    const truncations: TruncationInfo[] = [];
     let totalProgress = 0;
     const progressStep = Math.floor(100 / includes.length);
 
@@ -94,6 +104,9 @@ export class ExportProcessor extends WorkerHost {
             archive.append(file.content, { name: file.name });
             fileSizes[file.name] = Buffer.byteLength(file.content, 'utf8');
           }
+          if (result.truncation) {
+            truncations.push(result.truncation);
+          }
         }
 
         totalProgress = Math.min(totalProgress + progressStep, 95);
@@ -105,10 +118,10 @@ export class ExportProcessor extends WorkerHost {
         await job.updateProgress(totalProgress);
       }
 
-      const manifest = this.generateManifest(org.name, includes, fileSizes);
+      const manifest = this.generateManifest(org.name, includes, fileSizes, truncations);
       archive.append(manifest, { name: 'manifest.json' });
 
-      const readme = this.generateReadme(org.name);
+      const readme = this.generateReadme(org.name, truncations);
       archive.append(readme, { name: 'README.txt' });
 
       await archive.finalize();
@@ -243,7 +256,7 @@ export class ExportProcessor extends WorkerHost {
       ));
   }
 
-  private async collectDataType(orgId: string, dataType: string): Promise<{ files: Array<{ name: string; content: string }>; count: number } | null> {
+  private async collectDataType(orgId: string, dataType: string): Promise<{ files: Array<{ name: string; content: string }>; count: number; truncation?: TruncationInfo } | null> {
     switch (dataType) {
       case 'rules': return this.collectRules(orgId);
       case 'audit_logs': return this.collectAuditLogs(orgId);
@@ -279,9 +292,22 @@ export class ExportProcessor extends WorkerHost {
         updatedAt: rules.updatedAt,
       })
       .from(rules)
-      .where(eq(rules.orgId, orgId));
+      .where(eq(rules.orgId, orgId))
+      .orderBy(rules.createdAt)
+      .limit(EXPORT_BATCH_SIZE);
 
-    return { files: [{ name: 'rules/rules.json', content: JSON.stringify(rows, null, 2) }], count: rows.length };
+    let truncation: TruncationInfo | undefined;
+    if (rows.length === EXPORT_BATCH_SIZE) {
+      const [{ count }] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(rules)
+        .where(eq(rules.orgId, orgId));
+      if (count > EXPORT_BATCH_SIZE) {
+        truncation = { section: 'rules', exported: EXPORT_BATCH_SIZE, total: count };
+      }
+    }
+
+    return { files: [{ name: 'rules/rules.json', content: JSON.stringify(rows, null, 2) }], count: rows.length, truncation };
   }
 
   private async collectAuditLogs(orgId: string) {
@@ -375,9 +401,22 @@ export class ExportProcessor extends WorkerHost {
       })
       .from(orgMembers)
       .innerJoin(users, eq(orgMembers.userId, users.id))
-      .where(eq(orgMembers.orgId, orgId));
+      .where(eq(orgMembers.orgId, orgId))
+      .orderBy(orgMembers.createdAt)
+      .limit(EXPORT_TEAM_LIMIT);
 
-    return { files: [{ name: 'team/members.json', content: JSON.stringify(rows, null, 2) }], count: rows.length };
+    let truncation: TruncationInfo | undefined;
+    if (rows.length === EXPORT_TEAM_LIMIT) {
+      const [{ count }] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(orgMembers)
+        .where(eq(orgMembers.orgId, orgId));
+      if (count > EXPORT_TEAM_LIMIT) {
+        truncation = { section: 'team', exported: EXPORT_TEAM_LIMIT, total: count };
+      }
+    }
+
+    return { files: [{ name: 'team/members.json', content: JSON.stringify(rows, null, 2) }], count: rows.length, truncation };
   }
 
   private async collectIntegrations(orgId: string) {
@@ -392,9 +431,22 @@ export class ExportProcessor extends WorkerHost {
         updatedAt: integrations.updatedAt,
       })
       .from(integrations)
-      .where(eq(integrations.orgId, orgId));
+      .where(eq(integrations.orgId, orgId))
+      .orderBy(integrations.createdAt)
+      .limit(EXPORT_INTEGRATIONS_LIMIT);
 
-    return { files: [{ name: 'integrations/integrations.json', content: JSON.stringify(rows, null, 2) }], count: rows.length };
+    let truncation: TruncationInfo | undefined;
+    if (rows.length === EXPORT_INTEGRATIONS_LIMIT) {
+      const [{ count }] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(integrations)
+        .where(eq(integrations.orgId, orgId));
+      if (count > EXPORT_INTEGRATIONS_LIMIT) {
+        truncation = { section: 'integrations', exported: EXPORT_INTEGRATIONS_LIMIT, total: count };
+      }
+    }
+
+    return { files: [{ name: 'integrations/integrations.json', content: JSON.stringify(rows, null, 2) }], count: rows.length, truncation };
   }
 
   private async collectSettings(orgId: string) {
@@ -422,7 +474,20 @@ export class ExportProcessor extends WorkerHost {
     const policyRows = await db
       .select()
       .from(policies)
-      .where(eq(policies.orgId, orgId));
+      .where(eq(policies.orgId, orgId))
+      .orderBy(policies.createdAt)
+      .limit(EXPORT_BATCH_SIZE);
+
+    let truncation: TruncationInfo | undefined;
+    if (policyRows.length === EXPORT_BATCH_SIZE) {
+      const [{ count }] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(policies)
+        .where(eq(policies.orgId, orgId));
+      if (count > EXPORT_BATCH_SIZE) {
+        truncation = { section: 'policies', exported: EXPORT_BATCH_SIZE, total: count };
+      }
+    }
 
     const ninetyDaysAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
     const evalRows = await db
@@ -437,29 +502,50 @@ export class ExportProcessor extends WorkerHost {
         { name: 'policies/evaluations.json', content: JSON.stringify(evalRows, null, 2) },
       ],
       count: policyRows.length,
+      truncation,
     };
   }
 
   private async collectApprovals(orgId: string) {
     const db = getDb();
-    const rows = await db
+
+    const allApprovals = await db
       .select()
       .from(approvals)
-      .where(eq(approvals.orgId, orgId));
+      .where(eq(approvals.orgId, orgId))
+      .orderBy(approvals.createdAt)
+      .limit(EXPORT_BATCH_SIZE);
 
-    const responses = await db
-      .select()
-      .from(approvalResponses)
-      .where(
-        sql`${approvalResponses.approvalId} IN (SELECT id FROM approvals WHERE org_id = ${orgId})`,
-      );
+    let truncation: TruncationInfo | undefined;
+    if (allApprovals.length === EXPORT_BATCH_SIZE) {
+      const [{ count }] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(approvals)
+        .where(eq(approvals.orgId, orgId));
+      if (count > EXPORT_BATCH_SIZE) {
+        truncation = { section: 'approvals', exported: EXPORT_BATCH_SIZE, total: count };
+      }
+    }
+
+    const approvalIds = allApprovals.map((a) => a.id);
+    const allResponses: typeof approvalResponses.$inferSelect[] = [];
+
+    for (let i = 0; i < approvalIds.length; i += 1000) {
+      const batchIds = approvalIds.slice(i, i + 1000);
+      const responseBatch = await db
+        .select()
+        .from(approvalResponses)
+        .where(inArray(approvalResponses.approvalId, batchIds));
+      allResponses.push(...responseBatch);
+    }
 
     return {
       files: [
-        { name: 'approvals/approvals.json', content: JSON.stringify(rows, null, 2) },
-        { name: 'approvals/responses.json', content: JSON.stringify(responses, null, 2) },
+        { name: 'approvals/approvals.json', content: JSON.stringify(allApprovals, null, 2) },
+        { name: 'approvals/responses.json', content: JSON.stringify(allResponses, null, 2) },
       ],
-      count: rows.length,
+      count: allApprovals.length,
+      truncation,
     };
   }
 
@@ -480,9 +566,22 @@ export class ExportProcessor extends WorkerHost {
     const rows = await db
       .select()
       .from(freezeWindows)
-      .where(eq(freezeWindows.orgId, orgId));
+      .where(eq(freezeWindows.orgId, orgId))
+      .orderBy(desc(freezeWindows.createdAt))
+      .limit(EXPORT_BATCH_SIZE);
 
-    return { files: [{ name: 'freeze-windows/freeze-windows.json', content: JSON.stringify(rows, null, 2) }], count: rows.length };
+    let truncation: TruncationInfo | undefined;
+    if (rows.length === EXPORT_BATCH_SIZE) {
+      const [{ count }] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(freezeWindows)
+        .where(eq(freezeWindows.orgId, orgId));
+      if (count > EXPORT_BATCH_SIZE) {
+        truncation = { section: 'freeze-windows', exported: EXPORT_BATCH_SIZE, total: count };
+      }
+    }
+
+    return { files: [{ name: 'freeze-windows/freeze-windows.json', content: JSON.stringify(rows, null, 2) }], count: rows.length, truncation };
   }
 
   private async collectPackSettings(orgId: string) {
@@ -490,7 +589,8 @@ export class ExportProcessor extends WorkerHost {
     const rows = await db
       .select()
       .from(packSettings)
-      .where(eq(packSettings.orgId, orgId));
+      .where(eq(packSettings.orgId, orgId))
+      .limit(100);
 
     return { files: [{ name: 'pack-settings/pack-settings.json', content: JSON.stringify(rows, null, 2) }], count: rows.length };
   }
@@ -522,13 +622,15 @@ export class ExportProcessor extends WorkerHost {
     return { files: [{ name: 'webhook-deliveries/deliveries.json', content: JSON.stringify(rows, null, 2) }], count: rows.length };
   }
 
-  private generateManifest(orgName: string, includes: string[], fileSizes: Record<string, number>): string {
+  private generateManifest(orgName: string, includes: string[], fileSizes: Record<string, number>, truncations: TruncationInfo[]): string {
     return JSON.stringify({
       version: '1.0',
       generatedAt: new Date().toISOString(),
       organization: orgName,
       includes,
       files: fileSizes,
+      complete: truncations.length === 0,
+      truncations: truncations.length > 0 ? truncations : undefined,
       notes: {
         credentials: 'Integration credentials are excluded for security.',
         audit_logs: 'Limited to the 10,000 most recent events.',
@@ -540,8 +642,8 @@ export class ExportProcessor extends WorkerHost {
     }, null, 2);
   }
 
-  private generateReadme(orgName: string): string {
-    return `TinyOps Data Export — ${orgName}
+  private generateReadme(orgName: string, truncations: TruncationInfo[]): string {
+    let content = `TinyOps Data Export — ${orgName}
 Generated: ${new Date().toISOString()}
 
 This archive contains your organization's data from TinyOps.
@@ -567,6 +669,16 @@ Notes:
   backup, use it for auditing, or import specific files into spreadsheet or analytics tools.
 - For questions, contact hello@tinyops.cc
 `;
+
+    if (truncations.length > 0) {
+      content += `\nData Limitations:\nThe following sections were truncated due to volume:\n`;
+      for (const t of truncations) {
+        content += `- ${t.section}: Exported ${t.exported.toLocaleString()} of ${t.total.toLocaleString()} total records\n`;
+      }
+      content += `\nContact support for a complete data export if needed.\n`;
+    }
+
+    return content;
   }
 
   private formatBytes(bytes: number): string {
