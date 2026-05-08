@@ -12,12 +12,19 @@ const TITLE_MAP: Record<string, string> = {
   'pr-health-rollback-failed': 'PR Health monitoring broken',
   'pr-health-recovery-exhausted': 'PR Health auto-recovery failed — manual action required',
   'webhook-rate-limiter-degraded': 'Webhook rate limiting using backup method',
+  'policy-rate-limiter-degraded': 'Policy rate limiting temporarily adjusted (no action needed)',
   'notification-suppression': 'Notification delivery degraded',
   'policy-enforcement-degraded': 'Policy enforcement partially degraded',
 };
 
 const RECOVERY_TITLE_MAP: Record<string, string> = {
   'webhook-rate-limiter-recovered': 'Webhook rate limiting fully restored',
+  'policy-rate-limiter-recovered': 'Policy rate limiting fully restored',
+};
+
+const RECOVERY_BODY_MAP: Record<string, string> = {
+  'webhook-rate-limiter-recovered': 'Rate limiting is back to full operation. All your webhook integrations are processing normally.',
+  'policy-rate-limiter-recovered': 'Policy webhook rate limiting is back to full operation. All policy checks are processing normally.',
 };
 
 @Injectable()
@@ -64,9 +71,8 @@ export class SystemAlertListener {
   async handleRecovered(payload: { orgId: string; type?: string }): Promise<void> {
     const title = (payload.type && RECOVERY_TITLE_MAP[payload.type])
       ?? 'System monitoring restored';
-    const body = payload.type === 'webhook-rate-limiter-recovered'
-      ? 'Rate limiting is back to full operation. All your webhook integrations are processing normally.'
-      : 'All health checks are running normally. No action required.';
+    const body = (payload.type && RECOVERY_BODY_MAP[payload.type])
+      ?? 'All health checks are running normally. No action required.';
 
     logger.info({ orgId: payload.orgId, type: payload.type }, 'System recovered — notifying admins');
 

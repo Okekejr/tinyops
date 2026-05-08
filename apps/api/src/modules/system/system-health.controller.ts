@@ -6,6 +6,7 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { WebhookRateLimiter } from '../webhooks/webhook-rate-limiter';
 import { WebhookDeliveriesService } from '../webhooks/webhook-deliveries.service';
+import { PolicyWebhookService } from '../policies/policy-webhook.service';
 import { SystemHealthService } from './system-health.service';
 import { getDb, getPoolStats, rules, executions, policyWebhookDeliveries, approvals } from '@tinyops/db';
 import { eq, and, ne, gte, lt, inArray, sql } from 'drizzle-orm';
@@ -20,6 +21,7 @@ export class SystemHealthController {
     @Inject('REDIS') private readonly redis: IORedis | null,
     private readonly rateLimiter: WebhookRateLimiter,
     private readonly deliveriesService: WebhookDeliveriesService,
+    private readonly policyWebhookService: PolicyWebhookService,
     private readonly systemHealthService: SystemHealthService,
   ) {}
 
@@ -45,6 +47,8 @@ export class SystemHealthController {
         peakConcurrentQueries: poolStats.peakConcurrentQueries,
       },
       rateLimiter: this.rateLimiter.getMode(),
+      policyRateLimiter: this.policyWebhookService.getRateLimiterMode(),
+      policyRateLimiterFlapping: this.policyWebhookService.isFlapping,
       dedup: { mode: dedupHealth?.mode ?? 'redis' },
       timestamp: new Date().toISOString(),
     };

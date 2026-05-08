@@ -81,6 +81,8 @@ vi.mock('@tinyops/db', () => ({
     deliveryId: 'deliveryId',
     rejectReason: 'rejectReason',
     signatureValid: 'signatureValid',
+    responseRetryAfter: 'responseRetryAfter',
+    responseRateLimitRemaining: 'responseRateLimitRemaining',
     receivedAt: 'receivedAt',
   },
 }));
@@ -128,8 +130,11 @@ const mockRedis = {
   eval: vi.fn(),
   exists: vi.fn(),
   set: vi.fn(),
+  get: vi.fn(),
   pttl: vi.fn(),
 };
+
+const mockEventEmitter = { emit: vi.fn() } as unknown as import('@nestjs/event-emitter').EventEmitter2;
 
 // ─── Test Suite ─────────────────────────────────────────────────────────────────
 
@@ -143,7 +148,7 @@ describe('PolicyWebhookService', () => {
     mockRandomBytes.mockReturnValue(Buffer.alloc(32, 'ab'));
 
     const mod = await import('./policy-webhook.service');
-    service = new mod.PolicyWebhookService(mockRedis as never);
+    service = new mod.PolicyWebhookService(mockRedis as never, mockEventEmitter);
   });
 
   afterEach(() => {
@@ -426,6 +431,7 @@ describe('PolicyWebhookService', () => {
 
       expect(result.allowed).toBe(true);
       expect(result.remaining).toBe(119);
+      expect(result.mode).toBe('redis');
     });
 
     it('blocks request when over limit (121 > 120)', async () => {
@@ -437,6 +443,7 @@ describe('PolicyWebhookService', () => {
       expect(result.allowed).toBe(false);
       expect(result.remaining).toBe(0);
       expect(result.retryAfterSeconds).toBeGreaterThan(0);
+      expect(result.mode).toBe('redis');
     });
 
     it('sets 60-second expiry on first request in window', async () => {
@@ -466,21 +473,63 @@ describe('PolicyWebhookService', () => {
   // ─── checkRateLimit — fallback and error behavior ──────────────────────────
 
   describe('checkRateLimit — fallback and error behavior', () => {
-    it('returns unlimited access when Redis is null', async () => {
+    it('falls back to memory when Redis is null and does not emit events', async () => {
       const mod = await import('./policy-webhook.service');
-      const nullRedisService = new mod.PolicyWebhookService(null as never);
+      const nullRedisService = new mod.PolicyWebhookService(null as never, mockEventEmitter);
 
       const result = await nullRedisService.checkRateLimit('org-1');
 
       expect(result.allowed).toBe(true);
-      expect(result.remaining).toBe(120);
+      expect(result.remaining).toBe(119);
       expect(result.retryAfterSeconds).toBe(0);
+      expect(result.mode).toBe('memory-fallback');
+      expect(mockEventEmitter.emit).not.toHaveBeenCalled();
     });
 
-    it('propagates error to caller when Redis eval throws (no internal try/catch)', async () => {
+    it('falls back to memory on Redis error instead of throwing', async () => {
       mockRedis.eval.mockRejectedValue(new Error('Redis connection lost'));
 
-      await expect(service.checkRateLimit('org-1')).rejects.toThrow('Redis connection lost');
+      const result = await service.checkRateLimit('org-1');
+
+      expect(result.allowed).toBe(true);
+      expect(result.mode).toBe('memory-fallback');
+    });
+
+    it('emits system.degraded event on Redis error (throttled per org)', async () => {
+      mockRedis.eval.mockRejectedValue(new Error('Redis connection lost'));
+
+      await service.checkRateLimit('org-1');
+
+      expect(mockEventEmitter.emit).toHaveBeenCalledWith('system.degraded', expect.objectContaining({
+        orgId: 'org-1',
+        type: 'policy-rate-limiter-degraded',
+      }));
+    });
+
+    it('throttles degraded events to once per 60s per org', async () => {
+      mockRedis.eval.mockRejectedValue(new Error('Redis connection lost'));
+
+      await service.checkRateLimit('org-1');
+      await service.checkRateLimit('org-1');
+      await service.checkRateLimit('org-1');
+
+      const degradedCalls = (mockEventEmitter.emit as ReturnType<typeof vi.fn>).mock.calls
+        .filter(([event]: [string]) => event === 'system.degraded');
+      expect(degradedCalls).toHaveLength(1);
+    });
+
+    it('enforces rate limit in memory fallback', async () => {
+      const mod = await import('./policy-webhook.service');
+      const fallbackService = new mod.PolicyWebhookService(null as never, mockEventEmitter);
+
+      for (let i = 0; i < 120; i++) {
+        const result = await fallbackService.checkRateLimit('org-heavy');
+        expect(result.allowed).toBe(true);
+      }
+
+      const result = await fallbackService.checkRateLimit('org-heavy');
+      expect(result.allowed).toBe(false);
+      expect(result.mode).toBe('memory-fallback');
     });
   });
 
@@ -534,7 +583,7 @@ describe('PolicyWebhookService', () => {
 
     beforeEach(async () => {
       const mod = await import('./policy-webhook.service');
-      memService = new mod.PolicyWebhookService(null as never);
+      memService = new mod.PolicyWebhookService(null as never, mockEventEmitter);
     });
 
     it('returns false when delivery not in map', async () => {
@@ -697,6 +746,7 @@ describe('PolicyWebhookService', () => {
       queryResults = [
         [{ total: 10, successful: 8, failed: 2 }], // stats query
         [{ day: '2024-01-01', count: 4 }, { day: '2024-01-02', count: 6 }], // daily query
+        [{ evalTotal: 5, evalSucceeded: 4, evalFailed: 1 }], // eval stats query
       ];
 
       const result = await service.getDeliveryStats('org-1', 7);
@@ -714,6 +764,7 @@ describe('PolicyWebhookService', () => {
           { day: '2024-01-02', count: 4 },
           { day: '2024-01-03', count: 6 },
         ],
+        [{ evalTotal: 0, evalSucceeded: 0, evalFailed: 0 }],
       ];
 
       const result = await service.getDeliveryStats('org-1', 7);
@@ -725,6 +776,7 @@ describe('PolicyWebhookService', () => {
       queryResults = [
         [{ total: 0, successful: 0, failed: 0 }],
         [],
+        [{ evalTotal: 0, evalSucceeded: 0, evalFailed: 0 }],
       ];
 
       const result = await service.getDeliveryStats('org-1', 7);
@@ -805,6 +857,8 @@ describe('PolicyWebhookService', () => {
         [{ total: 50, successful: 45, failed: 5 }],
         // getDeliveryStats — daily query
         [{ day: '2024-06-14', count: 25 }, { day: '2024-06-15', count: 25 }],
+        // getDeliveryStats — eval stats query
+        [{ evalTotal: 20, evalSucceeded: 18, evalFailed: 2 }],
       ];
 
       const result = await service.getWebhookStatus('org-1');
@@ -832,6 +886,8 @@ describe('PolicyWebhookService', () => {
         [{ total: 0, successful: 0, failed: 0 }],
         // getDeliveryStats — daily query
         [],
+        // getDeliveryStats — eval stats query
+        [{ evalTotal: 0, evalSucceeded: 0, evalFailed: 0 }],
       ];
 
       const result = await service.getWebhookStatus('org-1');
@@ -854,6 +910,8 @@ describe('PolicyWebhookService', () => {
         [{ total: 100, successful: 90, failed: 10 }],
         // getDeliveryStats — daily
         [{ day: '2024-06-15', count: 100 }],
+        // getDeliveryStats — eval stats
+        [{ evalTotal: 40, evalSucceeded: 38, evalFailed: 2 }],
       ];
 
       const result = await service.getWebhookStatus('org-1');

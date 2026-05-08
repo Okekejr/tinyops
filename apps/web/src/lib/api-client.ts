@@ -989,6 +989,16 @@ export const apiClient = {
   getPolicyWebhookLastDelivery: () =>
     request<{ receivedAt: string | null }>('/api/policy-webhooks/deliveries/last'),
 
+  getPolicyWebhookRateLimitStatus: () =>
+    request<{ mode: string; current: number; limit: number; resetsInMs: number }>(
+      '/api/policy-webhooks/rate-limit-status',
+    ),
+
+  getPolicyWebhookHealthHistory: () =>
+    request<{ timestamp: string; successRate: number }[]>(
+      '/api/policy-webhooks/health-history',
+    ),
+
   sendPolicyWebhookTestPing: () =>
     request<{ delivered: boolean }>('/api/policy-webhooks/test-ping', { method: 'POST' }),
 

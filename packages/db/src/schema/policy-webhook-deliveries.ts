@@ -37,6 +37,8 @@ export const policyWebhookDeliveries = pgTable(
     evalNextRetryAt: timestamp('eval_next_retry_at', { withTimezone: true }),
     evalRetryHistory: jsonb('eval_retry_history'),
     commitStatusPosted: varchar('commit_status_posted', { length: 20 }),
+    responseRetryAfter: integer('response_retry_after'),
+    responseRateLimitRemaining: integer('response_rate_limit_remaining'),
     receivedAt: timestamp('received_at', { withTimezone: true })
       .notNull()
       .defaultNow(),

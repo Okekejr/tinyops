@@ -105,15 +105,20 @@ export class PolicyWebhookController {
 
     const rateCheck = await this.webhookService.checkRateLimit(orgId);
     if (!rateCheck.allowed) {
+      const status = rateCheck.mode === 'memory-fallback' ? 'throttled_degraded' : 'rate_limited';
       await this.webhookService.logDelivery({
         orgId,
-        status: 'rate_limited',
+        status,
         statusCode: 429,
-        rejectReason: 'rate_limited',
+        rejectReason: status,
         requestBodySize: bodySize,
         sourceIp,
+        responseRetryAfter: rateCheck.retryAfterSeconds,
+        responseRateLimitRemaining: rateCheck.remaining,
       });
       res.setHeader('Retry-After', String(rateCheck.retryAfterSeconds));
+      res.setHeader('X-RateLimit-Remaining', String(rateCheck.remaining));
+      res.setHeader('X-RateLimit-Reset', String(Math.ceil(Date.now() / 1000) + rateCheck.retryAfterSeconds));
       throw new AppException({
         code: 'RATE_LIMITED',
         message: 'Too many webhook requests',

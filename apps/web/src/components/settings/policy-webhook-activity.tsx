@@ -2,13 +2,15 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronDown, ChevronRight, ArrowUp, ArrowDown, RefreshCw, Check, X, Loader2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, ArrowUp, ArrowDown, RefreshCw, Check, X, Loader2, HelpCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Tooltip } from '@/components/ui/tooltip';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { DegradedModeBanner } from '@/components/webhooks/degraded-mode-banner';
+import { PolicyRateLimitGauge } from '@/components/settings/policy-rate-limit-gauge';
+import { useRateLimitWarning } from '@/hooks/use-rate-limit-warning';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
 import type { PolicyWebhookDelivery, PolicyWebhookDeliveryStats, EvaluationAttempt } from '@tinyops/shared';
@@ -26,12 +28,13 @@ const STATUS_COLORS: Record<number, string> = {
 const REJECT_HELP: Record<string, string> = {
   signature_invalid: 'Signature verification failed. Verify the webhook secret in GitHub matches the one shown in TinyOps settings.',
   signature_missing: 'No signature header was included. Ensure you entered the webhook secret when configuring the webhook in GitHub.',
-  rate_limited: 'Too many requests. GitHub will automatically retry this delivery.',
+  rate_limited: 'You are sending more than 120 webhooks per minute. GitHub will automatically retry this delivery.',
+  throttled_degraded: 'This delivery was temporarily slowed during a brief system adjustment. No action needed — GitHub automatically retries with the Retry-After header, and your policy check will be processed when the retry arrives (usually within 30 seconds).',
   payload_too_large: 'The webhook payload exceeded the 256KB limit.',
   decryption_error: 'Internal configuration error. Contact your TinyOps administrator.',
   evaluation_failed: 'Policy check failed after 3 retries. This usually means your GitHub integration needs attention. Check your GitHub connection and verify repository permissions.',
   queue_failed: 'Could not queue the policy check. This usually resolves within minutes. The check will be attempted on the next webhook.',
-  'Rate limit enforced via fallback (Redis unavailable)': 'This delivery was temporarily slowed due to a brief system update. No action needed.',
+  duplicate: 'This webhook was already processed. Duplicate detection prevented it from running twice.',
 };
 
 type BadgeVariant = 'default' | 'accent' | 'success' | 'warning' | 'danger';
@@ -117,6 +120,8 @@ export function PolicyWebhookActivity() {
   const [hasNew, setHasNew] = useState(false);
   const latestRef = useRef<string | null>(null);
 
+  useRateLimitWarning(total > 0);
+
   useEffect(() => {
     Promise.all([
       apiClient.getPolicyWebhookDeliveryStats(),
@@ -200,6 +205,15 @@ export function PolicyWebhookActivity() {
   return (
     <div className="space-y-6">
       <DegradedModeBanner />
+      <div className="flex items-center justify-end -mb-4">
+        <a
+          href="/help/rate-limiter#policy-webhooks"
+          className="inline-flex items-center gap-1 text-2xs text-content-tertiary hover:text-content-secondary transition-colors"
+          aria-label="Help: policy webhook rate limiting"
+        >
+          <HelpCircle className="h-3.5 w-3.5" />
+        </a>
+      </div>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <KpiCard label="Deliveries" value={stats?.total ?? 0} />
         <KpiCard
@@ -214,12 +228,17 @@ export function PolicyWebhookActivity() {
         )}
       </div>
 
+      <PolicyRateLimitGauge />
+
       {isEmpty ? (
         <div className="rounded-xl border border-dashed border-edge bg-surface-secondary/30 p-10 text-center">
           <p className="text-sm text-content-primary mb-1">No deliveries yet.</p>
           <p className="text-xs text-content-tertiary">
             When GitHub sends webhook events for your pull requests, they will appear here.
             Ping events from the setup wizard are also logged here.
+          </p>
+          <p className="text-2xs text-content-tertiary mt-3">
+            Policy webhooks are rate-limited to 120 per minute. In rare cases, you may see temporary throttling during system maintenance — GitHub handles this automatically.
           </p>
         </div>
       ) : (
@@ -312,7 +331,31 @@ export function PolicyWebhookActivity() {
                         </div>
                         {d.rejectReason && REJECT_HELP[d.rejectReason] && (
                           <div className="rounded-lg bg-warning/5 border border-warning/20 p-2.5">
-                            <p className="text-xs text-content-secondary">{REJECT_HELP[d.rejectReason]}</p>
+                            <p className="text-xs text-content-secondary">
+                              {REJECT_HELP[d.rejectReason]}
+                              {(d.rejectReason === 'rate_limited' || d.rejectReason === 'throttled_degraded') && (
+                                <> <a href="/help/rate-limiter#policy-webhooks" className="text-accent hover:underline">Learn more</a></>
+                              )}
+                            </p>
+                          </div>
+                        )}
+                        {(d.status === 'rate_limited' || d.status === 'throttled_degraded') && (
+                          <div className="rounded-lg bg-surface-primary border border-edge px-3 py-2 mt-1">
+                            <p className="text-xs text-content-secondary">
+                              GitHub was told to retry after <span className="font-mono text-content-primary">{d.responseRetryAfter ?? 30}s</span>.
+                              {d.status === 'throttled_degraded'
+                                ? ' This was a temporary system adjustment — no action needed.'
+                                : ' You are sending more than 120 webhooks per minute.'}
+                            </p>
+                            <details className="mt-2">
+                              <summary className="text-2xs text-content-tertiary cursor-pointer hover:text-content-secondary">
+                                Show technical details
+                              </summary>
+                              <div className="mt-1 space-y-1 font-mono text-2xs text-content-tertiary">
+                                <div>Retry-After: {d.responseRetryAfter ?? 30}</div>
+                                <div>X-RateLimit-Remaining: {d.responseRateLimitRemaining ?? 0}</div>
+                              </div>
+                            </details>
                           </div>
                         )}
                         {d.evalStatus && REJECT_HELP[d.evalStatus] && (
