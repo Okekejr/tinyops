@@ -4,6 +4,9 @@ import { eq, and, sql, desc, gte, inArray } from 'drizzle-orm';
 import { PLAN_LIMITS, type PlanType, type CreatePolicyInput, type UpdatePolicyInput, type PolicySummary, type EnforcementHealthResponse, type EnforcementConfidence, type EvaluationStatus } from '@tinyops/shared';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { AppException } from '../../common/app-exception';
+import { logger as rootLogger } from '../../common/logger';
+
+const log = rootLogger.child({ service: 'PoliciesService' });
 
 @Injectable()
 export class PoliciesService {
@@ -158,7 +161,9 @@ export class PoliciesService {
 
   async findByOrgAndRepo(orgId: string, repo: string) {
     const db = getDb();
-    return db
+    const POLICY_CEILING = 500;
+
+    const results = await db
       .select()
       .from(policies)
       .where(
@@ -167,7 +172,17 @@ export class PoliciesService {
           eq(policies.isActive, true),
           sql`(${policies.repos} = '[]'::jsonb OR ${policies.repos} @> ${JSON.stringify([repo])}::jsonb)`,
         ),
+      )
+      .limit(POLICY_CEILING);
+
+    if (results.length === POLICY_CEILING) {
+      log.warn(
+        { orgId, repo, limit: POLICY_CEILING },
+        'Policy query hit ceiling — org may have too many policies for this repo',
       );
+    }
+
+    return results;
   }
 
   async update(id: string, orgId: string, input: UpdatePolicyInput) {

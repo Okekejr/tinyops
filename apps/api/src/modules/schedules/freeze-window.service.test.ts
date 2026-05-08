@@ -73,6 +73,7 @@ vi.mock('drizzle-orm', () => ({
   eq: () => 'eq',
   and: () => 'and',
   sql: () => 'sql',
+  desc: () => 'desc',
   getTableColumns: (table: Record<string, unknown>) => table,
 }));
 

@@ -1,5 +1,5 @@
 import { getSession } from 'next-auth/react';
-import type { Rule, RuleResponse, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, DashboardSummary, PackAnalytics, HeartbeatResponse, AnalyticsPeriod, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate, PolicySummary, DryRunResult, BulkAction, BulkActionResult, AuditEvent, TeamMember, OrgScanResult, ScanStatusResponse, SwitchStatusResponse, PrScanStatusResponse, ErrorCode, PolicyWebhookStatus, PolicyWebhookDelivery, PolicyWebhookDeliveryStats } from '@tinyops/shared';
+import type { Rule, RuleResponse, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, DashboardSummary, PackAnalytics, HeartbeatResponse, AnalyticsPeriod, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate, PolicySummary, DryRunResult, BulkAction, BulkActionResult, AuditEvent, TeamMember, OrgScanResult, ScanStatusResponse, SwitchStatusResponse, PrScanStatusResponse, ErrorCode, PolicyWebhookStatus, PolicyWebhookDelivery, PolicyWebhookDeliveryStats, Finding } from '@tinyops/shared';
 import { env } from '@/env';
 
 const API_URL = env.NEXT_PUBLIC_API_URL;
@@ -415,16 +415,25 @@ export const apiClient = {
     request<unknown>('/api/pr-health/status'),
   getPrHealthScore: (repo: string) =>
     request<unknown>(`/api/pr-health/score?repo=${encodeURIComponent(repo)}`),
-  getPrHealthFindings: (repo: string) =>
-    request<unknown[]>(`/api/pr-health/findings?repo=${encodeURIComponent(repo)}`),
+  getPrHealthFindings: (repo: string, opts?: { limit?: number; offset?: number }) => {
+    const params = new URLSearchParams({ repo });
+    if (opts?.limit != null) params.set('limit', String(opts.limit));
+    if (opts?.offset != null) params.set('offset', String(opts.offset));
+    return request<{ data: Finding[]; total: number }>(`/api/pr-health/findings?${params}`);
+  },
   snoozeFinding: (id: string, days: number) =>
     request<{ success: boolean }>(`/api/pr-health/findings/${id}/snooze`, { method: 'POST', body: JSON.stringify({ days }) }),
   dismissFinding: (id: string) =>
     request<{ success: boolean }>(`/api/pr-health/findings/${id}/dismiss`, { method: 'POST' }),
   wakeFinding: (id: string) =>
     request<{ success: boolean }>(`/api/pr-health/findings/${id}/wake`, { method: 'POST' }),
-  getSnoozedFindings: () =>
-    request<unknown[]>('/api/pr-health/findings/snoozed'),
+  getSnoozedFindings: (opts?: { limit?: number; offset?: number }) => {
+    const params = new URLSearchParams();
+    if (opts?.limit != null) params.set('limit', String(opts.limit));
+    if (opts?.offset != null) params.set('offset', String(opts.offset));
+    const qs = params.toString();
+    return request<{ data: Finding[]; total: number }>(`/api/pr-health/findings/snoozed${qs ? `?${qs}` : ''}`);
+  },
   updateRuleThreshold: (ruleId: string, value: number) =>
     request<{ id: string; threshold: number }>(`/api/pr-health/rules/${ruleId}/threshold`, { method: 'PUT', body: JSON.stringify({ value }) }),
 
