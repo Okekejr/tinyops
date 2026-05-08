@@ -102,7 +102,7 @@ describe('TeamService', () => {
     fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
 
     const mod = await import('./team.service');
-    service = new mod.TeamService(mockAuditWriter as never, mockNotificationsService as never, mockBillingService as never);
+    service = new mod.TeamService(null as never, mockAuditWriter as never, mockNotificationsService as never, mockBillingService as never);
   });
 
   afterEach(() => {
@@ -291,7 +291,7 @@ describe('TeamService', () => {
       ];
 
       const mod = await import('./team.service');
-      const svc = new mod.TeamService(mockAuditWriter as never, mockNotificationsService as never);
+      const svc = new mod.TeamService(null as never, mockAuditWriter as never, mockNotificationsService as never, mockBillingService as never);
 
       const result = await svc.sendInvitation('org-1', 'new@test.com', 'member', 'user-1', 'pro');
 
