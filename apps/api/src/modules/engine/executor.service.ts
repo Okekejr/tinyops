@@ -8,6 +8,8 @@ import { ExecutionsService } from '../executions/executions.service';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RecipientResolver } from '../notifications/recipient-resolver';
+import { SuppressionService } from '../notifications/suppression.service';
+import { appConfig } from '../../common/app-config';
 import { FailedOperationsService } from '../system/failed-operations.service';
 import type { ActionResult, ScheduleGuard, IntegrationBridge } from '@tinyops/shared';
 import { PLAN_LIMITS, RULE_MODES, type PlanType, FAILED_OP_CATEGORIES, FAILED_OP_OPERATIONS } from '@tinyops/shared';
@@ -29,11 +31,17 @@ export interface StoredRule {
   actionConfig: Record<string, unknown>;
   scheduleGuard?: ScheduleGuard | null;
   packId?: string | null;
+  createdAt?: string;
 }
 
 @Injectable()
 export class ExecutorService {
   private integrationBridge: IntegrationBridge | null = null;
+
+  private static readonly GRACE_PERIOD_HOURS = 24;
+  private static readonly GRACE_PERIOD_MS = ExecutorService.GRACE_PERIOD_HOURS * 3600 * 1000;
+  private static readonly SUPPRESSION_TTL_MS = 30 * 24 * 3600 * 1000;
+  private static readonly OPEN_PRS_FIX_DEPLOYED_AT = new Date(appConfig.openPrsFixDeployedAt ?? '2026-05-08T00:00:00Z');
 
   constructor(
     private readonly conditionService: ConditionService,
@@ -45,6 +53,7 @@ export class ExecutorService {
     private readonly notificationsService: NotificationsService,
     private readonly recipientResolver: RecipientResolver,
     private readonly failedOperationsService: FailedOperationsService,
+    private readonly suppressionService: SuppressionService,
     private readonly eventEmitter: EventEmitter2,
   ) {}
 
@@ -89,6 +98,9 @@ export class ExecutorService {
       }
     }
 
+    let outerConditionData: unknown = triggerData;
+    let outerActionResult: Record<string, unknown> | undefined;
+
     try {
       await this.executionGuardService.execute(async () => {
         let conditionData: unknown = triggerData;
@@ -101,6 +113,7 @@ export class ExecutorService {
           if (this.integrationBridge) {
             try {
               conditionData = await this.integrationBridge.fetchData(actualRule.orgId, provider, check, { repo, channel });
+              outerConditionData = conditionData;
             } catch (err) {
               if (err instanceof ProviderCheckUnavailableError) {
                 log.warn({ check, provider, ruleId: actualRule.id }, 'Skipping unavailable check in rule evaluation');
@@ -131,6 +144,32 @@ export class ExecutorService {
                 .set({ shadowEvaluationCount: sql`shadow_evaluation_count + 1` })
                 .where(eq(rules.id, actualRule.id));
             }
+            return;
+          }
+
+          const inGracePeriod = await this.checkOpenPrsGracePeriod(actualRule);
+          if (inGracePeriod) {
+            const gracePeriodExpiresAt = new Date(Date.now() + ExecutorService.GRACE_PERIOD_MS);
+            await this.executionsService.complete(execution.id, 'skipped', {
+              conditionResult: true,
+              conditionData,
+              actionResult: {
+                gracePeriod: true,
+                reason: 'First trigger after system update — 24h delay to prevent alert fatigue',
+                gracePeriodExpiresAt: gracePeriodExpiresAt.toISOString(),
+              },
+            });
+            void this.notificationsService.notify({
+              orgId: actualRule.orgId,
+              category: 'rule',
+              title: `Rule "${actualRule.name}" delayed (first run after fix)`,
+              body: `We fixed a bug that was preventing open PR count rules from working correctly. Your rule now detects ${conditionData} open PRs. To prevent alert fatigue, the first action is delayed until ${gracePeriodExpiresAt.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}. The rule will trigger normally on the next evaluation after that.`,
+              actionUrl: `/rules/${actualRule.id}`,
+              resourceType: 'rule',
+              resourceId: actualRule.id,
+              severity: 'warning',
+              recipients: await this.recipientResolver.resolve(actualRule.orgId, 'rule'),
+            }).catch((err) => log.error({ err, ruleId: actualRule.id }, 'Failed to send grace period notification'));
             return;
           }
         }
@@ -190,6 +229,7 @@ export class ExecutorService {
           );
         }
 
+        outerActionResult = actionResult as unknown as Record<string, unknown>;
         await this.executionsService.complete(execution.id, 'success', {
           conditionResult: true,
           conditionData: conditionData,
@@ -216,10 +256,31 @@ export class ExecutorService {
         packId: actualRule.packId ?? null,
         mode: actualRule.mode,
         triggerData,
+        conditionData: outerConditionData,
+        conditionConfig: actualRule.conditionConfig,
+        actionResult: outerActionResult,
       });
     } catch (emitErr) {
       log.warn({ err: emitErr, ruleId: actualRule.id }, 'Event emission failed');
     }
+  }
+
+  private async checkOpenPrsGracePeriod(rule: StoredRule): Promise<boolean> {
+    const condConfig = rule.conditionConfig as { check?: string } | null;
+    if (condConfig?.check !== 'repo.open_prs') return false;
+
+    if (rule.createdAt && new Date(rule.createdAt) >= ExecutorService.OPEN_PRS_FIX_DEPLOYED_AT) {
+      return false;
+    }
+
+    const isFirstTrigger = !(await this.suppressionService.isSuppressed(
+      rule.orgId,
+      'grace:open-prs-fix',
+      rule.id,
+      ExecutorService.SUPPRESSION_TTL_MS,
+    ));
+
+    return isFirstTrigger;
   }
 
   private orgPlanCache = new Map<string, { plan: PlanType; fetchedAt: number }>();

@@ -1,10 +1,12 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { OnEvent } from '@nestjs/event-emitter';
 import { Job } from 'bullmq';
 import { NotificationsService } from './notifications.service';
 import { RecipientResolver } from './recipient-resolver';
+import { SuppressionService } from './suppression.service';
 import { logger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
-import { getDb, executions } from '@tinyops/db';
+import { getDb, executions, rules } from '@tinyops/db';
 import { eq, and, gte, sql } from 'drizzle-orm';
 
 interface RuleFailureTrigger {
@@ -137,6 +139,7 @@ export class NotificationTriggerProcessor extends WorkerHost {
   constructor(
     private readonly notificationsService: NotificationsService,
     private readonly recipientResolver: RecipientResolver,
+    private readonly suppressionService: SuppressionService,
   ) {
     super();
   }
@@ -526,5 +529,71 @@ export class NotificationTriggerProcessor extends WorkerHost {
         ),
       );
     return Number(result?.count ?? 0);
+  }
+
+  @OnEvent('rule.execution.completed', { async: true })
+  async handleRuleExecutionCompleted(payload: {
+    ruleId: string;
+    orgId: string;
+    mode: string;
+    conditionData?: unknown;
+    conditionConfig?: Record<string, unknown> | null;
+    actionResult?: Record<string, unknown>;
+  }) {
+    if (payload.mode !== 'live') return;
+    if (!payload.conditionConfig) return;
+    if (payload.actionResult?.gracePeriod === true) return;
+
+    const db = getDb();
+    const [rule] = await db.select({ name: rules.name }).from(rules).where(eq(rules.id, payload.ruleId)).limit(1);
+    if (!rule) return;
+
+    const body = this.buildRuleNotificationBody(
+      { name: rule.name, conditionConfig: payload.conditionConfig },
+      payload.conditionData,
+    );
+
+    const suppressed = await this.suppressionService.isSuppressed(
+      payload.orgId,
+      'rule-success',
+      payload.ruleId,
+      3_600_000,
+    );
+    if (suppressed) return;
+
+    await this.notificationsService.notify({
+      orgId: payload.orgId,
+      category: 'rule',
+      title: `Rule "${rule.name}" triggered`,
+      body,
+      actionUrl: `/rules/${payload.ruleId}`,
+      resourceType: 'rule',
+      resourceId: payload.ruleId,
+      severity: 'info',
+      recipients: await this.recipientResolver.resolve(payload.orgId, 'rule'),
+    });
+  }
+
+  private buildRuleNotificationBody(
+    rule: { name: string; conditionConfig?: Record<string, unknown> | null },
+    conditionData: unknown,
+  ): string {
+    const condConfig = rule.conditionConfig;
+    if (!condConfig) return `Rule "${rule.name}" triggered.`;
+
+    const check = condConfig.check as string | undefined;
+    const operator = condConfig.operator as string | undefined;
+    const threshold = condConfig.value ?? 'N/A';
+    const repo = condConfig.repo as string | undefined;
+
+    if (check === 'repo.open_prs' && typeof conditionData === 'number' && repo) {
+      return `${conditionData} open PRs in ${repo} (threshold: ${operator ?? '>'} ${threshold}). Review at github.com/${repo}/pulls`;
+    }
+
+    if (typeof conditionData === 'number') {
+      return `Rule "${rule.name}" triggered. Current value: ${conditionData}, threshold: ${operator ?? '>'} ${threshold}`;
+    }
+
+    return `Rule "${rule.name}" triggered. Current value: ${JSON.stringify(conditionData)}, threshold: ${operator ?? '>'} ${threshold}`;
   }
 }

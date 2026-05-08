@@ -6,6 +6,7 @@ import { Link2, ChevronDown } from 'lucide-react';
 import { RepoPickerCombobox } from './repo-picker';
 import { apiClient } from '@/lib/api-client';
 import Link from 'next/link';
+import { cn } from '@/lib/utils';
 
 const providers = ['github', 'vercel', 'supabase', 'slack', 'webhook_payload'];
 
@@ -69,6 +70,51 @@ interface ConditionEditorProps {
   onSkip: () => void;
 }
 
+function conditionWouldPass(
+  operator: string,
+  actualValue: unknown,
+  expectedValue: string | number | boolean,
+): boolean {
+  const actual = Number(actualValue);
+  const expected = Number(expectedValue);
+  if (isNaN(actual) || isNaN(expected)) return false;
+  switch (operator) {
+    case 'gt': return actual > expected;
+    case 'gte': return actual >= expected;
+    case 'lt': return actual < expected;
+    case 'lte': return actual <= expected;
+    case 'eq': return actual === expected;
+    default: return false;
+  }
+}
+
+function friendlyPreviewError(error: string): string {
+  if (error.includes('not found') || error.includes('404')) {
+    return 'Repository not found. Check the repo name or your GitHub access.';
+  }
+  if (error.includes('rate limit') || error.includes('403')) {
+    return 'GitHub rate limit reached. This is a temporary GitHub quota — try again in a few minutes.';
+  }
+  if (error.includes('429') || error.includes('RATE_LIMITED')) {
+    return 'Too many preview requests. Wait a moment and try again.';
+  }
+  if (error.includes('401') || error.includes('Bad credentials')) {
+    return 'GitHub connection expired. Reconnect in Integrations.';
+  }
+  if (error.includes('timed out') || error.includes('AbortError')) {
+    return 'Request timed out. GitHub may be slow — try again shortly.';
+  }
+  return error;
+}
+
+function formatRelative(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  if (diff < 5_000) return 'just now';
+  if (diff < 60_000) return `${Math.floor(diff / 1000)}s ago`;
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
+  return `${Math.floor(diff / 3_600_000)}h ago`;
+}
+
 const inputClass =
   'w-full h-9 px-3 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all';
 
@@ -86,6 +132,8 @@ export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditor
   const [checksEmpty, setChecksEmpty] = useState(false);
   const [fetchKey, setFetchKey] = useState(0);
   const [comingSoonExpanded, setComingSoonExpanded] = useState(false);
+  const [liveValue, setLiveValue] = useState<{ value: unknown; error?: string; fetchedAt: string } | null>(null);
+  const [liveLoading, setLiveLoading] = useState(false);
 
   useEffect(() => {
     if (condition.provider && condition.provider !== 'webhook_payload') {
@@ -107,6 +155,38 @@ export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditor
       setComingSoonChecks([]);
     }
   }, [condition.provider, fetchKey]);
+
+  useEffect(() => {
+    if (!condition.provider || !condition.check || condition.provider === 'webhook_payload') {
+      setLiveValue(null);
+      return;
+    }
+    const needsRepo = condition.provider === 'github' && !condition.repo;
+    const needsChannel = condition.provider === 'slack' && condition.check === 'channel.member_count' && !condition.channel;
+    if (needsRepo || needsChannel) {
+      setLiveValue(null);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      setLiveLoading(true);
+      apiClient.previewCheck(condition.provider, condition.check, condition.repo, condition.channel)
+        .then((result) => { if (!cancelled) setLiveValue(result); })
+        .catch((err) => {
+          if (!cancelled) {
+            if (err.name === 'AbortError') {
+              setLiveValue({ value: null, error: 'Request timed out. Try again.', fetchedAt: new Date().toISOString() });
+            } else {
+              setLiveValue(null);
+            }
+          }
+        })
+        .finally(() => { if (!cancelled) setLiveLoading(false); });
+    }, 500);
+
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [condition.provider, condition.check, condition.repo, condition.channel]);
 
   const selectedCheck = availableChecks.find(c => c.name === condition.check);
 
@@ -263,6 +343,68 @@ export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditor
               onChange={(e) => onChange({ ...condition, value: e.target.value })}
               className={inputClass}
             />
+            {liveLoading && (
+              <div className="flex items-center gap-1.5 mt-1.5">
+                <div className="h-4 w-14 rounded-full bg-surface-secondary animate-pulse" />
+                <span className="text-2xs text-content-tertiary">Checking current value...</span>
+              </div>
+            )}
+            {liveValue && !liveValue.error && (
+              <div className="flex items-center gap-2 mt-1.5">
+                {typeof liveValue.value === 'number' && ['gt', 'gte', 'lt', 'lte', 'eq'].includes(condition.operator) ? (
+                  <>
+                    <span className={cn(
+                      'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-2xs font-medium',
+                      conditionWouldPass(condition.operator, liveValue.value, condition.value)
+                        ? 'bg-accent/10 text-accent'
+                        : 'bg-surface-secondary text-content-tertiary',
+                    )}>
+                      <span className={cn(
+                        'h-1.5 w-1.5 rounded-full',
+                        conditionWouldPass(condition.operator, liveValue.value, condition.value)
+                          ? 'bg-accent'
+                          : 'bg-content-tertiary/50',
+                      )} />
+                      Current: {liveValue.value}
+                    </span>
+                    {conditionWouldPass(condition.operator, liveValue.value, condition.value) && (
+                      <span className="text-2xs text-accent">Would trigger now</span>
+                    )}
+                  </>
+                ) : (
+                  <span
+                    className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-2xs font-medium bg-surface-secondary text-content-tertiary"
+                    title={JSON.stringify(liveValue.value)}
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-content-tertiary/50" />
+                    Current: {String(liveValue.value).length > 20
+                      ? String(liveValue.value).slice(0, 20) + '...'
+                      : JSON.stringify(liveValue.value)}
+                  </span>
+                )}
+                <span className="text-2xs text-content-tertiary">
+                  {formatRelative(liveValue.fetchedAt)}
+                </span>
+              </div>
+            )}
+            {liveValue?.error && (
+              <div className="flex items-center gap-2 mt-1.5">
+                <span className="text-2xs text-danger">{friendlyPreviewError(liveValue.error)}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLiveLoading(true);
+                    apiClient.previewCheck(condition.provider, condition.check, condition.repo, condition.channel)
+                      .then(setLiveValue)
+                      .catch(() => setLiveValue(null))
+                      .finally(() => setLiveLoading(false));
+                  }}
+                  className="text-2xs text-accent hover:underline"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
