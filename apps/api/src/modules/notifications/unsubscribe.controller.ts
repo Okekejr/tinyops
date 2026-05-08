@@ -3,12 +3,14 @@ import {
   Get,
   Post,
   Param,
+  Req,
   Res,
   HttpStatus,
   HttpCode,
+  BadRequestException,
   UseGuards,
 } from '@nestjs/common';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { getDb, unsubscribeTokens, users } from '@tinyops/db';
 import { eq, and, or, isNull, gte } from 'drizzle-orm';
 import { AppException } from '../../common/app-exception';
@@ -16,7 +18,7 @@ import { appConfig } from '../../common/app-config';
 import { NotificationsService } from './notifications.service';
 import { SuppressionService } from './suppression.service';
 import { EmailQueueService } from './email-queue.service';
-import { MANDATORY_CATEGORIES, DEFAULT_PREFERENCES } from './constants';
+import { MANDATORY_CATEGORIES, DEFAULT_PREFERENCES, CATEGORY_LABELS, VALID_FREQUENCIES, ValidFrequency } from './constants';
 import { Public } from '../auth/decorators/public.decorator';
 import { UnsubscribeThrottleGuard } from '../../common/guards/unsubscribe-throttle.guard';
 import { NOTIFICATION_UPDATE_SOURCES } from '@tinyops/shared';
@@ -126,26 +128,100 @@ export class UnsubscribeController {
   }
 
   @Get(':token/category/:category/frequency/:frequency')
-  async changeFrequency(
+  async getFrequencyConfirmation(
     @Param('token') token: string,
     @Param('category') category: string,
     @Param('frequency') frequency: string,
+    @Req() req: Request,
     @Res() res: Response,
   ) {
-    const frontendUrl = appConfig.frontendUrl;
-
-    if (!['immediate', 'daily_digest'].includes(frequency)) {
-      return res.redirect(`${frontendUrl}/unsubscribe/${token}?error=invalid_frequency`);
+    if (!VALID_FREQUENCIES.includes(frequency as ValidFrequency)) {
+      res.status(400).json({ statusCode: 400, message: 'invalid_frequency', error: 'Bad Request' });
+      return;
     }
 
     if (!(category in DEFAULT_PREFERENCES)) {
-      return res.redirect(`${frontendUrl}/unsubscribe/${token}?error=unknown_category`);
+      res.status(400).json({ statusCode: 400, message: 'unknown_category', error: 'Bad Request' });
+      return;
+    }
+
+    const acceptsHtml = req.headers['accept']?.includes('text/html');
+    if (acceptsHtml) {
+      const frontendUrl = appConfig.frontendUrl;
+      res.redirect(
+        302,
+        `${frontendUrl}/unsubscribe/${token}/confirm?category=${category}&frequency=${frequency}`,
+      );
+      return;
+    }
+
+    let resolved;
+    try {
+      resolved = await this.resolveToken(token);
+    } catch {
+      res.status(404).json({ statusCode: 404, message: 'Invalid or expired unsubscribe token' });
+      return;
+    }
+
+    if (MANDATORY_CATEGORIES.includes(category)) {
+      res.status(400).json({ statusCode: 400, message: 'mandatory', error: 'Bad Request' });
+      return;
+    }
+
+    const effectivePref = await this.notificationsService.getEffectivePreference(
+      resolved.userId,
+      resolved.orgId,
+      category,
+    );
+
+    const currentFrequency = effectivePref.emailFrequency;
+
+    res.status(200).json({
+      category,
+      currentFrequency,
+      targetFrequency: frequency,
+      alreadyAtTarget: currentFrequency === frequency,
+      categoryLabel: CATEGORY_LABELS[category] ?? category.replace(/_/g, ' '),
+    });
+  }
+
+  @Post(':token/category/:category/frequency/:frequency')
+  @HttpCode(200)
+  async confirmFrequencyChange(
+    @Param('token') token: string,
+    @Param('category') category: string,
+    @Param('frequency') frequency: string,
+  ) {
+    if (!VALID_FREQUENCIES.includes(frequency as ValidFrequency)) {
+      throw new BadRequestException('invalid_frequency');
+    }
+
+    if (!(category in DEFAULT_PREFERENCES)) {
+      throw new BadRequestException('unknown_category');
     }
 
     const resolved = await this.resolveToken(token);
 
     if (MANDATORY_CATEGORIES.includes(category)) {
-      return res.redirect(`${frontendUrl}/unsubscribe/${token}?error=mandatory`);
+      throw new BadRequestException('mandatory');
+    }
+
+    const currentPref = await this.notificationsService.getEffectivePreference(
+      resolved.userId,
+      resolved.orgId,
+      category,
+    );
+    const previousFrequency = currentPref.emailFrequency;
+
+    if (previousFrequency === frequency) {
+      return {
+        success: true,
+        category,
+        frequency,
+        categoryLabel: CATEGORY_LABELS[category] ?? category.replace(/_/g, ' '),
+        alreadyAtTarget: true,
+        undoAvailable: false,
+      };
     }
 
     await this.notificationsService.updatePreference(
@@ -156,13 +232,28 @@ export class UnsubscribeController {
       { source: NOTIFICATION_UPDATE_SOURCES.UNSUBSCRIBE_TOKEN, actorId: resolved.userId },
     );
 
-    return res.redirect(`${frontendUrl}/unsubscribe/${token}?updated=${category}`);
+    void this.queuePreferenceChangeAlert(resolved.userId, resolved.orgId, [category], {
+      token,
+      previousFrequency,
+    }).catch((err) => logger.error({ err, userId: resolved.userId }, 'Failed to queue preference change alert'));
+
+    return {
+      success: true,
+      category,
+      frequency,
+      previousFrequency,
+      categoryLabel: CATEGORY_LABELS[category] ?? category.replace(/_/g, ' '),
+      alreadyAtTarget: false,
+      undoAvailable: true,
+      undoExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+    };
   }
 
   private async queuePreferenceChangeAlert(
     userId: string,
     orgId: string,
     categories: string[],
+    options?: { token?: string; previousFrequency?: string },
   ): Promise<void> {
     const suppressionKey = `pref-change-alert:${orgId}:${userId}`;
     const suppressed = await this.suppressionService.isSuppressed(
@@ -181,6 +272,10 @@ export class UnsubscribeController {
     if (!user?.email) return;
 
     const frontendUrl = appConfig.frontendUrl;
+    const undoUrl = options?.token && options?.previousFrequency && categories.length === 1
+      ? `${frontendUrl}/unsubscribe/${options.token}/confirm?category=${categories[0]}&frequency=${options.previousFrequency}`
+      : null;
+
     await this.emailQueueService.queueEmail({
       to: user.email,
       subject: 'Your notification preferences were changed',
@@ -192,6 +287,7 @@ export class UnsubscribeController {
         resetUrl: `${frontendUrl}/app/settings/notifications`,
         securityUrl: `${frontendUrl}/app/settings/account`,
         revokeUrl: `${frontendUrl}/app/settings/notifications?action=revoke`,
+        undoUrl,
       },
       notificationId: null,
     });

@@ -6,12 +6,23 @@ export const DIGEST_CATEGORIES: string[] = [
   'team_updates',
 ];
 
+export const VALID_FREQUENCIES = ['immediate', 'daily_digest'] as const;
+export type ValidFrequency = (typeof VALID_FREQUENCIES)[number];
+
 export const CATEGORY_LABELS: Record<string, string> = {
+  security: 'Security alerts',
+  billing: 'Payment issues',
+  approvals: 'Approval requests',
   pr_health: 'PR Health',
   rule_alerts: 'Rule Alerts',
-  policy_violations: 'Policy Violations',
+  cost_guard: 'Cost Guard',
+  deploy_safety: 'Deploy Safety',
   integration_issues: 'Integration Issues',
+  policy_violations: 'Policy Violations',
   team_updates: 'Team Updates',
+  system_alerts: 'System Alerts',
+  ownership_transfer: 'Ownership Transfer',
+  product_updates: 'Product Updates',
 };
 
 export const MANDATORY_CATEGORIES = ['billing', 'ownership_transfer'];
