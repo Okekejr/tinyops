@@ -46,7 +46,7 @@ function ConfirmFrequencyPageInner() {
   const [submitting, setSubmitting] = useState(false);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const cooldownRef = useRef<NodeJS.Timeout | null>(null);
-  const headingRef = useRef<HTMLElement | null>(null);
+  const focusTargetRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     return () => { if (cooldownRef.current) clearInterval(cooldownRef.current); };
@@ -54,7 +54,7 @@ function ConfirmFrequencyPageInner() {
 
   useEffect(() => {
     if (state !== 'loading') {
-      headingRef.current?.focus();
+      focusTargetRef.current?.focus();
     }
   }, [state]);
 
@@ -250,7 +250,7 @@ function ConfirmFrequencyPageInner() {
 
           {state === 'confirm' && confirmData && (
             <div className="animate-in fade-in duration-200">
-              <h1 ref={headingRef} tabIndex={-1} className="text-lg font-medium text-zinc-900 dark:text-zinc-100 text-center mb-6 outline-none">
+              <h1 ref={(el) => { focusTargetRef.current = el; }} tabIndex={-1} className="text-lg font-medium text-zinc-900 dark:text-zinc-100 text-center mb-6 outline-none">
                 Change notification frequency
               </h1>
 
@@ -306,7 +306,7 @@ function ConfirmFrequencyPageInner() {
               <div className="w-12 h-12 rounded-full bg-emerald-100 dark:bg-emerald-900/30 flex items-center justify-center mx-auto mb-4">
                 <Check className="w-6 h-6 text-emerald-600 dark:text-emerald-400" />
               </div>
-              <h1 ref={headingRef} tabIndex={-1} className="text-lg font-medium text-zinc-900 dark:text-zinc-100 mb-2 outline-none">
+              <h1 ref={(el) => { focusTargetRef.current = el; }} tabIndex={-1} className="text-lg font-medium text-zinc-900 dark:text-zinc-100 mb-2 outline-none">
                 Already set
               </h1>
               <p className="text-sm text-zinc-600 dark:text-zinc-400">
@@ -326,7 +326,7 @@ function ConfirmFrequencyPageInner() {
               <div className="w-12 h-12 rounded-full bg-emerald-100 dark:bg-emerald-900/30 flex items-center justify-center mx-auto mb-4 animate-in zoom-in-50 duration-300">
                 <Check className="w-6 h-6 text-emerald-600 dark:text-emerald-400" />
               </div>
-              <h1 ref={headingRef} tabIndex={-1} className="text-lg font-medium text-zinc-900 dark:text-zinc-100 mb-2 outline-none">
+              <h1 ref={(el) => { focusTargetRef.current = el; }} tabIndex={-1} className="text-lg font-medium text-zinc-900 dark:text-zinc-100 mb-2 outline-none">
                 Updated
               </h1>
               <p className="text-sm text-zinc-600 dark:text-zinc-400 mb-6">
@@ -353,7 +353,7 @@ function ConfirmFrequencyPageInner() {
           )}
 
           {state === 'error' && (
-            <div ref={headingRef} tabIndex={-1} className="animate-in fade-in duration-200 text-center outline-none">
+            <div ref={(el) => { focusTargetRef.current = el; }} tabIndex={-1} className="animate-in fade-in duration-200 text-center outline-none">
               {errorType === 'expired_token' && (
                 <>
                   <div className="w-12 h-12 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center mx-auto mb-4">
