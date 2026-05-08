@@ -8,6 +8,7 @@ export const SECURITY_EVENT_LABELS: Record<string, string> = {
   'auth.login': 'Sign in',
   'auth.password_changed': 'Password changed',
   'auth.session_revoked': 'Session ended',
+  'security.rate_limit_exceeded': 'Suspicious activity blocked',
 };
 
 export const SECURITY_EVENT_SEVERITY: Record<string, 'blocked' | 'warning' | 'info'> = {
@@ -20,6 +21,7 @@ export const SECURITY_EVENT_SEVERITY: Record<string, 'blocked' | 'warning' | 'in
   'auth.login': 'info',
   'auth.password_changed': 'warning',
   'auth.session_revoked': 'info',
+  'security.rate_limit_exceeded': 'blocked',
 };
 
 export const SECURITY_EVENT_GUIDANCE: Record<string, string> = {
@@ -32,6 +34,7 @@ export const SECURITY_EVENT_GUIDANCE: Record<string, string> = {
   'auth.login': 'A sign-in to your account.',
   'auth.password_changed': 'Your password was changed. If unexpected, contact support immediately.',
   'auth.session_revoked': 'A session was ended.',
+  'security.rate_limit_exceeded': 'Multiple failed attempts were detected and blocked on a sensitive endpoint. If you did not trigger this, your account is safe — the attempts were denied.',
 };
 
 export const SECURITY_EVENT_SOURCE_LABELS: Record<string, string> = {

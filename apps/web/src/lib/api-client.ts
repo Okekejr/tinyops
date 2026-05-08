@@ -660,7 +660,7 @@ export const apiClient = {
       body: JSON.stringify({ token }),
     }),
   undoTransfer: (token: string) =>
-    request<{ success: boolean; orgName: string }>('/api/team/transfer-undo', {
+    request<{ success: boolean; orgName: string; blockedAttempts: number }>('/api/team/transfer-undo', {
       method: 'POST',
       body: JSON.stringify({ token }),
     }),

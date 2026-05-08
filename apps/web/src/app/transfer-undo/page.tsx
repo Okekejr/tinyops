@@ -1,11 +1,14 @@
 'use client';
 
-import { useState, useEffect, Suspense } from 'react';
+import { useState, useEffect, useRef, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { Loader2, CheckCircle2, AlertTriangle, ShieldAlert } from 'lucide-react';
+import { Loader2, CheckCircle2, AlertTriangle, Shield, Clock } from 'lucide-react';
+import { getSession } from 'next-auth/react';
 import { Button } from '@/components/ui/button';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, ApiError } from '@/lib/api-client';
 import { LogoMark } from '@/components/brand/logo';
+import { CountdownTimer } from './countdown-timer';
+import { ExpiryCountdown } from './expiry-countdown';
 
 interface UndoInfo {
   orgName: string;
@@ -20,15 +23,33 @@ type UndoState =
   | { step: 'loading' }
   | { step: 'confirm'; info: UndoInfo }
   | { step: 'processing' }
-  | { step: 'success'; orgName: string }
+  | { step: 'success'; orgName: string; blockedAttempts?: number }
   | { step: 'error'; title: string; message: string }
+  | { step: 'rate_limited'; retryAfterMs: number; tier: number; windowPausedUntil?: string; retryAction: 'info' | 'undo' }
+  | { step: 'network_error' }
   | { step: 'invalid' };
+
+function formatTime(timestamp: number): string {
+  return new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
 
 function TransferUndoContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const token = searchParams.get('token') ?? '';
   const [state, setState] = useState<UndoState>({ step: 'loading' });
+  const [submitting, setSubmitting] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
+  const [lastRetryWas429, setLastRetryWas429] = useState(false);
+  const [fetchTrigger, setFetchTrigger] = useState(0);
+  const rateLimitedRef = useRef<HTMLDivElement>(null);
+  const redirectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimeoutRef.current) clearTimeout(redirectTimeoutRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!token || token.length !== 64) {
@@ -46,26 +67,71 @@ function TransferUndoContent() {
           setState({ step: 'confirm', info });
         }
       })
-      .catch(() => {
-        setState({ step: 'invalid' });
+      .catch((err: unknown) => {
+        if (err instanceof ApiError && (err.status === 429 || err.code === 'RATE_LIMITED')) {
+          const retryAfterMs = typeof err.details?.retryAfterMs === 'number' ? err.details.retryAfterMs : 30000;
+          const tier = typeof err.details?.tier === 'number' ? err.details.tier : 2;
+          const windowPausedUntil = err.details?.windowPausedUntil as string | undefined;
+          setState({ step: 'rate_limited', retryAfterMs, tier, windowPausedUntil, retryAction: 'info' });
+        } else if (!(err instanceof ApiError)) {
+          setState({ step: 'network_error' });
+        } else {
+          setState({ step: 'invalid' });
+        }
       });
-  }, [token]);
+  }, [token, fetchTrigger]);
+
+  useEffect(() => {
+    if (state.step === 'rate_limited' && rateLimitedRef.current) {
+      rateLimitedRef.current.focus();
+    }
+  }, [state.step]);
 
   async function handleUndo() {
+    if (submitting) return;
+    setSubmitting(true);
     setState({ step: 'processing' });
     try {
       const result = await apiClient.undoTransfer(token);
-      setState({ step: 'success', orgName: result.orgName });
-      setTimeout(() => router.push('/settings?tab=danger'), 3000);
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Something went wrong.';
-      if (message.includes('CONFLICT') || message.includes('already')) {
-        setState({ step: 'error', title: 'Already reversed', message: 'This transfer has already been reversed.' });
-      } else if (message.includes('GONE') || message.includes('expired')) {
-        setState({ step: 'error', title: 'Link expired', message: 'This undo link has expired. Contact the new owner to transfer back.' });
-      } else {
-        setState({ step: 'error', title: 'Something went wrong', message });
+      setLastRetryWas429(false);
+      setState({ step: 'success', orgName: result.orgName, blockedAttempts: result.blockedAttempts });
+      const session = await getSession();
+      if (session) {
+        redirectTimeoutRef.current = setTimeout(() => router.push('/settings?tab=danger'), 3000);
       }
+    } catch (err: unknown) {
+      if (err instanceof ApiError && (err.status === 429 || err.code === 'RATE_LIMITED')) {
+        const retryAfterMs = typeof err.details?.retryAfterMs === 'number' ? err.details.retryAfterMs : 30000;
+        const tier = typeof err.details?.tier === 'number' ? err.details.tier : 2;
+        const windowPausedUntil = err.details?.windowPausedUntil as string | undefined;
+        setLastRetryWas429(true);
+        setState({ step: 'rate_limited', retryAfterMs, tier, windowPausedUntil, retryAction: 'undo' });
+      } else if (!(err instanceof ApiError)) {
+        setLastRetryWas429(false);
+        setState({ step: 'network_error' });
+      } else {
+        setLastRetryWas429(false);
+        const message = err.message;
+        if (message.includes('CONFLICT') || message.includes('already')) {
+          setState({ step: 'error', title: 'Already reversed', message: 'This transfer has already been reversed.' });
+        } else if (message.includes('GONE') || message.includes('expired')) {
+          setState({ step: 'error', title: 'Link expired', message: 'This undo link has expired. Contact the new owner to transfer back.' });
+        } else {
+          setState({ step: 'error', title: 'Something went wrong', message });
+        }
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function handleRetry() {
+    if (state.step !== 'rate_limited') return;
+    if (state.retryAction === 'undo') {
+      handleUndo();
+    } else {
+      setState({ step: 'loading' });
+      setFetchTrigger(prev => prev + 1);
     }
   }
 
@@ -86,7 +152,7 @@ function TransferUndoContent() {
 
           {state.step === 'confirm' && (
             <div className="text-center">
-              <ShieldAlert className="h-8 w-8 text-status-warning mx-auto mb-3" />
+              <Shield className="h-8 w-8 text-status-warning mx-auto mb-3" />
               <h1 className="text-sm font-semibold text-content-primary mb-2">Reverse Ownership Transfer</h1>
               <p className="text-xs text-content-tertiary mb-4">
                 You transferred <span className="font-medium text-content-secondary">{state.info.orgName}</span> to{' '}
@@ -94,13 +160,20 @@ function TransferUndoContent() {
                 Reversing will make you the owner again.
               </p>
               <div className="flex flex-col gap-2">
-                <Button variant="danger" size="sm" onClick={handleUndo} className="w-full">
+                <Button variant="danger" size="sm" onClick={handleUndo} disabled={submitting} className="w-full">
                   Reverse Transfer
                 </Button>
                 <p className="text-2xs text-content-tertiary">
                   Changed your mind? You can close this page.
                 </p>
               </div>
+              <p className="text-2xs text-content-tertiary mt-3">
+                <Clock className="inline h-3 w-3 mr-1" />
+                <ExpiryCountdown
+                  expiresAt={state.info.expiresAt}
+                  onExpire={() => setState({ step: 'error', title: 'Link expired', message: 'This undo link has expired.' })}
+                />
+              </p>
             </div>
           )}
 
@@ -117,8 +190,92 @@ function TransferUndoContent() {
               <CheckCircle2 className="h-8 w-8 text-status-success mx-auto mb-3" />
               <h1 className="text-sm font-semibold text-content-primary mb-2">Ownership restored</h1>
               <p className="text-xs text-content-tertiary mb-2">
-                You are the owner of {state.orgName} again. Redirecting to settings...
+                You are the owner of {state.orgName} again.
               </p>
+              {state.blockedAttempts != null && state.blockedAttempts >= 11 && (
+                <div className="rounded-lg border border-edge bg-surface-primary p-2 mt-3">
+                  <p className="text-2xs text-content-secondary">
+                    <Shield className="inline h-3 w-3 mr-1 text-status-success" />
+                    During the undo window, extra verification was required to protect this link.
+                  </p>
+                </div>
+              )}
+              <Button variant="secondary" size="sm" className="mt-4" onClick={() => router.push('/login?redirect=/settings?tab=danger')}>
+                Sign in to manage your team
+              </Button>
+            </div>
+          )}
+
+          {state.step === 'rate_limited' && (
+            <div
+              className="text-center animate-in fade-in duration-200"
+              role="alert"
+              aria-live="assertive"
+              ref={rateLimitedRef}
+              tabIndex={-1}
+            >
+              <Shield className="h-8 w-8 text-status-warning mx-auto mb-3" />
+              <h1 className="text-sm font-semibold text-content-primary mb-2">
+                Link temporarily locked
+              </h1>
+              <p className="text-xs text-content-tertiary mb-3">
+                {state.windowPausedUntil
+                  ? 'Your undo window is paused and protected while this link is locked.'
+                  : 'This link is temporarily paused for security. It will unlock automatically.'}
+              </p>
+              {state.tier <= 2 ? (
+                <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 mb-4">
+                  <CountdownTimer
+                    durationMs={state.retryAfterMs + 3000}
+                    onComplete={() => {
+                      if (retryCount >= 1 && lastRetryWas429) {
+                        setState({ step: 'error', title: 'Still locked', message: 'Please try again in a few minutes or contact hello@tinyops.cc.' });
+                        return;
+                      }
+                      setRetryCount(prev => prev + 1);
+                      handleRetry();
+                    }}
+                  />
+                </div>
+              ) : (
+                <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 mb-4">
+                  <p className="text-xs text-content-secondary">
+                    Available again around <span className="font-mono font-medium">{formatTime(Date.now() + state.retryAfterMs)}</span>
+                  </p>
+                  <p className="text-2xs text-content-tertiary mt-1">You can close this tab and come back later.</p>
+                  <Button variant="secondary" size="sm" className="mt-3" onClick={handleRetry}>
+                    Try Again
+                  </Button>
+                </div>
+              )}
+              {!state.windowPausedUntil && state.tier >= 3 && (
+                <div className="rounded-lg border border-status-danger/20 bg-status-danger/5 p-3 mt-3">
+                  <p className="text-xs text-content-primary font-medium">
+                    If you need to undo this transfer urgently:
+                  </p>
+                  <ul className="text-xs text-content-secondary mt-1 space-y-1">
+                    <li><a href="/login?redirect=/settings?tab=danger" className="text-accent hover:underline">Sign in to manage this transfer</a></li>
+                    <li>Or contact <a href="mailto:hello@tinyops.cc" className="text-accent hover:underline">hello@tinyops.cc</a></li>
+                  </ul>
+                </div>
+              )}
+              <p className="text-xs text-content-tertiary mt-3">
+                If this wasn&apos;t you, contact{' '}
+                <a href="mailto:hello@tinyops.cc" className="text-accent hover:underline">
+                  hello@tinyops.cc
+                </a>
+              </p>
+            </div>
+          )}
+
+          {state.step === 'network_error' && (
+            <div className="text-center">
+              <AlertTriangle className="h-8 w-8 text-status-warning mx-auto mb-3" />
+              <h1 className="text-sm font-semibold text-content-primary mb-2">Connection lost</h1>
+              <p className="text-xs text-content-tertiary mb-4">Could not reach the server. Check your connection.</p>
+              <Button variant="secondary" size="sm" onClick={() => setState({ step: 'loading' })}>
+                Try Again
+              </Button>
             </div>
           )}
 

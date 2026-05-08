@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Param, Body, Query, UseGuards, Req } from '@nestjs/common';
+import { Controller, Get, Post, Param, Body, Query, UseGuards, Req, Header } from '@nestjs/common';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
 import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
@@ -7,6 +7,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { Audit } from '../../common/interceptors/audit.interceptor';
 import { IntegrationsService } from './integrations.service';
 import { Public } from '../auth/decorators/public.decorator';
+import { IntegrationsPublicThrottleGuard } from '../../common/guards/integrations-public-throttle.guard';
 import { OrgScanService } from './org-scan.service';
 import { validate } from '../../common/validate';
 import { providerEnum, connectIntegrationSchema, listReposQuerySchema } from '@tinyops/shared';
@@ -83,13 +84,17 @@ export class IntegrationsController {
   }
 
   @Public()
+  @UseGuards(IntegrationsPublicThrottleGuard)
   @Get(':provider/checks')
+  @Header('Cache-Control', 'public, max-age=300')
   getChecks(@Param('provider') provider: string) {
     return this.integrationsService.getChecks(provider);
   }
 
   @Public()
+  @UseGuards(IntegrationsPublicThrottleGuard)
   @Get(':provider/actions')
+  @Header('Cache-Control', 'public, max-age=300')
   getActions(@Param('provider') provider: string) {
     return this.integrationsService.getActions(provider);
   }

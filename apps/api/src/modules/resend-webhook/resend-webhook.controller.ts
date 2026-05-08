@@ -1,7 +1,8 @@
-import { Controller, Post, Req, Res, HttpCode } from '@nestjs/common';
+import { Controller, Post, Req, Res, HttpCode, UseGuards } from '@nestjs/common';
 import type { RawBodyRequest } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { Public } from '../auth/decorators/public.decorator';
+import { ResendWebhookThrottleGuard } from '../../common/guards/resend-webhook-throttle.guard';
 import { ResendWebhookService } from './resend-webhook.service';
 
 @Public()
@@ -9,6 +10,7 @@ import { ResendWebhookService } from './resend-webhook.service';
 export class ResendWebhookController {
   constructor(private readonly resendWebhookService: ResendWebhookService) {}
 
+  @UseGuards(ResendWebhookThrottleGuard)
   @Post()
   @HttpCode(200)
   async handleWebhook(

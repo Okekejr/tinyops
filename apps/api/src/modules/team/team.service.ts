@@ -1,7 +1,9 @@
 import {
   Injectable,
+  Inject,
   HttpStatus,
 } from '@nestjs/common';
+import type IORedis from 'ioredis';
 import { AppException } from '../../common/app-exception';
 import { logger } from '../../common/logger';
 
@@ -17,7 +19,7 @@ import {
   ownershipTransfers,
 } from '@tinyops/db';
 import { eq, and, desc, sql, gt } from 'drizzle-orm';
-import { randomBytes } from 'crypto';
+import { randomBytes, createHash } from 'crypto';
 import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -27,10 +29,12 @@ import { appConfig } from '../../common/app-config';
 
 const INVITATION_EXPIRY_DAYS = 7;
 const ALLOWED_INVITE_ROLES = ['member', 'admin'] as const;
+const MAX_GRACE_MS = 2 * 60 * 60 * 1000;
 
 @Injectable()
 export class TeamService {
   constructor(
+    @Inject('REDIS') private readonly redis: IORedis | null,
     private readonly auditWriter: AuditWriterService,
     private readonly notificationsService: NotificationsService,
     private readonly billingService: BillingService,
@@ -573,7 +577,7 @@ export class TeamService {
     };
   }
 
-  async undoTransfer(undoToken: string): Promise<{ success: boolean; orgName: string }> {
+  async undoTransfer(undoToken: string): Promise<{ success: boolean; orgName: string; blockedAttempts: number }> {
     const db = getDb();
 
     const [existing] = await db
@@ -584,8 +588,12 @@ export class TeamService {
 
     if (!existing) throw new AppException({ code: 'NOT_FOUND', message: 'Invalid undo token', status: HttpStatus.BAD_REQUEST, recoverable: false });
     if (existing.status === 'undone') throw new AppException({ code: 'CONFLICT', message: 'Transfer already reversed', status: HttpStatus.CONFLICT, recoverable: false });
-    if (existing.undoExpiresAt && existing.undoExpiresAt < new Date()) {
-      throw new AppException({ code: 'GONE', message: 'Undo window has expired', status: HttpStatus.GONE, recoverable: false });
+    if (existing.undoExpiresAt) {
+      const gracePeriodMs = await this.getAccumulatedLockoutGrace(undoToken);
+      const effectiveExpiry = new Date(existing.undoExpiresAt.getTime() + gracePeriodMs);
+      if (effectiveExpiry < new Date()) {
+        throw new AppException({ code: 'GONE', message: 'Undo window has expired', status: HttpStatus.GONE, recoverable: false });
+      }
     }
 
     const transfer = await db.transaction(async (tx) => {
@@ -673,7 +681,8 @@ export class TeamService {
       metadata: { type: 'ownership_transfer_undo', transferId: transfer.id },
     });
 
-    return { success: true, orgName };
+    const blockedAttempts = await this.getBlockedAttemptCount(undoToken);
+    return { success: true, orgName, blockedAttempts };
   }
 
   async getUndoInfo(undoToken: string) {
@@ -690,12 +699,17 @@ export class TeamService {
     const [toUser] = await db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, transfer.toUserId)).limit(1);
     const [org] = await db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, transfer.orgId)).limit(1);
 
+    const gracePeriodMs = await this.getAccumulatedLockoutGrace(undoToken);
+    const effectiveExpiresAt = transfer.undoExpiresAt
+      ? new Date(transfer.undoExpiresAt.getTime() + gracePeriodMs)
+      : null;
+
     return {
       orgName: org?.name ?? 'Unknown organization',
       fromUserName: fromUser?.name ?? fromUser?.email ?? 'Unknown',
       toUserName: toUser?.name ?? toUser?.email ?? 'Unknown',
       createdAt: transfer.createdAt?.toISOString() ?? '',
-      expiresAt: transfer.undoExpiresAt?.toISOString() ?? '',
+      expiresAt: effectiveExpiresAt?.toISOString() ?? '',
       status: transfer.status,
     };
   }
@@ -927,4 +941,29 @@ export class TeamService {
     return memberCount + inviteCount;
   }
 
+  private async getAccumulatedLockoutGrace(undoToken: string): Promise<number> {
+    const tokenHash = createHash('sha256').update(undoToken).digest('hex').slice(0, 16);
+    const graceKey = `transfer-undo:grace:${tokenHash}`;
+    if (!this.redis) return 0;
+    try {
+      const grace = parseInt(await this.redis.get(graceKey) ?? '0', 10);
+      return Number.isNaN(grace) ? 0 : Math.min(grace, MAX_GRACE_MS);
+    } catch (err) {
+      log.warn({ err, tokenHash }, 'Failed to read grace period from Redis');
+      return 0;
+    }
+  }
+
+  private async getBlockedAttemptCount(undoToken: string): Promise<number> {
+    const tokenHash = createHash('sha256').update(undoToken).digest('hex').slice(0, 16);
+    const key = `throttle:transfer-undo:blocked:${tokenHash}`;
+    if (!this.redis) return 0;
+    try {
+      const count = parseInt(await this.redis.get(key) ?? '0', 10);
+      return Number.isNaN(count) ? 0 : count;
+    } catch (err) {
+      log.warn({ err, tokenHash }, 'Failed to read blocked count from Redis');
+      return 0;
+    }
+  }
 }
