@@ -72,14 +72,45 @@ export class SlackProvider extends BaseProvider {
           : { success: false, error: data.error ?? 'Slack API error' };
       }
       case 'upload_file': {
-        const data = await this.httpPost('https://slack.com/api/files.upload', {
-          channels: params.channel,
-          content: params.content,
+        const content = String(params.content ?? '');
+        const urlRes = await this.httpPost('https://slack.com/api/files.getUploadURLExternal', {
           filename: params.filename,
+          length: Buffer.byteLength(content, 'utf8'),
+        }, h) as { ok: boolean; upload_url?: string; file_id?: string; error?: string };
+
+        if (!urlRes.ok || !urlRes.upload_url || !urlRes.file_id) {
+          return { success: false, error: urlRes.error ?? 'Failed to get upload URL' };
+        }
+
+        const uploadController = new AbortController();
+        const uploadTimeout = setTimeout(() => uploadController.abort(), 30_000);
+        try {
+          const uploadRes = await fetch(urlRes.upload_url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/octet-stream' },
+            body: Buffer.from(content, 'utf8'),
+            signal: uploadController.signal,
+          });
+          if (!uploadRes.ok) {
+            return { success: false, error: `Upload failed: HTTP ${uploadRes.status}` };
+          }
+        } catch (err) {
+          if (err instanceof Error && err.name === 'AbortError') {
+            return { success: false, error: 'Upload timed out after 30s' };
+          }
+          throw err;
+        } finally {
+          clearTimeout(uploadTimeout);
+        }
+
+        const completeRes = await this.httpPost('https://slack.com/api/files.completeUploadExternal', {
+          files: [{ id: urlRes.file_id }],
+          channel_id: params.channel,
         }, h) as { ok: boolean; error?: string };
-        return data.ok
-          ? { success: true, data: { uploaded: true } }
-          : { success: false, error: data.error ?? 'Slack API error' };
+
+        return completeRes.ok
+          ? { success: true, data: { uploaded: true, fileId: urlRes.file_id } }
+          : { success: false, error: completeRes.error ?? 'Failed to complete upload' };
       }
       default:
         return { success: false, error: `Unknown action: ${method}` };

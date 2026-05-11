@@ -31,7 +31,7 @@ let stripeInstance: Stripe | null = null;
 
 function getStripe(): Stripe {
   if (!stripeInstance) {
-    const key = process.env.STRIPE_SECRET_KEY;
+    const key = appConfig.stripeSecretKey;
     if (!key) throw new Error('STRIPE_SECRET_KEY is required');
     stripeInstance = new Stripe(key);
   }
@@ -42,12 +42,12 @@ export { getStripe };
 
 function buildPriceMap(): Record<string, { plan: PlanType }> {
   const entries: Array<[string | undefined, PlanType]> = [
-    [process.env.STRIPE_PRO_MONTHLY_PRICE_ID, 'pro'],
-    [process.env.STRIPE_PRO_ANNUAL_PRICE_ID, 'pro'],
-    [process.env.STRIPE_TEAM_MONTHLY_PRICE_ID, 'team'],
-    [process.env.STRIPE_TEAM_ANNUAL_PRICE_ID, 'team'],
-    [process.env.STRIPE_BUSINESS_MONTHLY_PRICE_ID, 'business'],
-    [process.env.STRIPE_BUSINESS_ANNUAL_PRICE_ID, 'business'],
+    [appConfig.stripeProMonthlyPriceId, 'pro'],
+    [appConfig.stripeProAnnualPriceId, 'pro'],
+    [appConfig.stripeTeamMonthlyPriceId, 'team'],
+    [appConfig.stripeTeamAnnualPriceId, 'team'],
+    [appConfig.stripeBusinessMonthlyPriceId, 'business'],
+    [appConfig.stripeBusinessAnnualPriceId, 'business'],
   ];
   const map: Record<string, { plan: PlanType }> = {};
   for (const [priceId, plan] of entries) {
@@ -59,7 +59,7 @@ function buildPriceMap(): Record<string, { plan: PlanType }> {
 const PRICE_MAP = buildPriceMap();
 
 export function isStripeConfigured(): boolean {
-  return !!process.env.STRIPE_SECRET_KEY && Object.keys(PRICE_MAP).length > 0;
+  return !!appConfig.stripeSecretKey && Object.keys(PRICE_MAP).length > 0;
 }
 
 @Injectable()

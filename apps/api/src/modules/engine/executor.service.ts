@@ -32,6 +32,7 @@ export interface StoredRule {
   scheduleGuard?: ScheduleGuard | null;
   packId?: string | null;
   createdAt?: string;
+  createdBy?: string | null;
 }
 
 @Injectable()
@@ -161,14 +162,14 @@ export class ExecutorService {
             });
             void this.notificationsService.notify({
               orgId: actualRule.orgId,
-              category: 'rule',
+              category: 'rule_alerts',
               title: `Rule "${actualRule.name}" delayed (first run after fix)`,
               body: `We fixed a bug that was preventing open PR count rules from working correctly. Your rule now detects ${conditionData} open PRs. To prevent alert fatigue, the first action is delayed until ${gracePeriodExpiresAt.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}. The rule will trigger normally on the next evaluation after that.`,
               actionUrl: `/rules/${actualRule.id}`,
               resourceType: 'rule',
               resourceId: actualRule.id,
               severity: 'warning',
-              recipients: await this.recipientResolver.resolve(actualRule.orgId, 'rule'),
+              recipients: await this.recipientResolver.resolve(actualRule.orgId, 'rule_alerts', { ruleCreatorId: actualRule.createdBy ?? undefined }),
             }).catch((err) => log.error({ err, ruleId: actualRule.id }, 'Failed to send grace period notification'));
             return;
           }

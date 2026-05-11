@@ -47,6 +47,10 @@ const mockWebhookService = {
   handleEvent: vi.fn().mockResolvedValue({ received: true }),
 };
 
+const mockRateLimiter = {
+  checkLimit: vi.fn().mockResolvedValue({ allowed: true, remaining: 29, retryAfterSeconds: 0, mode: 'redis' }),
+};
+
 function makeReq(overrides: Partial<AuthenticatedRequest['user']> = {}): AuthenticatedRequest {
   return {
     user: { userId: 'user-1', orgId: 'org-1', orgRole: 'admin', ...overrides },
@@ -58,24 +62,24 @@ describe('BillingController', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    controller = new BillingController(mockBillingService as never, mockWebhookService as never);
+    controller = new BillingController(mockBillingService as never, mockWebhookService as never, mockRateLimiter as never);
   });
 
   describe('POST /api/billing/webhooks/stripe', () => {
     it('throws VALIDATION_FAILED when stripe-signature header is missing', async () => {
       const req = { rawBody: Buffer.from('body') } as never;
-      await expect(controller.handleWebhook(req, '')).rejects.toThrow('Missing stripe-signature');
+      await expect(controller.handleWebhook(req, '', '127.0.0.1')).rejects.toThrow('Missing stripe-signature');
     });
 
     it('throws VALIDATION_FAILED when raw body is missing', async () => {
       const req = { rawBody: undefined } as never;
-      await expect(controller.handleWebhook(req, 'sig_test')).rejects.toThrow('Missing raw body');
+      await expect(controller.handleWebhook(req, 'sig_test', '127.0.0.1')).rejects.toThrow('Missing raw body');
     });
 
     it('calls webhookService.verifyAndConstruct with raw body and signature', async () => {
       const rawBody = Buffer.from('{"type":"test"}');
       const req = { rawBody } as never;
-      await controller.handleWebhook(req, 'sig_test');
+      await controller.handleWebhook(req, 'sig_test', '127.0.0.1');
       expect(mockWebhookService.verifyAndConstruct).toHaveBeenCalledWith(rawBody, 'sig_test');
     });
 
@@ -84,21 +88,21 @@ describe('BillingController', () => {
         throw new Error('Invalid signature');
       });
       const req = { rawBody: Buffer.from('body') } as never;
-      await expect(controller.handleWebhook(req, 'bad_sig')).rejects.toThrow('Invalid signature');
+      await expect(controller.handleWebhook(req, 'bad_sig', '127.0.0.1')).rejects.toThrow('Invalid signature');
     });
 
     it('calls webhookService.handleEvent with the constructed event', async () => {
       const event = { type: 'invoice.paid' };
       mockWebhookService.verifyAndConstruct.mockReturnValue(event);
       const req = { rawBody: Buffer.from('body') } as never;
-      await controller.handleWebhook(req, 'sig_test');
+      await controller.handleWebhook(req, 'sig_test', '127.0.0.1');
       expect(mockWebhookService.handleEvent).toHaveBeenCalledWith(event);
     });
 
     it('returns the result from handleEvent', async () => {
       mockWebhookService.handleEvent.mockResolvedValue({ received: true });
       const req = { rawBody: Buffer.from('body') } as never;
-      const result = await controller.handleWebhook(req, 'sig_test');
+      const result = await controller.handleWebhook(req, 'sig_test', '127.0.0.1');
       expect(result).toEqual({ received: true });
     });
   });

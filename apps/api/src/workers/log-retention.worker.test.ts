@@ -19,7 +19,9 @@ vi.mock('drizzle-orm', () => ({
   eq: (...args: unknown[]) => ({ type: 'eq', args }),
   and: (...args: unknown[]) => ({ type: 'and', args }),
   lt: (...args: unknown[]) => ({ type: 'lt', args }),
+  gt: (...args: unknown[]) => ({ type: 'gt', args }),
   inArray: (...args: unknown[]) => ({ type: 'inArray', args }),
+  asc: (...args: unknown[]) => ({ type: 'asc', args }),
   sql: Object.assign(
     (strings: TemplateStringsArray, ...values: unknown[]) => ({ strings, values }),
     { raw: (s: string) => s },
@@ -76,7 +78,7 @@ describe('LogRetentionWorker', () => {
 
     assertAllResultsConsumed(dbMock);
     expect(mockLogger.info).toHaveBeenCalledWith(
-      { totalDeleted: 100 },
+      { totalDeleted: 100, freeDeleted: 100, paidDeleted: 0 },
       'Pruned old execution logs',
     );
 
@@ -101,7 +103,7 @@ describe('LogRetentionWorker', () => {
 
     assertAllResultsConsumed(dbMock);
     expect(mockLogger.info).toHaveBeenCalledWith(
-      { totalDeleted: 50 },
+      { totalDeleted: 50, freeDeleted: 0, paidDeleted: 50 },
       'Pruned old execution logs',
     );
 
@@ -128,7 +130,7 @@ describe('LogRetentionWorker', () => {
 
     assertAllResultsConsumed(dbMock);
     expect(mockLogger.info).toHaveBeenCalledWith(
-      { totalDeleted: 2500 },
+      { totalDeleted: 2500, freeDeleted: 2500, paidDeleted: 0 },
       'Pruned old execution logs',
     );
 
@@ -152,7 +154,7 @@ describe('LogRetentionWorker', () => {
 
     assertAllResultsConsumed(dbMock);
     expect(mockLogger.info).toHaveBeenCalledWith(
-      { totalDeleted: 300 },
+      { totalDeleted: 300, freeDeleted: 200, paidDeleted: 100 },
       'Pruned old execution logs',
     );
 
@@ -196,7 +198,7 @@ describe('LogRetentionWorker', () => {
 
     assertAllResultsConsumed(dbMock);
     expect(mockLogger.info).toHaveBeenCalledWith(
-      { totalDeleted: 10 },
+      { totalDeleted: 10, freeDeleted: 0, paidDeleted: 10 },
       'Pruned old execution logs',
     );
 
@@ -219,7 +221,7 @@ describe('LogRetentionWorker', () => {
 
     assertAllResultsConsumed(dbMock);
     expect(mockLogger.info).toHaveBeenCalledWith(
-      { totalDeleted: 25 },
+      { totalDeleted: 25, freeDeleted: 25, paidDeleted: 0 },
       'Pruned old execution logs',
     );
 
