@@ -284,6 +284,7 @@ export class ExecutorService {
     return isFirstTrigger;
   }
 
+  private static readonly MAX_CACHE_SIZE = 1000;
   private orgPlanCache = new Map<string, { plan: PlanType; fetchedAt: number }>();
   private static readonly PLAN_CACHE_TTL = 30_000;
 
@@ -304,7 +305,19 @@ export class ExecutorService {
 
     const plan = (org.plan ?? 'free') as PlanType;
     this.orgPlanCache.set(orgId, { plan, fetchedAt: Date.now() });
+    this.evictOldestEntries(this.orgPlanCache, ExecutorService.MAX_CACHE_SIZE);
     return plan;
+  }
+
+  private evictOldestEntries(cache: Map<string, any>, maxSize: number) {
+    if (cache.size <= maxSize) return;
+    const evictCount = Math.floor(maxSize * 0.2);
+    const iterator = cache.keys();
+    for (let i = 0; i < evictCount; i++) {
+      const { value, done } = iterator.next();
+      if (done) break;
+      cache.delete(value);
+    }
   }
 
   private async checkRulePlanCompliance(
@@ -389,10 +402,9 @@ export class ExecutorService {
   }
 
   private async checkExecutionLimit(orgId: string): Promise<boolean> {
-    const org = await this.organizationsService.findById(orgId);
-    if (!org) return false;
+    const plan = await this.getOrgPlanCached(orgId);
+    if (!plan) return false;
 
-    const plan = (org.plan ?? 'free') as PlanType;
     const limit = PLAN_LIMITS[plan].maxExecutionsPerDay;
     if (limit === -1) return true;
 

@@ -149,8 +149,8 @@ function AuditLogContent() {
   const [membersError, setMembersError] = useState(false);
 
   useEffect(() => {
-    apiClient.getTeamMembers().then((m) => {
-      setMembers(m.map((member) => ({ id: member.userId, name: member.name, email: member.email })));
+    apiClient.getTeamMembers().then((res) => {
+      setMembers(res.data.map((member) => ({ id: member.userId, name: member.name, email: member.email })));
     }).catch((e) => {
       console.error(e);
       setMembersError(true);

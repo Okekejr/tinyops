@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { Search, X } from 'lucide-react';
+import { Search, X, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface MemberFilterProps {
@@ -11,6 +11,7 @@ interface MemberFilterProps {
   onRoleFilterChange: (role: string) => void;
   totalCount: number;
   filteredCount: number;
+  isSearching?: boolean;
 }
 
 const ROLE_CHIPS = [
@@ -27,11 +28,13 @@ export function MemberFilter({
   onRoleFilterChange,
   totalCount,
   filteredCount,
+  isSearching,
 }: MemberFilterProps) {
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    inputRef.current?.focus();
+    const isDesktop = typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches;
+    if (isDesktop) inputRef.current?.focus();
   }, []);
 
   const hasActiveFilter = search.length > 0 || roleFilter !== 'all';
@@ -49,7 +52,10 @@ export function MemberFilter({
             placeholder="Search by name or email..."
             className="w-full h-9 pl-9 pr-3 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
           />
-          {search && (
+          {isSearching && (
+            <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 animate-spin text-content-tertiary" />
+          )}
+          {search && !isSearching && (
             <button
               onClick={() => onSearchChange('')}
               className="absolute right-2.5 top-1/2 -translate-y-1/2 text-content-tertiary hover:text-content-secondary"

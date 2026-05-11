@@ -123,7 +123,8 @@ export class SecurityAlertService {
       const members = await db.select({ email: users.email, role: orgMembers.role })
         .from(orgMembers)
         .innerJoin(users, eq(users.id, orgMembers.userId))
-        .where(eq(orgMembers.orgId, orgId));
+        .where(eq(orgMembers.orgId, orgId))
+        .limit(200);
 
       const recipients = members.filter(m => notifyRoles.includes(m.role as 'owner' | 'admin'));
 
@@ -131,9 +132,9 @@ export class SecurityAlertService {
       const now = new Date();
       const windowStart = new Date(now.getTime() - 3600_000);
 
-      for (const recipient of recipients) {
-        if (!recipient.email) continue;
-        await sendTemplateEmail({
+      const emailPromises = recipients
+        .filter(r => r.email)
+        .map(recipient => sendTemplateEmail({
           to: recipient.email,
           subject: `Security alert: ${data.eventSummary} on ${org.name}`,
           templateId: 'security-alert',
@@ -147,8 +148,10 @@ export class SecurityAlertService {
             sessionsUrl: `${appUrl}/settings?tab=security`,
             appUrl,
           },
-        });
-      }
+        }).catch(err =>
+          alertLogger.error({ err, email: recipient.email }, 'Failed to send security alert')
+        ));
+      await Promise.all(emailPromises);
 
       alertLogger.info({ orgId, recipientCount: recipients.length, count: data.count }, 'Security alert sent');
     } catch (error) {

@@ -33,7 +33,13 @@ export class PaymentFailureProcessor extends WorkerHost {
     const db = getDb();
 
     const [org] = await db
-      .select()
+      .select({
+        id: organizations.id,
+        plan: organizations.plan,
+        ownerId: organizations.ownerId,
+        paymentStatus: organizations.paymentStatus,
+        name: organizations.name,
+      })
       .from(organizations)
       .where(eq(organizations.id, orgId))
       .limit(1);

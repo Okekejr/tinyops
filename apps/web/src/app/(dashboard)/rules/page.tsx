@@ -395,9 +395,9 @@ function RulesPageContent() {
 
   useEffect(() => {
     apiClient.getTeamMembers()
-      .then((m: TeamMember[]) => {
+      .then((res) => {
         const map = new Map<string, TeamMember>();
-        m.forEach((member) => map.set(member.userId, member));
+        res.data.forEach((member) => map.set(member.userId, member));
         setMembers(map);
       })
       .catch(() => void 0); // intentional: team member avatars are cosmetic

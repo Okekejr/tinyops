@@ -18,7 +18,7 @@ import {
   failedAuditEvents,
   ownershipTransfers,
 } from '@tinyops/db';
-import { eq, and, desc, sql, gt } from 'drizzle-orm';
+import { eq, and, desc, asc, sql, gt, count } from 'drizzle-orm';
 import { randomBytes, createHash } from 'crypto';
 import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
@@ -40,24 +40,59 @@ export class TeamService {
     private readonly billingService: BillingService,
   ) {}
 
-  async listMembers(orgId: string) {
+  async listMembers(orgId: string, options?: { page?: number; pageSize?: number; search?: string; role?: string }) {
+    const db = getDb();
+    const page = options?.page ?? 1;
+    const pageSize = Math.min(options?.pageSize ?? 50, 200);
+    const offset = (page - 1) * pageSize;
+
+    const conditions: any[] = [eq(orgMembers.orgId, orgId)];
+    if (options?.role) conditions.push(eq(orgMembers.role, options.role));
+    if (options?.search) {
+      const escaped = options.search.replace(/[%_\\]/g, '\\$&');
+      conditions.push(
+        sql`(${users.name} ILIKE ${'%' + escaped + '%'} OR ${users.email} ILIKE ${'%' + escaped + '%'})`,
+      );
+    }
+
+    const [rows, [{ total }]] = await Promise.all([
+      db
+        .select({
+          id: orgMembers.id,
+          userId: orgMembers.userId,
+          orgId: orgMembers.orgId,
+          role: orgMembers.role,
+          createdAt: orgMembers.createdAt,
+          name: users.name,
+          email: users.email,
+          avatarUrl: users.avatarUrl,
+        })
+        .from(orgMembers)
+        .innerJoin(users, eq(orgMembers.userId, users.id))
+        .where(and(...conditions))
+        .orderBy(
+          sql`CASE ${orgMembers.role} WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END`,
+          orgMembers.createdAt,
+        )
+        .limit(pageSize)
+        .offset(offset),
+      db
+        .select({ total: count() })
+        .from(orgMembers)
+        .innerJoin(users, eq(orgMembers.userId, users.id))
+        .where(and(...conditions)),
+    ]);
+
+    return { data: rows, total: total ?? 0, page, pageSize };
+  }
+
+  async getMemberStats(orgId: string) {
     const db = getDb();
     const rows = await db
-      .select({
-        id: orgMembers.id,
-        userId: orgMembers.userId,
-        orgId: orgMembers.orgId,
-        role: orgMembers.role,
-        createdAt: orgMembers.createdAt,
-        name: users.name,
-        email: users.email,
-        avatarUrl: users.avatarUrl,
-      })
+      .select({ role: orgMembers.role, count: count() })
       .from(orgMembers)
-      .innerJoin(users, eq(orgMembers.userId, users.id))
       .where(eq(orgMembers.orgId, orgId))
-      .orderBy(orgMembers.createdAt);
-
+      .groupBy(orgMembers.role);
     return rows;
   }
 
@@ -81,7 +116,7 @@ export class TeamService {
     }
 
     const [existingUser] = await db
-      .select()
+      .select({ id: users.id, name: users.name, email: users.email })
       .from(users)
       .where(eq(users.email, email))
       .limit(1);
@@ -123,7 +158,7 @@ export class TeamService {
     );
 
     const [existingInvite] = await db
-      .select()
+      .select({ id: teamInvitations.id, status: teamInvitations.status, expiresAt: teamInvitations.expiresAt })
       .from(teamInvitations)
       .where(
         and(
@@ -191,7 +226,16 @@ export class TeamService {
   async listInvitations(orgId: string, status = 'pending') {
     const db = getDb();
     return db
-      .select()
+      .select({
+        id: teamInvitations.id,
+        orgId: teamInvitations.orgId,
+        email: teamInvitations.email,
+        role: teamInvitations.role,
+        status: teamInvitations.status,
+        invitedBy: teamInvitations.invitedBy,
+        expiresAt: teamInvitations.expiresAt,
+        createdAt: teamInvitations.createdAt,
+      })
       .from(teamInvitations)
       .where(
         and(
@@ -206,7 +250,14 @@ export class TeamService {
   async resendInvitation(orgId: string, invitationId: string) {
     const db = getDb();
     const [invitation] = await db
-      .select()
+      .select({
+        id: teamInvitations.id,
+        email: teamInvitations.email,
+        role: teamInvitations.role,
+        token: teamInvitations.token,
+        status: teamInvitations.status,
+        expiresAt: teamInvitations.expiresAt,
+      })
       .from(teamInvitations)
       .where(
         and(
@@ -255,7 +306,7 @@ export class TeamService {
   async revokeInvitation(orgId: string, invitationId: string) {
     const db = getDb();
     const [invitation] = await db
-      .select()
+      .select({ id: teamInvitations.id, status: teamInvitations.status })
       .from(teamInvitations)
       .where(
         and(
@@ -280,7 +331,14 @@ export class TeamService {
   async acceptInvitation(token: string, userId: string, userEmail: string) {
     const db = getDb();
     const [invitation] = await db
-      .select()
+      .select({
+        id: teamInvitations.id,
+        orgId: teamInvitations.orgId,
+        email: teamInvitations.email,
+        role: teamInvitations.role,
+        status: teamInvitations.status,
+        expiresAt: teamInvitations.expiresAt,
+      })
       .from(teamInvitations)
       .where(eq(teamInvitations.token, token))
       .limit(1);
@@ -564,7 +622,8 @@ export class TeamService {
       })
       .from(orgMembers)
       .innerJoin(users, eq(orgMembers.userId, users.id))
-      .where(and(eq(orgMembers.orgId, orgId), eq(orgMembers.role, 'admin')));
+      .where(and(eq(orgMembers.orgId, orgId), eq(orgMembers.role, 'admin')))
+      .limit(200);
 
     return {
       admins: rows.map((r) => ({

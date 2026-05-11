@@ -81,7 +81,7 @@ export class ConditionService {
       if (typeof data === 'object' && data !== null && 'skipped' in data && (data as Record<string, unknown>).skipped === true) {
         const result: ConditionEvalResult = {
           condition,
-          passed: true,
+          passed: false,
           actualValue: null,
           message: `${condition.check} not configured for this repo — condition skipped`,
           dataUnavailable: true,

@@ -142,11 +142,12 @@ export class RulesController {
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
     @Query('limit') limitParam?: string,
+    @Query('before') before?: string,
   ) {
     const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);
     if (!rule) return { evaluations: [] };
     const limit = validate(z.coerce.number().int().min(1).max(100).default(30), limitParam ?? 30);
-    const evaluations = await this.executionsService.findByRule(rule.id, req.user.orgId, limit);
+    const evaluations = await this.executionsService.findByRule(rule.id, req.user.orgId, limit, before);
     return { evaluations };
   }
 

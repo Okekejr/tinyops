@@ -280,7 +280,16 @@ export class ExportService {
     return { limited: true, nextAvailableAt: nextAvailable.toISOString() };
   }
 
+  private previewCountCache = new Map<string, { result: any; cachedAt: number }>();
+  private static readonly PREVIEW_CACHE_TTL_MS = 60_000;
+  private static readonly MAX_PREVIEW_CACHE_SIZE = 200;
+
   async getExportPreview(orgId: string) {
+    const cached = this.previewCountCache.get(orgId);
+    if (cached && Date.now() - cached.cachedAt < ExportService.PREVIEW_CACHE_TTL_MS) {
+      return cached.result;
+    }
+
     const db = getDb();
 
     const countQuery = (table: any) => db.select({ count: sql<number>`count(*)` }).from(table).where(eq(table.orgId, orgId));
@@ -294,7 +303,7 @@ export class ExportService {
       countQuery(packSettings),
     ]);
 
-    return {
+    const result = {
       items: [
         { key: 'rules', label: 'Rules & configurations', count: Number(ruleCount?.count ?? 0), estimatedSize: Number(ruleCount?.count ?? 0) * AVG_ROW_BYTES.rules },
         { key: 'audit_logs', label: 'Audit logs', count: Math.min(Number(auditCount?.count ?? 0), 10000), estimatedSize: Math.min(Number(auditCount?.count ?? 0), 10000) * AVG_ROW_BYTES.audit_logs },
@@ -309,6 +318,19 @@ export class ExportService {
         { key: 'pack_settings', label: 'Rule pack settings', count: Number(packCount?.count ?? 0), estimatedSize: Number(packCount?.count ?? 0) * AVG_ROW_BYTES.pack_settings },
       ],
     };
+
+    this.previewCountCache.set(orgId, { result, cachedAt: Date.now() });
+    if (this.previewCountCache.size > ExportService.MAX_PREVIEW_CACHE_SIZE) {
+      const evictCount = Math.floor(ExportService.MAX_PREVIEW_CACHE_SIZE * 0.2);
+      const iterator = this.previewCountCache.keys();
+      for (let i = 0; i < evictCount; i++) {
+        const { value, done } = iterator.next();
+        if (done) break;
+        this.previewCountCache.delete(value);
+      }
+    }
+
+    return result;
   }
 
   async cancelExport(orgId: string, exportId: string) {

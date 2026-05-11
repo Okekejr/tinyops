@@ -211,6 +211,240 @@ describe('array operators with picomatch (backward compat)', () => {
   });
 });
 
+describe('evaluateGroup()', () => {
+  function makeCondition(provider: string, check: string, operator: ConditionConfig['operator'], value?: unknown): ConditionConfig {
+    return { provider, check, operator, value: value as string | number | boolean };
+  }
+
+  describe('AND logic', () => {
+    it('passes when all conditions pass', () => {
+      const group = {
+        logic: 'and' as const,
+        conditions: [
+          makeCondition('github', 'lines_changed', 'lt', 500),
+          makeCondition('github', 'approvals', 'gte', 1),
+        ],
+      };
+      const dataMap = new Map<string, unknown>([
+        ['github:lines_changed', 200],
+        ['github:approvals', 2],
+      ]);
+
+      const { passed, results } = service.evaluateGroup(group, dataMap);
+      expect(passed).toBe(true);
+      expect(results.every(r => r.passed)).toBe(true);
+    });
+
+    it('fails when one condition fails (short-circuit)', () => {
+      const group = {
+        logic: 'and' as const,
+        conditions: [
+          makeCondition('github', 'lines_changed', 'lt', 100),
+          makeCondition('github', 'approvals', 'gte', 1),
+        ],
+      };
+      const dataMap = new Map<string, unknown>([
+        ['github:lines_changed', 500],
+        ['github:approvals', 2],
+      ]);
+
+      const { passed, results } = service.evaluateGroup(group, dataMap);
+      expect(passed).toBe(false);
+      expect(results).toHaveLength(1);
+    });
+
+    it('fails when data is unavailable (fail-closed)', () => {
+      const group = {
+        logic: 'and' as const,
+        dataUnavailableBehavior: 'fail_closed' as const,
+        conditions: [
+          makeCondition('github', 'lines_changed', 'lt', 500),
+          makeCondition('github', 'approvals', 'gte', 1),
+        ],
+      };
+      const dataMap = new Map<string, unknown>([
+        ['github:lines_changed', 200],
+        ['github:approvals', null],
+      ]);
+
+      const { passed, results } = service.evaluateGroup(group, dataMap);
+      expect(passed).toBe(false);
+      expect(results.some(r => r.dataUnavailable)).toBe(true);
+    });
+
+    it('fails immediately on first unavailable condition', () => {
+      const group = {
+        logic: 'and' as const,
+        dataUnavailableBehavior: 'fail_closed' as const,
+        conditions: [
+          makeCondition('github', 'approvals', 'gte', 1),
+          makeCondition('github', 'lines_changed', 'lt', 500),
+        ],
+      };
+      const dataMap = new Map<string, unknown>([
+        ['github:approvals', undefined],
+        ['github:lines_changed', 200],
+      ]);
+
+      const { passed, results } = service.evaluateGroup(group, dataMap);
+      expect(passed).toBe(false);
+      expect(results).toHaveLength(1);
+      expect(results[0].dataUnavailable).toBe(true);
+      expect(results[0].message).toContain('Data unavailable');
+    });
+  });
+
+  describe('OR logic', () => {
+    it('passes when one condition passes (short-circuit)', () => {
+      const group = {
+        logic: 'or' as const,
+        conditions: [
+          makeCondition('github', 'lines_changed', 'lt', 100),
+          makeCondition('github', 'approvals', 'gte', 1),
+        ],
+      };
+      const dataMap = new Map<string, unknown>([
+        ['github:lines_changed', 500],
+        ['github:approvals', 2],
+      ]);
+
+      const { passed, results } = service.evaluateGroup(group, dataMap);
+      expect(passed).toBe(true);
+    });
+
+    it('fails when all conditions fail', () => {
+      const group = {
+        logic: 'or' as const,
+        conditions: [
+          makeCondition('github', 'lines_changed', 'lt', 100),
+          makeCondition('github', 'approvals', 'gte', 5),
+        ],
+      };
+      const dataMap = new Map<string, unknown>([
+        ['github:lines_changed', 500],
+        ['github:approvals', 2],
+      ]);
+
+      const { passed } = service.evaluateGroup(group, dataMap);
+      expect(passed).toBe(false);
+    });
+
+    it('skips unavailable data and passes when another condition passes (fail_closed)', () => {
+      const group = {
+        logic: 'or' as const,
+        dataUnavailableBehavior: 'fail_closed' as const,
+        conditions: [
+          makeCondition('github', 'approvals', 'gte', 1),
+          makeCondition('github', 'lines_changed', 'lt', 500),
+        ],
+      };
+      const dataMap = new Map<string, unknown>([
+        ['github:approvals', null],
+        ['github:lines_changed', 200],
+      ]);
+
+      const { passed, results } = service.evaluateGroup(group, dataMap);
+      expect(passed).toBe(true);
+      expect(results[0].dataUnavailable).toBe(true);
+      expect(results[1].passed).toBe(true);
+    });
+
+    it('fails as real violation when unavailable data exists but other conditions legitimately fail', () => {
+      const group = {
+        logic: 'or' as const,
+        dataUnavailableBehavior: 'fail_closed' as const,
+        conditions: [
+          makeCondition('github', 'approvals', 'gte', 5),
+          makeCondition('github', 'lines_changed', 'lt', 100),
+          makeCondition('github', 'reviewers', 'gte', 3),
+        ],
+      };
+      const dataMap = new Map<string, unknown>([
+        ['github:approvals', 2],
+        ['github:lines_changed', 500],
+        ['github:reviewers', null],
+      ]);
+
+      const { passed, results } = service.evaluateGroup(group, dataMap);
+      expect(passed).toBe(false);
+      const failedResults = results.filter(r => !r.passed);
+      const allFailuresUnavailable = failedResults.every(r => r.dataUnavailable);
+      expect(allFailuresUnavailable).toBe(false);
+    });
+
+    it('fails when all data is unavailable (fail_closed)', () => {
+      const group = {
+        logic: 'or' as const,
+        dataUnavailableBehavior: 'fail_closed' as const,
+        conditions: [
+          makeCondition('github', 'approvals', 'gte', 1),
+          makeCondition('github', 'lines_changed', 'lt', 500),
+        ],
+      };
+      const dataMap = new Map<string, unknown>([
+        ['github:approvals', null],
+        ['github:lines_changed', undefined],
+      ]);
+
+      const { passed, results } = service.evaluateGroup(group, dataMap);
+      expect(passed).toBe(false);
+      expect(results.every(r => r.dataUnavailable)).toBe(true);
+    });
+  });
+
+  describe('dataUnavailable flag', () => {
+    it('sets dataUnavailable: true for null data (fail_closed)', () => {
+      const group = {
+        logic: 'and' as const,
+        dataUnavailableBehavior: 'fail_closed' as const,
+        conditions: [makeCondition('github', 'approvals', 'gte', 1)],
+      };
+      const dataMap = new Map<string, unknown>([['github:approvals', null]]);
+
+      const { results } = service.evaluateGroup(group, dataMap);
+      expect(results[0].dataUnavailable).toBe(true);
+      expect(results[0].passed).toBe(false);
+      expect(results[0].actualValue).toBeNull();
+    });
+
+    it('sets dataUnavailable: true for undefined data', () => {
+      const group = {
+        logic: 'and' as const,
+        conditions: [makeCondition('github', 'approvals', 'gte', 1)],
+      };
+      const dataMap = new Map<string, unknown>([['github:approvals', undefined]]);
+
+      const { results } = service.evaluateGroup(group, dataMap);
+      expect(results[0].dataUnavailable).toBe(true);
+    });
+
+    it('does not set dataUnavailable when data is present', () => {
+      const group = {
+        logic: 'and' as const,
+        conditions: [makeCondition('github', 'approvals', 'gte', 1)],
+      };
+      const dataMap = new Map<string, unknown>([['github:approvals', 3]]);
+
+      const { results } = service.evaluateGroup(group, dataMap);
+      expect(results[0].dataUnavailable).toBeUndefined();
+      expect(results[0].passed).toBe(true);
+    });
+
+    it('does not set dataUnavailable for key not in map (fail_closed)', () => {
+      const group = {
+        logic: 'and' as const,
+        dataUnavailableBehavior: 'fail_closed' as const,
+        conditions: [makeCondition('github', 'approvals', 'gte', 1)],
+      };
+      const dataMap = new Map<string, unknown>();
+
+      const { results } = service.evaluateGroup(group, dataMap);
+      expect(results[0].dataUnavailable).toBe(true);
+      expect(results[0].passed).toBe(false);
+    });
+  });
+});
+
 describe('getNestedValue', () => {
   it('resolves dot-path', () => {
     expect(getNestedValue({ billing: { mtd: 47.2 } }, 'billing.mtd')).toBe(47.2);

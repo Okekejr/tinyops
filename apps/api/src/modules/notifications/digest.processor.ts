@@ -10,7 +10,7 @@ import {
   users,
   notificationPreferences,
 } from '@tinyops/db';
-import { eq, and, isNull, desc, inArray, asc, gt } from 'drizzle-orm';
+import { eq, and, isNull, desc, inArray, asc, gt, sql } from 'drizzle-orm';
 import { EmailQueueService } from './email-queue.service';
 import { NotificationsService } from './notifications.service';
 import { DEFAULT_PREFERENCES, DIGEST_CATEGORIES, CATEGORY_LABELS } from './constants';
@@ -18,6 +18,8 @@ import { logger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
 
 const MAX_ITEMS_PER_CATEGORY = 20;
+const MAX_DIGEST_NOTIFICATIONS = 200;
+const MEMBER_BATCH_SIZE = 200;
 const ORG_BATCH_SIZE = 100;
 const JOB_TIMEOUT_MS = 240_000;
 
@@ -105,23 +107,35 @@ export class DigestProcessor extends WorkerHost {
     if (orgHour < 9) return 0;
 
     const db = getDb();
-    const members = await db
-      .select({ userId: orgMembers.userId, email: users.email, name: users.name })
-      .from(orgMembers)
-      .innerJoin(users, eq(users.id, orgMembers.userId))
-      .where(eq(orgMembers.orgId, org.id));
-
     let sent = 0;
-    for (const member of members) {
-      try {
-        const didSend = await this.processUserDigest(member, org);
-        if (didSend) sent++;
-      } catch (error) {
-        logger.warn(
-          { userId: member.userId, orgId: org.id, error: String(error) },
-          'Digest failed for user — skipping',
-        );
+    let memberCursor: string | null = null;
+
+    while (true) {
+      const conditions = [eq(orgMembers.orgId, org.id)];
+      if (memberCursor) conditions.push(gt(orgMembers.userId, memberCursor));
+
+      const batch = await db
+        .select({ userId: orgMembers.userId, email: users.email, name: users.name })
+        .from(orgMembers)
+        .innerJoin(users, eq(users.id, orgMembers.userId))
+        .where(and(...conditions))
+        .orderBy(asc(orgMembers.userId))
+        .limit(MEMBER_BATCH_SIZE);
+
+      for (const member of batch) {
+        try {
+          const didSend = await this.processUserDigest(member, org);
+          if (didSend) sent++;
+        } catch (error) {
+          logger.warn(
+            { userId: member.userId, orgId: org.id, error: String(error) },
+            'Digest failed for user — skipping',
+          );
+        }
       }
+
+      if (batch.length < MEMBER_BATCH_SIZE) break;
+      memberCursor = batch[batch.length - 1].userId;
     }
     return sent;
   }
@@ -132,18 +146,32 @@ export class DigestProcessor extends WorkerHost {
   ): Promise<boolean> {
     const db = getDb();
 
+    const pendingConditions = and(
+      eq(notifications.userId, member.userId),
+      eq(notifications.orgId, org.id),
+      isNull(notifications.emailSentAt),
+      inArray(notifications.category, DIGEST_CATEGORIES),
+    );
+
     const pendingItems = await db
-      .select()
+      .select({
+        id: notifications.id,
+        category: notifications.category,
+        title: notifications.title,
+        body: notifications.body,
+        actionUrl: notifications.actionUrl,
+        severity: notifications.severity,
+        createdAt: notifications.createdAt,
+      })
       .from(notifications)
-      .where(
-        and(
-          eq(notifications.userId, member.userId),
-          eq(notifications.orgId, org.id),
-          isNull(notifications.emailSentAt),
-          inArray(notifications.category, DIGEST_CATEGORIES),
-        ),
-      )
-      .orderBy(desc(notifications.createdAt));
+      .where(pendingConditions)
+      .orderBy(desc(notifications.createdAt))
+      .limit(MAX_DIGEST_NOTIFICATIONS);
+
+    const [{ totalPending }] = await db
+      .select({ totalPending: sql<number>`count(*)::int` })
+      .from(notifications)
+      .where(pendingConditions);
 
     const userPrefs = await db
       .select({
@@ -222,6 +250,10 @@ export class DigestProcessor extends WorkerHost {
     const now = new Date();
     const frontendUrl = appConfig.frontendUrl;
 
+    const overflowCount = totalPending > MAX_DIGEST_NOTIFICATIONS
+      ? totalPending - MAX_DIGEST_NOTIFICATIONS
+      : 0;
+
     await this.emailQueue.queueEmail({
       to: member.email,
       subject: `Daily digest: ${digestEligible.length} notification${digestEligible.length !== 1 ? 's' : ''}`,
@@ -235,6 +267,7 @@ export class DigestProcessor extends WorkerHost {
           timeZone: org.timezone,
         }),
         sections,
+        overflowCount: overflowCount > 0 ? overflowCount : undefined,
         appUrl: frontendUrl,
       },
       notificationId: null,

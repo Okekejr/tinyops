@@ -16,6 +16,17 @@ import { appConfig } from '../../common/app-config';
 
 const log = rootLogger.child({ service: 'BillingService' });
 
+const ORG_BILLING_COLUMNS = {
+  id: organizations.id,
+  name: organizations.name,
+  plan: organizations.plan,
+  stripeCustomerId: organizations.stripeCustomerId,
+  stripeSubscriptionId: organizations.stripeSubscriptionId,
+  ownerId: organizations.ownerId,
+  paymentStatus: organizations.paymentStatus,
+  deletionStatus: organizations.deletionStatus,
+} as const;
+
 let stripeInstance: Stripe | null = null;
 
 function getStripe(): Stripe {
@@ -73,7 +84,7 @@ export class BillingService implements OnModuleInit {
     const stripe = getStripe();
     const db = getDb();
 
-    const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
+    const [org] = await db.select(ORG_BILLING_COLUMNS).from(organizations).where(eq(organizations.id, orgId)).limit(1);
     if (!org) throw new AppException({ code: 'NOT_FOUND', message: 'Organization not found', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     if (!PRICE_MAP[priceId]) {
@@ -108,7 +119,7 @@ export class BillingService implements OnModuleInit {
     const stripe = getStripe();
     const db = getDb();
 
-    const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
+    const [org] = await db.select(ORG_BILLING_COLUMNS).from(organizations).where(eq(organizations.id, orgId)).limit(1);
     if (!org?.stripeCustomerId) throw new AppException({ code: 'NOT_FOUND', message: 'No billing account found', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     const session = await stripe.billingPortal.sessions.create({
@@ -139,7 +150,7 @@ export class BillingService implements OnModuleInit {
   async getUsage(orgId: string) {
     const db = getDb();
 
-    const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
+    const [org] = await db.select(ORG_BILLING_COLUMNS).from(organizations).where(eq(organizations.id, orgId)).limit(1);
     if (!org) throw new AppException({ code: 'NOT_FOUND', message: 'Organization not found', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     const plan = (org.plan ?? 'free') as PlanType;
@@ -303,7 +314,7 @@ export class BillingService implements OnModuleInit {
     const db = getDb();
     const customerId = subscription.customer as string;
 
-    const [org] = await db.select().from(organizations).where(eq(organizations.stripeCustomerId, customerId)).limit(1);
+    const [org] = await db.select(ORG_BILLING_COLUMNS).from(organizations).where(eq(organizations.stripeCustomerId, customerId)).limit(1);
     if (!org) return;
 
     const priceId = subscription.items.data[0]?.price?.id;
@@ -377,7 +388,7 @@ export class BillingService implements OnModuleInit {
     const db = getDb();
     const customerId = subscription.customer as string;
 
-    const [org] = await db.select().from(organizations).where(eq(organizations.stripeCustomerId, customerId)).limit(1);
+    const [org] = await db.select(ORG_BILLING_COLUMNS).from(organizations).where(eq(organizations.stripeCustomerId, customerId)).limit(1);
     if (!org) return;
 
     // Atomic: plan downgrade + rule disabling in single transaction
@@ -436,7 +447,7 @@ export class BillingService implements OnModuleInit {
   async cancelSubscription(orgId: string): Promise<void> {
     const stripe = getStripe();
     const db = getDb();
-    const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
+    const [org] = await db.select(ORG_BILLING_COLUMNS).from(organizations).where(eq(organizations.id, orgId)).limit(1);
     if (!org?.stripeSubscriptionId) return;
 
     await stripe.subscriptions.cancel(org.stripeSubscriptionId, {
@@ -448,7 +459,7 @@ export class BillingService implements OnModuleInit {
     const stripe = getStripe();
     const db = getDb();
 
-    const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
+    const [org] = await db.select(ORG_BILLING_COLUMNS).from(organizations).where(eq(organizations.id, orgId)).limit(1);
     if (!org?.stripeSubscriptionId) return;
 
     try {

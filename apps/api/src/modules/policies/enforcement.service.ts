@@ -245,6 +245,56 @@ export class EnforcementService {
           fetchMetadata,
         );
 
+        const failedResults = conditionResults.filter(r => !r.passed);
+        const allFailuresAreUnavailable = failedResults.length > 0 && failedResults.every(r => r.dataUnavailable);
+        if (!passed && allFailuresAreUnavailable) {
+          const inconclusiveMsg = 'One or more condition checks could not be evaluated because the data source was temporarily unavailable. The policy was not enforced for this event.';
+          const db = getDb();
+          await db
+            .insert(policyEvaluations)
+            .values({
+              orgId,
+              policyId: policy.id,
+              repo,
+              prNumber,
+              sha,
+              passed: true,
+              status: 'inconclusive',
+              enforcementLevel: policy.enforcementLevel as EnforcementLevel,
+              conditionResults: conditionResults as unknown as ConditionEvalResult[],
+              statusPosted: 'skipped',
+              errorMessage: inconclusiveMsg,
+              durationMs: Date.now() - startTime,
+            })
+            .returning();
+
+          await this.postCommitStatus(orgId, repo, sha, {
+            state: 'success',
+            context: `TinyOps/${policy.slug}`,
+            description: this.truncateDescription('Inconclusive — data source unavailable, not enforced'),
+            target_url: `${appConfig.frontendUrl}/policies/${policy.id}?tab=health`,
+          });
+
+          const policyChecks = conditions.conditions.map((c) => `${c.provider}:${c.check}`);
+          const failedForPolicy = dataFetchErrors.filter((e) => policyChecks.includes(e.key));
+          results.push({
+            policyId: policy.id,
+            policySlug: policy.slug,
+            passed: true,
+            enforcementLevel: policy.enforcementLevel as EnforcementLevel,
+            statusPosted: 'skipped',
+            conditionResults,
+            dataConfidence: {
+              total: policyChecks.length,
+              available: policyChecks.length - failedForPolicy.length,
+              failed: failedForPolicy,
+            },
+          });
+
+          log.info({ orgId, repo, policySlug: policy.slug, sha }, 'Policy evaluation inconclusive due to unavailable data');
+          return;
+        }
+
         const enforcementLevel = policy.enforcementLevel as EnforcementLevel;
         const statusState = this.determineStatusState(enforcementLevel, passed);
         const description = this.formatDescription(policy.slug, enforcementLevel, passed, conditionResults);
