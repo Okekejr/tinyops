@@ -121,6 +121,22 @@ interface SchedulerRegistrationFailedTrigger {
   ruleName: string;
 }
 
+interface DataUnavailableWarningTrigger {
+  type: 'data_unavailable_warning';
+  orgId: string;
+  policyId: string;
+  policyName: string;
+  repo: string;
+  prNumber: number;
+  sha: string;
+  behavior: string;
+  affectedProviders: string[];
+  unavailableChecks: string[];
+  passed: boolean;
+  enforcementLevel: string;
+  retryAttempts: number;
+}
+
 type TriggerData =
   | RuleFailureTrigger
   | SystemAlertTrigger
@@ -132,7 +148,8 @@ type TriggerData =
   | PolicyEvaluationStaleTrigger
   | ExecutionTimeoutTrigger
   | RuleRecoveredTrigger
-  | SchedulerRegistrationFailedTrigger;
+  | SchedulerRegistrationFailedTrigger
+  | DataUnavailableWarningTrigger;
 
 @Processor('notification-triggers', { concurrency: 5 })
 export class NotificationTriggerProcessor extends WorkerHost {
@@ -180,6 +197,9 @@ export class NotificationTriggerProcessor extends WorkerHost {
         break;
       case 'scheduler_registration_failed':
         await this.handleSchedulerRegistrationFailed(data as SchedulerRegistrationFailedTrigger);
+        break;
+      case 'data_unavailable_warning':
+        await this.handleDataUnavailableWarning(data as DataUnavailableWarningTrigger);
         break;
       default:
         logger.warn({ type: (data as any).type }, 'Unknown notification trigger type');
@@ -595,5 +615,58 @@ export class NotificationTriggerProcessor extends WorkerHost {
     }
 
     return `Rule "${rule.name}" triggered. Current value: ${JSON.stringify(conditionData)}, threshold: ${operator ?? '>'} ${threshold}`;
+  }
+
+  private async handleDataUnavailableWarning(data: DataUnavailableWarningTrigger): Promise<void> {
+    const frontendUrl = appConfig.frontendUrl;
+    const providerNames = data.affectedProviders.join(' and ');
+
+    const title = data.passed
+      ? `Deploy allowed despite ${providerNames} being unreachable`
+      : `Deploy blocked — ${providerNames} unreachable`;
+
+    const behaviorExplanation = data.behavior === 'fail_open'
+      ? 'allowed through'
+      : data.behavior === 'fail_closed'
+        ? 'blocked'
+        : 'skipped';
+
+    const body = data.passed
+      ? `${providerNames} was unreachable during evaluation of policy "${data.policyName}" on ${data.repo}#${data.prNumber} (tried ${data.retryAttempts} times). Because this policy's "If provider data is unavailable" setting is set to "Allow deploy," the deploy was ${behaviorExplanation}. To block deploys when providers are unreachable, edit this policy and change the setting to "Block deploy."`
+      : `${providerNames} was unreachable during evaluation of policy "${data.policyName}" on ${data.repo}#${data.prNumber} (tried ${data.retryAttempts} times). The deploy was blocked because this policy's "If provider data is unavailable" setting is "Block deploy." You can retry the evaluation or request an override.`;
+
+    const severity = data.passed ? 'info' : 'warning';
+    const isCritical = data.unavailableChecks.length > 2;
+
+    await this.notificationsService.notify({
+      orgId: data.orgId,
+      category: 'data_availability',
+      title,
+      body,
+      actionUrl: `${frontendUrl}/policies/${data.policyId}`,
+      resourceType: 'policy',
+      resourceId: data.policyId,
+      severity: isCritical ? 'danger' : severity,
+      recipients: await this.recipientResolver.resolve(data.orgId, 'data_availability'),
+      emailTemplateId: 'system-alert',
+      emailSubject: title,
+      emailData: {
+        policyName: data.policyName,
+        providers: providerNames,
+        repo: data.repo,
+        prNumber: data.prNumber,
+        behavior: behaviorExplanation,
+        retryAttempts: data.retryAttempts,
+        passed: data.passed,
+        appUrl: frontendUrl,
+      },
+      suppressionKey: `data-unavail:${data.orgId}:${data.affectedProviders.sort().join(',')}`,
+      suppressionWindowMs: 60 * 60 * 1000,
+    });
+
+    logger.info(
+      { policyId: data.policyId, orgId: data.orgId, providers: data.affectedProviders },
+      'Data unavailable warning notification processed',
+    );
   }
 }

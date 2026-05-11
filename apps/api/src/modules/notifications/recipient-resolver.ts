@@ -76,6 +76,7 @@ export class RecipientResolver {
       case 'cost_guard':
       case 'deploy_safety':
       case 'policy_violations':
+      case 'data_availability':
         return [ownerRecipient, ...(await adminsWithReason())];
 
       case 'integration_issues': {

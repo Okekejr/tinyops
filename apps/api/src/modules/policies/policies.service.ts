@@ -1,7 +1,7 @@
 import { Injectable, HttpStatus } from '@nestjs/common';
 import { getDb, policies, policyEvaluations, organizations } from '@tinyops/db';
 import { eq, and, sql, desc, gte, inArray } from 'drizzle-orm';
-import { PLAN_LIMITS, type PlanType, type CreatePolicyInput, type UpdatePolicyInput, type PolicySummary, type EnforcementHealthResponse, type EnforcementConfidence, type EvaluationStatus } from '@tinyops/shared';
+import { PLAN_LIMITS, type PlanType, type CreatePolicyInput, type UpdatePolicyInput, type PolicySummary, type EnforcementHealthResponse, type EnforcementConfidence, type EvaluationStatus, type PolicyConditionGroup } from '@tinyops/shared';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { AppException } from '../../common/app-exception';
 import { logger as rootLogger } from '../../common/logger';
@@ -64,6 +64,11 @@ export class PoliciesService {
 
     const slug = await this.generateSlug(orgId, input.name);
 
+    const conditions = {
+      ...input.conditions,
+      dataUnavailableBehavior: input.conditions.dataUnavailableBehavior ?? 'fail_closed',
+    };
+
     const [policy] = await db
       .insert(policies)
       .values({
@@ -73,7 +78,7 @@ export class PoliciesService {
         description: input.description,
         type: input.type,
         enforcementLevel: input.enforcementLevel ?? 'advisory',
-        conditions: input.conditions,
+        conditions,
         repos: (input.repos ?? []) as unknown as Record<string, unknown>,
         message: input.message,
         templateId: input.templateId,
@@ -803,5 +808,96 @@ export class PoliciesService {
         details: { resource: 'policy' },
       });
     }
+  }
+
+  async findEvaluation(evaluationId: string, orgId: string) {
+    const db = getDb();
+    const [evaluation] = await db
+      .select({
+        id: policyEvaluations.id,
+        policyId: policyEvaluations.policyId,
+        repo: policyEvaluations.repo,
+        prNumber: policyEvaluations.prNumber,
+        sha: policyEvaluations.sha,
+        passed: policyEvaluations.passed,
+        conditionResults: policyEvaluations.conditionResults,
+      })
+      .from(policyEvaluations)
+      .innerJoin(policies, eq(policies.id, policyEvaluations.policyId))
+      .where(and(
+        eq(policyEvaluations.id, evaluationId),
+        eq(policies.orgId, orgId),
+      ))
+      .limit(1);
+
+    return evaluation ?? null;
+  }
+
+  async getUnhardenedCount(orgId: string) {
+    const db = getDb();
+    const all = await db
+      .select({ conditions: policies.conditions })
+      .from(policies)
+      .where(and(
+        eq(policies.orgId, orgId),
+        eq(policies.isActive, true),
+      ))
+      .limit(200);
+
+    const count = all.filter((p) => {
+      if (p.conditions == null || typeof p.conditions !== 'object' || Array.isArray(p.conditions)) return false;
+      const cond = p.conditions as unknown as Record<string, unknown>;
+      if (!Array.isArray(cond.conditions)) return false;
+      return !(cond as unknown as PolicyConditionGroup).dataUnavailableBehavior;
+    }).length;
+
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const [outageRow] = await db
+      .select({ count: sql<number>`count(*)` })
+      .from(policyEvaluations)
+      .innerJoin(policies, eq(policies.id, policyEvaluations.policyId))
+      .where(and(
+        eq(policies.orgId, orgId),
+        gte(policyEvaluations.evaluatedAt, thirtyDaysAgo),
+        sql`${policyEvaluations.conditionResults}::jsonb @> '[{"dataUnavailable": true}]'`,
+      ))
+      .limit(1);
+
+    return { count, recentOutageCount: outageRow?.count ?? 0 };
+  }
+
+  async hardenAllPolicies(orgId: string) {
+    const db = getDb();
+
+    const unhardened = await db
+      .select({ id: policies.id, conditions: policies.conditions })
+      .from(policies)
+      .where(and(
+        eq(policies.orgId, orgId),
+        eq(policies.isActive, true),
+      ))
+      .limit(200);
+
+    const toUpdate = unhardened.filter((p) => {
+      if (p.conditions == null || typeof p.conditions !== 'object' || Array.isArray(p.conditions)) return false;
+      const cond = p.conditions as unknown as Record<string, unknown>;
+      if (!Array.isArray(cond.conditions)) return false;
+      return !(cond as unknown as PolicyConditionGroup).dataUnavailableBehavior;
+    });
+
+    if (toUpdate.length === 0) {
+      return { updated: 0, message: 'All policies already have explicit data unavailability behavior' };
+    }
+
+    const ids = toUpdate.map((p) => p.id);
+    await db
+      .update(policies)
+      .set({
+        conditions: sql`jsonb_set(${policies.conditions}, '{dataUnavailableBehavior}', '"fail_closed"')`,
+        updatedAt: new Date(),
+      })
+      .where(inArray(policies.id, ids));
+
+    return { updated: toUpdate.length, message: `${toUpdate.length} policies updated to "Block deploy" behavior` };
   }
 }

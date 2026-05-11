@@ -58,6 +58,7 @@ function sanitizeErrorForNotification(msg: string): string {
 }
 
 const EVALUATION_TIMEOUT_MS = 5_000;
+const FETCH_RETRY_DELAYS_MS = [0, 1_000, 2_000];
 const CIRCUIT_BREAKER_THRESHOLD = 0.8;
 const CIRCUIT_BREAKER_MIN_EVALS = 5;
 const CIRCUIT_BREAKER_COOLDOWN_MS = 30 * 60 * 1000;
@@ -79,8 +80,6 @@ export class EnforcementService {
     prNumber: number,
     sha: string,
   ): Promise<EvaluationBatchResult> {
-    const deadline = Date.now() + EVALUATION_TIMEOUT_MS;
-
     const matchingPolicies = await this.policiesService.findByOrgAndRepo(orgId, repo);
     if (matchingPolicies.length === 0) {
       return { results: [], attempted: 0, succeeded: 0, failed: 0, skipped: 0, failedPolicySlugs: [] };
@@ -96,25 +95,47 @@ export class EnforcementService {
     }
 
     const dataMap = new Map<string, unknown>();
-    const dataFetchErrors: Array<{ key: string; error: string }> = [];
+    const dataFetchErrors: Array<{ key: string; error: string; attempts?: number }> = [];
     const fetchPromises = [...uniqueChecks].map(async (key) => {
       const [provider, check] = key.split(':');
-      try {
-        const data = await this.integrationsService.fetchData(orgId, provider, check, { repo, prNumber });
-        dataMap.set(key, data);
-      } catch (err) {
-        if (err instanceof ProviderCheckUnavailableError) {
-          log.warn({ check, provider }, 'Skipping unavailable check in policy evaluation');
-          dataMap.set(key, { skipped: true });
-        } else {
-          log.warn({ check: key, orgId, err }, 'Failed to fetch data');
-          dataMap.set(key, null);
-          dataFetchErrors.push({ key, error: err instanceof Error ? err.message : String(err) });
+      let lastError: Error | undefined;
+
+      for (let attempt = 0; attempt < FETCH_RETRY_DELAYS_MS.length; attempt++) {
+        if (attempt > 0) {
+          await new Promise((r) => setTimeout(r, FETCH_RETRY_DELAYS_MS[attempt]));
+        }
+
+        try {
+          const data = await withTimeout(
+            this.integrationsService.fetchData(orgId, provider, check, { repo, prNumber }),
+            FETCH_TIMEOUT_MS,
+          );
+          dataMap.set(key, data);
+          return;
+        } catch (err) {
+          if (err instanceof ProviderCheckUnavailableError) {
+            log.warn({ check, provider }, 'Skipping unavailable check in policy evaluation');
+            dataMap.set(key, { skipped: true });
+            return;
+          }
+          lastError = err instanceof Error ? err : new Error(String(err));
         }
       }
+
+      log.warn(
+        { check: key, orgId, attempts: FETCH_RETRY_DELAYS_MS.length, error: lastError?.message },
+        'Failed to fetch data after retries',
+      );
+      dataMap.set(key, null);
+      dataFetchErrors.push({
+        key,
+        error: lastError?.message ?? 'Unknown error',
+        attempts: FETCH_RETRY_DELAYS_MS.length,
+      });
     });
 
     await Promise.allSettled(fetchPromises);
+    const deadline = Date.now() + EVALUATION_TIMEOUT_MS;
 
     const results: EvaluationResult[] = [];
     const failureErrors = new Map<string, string>();
@@ -209,9 +230,15 @@ export class EnforcementService {
           await this.postFailOpenStatus(orgId, repo, sha, policy.slug, policy.id, policy.enforcementLevel);
           return;
         }
+        const fetchMetadata = new Map<string, { attempts: number; error: string }>();
+        for (const err of dataFetchErrors) {
+          fetchMetadata.set(err.key, { attempts: err.attempts ?? 1, error: err.error });
+        }
+
         const { passed, results: conditionResults } = this.conditionService.evaluateGroup(
           conditions,
           dataMap,
+          fetchMetadata,
         );
 
         const enforcementLevel = policy.enforcementLevel as EnforcementLevel;
@@ -291,6 +318,35 @@ export class EnforcementService {
               }, { attempts: 1, removeOnComplete: { count: 50 } })
               .catch((queueErr) => log.warn({ err: queueErr }, 'Failed to enqueue policy violation notification'));
           }
+        }
+
+        const unavailableResults = conditionResults.filter((r) => r.dataUnavailable && !r.dataNotConfigured);
+        if (unavailableResults.length > 0) {
+          const behavior = conditions.dataUnavailableBehavior ?? 'fail_open';
+          const affectedProviders = [...new Set(unavailableResults.map((r) => r.condition.provider))];
+          const retryAttempts = Math.max(...unavailableResults.map((r) => r.retryAttempts ?? 1));
+
+          this.triggerQueue
+            .add('data-unavailable-warning', {
+              type: 'data_unavailable_warning',
+              orgId,
+              policyId: policy.id,
+              policyName: policy.name,
+              repo,
+              prNumber,
+              sha,
+              behavior,
+              affectedProviders,
+              unavailableChecks: unavailableResults.map((r) => `${r.condition.provider}:${r.condition.check}`),
+              passed,
+              enforcementLevel,
+              retryAttempts,
+            }, {
+              attempts: 2,
+              removeOnComplete: { count: 50 },
+              jobId: `data-unavail:${affectedProviders.sort().join(',')}:${sha}`,
+            })
+            .catch((queueErr) => log.warn({ err: queueErr }, 'Failed to enqueue data-unavailable warning'));
         }
       } catch (err) {
         log.error({ policySlug: policy.slug, err }, 'Fail-open for policy');
@@ -517,8 +573,26 @@ export class EnforcementService {
     const unavailableCount = results.filter((r) => r.dataUnavailable).length;
     const allUnavailable = unavailableCount === results.length && results.length > 0;
 
+    if (allUnavailable && !passed) {
+      return this.truncateDescription(
+        'Blocked: provider unreachable — click Details to retry or override',
+      );
+    }
+
     if (allUnavailable) {
       return this.truncateDescription('Could not evaluate, all data sources unavailable');
+    }
+
+    if (!passed && unavailableCount > 0 && level === 'advisory') {
+      return this.truncateDescription(
+        `Observing: ${unavailableCount} check${unavailableCount > 1 ? 's' : ''} blocked (data unavailable) — no action taken in Observe mode`,
+      );
+    }
+
+    if (!passed && unavailableCount > 0) {
+      return this.truncateDescription(
+        `Blocked: ${unavailableCount} check${unavailableCount > 1 ? 's' : ''} unreachable — click Details to retry`,
+      );
     }
 
     if (passed && unavailableCount > 0) {

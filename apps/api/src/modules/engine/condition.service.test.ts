@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { ConditionService, getNestedValue } from './condition.service';
-import type { ConditionConfig } from '@tinyops/shared';
+import type { ConditionConfig, PolicyConditionGroup } from '@tinyops/shared';
 
 const service = new ConditionService();
 
@@ -220,5 +220,163 @@ describe('getNestedValue', () => {
   });
   it('handles null data', () => {
     expect(getNestedValue(null, 'a')).toBeUndefined();
+  });
+});
+
+describe('evaluateGroup — dataUnavailableBehavior', () => {
+  const condition: ConditionConfig = { provider: 'github', check: 'pr.files', operator: 'gt', value: 0 };
+
+  function group(logic: 'and' | 'or', behavior?: 'fail_closed' | 'skip' | 'fail_open'): PolicyConditionGroup {
+    return {
+      logic,
+      conditions: [condition],
+      ...(behavior && { dataUnavailableBehavior: behavior }),
+    };
+  }
+
+  function multiGroup(logic: 'and' | 'or', behavior: 'fail_closed' | 'skip' | 'fail_open', count = 2): PolicyConditionGroup {
+    return {
+      logic,
+      conditions: Array.from({ length: count }, (_, i) => ({
+        provider: `provider${i}`,
+        check: 'check',
+        operator: 'gt' as const,
+        value: 0,
+      })),
+      dataUnavailableBehavior: behavior,
+    };
+  }
+
+  describe('fail_closed', () => {
+    it('AND group + null data → groupPassed = false', () => {
+      const dataMap = new Map<string, unknown>([['github:pr.files', null]]);
+      const result = service.evaluateGroup(group('and', 'fail_closed'), dataMap);
+      expect(result.passed).toBe(false);
+      expect(result.results[0].dataUnavailable).toBe(true);
+      expect(result.results[0].passed).toBe(false);
+    });
+
+    it('OR group + null data → continues checking (does not auto-fail group)', () => {
+      const dataMap = new Map<string, unknown>([
+        ['provider0:check', null],
+        ['provider1:check', { check: 5 }],
+      ]);
+      const result = service.evaluateGroup(multiGroup('or', 'fail_closed'), dataMap);
+      expect(result.passed).toBe(true);
+      expect(result.results[0].passed).toBe(false);
+      expect(result.results[0].dataUnavailable).toBe(true);
+      expect(result.results[1].passed).toBe(true);
+    });
+  });
+
+  describe('skip', () => {
+    it('AND group + null data → condition skipped, group continues', () => {
+      const dataMap = new Map<string, unknown>([
+        ['provider0:check', null],
+        ['provider1:check', { check: 5 }],
+      ]);
+      const result = service.evaluateGroup(multiGroup('and', 'skip'), dataMap);
+      expect(result.passed).toBe(true);
+      expect(result.results[0].skipped).toBe(true);
+      expect(result.results[0].dataUnavailable).toBe(true);
+    });
+
+    it('OR group + null data → does NOT short-circuit as pass', () => {
+      const dataMap = new Map<string, unknown>([
+        ['provider0:check', null],
+        ['provider1:check', { check: 5 }],
+      ]);
+      const result = service.evaluateGroup(multiGroup('or', 'skip'), dataMap);
+      expect(result.passed).toBe(true);
+      expect(result.results[0].skipped).toBe(true);
+      expect(result.results[1].passed).toBe(true);
+    });
+
+    it('OR group + all null → group fails (no explicit pass)', () => {
+      const dataMap = new Map<string, unknown>([
+        ['provider0:check', null],
+        ['provider1:check', null],
+      ]);
+      const result = service.evaluateGroup(multiGroup('or', 'skip'), dataMap);
+      expect(result.passed).toBe(false);
+    });
+
+    it('AND group + all null → group passes vacuously', () => {
+      const dataMap = new Map<string, unknown>([
+        ['provider0:check', null],
+        ['provider1:check', null],
+      ]);
+      const result = service.evaluateGroup(multiGroup('and', 'skip'), dataMap);
+      expect(result.passed).toBe(true);
+    });
+  });
+
+  describe('fail_open (and backward compat)', () => {
+    it('AND group + null data → passed: true, continues', () => {
+      const dataMap = new Map<string, unknown>([
+        ['provider0:check', null],
+        ['provider1:check', { check: 5 }],
+      ]);
+      const result = service.evaluateGroup(multiGroup('and', 'fail_open'), dataMap);
+      expect(result.passed).toBe(true);
+      expect(result.results[0].passed).toBe(true);
+      expect(result.results[0].dataUnavailable).toBe(true);
+    });
+
+    it('OR group + null data → groupPassed = true, breaks', () => {
+      const dataMap = new Map<string, unknown>([['github:pr.files', null]]);
+      const result = service.evaluateGroup(group('or', 'fail_open'), dataMap);
+      expect(result.passed).toBe(true);
+      expect(result.results[0].passed).toBe(true);
+      expect(result.results[0].dataUnavailable).toBe(true);
+    });
+
+    it('no field (backward compat) → same as fail_open', () => {
+      const dataMap = new Map<string, unknown>([['github:pr.files', null]]);
+      const result = service.evaluateGroup(group('and'), dataMap);
+      expect(result.passed).toBe(true);
+      expect(result.results[0].passed).toBe(true);
+      expect(result.results[0].dataUnavailable).toBe(true);
+    });
+  });
+
+  describe('data not configured', () => {
+    it('{ skipped: true } always skips regardless of behavior setting', () => {
+      const dataMap = new Map<string, unknown>([['github:pr.files', { skipped: true }]]);
+      const result = service.evaluateGroup(group('and', 'fail_closed'), dataMap);
+      expect(result.passed).toBe(true);
+      expect(result.results[0].dataNotConfigured).toBe(true);
+      expect(result.results[0].dataUnavailable).toBe(true);
+    });
+  });
+
+  describe('mixed data scenarios', () => {
+    it('AND: some null + some valid → fail_closed blocks on null', () => {
+      const dataMap = new Map<string, unknown>([
+        ['provider0:check', null],
+        ['provider1:check', { check: 5 }],
+      ]);
+      const result = service.evaluateGroup(multiGroup('and', 'fail_closed'), dataMap);
+      expect(result.passed).toBe(false);
+    });
+
+    it('OR: some null + some valid → fail_closed continues to valid', () => {
+      const dataMap = new Map<string, unknown>([
+        ['provider0:check', null],
+        ['provider1:check', { check: 5 }],
+      ]);
+      const result = service.evaluateGroup(multiGroup('or', 'fail_closed'), dataMap);
+      expect(result.passed).toBe(true);
+    });
+  });
+
+  describe('retry metadata', () => {
+    it('includes retryAttempts from fetchMetadata', () => {
+      const dataMap = new Map<string, unknown>([['github:pr.files', null]]);
+      const fetchMetadata = new Map([['github:pr.files', { attempts: 3, error: 'timeout' }]]);
+      const result = service.evaluateGroup(group('and', 'fail_closed'), dataMap, fetchMetadata);
+      expect(result.results[0].retryAttempts).toBe(3);
+      expect(result.results[0].message).toContain('3 attempts');
+    });
   });
 });

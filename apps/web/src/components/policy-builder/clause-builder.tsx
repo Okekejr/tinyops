@@ -1,13 +1,14 @@
 'use client';
 
 import { useState, useRef } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Plus, X, ShieldAlert, ShieldOff, SkipForward, AlertTriangle, Info } from 'lucide-react';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { getOperatorsForCheck, CHECK_CATEGORIES, VALUE_HINTS, isGlobOperator } from '@tinyops/shared';
+import type { DataUnavailableBehavior } from '@tinyops/shared';
 import { PatternInput } from '@/components/ui/pattern-input';
 import { CHECK_LABELS, OPERATOR_LABELS } from '@/lib/policy-labels';
 import { Tooltip } from '@/components/ui/tooltip';
-import { Info } from 'lucide-react';
 
 interface Clause {
   provider: string;
@@ -21,6 +22,11 @@ interface ClauseBuilderProps {
   conditions: Clause[];
   onLogicChange: (logic: 'and' | 'or') => void;
   onConditionsChange: (conditions: Clause[]) => void;
+  dataUnavailableBehavior: DataUnavailableBehavior;
+  onDataUnavailableBehaviorChange: (value: DataUnavailableBehavior) => void;
+  enforcementLevel?: 'advisory' | 'warn' | 'block';
+  isEditMode?: boolean;
+  forceExpanded?: boolean;
 }
 
 const PROVIDERS = ['github', 'vercel'];
@@ -61,9 +67,39 @@ const WARN_THRESHOLD = 40;
 const selectClass = 'h-9 px-2 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all';
 const inputClass = 'h-9 px-3 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all';
 
-export function ClauseBuilder({ logic, conditions, onLogicChange, onConditionsChange }: ClauseBuilderProps) {
+const BEHAVIOR_OPTIONS = [
+  {
+    value: 'fail_closed' as const,
+    label: 'Block deploy',
+    description: 'Treat as failing when provider data is unavailable',
+    icon: ShieldAlert,
+    recommended: true,
+  },
+  {
+    value: 'skip' as const,
+    label: 'Skip this check',
+    description: 'Ignore the unavailable check — other conditions still decide the outcome. If all checks are skipped in an OR group, the group fails.',
+    icon: SkipForward,
+    recommended: false,
+  },
+  {
+    value: 'fail_open' as const,
+    label: 'Allow deploy',
+    description: 'Conditions pass even without data',
+    icon: ShieldOff,
+    recommended: false,
+    warning: true,
+  },
+];
+
+export function ClauseBuilder({ logic, conditions, onLogicChange, onConditionsChange, dataUnavailableBehavior, onDataUnavailableBehaviorChange, enforcementLevel, isEditMode, forceExpanded }: ClauseBuilderProps) {
   const [errors, setErrors] = useState<Record<number, string>>({});
   const operatorRefs = useRef<Record<number, HTMLSelectElement | null>>({});
+  const behaviorRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const prefersReducedMotion = useReducedMotion();
+  const [behaviorExpanded, setBehaviorExpanded] = useState(
+    forceExpanded || !isEditMode || dataUnavailableBehavior !== 'fail_closed'
+  );
 
   const updateCondition = (index: number, field: keyof Clause, value: string) => {
     const updated = [...conditions];
@@ -262,6 +298,169 @@ export function ClauseBuilder({ logic, conditions, onLogicChange, onConditionsCh
         <p id="condition-limit-hint" className="text-2xs text-content-tertiary mt-1">
           You&apos;ve reached the maximum. To add more logic, create a second policy and combine them.
         </p>
+      )}
+
+      {!behaviorExpanded && isEditMode && (
+        <button
+          type="button"
+          aria-expanded={false}
+          aria-controls="behavior-picker-panel"
+          onClick={() => setBehaviorExpanded(true)}
+          className="mt-6 w-full flex items-center gap-2 rounded-lg border border-edge px-4 py-2.5 text-left hover:bg-surface-secondary/50 transition-colors focus-visible:ring-2 focus-visible:ring-accent/30 focus-visible:border-accent/40"
+        >
+          <ShieldAlert className="h-3.5 w-3.5 text-content-tertiary" />
+          <span className="text-xs text-content-secondary flex-1">
+            If provider data is unavailable: <strong className="text-content-primary">Block deploy</strong>
+          </span>
+          <span className="text-2xs text-accent">Change</span>
+        </button>
+      )}
+
+      {behaviorExpanded && (
+        <motion.div
+          id="behavior-picker-panel"
+          animate={{
+            borderColor: dataUnavailableBehavior === 'fail_open'
+              ? 'hsl(var(--warning))'
+              : 'hsl(var(--edge))',
+          }}
+          transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.15 }}
+          className="mt-6 rounded-lg border p-4 bg-surface-secondary/50"
+        >
+          <div className="flex items-center gap-1.5 mb-3">
+            <p className="text-xs font-medium text-content-secondary">
+              If provider data is unavailable
+            </p>
+            <Tooltip
+              content="Sometimes TinyOps cannot reach GitHub, Vercel, or other services during a check (e.g., during an outage or network issue). This is rare — provider outages typically last minutes — but matters for security-critical pipelines. This controls whether deploys are blocked, skipped, or allowed when that happens."
+              side="right"
+            >
+              <span className="text-content-tertiary hover:text-content-secondary cursor-help" role="img" aria-label="More information about data unavailability">
+                <Info className="h-3.5 w-3.5" />
+              </span>
+            </Tooltip>
+          </div>
+
+          {logic === 'or' && dataUnavailableBehavior === 'skip' && (
+            <p className="text-2xs text-content-tertiary mb-2">
+              Only conditions that can be evaluated will determine the result.
+            </p>
+          )}
+
+          <div
+            role="radiogroup"
+            aria-label="Data unavailability behavior"
+            className="space-y-2"
+            onKeyDown={(e) => {
+              const options = BEHAVIOR_OPTIONS.map((o) => o.value);
+              const idx = options.indexOf(dataUnavailableBehavior);
+              let nextIdx = idx;
+              if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+                e.preventDefault();
+                nextIdx = (idx + 1) % options.length;
+              }
+              if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+                e.preventDefault();
+                nextIdx = (idx - 1 + options.length) % options.length;
+              }
+              if (nextIdx !== idx) {
+                onDataUnavailableBehaviorChange(options[nextIdx]);
+                requestAnimationFrame(() => behaviorRefs.current[options[nextIdx]]?.focus());
+              }
+            }}
+          >
+            {BEHAVIOR_OPTIONS.map((option) => {
+              const Icon = option.icon;
+              const isSelected = dataUnavailableBehavior === option.value;
+              return (
+                <button
+                  key={option.value}
+                  ref={(el) => { behaviorRefs.current[option.value] = el; }}
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  tabIndex={isSelected ? 0 : -1}
+                  onClick={() => onDataUnavailableBehaviorChange(option.value)}
+                  className={cn(
+                    'w-full flex items-start gap-3 rounded-lg border px-3 py-2.5 text-left transition-all',
+                    isSelected
+                      ? option.warning
+                        ? 'bg-warning/5 border-warning/40'
+                        : 'bg-accent/5 border-accent/40'
+                      : 'border-edge hover:border-edge-secondary',
+                  )}
+                >
+                  <Icon className={cn(
+                    'h-4 w-4 mt-0.5 shrink-0',
+                    isSelected
+                      ? option.warning ? 'text-warning' : 'text-accent'
+                      : 'text-content-tertiary',
+                  )} />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-medium text-content-primary">
+                        {option.label}
+                      </span>
+                      {option.recommended && (
+                        <span className="text-2xs bg-accent/10 text-accent rounded-full px-1.5 py-0.5">
+                          recommended
+                        </span>
+                      )}
+                      {option.warning && (
+                        <span className="text-2xs bg-warning/10 text-warning rounded-full px-1.5 py-0.5">
+                          higher risk
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-content-tertiary mt-0.5">
+                      {option.description}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div>
+            <AnimatePresence>
+              {dataUnavailableBehavior === 'fail_open' && (
+                <motion.p
+                  initial={prefersReducedMotion ? false : { opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: prefersReducedMotion ? 'auto' : 0 }}
+                  transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.15 }}
+                  className="mt-2 text-xs text-warning flex items-center gap-1.5 overflow-hidden"
+                >
+                  <AlertTriangle className="h-3 w-3 shrink-0" />
+                  Deploys will proceed even when safety checks cannot be verified
+                </motion.p>
+              )}
+            </AnimatePresence>
+          </div>
+
+          <p className="mt-2 text-2xs text-content-tertiary italic" aria-live="polite" aria-atomic="true">
+            {dataUnavailableBehavior === 'fail_closed' && 'If a provider went down right now, deploys would be blocked until it recovers.'}
+            {dataUnavailableBehavior === 'skip' && 'If a provider went down right now, that check would be ignored and other conditions would still apply.'}
+            {dataUnavailableBehavior === 'fail_open' && 'If a provider went down right now, deploys would proceed without this safety check.'}
+          </p>
+
+          {enforcementLevel === 'advisory' && dataUnavailableBehavior === 'fail_closed' && (
+            <p className="mt-2 text-xs text-content-tertiary flex items-center gap-1.5">
+              <Info className="h-3 w-3 shrink-0" />
+              Since this policy is in Observe mode, deploys will not actually be blocked. This setting takes effect when you promote to Warn or Require.
+            </p>
+          )}
+
+          {isEditMode && (
+            <p className="mt-2 text-2xs text-content-tertiary">
+              Changes apply to future evaluations only. To unblock a currently-blocked PR, use the retry button on the violation page.
+            </p>
+          )}
+
+          <p className="mt-3 text-2xs text-content-tertiary">
+            This setting applies to all conditions in this group. For different behavior per provider, split into separate policies.
+          </p>
+        </motion.div>
       )}
     </div>
   );
