@@ -48,12 +48,15 @@ vi.mock('@tinyops/db', () => {
     return chain;
   };
 
+  const createDb = () => ({
+    select: () => createChain(),
+    update: () => createChain(),
+    insert: () => createChain(),
+    transaction: async (fn: (tx: ReturnType<typeof createDb>) => Promise<unknown>) => fn(createDb()),
+  });
+
   return {
-    getDb: () => ({
-      select: () => createChain(),
-      update: () => createChain(),
-      insert: () => createChain(),
-    }),
+    getDb: () => createDb(),
     users: { id: 'id', email: 'email', emailBouncedAt: 'email_bounced_at', emailSuppressionReason: 'email_suppression_reason' },
     notificationPreferences: { id: 'id', userId: 'user_id', orgId: 'org_id', category: 'category', emailEnabled: 'email_enabled', updatedAt: 'updated_at', updatedVia: 'updated_via' },
     orgMembers: { userId: 'user_id', orgId: 'org_id' },

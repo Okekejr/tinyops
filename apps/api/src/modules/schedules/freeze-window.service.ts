@@ -5,6 +5,9 @@ import { eq, and, sql, desc, getTableColumns } from 'drizzle-orm';
 import type { FreezeWindowStatus, RecurrenceRule } from '@tinyops/shared';
 import { AppException } from '../../common/app-exception';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
+import { logger as rootLogger } from '../../common/logger';
+
+const logger = rootLogger.child({ service: 'FreezeWindowService' });
 
 interface CreateFreezeWindowDto {
   name: string;
@@ -150,7 +153,7 @@ export class FreezeWindowService {
       resourceId: id,
       resourceName: existing.name,
       metadata: reason ? { reason } : null,
-    });
+    }).catch((err) => logger.error({ err, orgId, freezeId: id }, 'Failed to write freeze audit event'));
 
     return this.withComputedStatus(updated);
   }

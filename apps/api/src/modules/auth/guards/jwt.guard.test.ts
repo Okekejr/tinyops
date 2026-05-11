@@ -38,7 +38,7 @@ describe('JwtGuard', () => {
 
   beforeEach(() => {
     const reflector = { getAllAndOverride: () => false } as unknown as Reflector;
-    mockAuditWriter = { write: vi.fn() };
+    mockAuditWriter = { write: vi.fn().mockResolvedValue(undefined) };
     mockTokenInvalidatedAt = null;
     mockIsRevoked = false;
     guard = new JwtGuard(reflector, mockAuditWriter as unknown as AuditWriterService, mockRevocationStore);

@@ -11,6 +11,7 @@ import { ConditionService } from '../engine/condition.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { ProviderCheckUnavailableError } from '../integrations/errors';
 import { PoliciesService } from './policies.service';
+import { EnforcementGapTracker } from './enforcement-gap-tracker';
 import { logger as rootLogger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
 
@@ -72,6 +73,7 @@ export class EnforcementService {
     private readonly policiesService: PoliciesService,
     @InjectQueue('notification-triggers') private readonly triggerQueue: Queue,
     private readonly eventEmitter: EventEmitter2,
+    private readonly gapTracker: EnforcementGapTracker,
   ) {}
 
   async evaluatePoliciesForPR(
@@ -172,6 +174,7 @@ export class EnforcementService {
           log.error({ err: insertErr }, 'Failed to insert timeout eval row');
         }
         failureErrors.set(policy.id, `Evaluation timed out after ${EVALUATION_TIMEOUT_MS}ms`);
+        this.gapTracker.recordFailure(orgId, policy.id, policy.name, 'timeout');
         try {
           await this.policiesService.incrementErrorCount(policy.id);
         } catch (incErr) {
@@ -202,6 +205,7 @@ export class EnforcementService {
             log.error({ err: insertErr }, 'Failed to insert circuit breaker skip eval row');
           }
           circuitBreakerSkips.add(policy.id);
+          this.gapTracker.recordFailure(orgId, policy.id, policy.name, 'circuit_breaker_skip');
           return this.postCircuitBreakerStatus(orgId, repo, sha, policy.slug, policy.id, policy.enforcementLevel);
         }
 
@@ -265,6 +269,7 @@ export class EnforcementService {
           .returning();
 
         await this.policiesService.updateStats(policy.id, passed);
+        this.gapTracker.recordSuccess(orgId, policy.id);
 
         const targetUrl = evaluation
           ? `${appConfig.frontendUrl}/violations/${evaluation.id}?policy=${encodeURIComponent(policy.name)}&passed=${evaluation.passed}`
@@ -370,6 +375,7 @@ export class EnforcementService {
           log.error({ err: insertErr }, 'Failed to insert error eval row');
         }
         failureErrors.set(policy.id, err instanceof Error ? err.message : String(err));
+        this.gapTracker.recordFailure(orgId, policy.id, policy.name, 'error');
         try {
           await this.policiesService.incrementErrorCount(policy.id);
           await this.postFailOpenStatus(orgId, repo, sha, policy.slug, policy.id, policy.enforcementLevel);

@@ -426,7 +426,6 @@ export class ExportProcessor extends WorkerHost {
         id: integrations.id,
         provider: integrations.provider,
         status: integrations.status,
-        config: integrations.config,
         createdAt: integrations.createdAt,
         updatedAt: integrations.updatedAt,
       })

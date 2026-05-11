@@ -113,14 +113,29 @@ describe('SlackProvider', () => {
     });
 
     it('uploads a file successfully', async () => {
-      mockFetch({ ok: true });
+      const spy = vi.spyOn(globalThis, 'fetch');
+      // Step 1: getUploadURLExternal
+      spy.mockResolvedValueOnce({
+        ok: true, status: 200, statusText: 'OK',
+        json: async () => ({ ok: true, upload_url: 'https://files.slack.com/upload/v1/abc', file_id: 'F123' }),
+      } as Response);
+      // Step 2: raw upload
+      spy.mockResolvedValueOnce({
+        ok: true, status: 200, statusText: 'OK',
+        json: async () => ({}),
+      } as Response);
+      // Step 3: completeUploadExternal
+      spy.mockResolvedValueOnce({
+        ok: true, status: 200, statusText: 'OK',
+        json: async () => ({ ok: true }),
+      } as Response);
       const result = await provider.executeAction(creds, 'upload_file', {
         channel: '#dev',
         content: 'file content',
         filename: 'report.txt',
       });
       expect(result.success).toBe(true);
-      expect(result.data).toEqual({ uploaded: true });
+      expect(result.data).toEqual({ uploaded: true, fileId: 'F123' });
     });
 
     it('handles upload_file error', async () => {

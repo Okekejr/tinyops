@@ -65,4 +65,34 @@ export const appConfig = {
   get openPrsFixDeployedAt(): string {
     return process.env.OPEN_PRS_FIX_DEPLOYED_AT ?? '2026-05-08T00:00:00Z';
   },
+  get stripeSecretKey(): string | undefined {
+    return process.env.STRIPE_SECRET_KEY;
+  },
+  get stripeWebhookSecret(): string | undefined {
+    return process.env.STRIPE_WEBHOOK_SECRET;
+  },
+  get stripeProMonthlyPriceId(): string | undefined {
+    return process.env.STRIPE_PRO_MONTHLY_PRICE_ID;
+  },
+  get stripeProAnnualPriceId(): string | undefined {
+    return process.env.STRIPE_PRO_ANNUAL_PRICE_ID;
+  },
+  get stripeTeamMonthlyPriceId(): string | undefined {
+    return process.env.STRIPE_TEAM_MONTHLY_PRICE_ID;
+  },
+  get stripeTeamAnnualPriceId(): string | undefined {
+    return process.env.STRIPE_TEAM_ANNUAL_PRICE_ID;
+  },
+  get stripeBusinessMonthlyPriceId(): string | undefined {
+    return process.env.STRIPE_BUSINESS_MONTHLY_PRICE_ID;
+  },
+  get stripeBusinessAnnualPriceId(): string | undefined {
+    return process.env.STRIPE_BUSINESS_ANNUAL_PRICE_ID;
+  },
+  get isStripeConfigured(): boolean {
+    return !!process.env.STRIPE_SECRET_KEY && !!process.env.STRIPE_WEBHOOK_SECRET;
+  },
+  get nextAuthSecret(): string | undefined {
+    return process.env.NEXTAUTH_SECRET;
+  },
 };

@@ -145,7 +145,7 @@ export class RulesController {
   ) {
     const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);
     if (!rule) return { evaluations: [] };
-    const limit = Math.min(Math.max(parseInt(limitParam ?? '30', 10) || 30, 1), 100);
+    const limit = validate(z.coerce.number().int().min(1).max(100).default(30), limitParam ?? 30);
     const evaluations = await this.executionsService.findByRule(rule.id, req.user.orgId, limit);
     return { evaluations };
   }

@@ -152,13 +152,17 @@ export class DeletionPurgeProcessor extends WorkerHost {
 
     await db.delete(users).where(eq(users.id, user.id));
 
-    await this.emailQueue.queueEmail({
-      to: userEmail,
-      subject: 'Your TinyOps account has been deleted',
-      templateId: 'account-deletion-complete',
-      data: { email: userEmail, requestDate, appUrl },
-      notificationId: null,
-    });
+    try {
+      await this.emailQueue.queueEmail({
+        to: userEmail,
+        subject: 'Your TinyOps account has been deleted',
+        templateId: 'account-deletion-complete',
+        data: { email: userEmail, requestDate, appUrl },
+        notificationId: null,
+      });
+    } catch (emailErr) {
+      log.warn({ err: emailErr, userId: user.id }, 'Deletion confirmation email failed — user IS deleted');
+    }
   }
 
   private async cleanupOrgStorage(orgId: string): Promise<{ deleted: number; errors: number }> {

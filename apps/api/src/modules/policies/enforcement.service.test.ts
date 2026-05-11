@@ -178,6 +178,7 @@ describe('EnforcementService', () => {
       createPoliciesService() as never,
       { add: vi.fn().mockResolvedValue(undefined) } as never,
       { emit: vi.fn() } as never,
+      { recordSuccess: vi.fn(), recordFailure: vi.fn() } as never,
     );
   });
 

@@ -9,6 +9,7 @@ import {
   UseGuards,
   Header,
   Headers,
+  Ip,
   RawBodyRequest,
   BadRequestException,
   HttpStatus,
@@ -23,6 +24,7 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { BillingService } from './billing.service';
 import { StripeWebhookService } from './stripe-webhook.service';
+import { WebhookRateLimiter } from '../webhooks/webhook-rate-limiter';
 import { AppException } from '../../common/app-exception';
 import { Public } from '../auth/decorators/public.decorator';
 import { logger as rootLogger } from '../../common/logger';
@@ -38,6 +40,7 @@ export class BillingController {
   constructor(
     private readonly billingService: BillingService,
     private readonly webhookService: StripeWebhookService,
+    private readonly rateLimiter: WebhookRateLimiter,
   ) {}
 
   @Post('checkout')
@@ -146,7 +149,17 @@ export class BillingController {
   async handleWebhook(
     @Req() req: RawBodyRequest<Request>,
     @Headers('stripe-signature') signature: string,
+    @Ip() ip: string,
   ) {
+    const limit = await this.rateLimiter.checkLimit(`stripe-wh:${ip}`, 30);
+    if (!limit.allowed) {
+      throw new AppException({
+        code: 'RATE_LIMITED',
+        message: 'Too many requests',
+        status: HttpStatus.TOO_MANY_REQUESTS,
+      });
+    }
+
     if (!signature) throw new AppException({ code: 'VALIDATION_FAILED', message: 'Missing stripe-signature header', status: HttpStatus.BAD_REQUEST });
 
     const rawBody = req.rawBody;

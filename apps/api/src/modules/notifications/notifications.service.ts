@@ -854,7 +854,7 @@ export class NotificationsService {
 
     const history = historyRows.map((row) => ({
       sentAt: row.createdAt.toISOString(),
-      itemCount: parseInt(row.body.match(/^(\d+)/)?.[1] ?? '0', 10),
+      itemCount: parseInt(row.body.match(/(\d+)\s+(?:item|notification|update)/i)?.[1] ?? row.body.match(/^(\d+)/)?.[1] ?? '0', 10) || 0,
     }));
 
     const DIGEST_HOUR = 9;
@@ -1003,8 +1003,10 @@ export class NotificationsService {
       userHour = now.getUTCHours();
     }
 
-    const start = parseInt(qh.start ?? '21', 10);
-    const end = parseInt(qh.end ?? '8', 10);
+    const rawStart = parseInt(qh.start ?? '21', 10);
+    const rawEnd = parseInt(qh.end ?? '8', 10);
+    const start = Number.isNaN(rawStart) ? 21 : Math.min(Math.max(rawStart, 0), 23);
+    const end = Number.isNaN(rawEnd) ? 8 : Math.min(Math.max(rawEnd, 0), 23);
     const inQuietHours = start > end
       ? (userHour >= start || userHour < end)
       : (userHour >= start && userHour < end);
