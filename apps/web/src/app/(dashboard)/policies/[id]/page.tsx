@@ -210,6 +210,7 @@ export default function PolicyDetailPage() {
   const [editEnforcement, setEditEnforcement] = useState('advisory');
   const [editMessage, setEditMessage] = useState('');
   const [editRepos, setEditRepos] = useState<string[]>([]);
+  const [editDataUnavailableBehavior, setEditDataUnavailableBehavior] = useState<'fail_closed' | 'skip' | 'fail_open'>('fail_open');
   const [saving, setSaving] = useState(false);
   const [showDiff, setShowDiff] = useState(false);
 
@@ -362,6 +363,7 @@ export default function PolicyDetailPage() {
     setEditEnforcement(policy.enforcementLevel);
     setEditMessage(policy.message ?? '');
     setEditRepos([...(policy.repos as string[])]);
+    setEditDataUnavailableBehavior(conditions.dataUnavailableBehavior ?? 'fail_open');
     setEditing(true);
     setShowDiff(false);
   };
@@ -385,6 +387,7 @@ export default function PolicyDetailPage() {
               provider: c.provider, check: c.check, operator: c.operator,
               ...(c.value ? { value: isNaN(Number(c.value)) ? c.value : Number(c.value) } : {}),
             })),
+          dataUnavailableBehavior: editDataUnavailableBehavior,
         },
         repos: editRepos,
         message: editMessage || undefined,
@@ -969,6 +972,10 @@ export default function PolicyDetailPage() {
                     conditions={editConditions}
                     onLogicChange={setEditLogic}
                     onConditionsChange={setEditConditions}
+                    dataUnavailableBehavior={editDataUnavailableBehavior}
+                    onDataUnavailableBehaviorChange={setEditDataUnavailableBehavior}
+                    enforcementLevel={editEnforcement as 'advisory' | 'warn' | 'block'}
+                    isEditMode
                   />
                   <div className="mt-4">
                     <EnforcementPicker value={editEnforcement} onChange={setEditEnforcement} />

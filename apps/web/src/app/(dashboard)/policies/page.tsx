@@ -75,6 +75,10 @@ export default function PoliciesPage() {
   const [bulkActionInFlight, setBulkActionInFlight] = useState(false);
   const [failedPolicyIds, setFailedPolicyIds] = useState<Set<string>>(new Set());
   const [showKeyboardHelp, setShowKeyboardHelp] = useState(false);
+  const [unhardenedCount, setUnhardenedCount] = useState<number | null>(null);
+  const [recentOutageCount, setRecentOutageCount] = useState(0);
+  const [hardening, setHardening] = useState(false);
+  const [showHardenConfirm, setShowHardenConfirm] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const deletedPolicyCacheRef = useRef<Policy | null>(null);
   const fetchIdRef = useRef(0);
@@ -87,6 +91,26 @@ export default function PoliciesPage() {
     const timer = setTimeout(() => setVisibleTransition(true), 150);
     return () => { clearTimeout(timer); setVisibleTransition(false); };
   }, [transitioning]);
+
+  useEffect(() => {
+    apiClient.getUnhardenedPolicyCount()
+      .then((r) => { setUnhardenedCount(r.count); setRecentOutageCount(r.recentOutageCount ?? 0); })
+      .catch(() => setUnhardenedCount(0));
+  }, []);
+
+  const handleHardenAll = async () => {
+    setHardening(true);
+    try {
+      const result = await apiClient.hardenAllPolicies();
+      toast.success(`${result.updated} policies updated to "Block deploy" behavior`);
+      setUnhardenedCount(0);
+      setShowHardenConfirm(false);
+    } catch {
+      toast.error('Failed to update policies');
+    } finally {
+      setHardening(false);
+    }
+  };
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -577,6 +601,43 @@ export default function PoliciesPage() {
 
         {/* Webhook Security Banner */}
         <WebhookSecurityBanner />
+
+        {/* Data Unavailability Migration Banner */}
+        {unhardenedCount !== null && unhardenedCount > 0 && (
+          <div role="status" className="rounded-lg bg-warning/5 border border-warning/20 px-4 py-3 flex items-center gap-3 mb-6">
+            <Shield className="h-5 w-5 text-warning shrink-0" />
+            <div className="flex-1">
+              <p className="text-sm font-medium text-content-primary">
+                {unhardenedCount} {unhardenedCount === 1 ? 'policy allows' : 'policies allow'} deploys when provider data is unavailable
+              </p>
+              <p className="text-xs text-content-tertiary mt-0.5">
+                When a provider like GitHub is unreachable, these policies let deploys through unchecked.
+                {recentOutageCount > 0
+                  ? ` Provider outages affected ${recentOutageCount} evaluation${recentOutageCount > 1 ? 's' : ''} in the last 30 days.`
+                  : ' No outages recorded yet — we recommend hardening proactively.'}
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setShowHardenConfirm(true)}
+            >
+              Harden all
+            </Button>
+          </div>
+        )}
+
+        <ConfirmationModal
+          open={showHardenConfirm}
+          variant="warning"
+          title="Harden all policies"
+          description={`This will update ${unhardenedCount} ${unhardenedCount === 1 ? 'policy' : 'policies'} to block deploys when provider data is unavailable. This takes effect on the next evaluation — existing blocked PRs are not affected. You can revert individual policies from their edit page.`}
+          confirmLabel="Harden all"
+          confirmingLabel="Hardening..."
+          onConfirm={handleHardenAll}
+          onCancel={() => setShowHardenConfirm(false)}
+          confirming={hardening}
+        />
 
         {/* Header */}
         <div className="flex items-center justify-between mb-6">

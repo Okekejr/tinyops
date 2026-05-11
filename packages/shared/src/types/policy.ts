@@ -3,10 +3,12 @@ import type { ConditionConfig } from './rule';
 export type PolicyType = 'pr' | 'deploy' | 'org';
 export type EnforcementLevel = 'advisory' | 'warn' | 'block';
 export type EvaluationStatus = 'evaluated' | 'error' | 'timeout' | 'circuit_breaker_skip' | 'validation_error';
+export type DataUnavailableBehavior = 'fail_closed' | 'skip' | 'fail_open';
 
 export interface PolicyConditionGroup {
   logic: 'and' | 'or';
   conditions: ConditionConfig[];
+  dataUnavailableBehavior?: DataUnavailableBehavior;
 }
 
 export interface Policy {
@@ -59,6 +61,9 @@ export interface ConditionEvalResult {
   actualValue: unknown;
   message: string;
   dataUnavailable?: boolean;
+  skipped?: boolean;
+  retryAttempts?: number;
+  dataNotConfigured?: boolean;
 }
 
 export interface DryRunResult {

@@ -1161,6 +1161,24 @@ export const apiClient = {
   retryEvaluation: (id: string) =>
     request<{ queued: boolean }>(`/api/policies/${id}/retry-evaluation`, { method: 'POST' }),
 
+  retryPolicyEvaluation: (policyId: string, evalId: string) =>
+    request<{
+      success: boolean;
+      passed: boolean | null;
+      conditionResults: unknown[];
+      previouslyBlocked: boolean;
+      nowPassed: boolean;
+      autoRecovered: boolean;
+      otherPoliciesStillBlocking: number;
+      otherBlockingPolicies: string[];
+    }>(`/api/policies/${policyId}/evaluations/${evalId}/retry`, { method: 'POST' }),
+
+  getUnhardenedPolicyCount: () =>
+    request<{ count: number; recentOutageCount: number }>('/api/policies/unhardened-count'),
+
+  hardenAllPolicies: () =>
+    request<{ updated: number; message: string }>('/api/policies/bulk/harden', { method: 'POST' }),
+
   retryScheduler: (ruleId: string) =>
     request<Record<string, unknown>>(`/api/rules/${ruleId}/retry-scheduler`, { method: 'POST' }),
 
