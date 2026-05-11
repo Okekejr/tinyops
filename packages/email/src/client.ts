@@ -5,9 +5,9 @@ import type { ReactElement } from 'react';
 
 let resendInstance: Resend | null = null;
 function getResend(): Resend {
+  const key = process.env.RESEND_API_KEY ?? process.env.EMAIL_API_KEY;
+  if (!key) throw new Error('RESEND_API_KEY is not configured');
   if (!resendInstance) {
-    const key = process.env.RESEND_API_KEY ?? process.env.EMAIL_API_KEY;
-    if (!key) throw new Error('RESEND_API_KEY is not configured');
     resendInstance = new Resend(key);
   }
   return resendInstance;
