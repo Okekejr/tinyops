@@ -32,7 +32,18 @@ export class DeletionPurgeProcessor extends WorkerHost {
     const now = new Date();
 
     const expiredOrgs = await db
-      .select()
+      .select({
+        organizations: {
+          id: organizations.id,
+          name: organizations.name,
+          deletionRequestedAt: organizations.deletionRequestedAt,
+          deletionStatus: organizations.deletionStatus,
+        },
+        users: {
+          email: users.email,
+          name: users.name,
+        },
+      })
       .from(organizations)
       .leftJoin(users, eq(organizations.ownerId, users.id))
       .where(and(
@@ -67,7 +78,7 @@ export class DeletionPurgeProcessor extends WorkerHost {
     }
 
     const expiredUsers = await db
-      .select()
+      .select({ id: users.id, email: users.email, deletionRequestedAt: users.deletionRequestedAt })
       .from(users)
       .where(and(
         eq(users.deletionStatus, 'pending_deletion'),
@@ -91,7 +102,7 @@ export class DeletionPurgeProcessor extends WorkerHost {
     return results;
   }
 
-  private async purgeOrganization(org: typeof organizations.$inferSelect): Promise<boolean> {
+  private async purgeOrganization(org: { id: string; name: string; deletionStatus: string }): Promise<boolean> {
     const db = getDb();
     let purged = false;
 
@@ -123,7 +134,7 @@ export class DeletionPurgeProcessor extends WorkerHost {
     return purged;
   }
 
-  private async purgeUser(user: typeof users.$inferSelect) {
+  private async purgeUser(user: { id: string; email: string; deletionRequestedAt: Date | null }) {
     const db = getDb();
 
     const ownedOrgs = await db
@@ -202,7 +213,7 @@ export class DeletionPurgeProcessor extends WorkerHost {
   }
 
   private async sendOrgDeletionCompleteEmail(
-    org: typeof organizations.$inferSelect,
+    org: { id: string; name: string; deletionRequestedAt: Date | null },
     ownerEmail: string | null | undefined,
     ownerName: string | null | undefined,
   ): Promise<void> {

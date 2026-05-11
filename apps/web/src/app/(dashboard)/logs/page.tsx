@@ -12,6 +12,7 @@ import { ScopeBadge } from '@/components/dashboard/scope-badge';
 import { sanitizeExecutionError } from '@/lib/sanitize-execution-error';
 import { usePoll } from '@/hooks/use-poll';
 import { useRulesData } from '@/hooks/use-rules-data';
+import { Pagination } from '@/components/ui/pagination';
 import { StaleDataBanner } from '@/components/ui/stale-indicator';
 import { StatBar } from '@/components/ui/stat-bar';
 import { PageHeader } from '@/components/ui/page-header';
@@ -172,6 +173,7 @@ function LogsPageContent() {
   const [ruleIdFilter, setRuleIdFilter] = useState(initialRuleId);
   const [showShadow, setShowShadow] = useState(false);
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const { getName, loading: namesLoading } = useRulesData();
   const isInitialMount = useRef(true);
   const prevRepoRef = useRef(activeRepo);
@@ -181,11 +183,15 @@ function LogsPageContent() {
       status: statusFilter === 'all' ? undefined : statusFilter as 'success',
       repo: activeRepo ?? undefined,
       pageSize: 50,
+      page,
     }),
-    [statusFilter, activeRepo],
+    [statusFilter, activeRepo, page],
   );
 
-  const { data: rawData, loading, error, refresh, isStale, lastSuccessAt } = usePoll(fetchExecutions, 30_000);
+  const pollInterval = page === 1 ? 30_000 : 0;
+  const { data: rawData, loading, error, refresh, isStale, lastSuccessAt } = usePoll(fetchExecutions, pollInterval, page === 1);
+
+  useEffect(() => { setPage(1); }, [statusFilter, activeRepo]);
 
   useEffect(() => {
     if (isInitialMount.current) { isInitialMount.current = false; return; }
@@ -430,9 +436,24 @@ function LogsPageContent() {
         </StaggerList>
       </div>
 
+      {rawData?.total != null && rawData.total > 50 && (
+        <Pagination page={page} pageSize={50} total={rawData.total} onPageChange={setPage} className="mt-4" />
+      )}
+
       <div className="flex items-center justify-center py-4">
-        <p className="text-2xs text-content-tertiary">Auto-refreshes every 30 seconds</p>
+        <p className="text-2xs text-content-tertiary">
+          {page === 1 ? 'Auto-refreshes every 30 seconds' : 'Auto-refresh paused while browsing history'}
+        </p>
       </div>
+
+      {page > 1 && isStale && (
+        <button
+          onClick={() => { setPage(1); refresh(); }}
+          className="mb-3 w-full rounded-lg bg-accent/5 border border-accent/20 py-2 text-center text-2xs text-accent hover:bg-accent/10 transition-colors"
+        >
+          New activity available — click to return to latest
+        </button>
+      )}
     </PageTransition>
   );
 }

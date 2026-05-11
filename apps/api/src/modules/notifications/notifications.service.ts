@@ -662,7 +662,18 @@ export class NotificationsService {
 
     const [items, countResult] = await Promise.all([
       db
-        .select()
+        .select({
+          id: notifications.id,
+          userId: notifications.userId,
+          orgId: notifications.orgId,
+          category: notifications.category,
+          title: notifications.title,
+          body: notifications.body,
+          actionUrl: notifications.actionUrl,
+          severity: notifications.severity,
+          createdAt: notifications.createdAt,
+          readAt: notifications.readAt,
+        })
         .from(notifications)
         .where(and(...conditions))
         .orderBy(desc(notifications.createdAt))

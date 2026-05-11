@@ -384,7 +384,8 @@ export class EnforcementGapService {
           ne(policyWebhookDeliveries.evalStatus, 'evaluated'),
         ),
       )
-      .orderBy(asc(policyWebhookDeliveries.receivedAt));
+      .orderBy(asc(policyWebhookDeliveries.receivedAt))
+      .limit(1000);
 
     if (deliveries.length === 0) return [];
 
@@ -438,7 +439,8 @@ export class EnforcementGapService {
             )})`,
           ),
         )
-        .orderBy(asc(policyEvaluations.evaluatedAt));
+        .orderBy(asc(policyEvaluations.evaluatedAt))
+        .limit(1000);
 
       for (const rc of retroChecks) {
         if (!rc.evaluatedAt) continue;

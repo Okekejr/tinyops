@@ -64,7 +64,9 @@ vi.mock('drizzle-orm', () => ({
   and: () => 'and',
   sql: Object.assign((s: TemplateStringsArray, ..._v: unknown[]) => ({ strings: s }), { raw: (s: string) => s }),
   desc: () => 'desc',
+  asc: () => 'asc',
   gt: () => 'gt',
+  count: () => 'count',
 }));
 
 vi.mock('crypto', () => ({
@@ -114,41 +116,45 @@ describe('TeamService', () => {
   });
 
   describe('listMembers', () => {
-    it('returns members with joined user details', async () => {
+    it('returns members with joined user details in paginated response', async () => {
       const members = [
         { id: 'm1', userId: 'u1', orgId: 'org-1', role: 'owner', createdAt: new Date(), name: 'Alice', email: 'alice@test.com', avatarUrl: 'https://img/a' },
         { id: 'm2', userId: 'u2', orgId: 'org-1', role: 'member', createdAt: new Date(), name: 'Bob', email: 'bob@test.com', avatarUrl: null },
       ];
-      queryResults = [members];
+      queryResults = [members, [{ total: 2 }]];
 
       const result = await service.listMembers('org-1');
 
-      expect(result).toEqual(members);
-      expect(result[0].name).toBe('Alice');
-      expect(result[0].email).toBe('alice@test.com');
+      expect(result.data).toEqual(members);
+      expect(result.data[0].name).toBe('Alice');
+      expect(result.data[0].email).toBe('alice@test.com');
+      expect(result.total).toBe(2);
+      expect(result.page).toBe(1);
+      expect(result.pageSize).toBe(50);
     });
 
-    it('returns empty array when org has no members', async () => {
-      queryResults = [[]];
+    it('returns empty data array when org has no members', async () => {
+      queryResults = [[], [{ total: 0 }]];
 
       const result = await service.listMembers('org-1');
 
-      expect(result).toEqual([]);
+      expect(result.data).toEqual([]);
+      expect(result.total).toBe(0);
     });
 
-    it('orders members by createdAt', async () => {
+    it('orders members by role priority then createdAt', async () => {
       const members = [
         { id: 'm1', userId: 'u1', orgId: 'org-1', role: 'owner', createdAt: new Date('2026-01-01'), name: 'First', email: 'first@test.com', avatarUrl: null },
         { id: 'm2', userId: 'u2', orgId: 'org-1', role: 'admin', createdAt: new Date('2026-01-02'), name: 'Second', email: 'second@test.com', avatarUrl: null },
         { id: 'm3', userId: 'u3', orgId: 'org-1', role: 'member', createdAt: new Date('2026-01-03'), name: 'Third', email: 'third@test.com', avatarUrl: null },
       ];
-      queryResults = [members];
+      queryResults = [members, [{ total: 3 }]];
 
       const result = await service.listMembers('org-1');
 
-      expect(result).toHaveLength(3);
-      expect(result[0].name).toBe('First');
-      expect(result[2].name).toBe('Third');
+      expect(result.data).toHaveLength(3);
+      expect(result.data[0].name).toBe('First');
+      expect(result.data[2].name).toBe('Third');
     });
   });
 

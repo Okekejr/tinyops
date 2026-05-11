@@ -855,7 +855,15 @@ export class PrHealthService implements OnModuleDestroy {
     const db = getDb();
 
     const [packRules, [org]] = await Promise.all([
-      db.select()
+      db.select({
+        id: rules.id,
+        name: rules.name,
+        packId: rules.packId,
+        mode: rules.mode,
+        triggerType: rules.triggerType,
+        conditionConfig: rules.conditionConfig,
+        createdAt: rules.createdAt,
+      })
         .from(rules)
         .where(and(eq(rules.orgId, orgId), eq(rules.packId, PR_HEALTH_PACK_ID))),
       db.select({
@@ -982,7 +990,21 @@ export class PrHealthService implements OnModuleDestroy {
     const offset = options?.offset ?? 0;
 
     const data = await db
-      .select()
+      .select({
+        id: findings.id,
+        repo: findings.repo,
+        prNumber: findings.prNumber,
+        prTitle: findings.prTitle,
+        author: findings.author,
+        rule: findings.rule,
+        severity: findings.severity,
+        detail: findings.detail,
+        value: findings.value,
+        url: findings.url,
+        status: findings.status,
+        lastSeenAt: findings.lastSeenAt,
+        snoozedUntil: findings.snoozedUntil,
+      })
       .from(findings)
       .where(and(eq(findings.orgId, orgId), eq(findings.status, 'snoozed'), gt(findings.snoozedUntil, new Date())))
       .orderBy(findings.snoozedUntil)
@@ -1003,7 +1025,20 @@ export class PrHealthService implements OnModuleDestroy {
     const offset = options?.offset ?? 0;
 
     const data = await db
-      .select()
+      .select({
+        id: findings.id,
+        repo: findings.repo,
+        prNumber: findings.prNumber,
+        prTitle: findings.prTitle,
+        author: findings.author,
+        rule: findings.rule,
+        severity: findings.severity,
+        detail: findings.detail,
+        value: findings.value,
+        url: findings.url,
+        status: findings.status,
+        lastSeenAt: findings.lastSeenAt,
+      })
       .from(findings)
       .where(and(eq(findings.orgId, orgId), eq(findings.repo, repo), eq(findings.status, 'active')))
       .orderBy(findings.lastSeenAt)

@@ -138,45 +138,40 @@ describe('ExecutionsService', () => {
   });
 
   describe('complete', () => {
-    it('completes an execution with duration calculated from startedAt', async () => {
-      const startedAt = new Date(Date.now() - 5000);
+    it('completes an execution with duration calculated via CASE WHEN in single query', async () => {
       queryResults = [
-        [{ startedAt }], // getStartedAt query
-        [],              // update query
+        [], // single UPDATE with CASE WHEN for durationMs
       ];
 
       await service.complete('exec-1', 'success', { conditionResult: true });
-      expect(queryIndex).toBe(2);
+      expect(queryIndex).toBe(1);
     });
 
-    it('sets durationMs to undefined when startedAt is null', async () => {
+    it('handles null startedAt via CASE WHEN (single query)', async () => {
       queryResults = [
-        [], // getStartedAt returns no row
-        [], // update query
+        [], // single UPDATE
       ];
 
       await service.complete('exec-1', 'failure', { error: 'something failed' });
-      expect(queryIndex).toBe(2);
+      expect(queryIndex).toBe(1);
     });
 
-    it('calls getStartedAt internally requiring 2 DB queries', async () => {
+    it('uses a single DB query with inline duration calculation', async () => {
       queryResults = [
-        [{ startedAt: new Date() }], // getStartedAt
-        [],                          // update
+        [], // single UPDATE
       ];
 
       await service.complete('exec-1', 'success');
-      expect(queryIndex).toBe(2);
+      expect(queryIndex).toBe(1);
     });
 
     it('completes with error data', async () => {
       queryResults = [
-        [{ startedAt: new Date() }],
-        [],
+        [], // single UPDATE
       ];
 
       await service.complete('exec-1', 'failure', { error: 'timeout exceeded' });
-      expect(queryIndex).toBe(2);
+      expect(queryIndex).toBe(1);
     });
   });
 

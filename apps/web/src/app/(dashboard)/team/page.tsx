@@ -13,13 +13,16 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
 import { SectionErrorBoundary } from '@/components/ui/section-error-boundary';
 import { InlineError } from '@/components/ui/inline-error';
+import { Pagination } from '@/components/ui/pagination';
 import { apiClient } from '@/lib/api-client';
 import { useBillingStatus } from '@/contexts/billing-status-context';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { MemberRow } from '@/components/team/member-row';
 import { InviteModal } from '@/components/team/invite-modal';
 import { TeamOverview } from '@/components/team/team-overview';
 import { MemberFilter } from '@/components/team/member-filter';
 import { PermissionsMatrix } from '@/components/team/permissions-matrix';
+import { cn } from '@/lib/utils';
 import type { TeamMember } from '@tinyops/shared';
 
 const APPROVAL_SETTINGS_OPTIONS = [
@@ -101,16 +104,21 @@ export default function TeamPage() {
   const router = useRouter();
   const { data: session } = useSession();
   const { billingStatus } = useBillingStatus();
-  const [members, setMembers] = useState<TeamMember[]>([]);
+  const [membersData, setMembersData] = useState<{ data: TeamMember[]; total: number; page: number; pageSize: number } | null>(null);
+  const [displayData, setDisplayData] = useState<{ data: TeamMember[]; total: number; page: number; pageSize: number } | null>(null);
   const [invitations, setInvitations] = useState<{ id: string; email: string; role: string; createdAt: string }[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isPending, setIsPending] = useState(false);
   const [fetchError, setFetchError] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [confirmAction, setConfirmAction] = useState<{ type: 'remove'; member: { id: string; name?: string | null } } | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [stats, setStats] = useState<{ role: string; count: number }[]>([]);
 
+  const debouncedSearch = useDebouncedValue(search, 300);
   const pendingRef = useRef<HTMLDivElement>(null);
   const membersRef = useRef<HTMLDivElement>(null);
 
@@ -120,58 +128,56 @@ export default function TeamPage() {
 
   const seatLimit = billingStatus?.usage?.integrations?.limit ?? 10;
 
-  const fetchTeam = useCallback(() => {
-    setFetchError(false);
-    Promise.all([
-      apiClient.getTeamMembers(),
-      canManage ? apiClient.getInvitations() : Promise.resolve([]),
-    ])
-      .then(([m, inv]) => {
-        setMembers(m as TeamMember[]);
-        setInvitations(inv as { id: string; email: string; role: string; createdAt: string }[]);
+  useEffect(() => { setPage(1); }, [debouncedSearch, roleFilter]);
+
+  const fetchMembers = useCallback(() => {
+    if (displayData) setIsPending(true);
+    apiClient.getTeamMembers({
+      page,
+      pageSize: 50,
+      search: debouncedSearch || undefined,
+      role: roleFilter === 'all' ? undefined : roleFilter,
+    })
+      .then((result) => {
+        setMembersData(result);
+        setDisplayData(result);
+        setIsPending(false);
       })
-      .catch(() => { setFetchError(true); })
+      .catch(() => { setFetchError(true); setIsPending(false); })
       .finally(() => setLoading(false));
+  }, [page, debouncedSearch, roleFilter]);
+
+  const fetchInvitations = useCallback(() => {
+    if (canManage) {
+      apiClient.getInvitations()
+        .then((inv) => setInvitations(inv as { id: string; email: string; role: string; createdAt: string }[]))
+        .catch(() => void 0); // intentional: invitations are non-critical supplementary data
+    }
   }, [canManage]);
 
-  useEffect(() => { fetchTeam(); }, [fetchTeam]);
+  const fetchStats = useCallback(() => {
+    apiClient.getTeamStats()
+      .then(setStats)
+      .catch(() => void 0); // intentional: stats are cosmetic, page works without them
+  }, []);
+
+  useEffect(() => { fetchMembers(); }, [fetchMembers]);
+  useEffect(() => { fetchInvitations(); fetchStats(); }, [fetchInvitations, fetchStats]);
 
   const roleCounts = useMemo(() => {
     const counts = { owner: 0, admin: 0, member: 0 };
-    for (const m of members) {
-      if (m.role in counts) counts[m.role as keyof typeof counts]++;
+    for (const s of stats) {
+      if (s.role in counts) counts[s.role as keyof typeof counts] = s.count;
     }
     return counts;
-  }, [members]);
+  }, [stats]);
 
-  const filteredMembers = useMemo(() => {
-    let result = members;
-    if (roleFilter !== 'all') {
-      result = result.filter((m) => m.role === roleFilter);
-    }
-    if (search) {
-      const q = search.toLowerCase();
-      result = result.filter((m) =>
-        (m.name?.toLowerCase().includes(q)) || m.email.toLowerCase().includes(q),
-      );
-    }
-    return result;
-  }, [members, roleFilter, search]);
+  const totalMembers = stats.reduce((sum, s) => sum + s.count, 0);
 
-  const groupedMembers = useMemo(() => {
-    const groups: { role: string; label: string; members: TeamMember[] }[] = [];
-    const roleOrder = ['owner', 'admin', 'member'];
-    for (const role of roleOrder) {
-      const group = filteredMembers.filter((m) => m.role === role);
-      if (group.length > 0) {
-        groups.push({ role, label: `${role.charAt(0).toUpperCase() + role.slice(1)}s`, members: group });
-      }
-    }
-    return groups;
-  }, [filteredMembers]);
+  const refreshAll = () => { fetchMembers(); fetchStats(); fetchInvitations(); };
 
   const handleChangeRole = async (memberId: string, newRole: string) => {
-    const member = members.find((m) => m.id === memberId);
+    const member = displayData?.data.find((m) => m.id === memberId);
     try {
       await apiClient.changeMemberRole(memberId, newRole);
       toast.success(`${member?.name ?? 'Member'} is now ${newRole === 'admin' ? 'an Admin' : 'a Member'}`, {
@@ -182,20 +188,20 @@ export default function TeamPage() {
             const prevRole = newRole === 'admin' ? 'member' : 'admin';
             try {
               await apiClient.changeMemberRole(memberId, prevRole);
-              fetchTeam();
+              refreshAll();
               toast.success('Role reverted');
             } catch { /* best effort */ }
           },
         },
       });
-      fetchTeam();
+      refreshAll();
     } catch (e) {
       showErrorToast(e);
     }
   };
 
   const handleRemoveClick = (memberId: string) => {
-    const member = members.find((m) => m.id === memberId);
+    const member = displayData?.data.find((m) => m.id === memberId);
     setConfirmAction({ type: 'remove', member: { id: memberId, name: member?.name } });
   };
 
@@ -211,7 +217,7 @@ export default function TeamPage() {
         await apiClient.removeMember(confirmAction.member.id);
         toast.success('Member removed');
       }
-      fetchTeam();
+      refreshAll();
     } catch (e) {
       showErrorToast(e);
     } finally {
@@ -224,7 +230,7 @@ export default function TeamPage() {
     try {
       await apiClient.revokeInvitation(id);
       toast.success('Invitation revoked');
-      fetchTeam();
+      fetchInvitations();
     } catch (e) {
       showErrorToast(e);
     }
@@ -260,7 +266,7 @@ export default function TeamPage() {
         <div className="mb-8">
           <h2 className="text-xl font-semibold text-content-primary tracking-tight">Team</h2>
         </div>
-        <InlineError message="Unable to load team members" detail="Check your connection and try again." onRetry={() => { setLoading(true); fetchTeam(); }} retrying={loading} />
+        <InlineError message="Unable to load team members" detail="Check your connection and try again." onRetry={() => { setLoading(true); setFetchError(false); fetchMembers(); }} retrying={loading} />
       </PageTransition>
     );
   }
@@ -282,7 +288,7 @@ export default function TeamPage() {
 
       <SectionErrorBoundary fallbackMessage="Unable to load team">
         <TeamOverview
-          memberCount={members.length}
+          memberCount={totalMembers}
           seatLimit={seatLimit as number}
           roleCounts={roleCounts}
           pendingCount={invitations.length}
@@ -293,7 +299,7 @@ export default function TeamPage() {
         />
 
         {/* Solo owner empty state */}
-        {members.length === 1 && canManage && (
+        {totalMembers === 1 && canManage && (
           <div className="rounded-xl border border-dashed border-accent/30 bg-accent/[0.02] p-6 text-center mb-8">
             <Users className="h-7 w-7 text-accent mx-auto mb-3" />
             <p className="text-sm font-medium text-content-primary mb-1">Your team plan is active!</p>
@@ -309,13 +315,20 @@ export default function TeamPage() {
             onSearchChange={setSearch}
             roleFilter={roleFilter}
             onRoleFilterChange={setRoleFilter}
-            totalCount={members.length}
-            filteredCount={filteredMembers.length}
+            totalCount={displayData?.total ?? 0}
+            filteredCount={displayData?.data.length ?? 0}
+            isSearching={isPending && !!debouncedSearch}
           />
         </div>
 
-        {/* Grouped member list */}
-        {filteredMembers.length === 0 ? (
+        {displayData && displayData.total > 0 && (
+          <p className="text-2xs text-content-secondary mb-3">
+            Showing {((displayData.page - 1) * displayData.pageSize) + 1}&ndash;{Math.min(displayData.page * displayData.pageSize, displayData.total)} of {displayData.total} members
+          </p>
+        )}
+
+        {/* Member list with stale-while-loading */}
+        {displayData && displayData.data.length === 0 ? (
           <div className="rounded-xl border border-edge bg-surface-secondary/30 p-8 text-center">
             <p className="text-sm text-content-secondary mb-2">No members match &lsquo;{search}&rsquo;</p>
             <button
@@ -325,17 +338,13 @@ export default function TeamPage() {
               Clear filters
             </button>
           </div>
-        ) : (
-          <StaggerList className="space-y-6">
-            {groupedMembers.map((group) => (
-              <StaggerItem key={group.role}>
-                <h3 className="text-xs font-medium text-content-tertiary uppercase tracking-wider mb-2">
-                  {group.label} ({group.members.length})
-                </h3>
-                <div className="rounded-xl border border-edge divide-y divide-edge">
-                  {group.members.map((m) => (
+        ) : displayData ? (
+          <div className={cn('transition-opacity duration-200', isPending && 'opacity-50')} aria-busy={isPending} aria-live="polite">
+            <StaggerList>
+              <div className="rounded-xl border border-edge divide-y divide-edge">
+                {displayData.data.map((m) => (
+                  <StaggerItem key={m.id}>
                     <MemberRow
-                      key={m.id}
                       id={m.id}
                       name={m.name}
                       email={m.email}
@@ -347,12 +356,22 @@ export default function TeamPage() {
                       onRemove={handleRemoveClick}
                       onTransferOwnership={handleTransferClick}
                     />
-                  ))}
-                </div>
-              </StaggerItem>
-            ))}
-          </StaggerList>
-        )}
+                  </StaggerItem>
+                ))}
+              </div>
+            </StaggerList>
+
+            {displayData.total > displayData.pageSize && (
+              <Pagination
+                page={displayData.page}
+                pageSize={displayData.pageSize}
+                total={displayData.total}
+                onPageChange={setPage}
+                className="mt-4"
+              />
+            )}
+          </div>
+        ) : null}
 
         {/* Pending invitations */}
         {canManage && invitations.length > 0 && (
@@ -396,7 +415,7 @@ export default function TeamPage() {
       <InviteModal
         open={inviteOpen}
         onClose={() => setInviteOpen(false)}
-        onInvited={fetchTeam}
+        onInvited={refreshAll}
       />
 
       <ConfirmationModal

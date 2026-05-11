@@ -41,8 +41,25 @@ export class TeamController {
   ) {}
 
   @Get('members')
-  async listMembers(@Req() req: AuthenticatedRequest) {
-    return this.teamService.listMembers(req.user.orgId);
+  async listMembers(
+    @Req() req: AuthenticatedRequest,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('search') search?: string,
+    @Query('role') role?: string,
+  ) {
+    const validated = paginationSchema.parse({ page, pageSize });
+    return this.teamService.listMembers(req.user.orgId, {
+      page: validated.page,
+      pageSize: validated.pageSize,
+      search: search?.trim() || undefined,
+      role: role === 'all' ? undefined : role,
+    });
+  }
+
+  @Get('members/stats')
+  async getMemberStats(@Req() req: AuthenticatedRequest) {
+    return this.teamService.getMemberStats(req.user.orgId);
   }
 
   @Post('invitations')
