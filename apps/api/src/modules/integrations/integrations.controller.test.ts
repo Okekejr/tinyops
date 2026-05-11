@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { IntegrationsController } from './integrations.controller';
 import { AppException } from '../../common/app-exception';
+import { ParseProviderPipe } from './pipes/parse-provider.pipe';
 
 const mockIntegrationsService = {
   connect: vi.fn().mockResolvedValue({ _username: 'testuser' }),
@@ -41,8 +42,9 @@ describe('IntegrationsController', () => {
       expect(mockIntegrationsService.connect).toHaveBeenCalledWith('org-1', 'github', expect.objectContaining({ token: 'ghp_abc123' }));
     });
 
-    it('rejects unknown provider', async () => {
-      await expect(controller.connect(mockReq, 'unknown', { token: 'abc' })).rejects.toThrow(AppException);
+    it('rejects unknown provider via ParseProviderPipe', () => {
+      const pipe = new ParseProviderPipe();
+      expect(() => pipe.transform('unknown')).toThrow(AppException);
     });
 
     it('rejects empty credentials', async () => {

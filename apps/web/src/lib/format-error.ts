@@ -43,7 +43,7 @@ const CODE_MESSAGES: Partial<Record<ErrorCode, (error: ApiError) => FormattedErr
     return { message: 'Plan limit reached', description: 'Upgrade to continue.', persistent: true };
   },
   PAYMENT_REQUIRED: () => ({ message: 'Payment required', description: 'Check your billing settings.', persistent: true }),
-  NOT_FOUND: () => ({ message: 'Resource not found.' }),
+  NOT_FOUND: (e) => ({ message: e.message || 'Resource not found.' }),
   CONFLICT: (e) => ({ message: e.message }),
   GONE: (e) => ({ message: e.message || 'This resource is no longer available.' }),
   RATE_LIMITED: (e) => {

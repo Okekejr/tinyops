@@ -25,6 +25,7 @@ import { PoliciesService } from './policies.service';
 import { EnforcementService } from './enforcement.service';
 import { PolicyEvaluationQueueService } from './policy-evaluation-queue.service';
 import { POLICY_TEMPLATES, createPolicySchema, updatePolicySchema, policyConditionGroupSchema, paginationSchema } from '@tinyops/shared';
+import { duplicatePolicySchema } from './dto/duplicate-policy.dto';
 
 const log = rootLogger.child({ service: 'PoliciesController' });
 
@@ -149,6 +150,12 @@ export class PoliciesController {
 
   @Post(':id/promote')
   @Roles('owner', 'admin')
+  @Audit({
+    action: 'policy.promoted',
+    resourceType: 'policy',
+    getResourceId: (_body, result) => (result as { id?: string })?.id ?? null,
+    getResourceName: (_body, result) => (result as { name?: string })?.name ?? null,
+  })
   async promote(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     await this.policiesService.findById(id, req.user.orgId);
     return this.policiesService.promote(id, req.user.orgId);
@@ -198,9 +205,10 @@ export class PoliciesController {
   async duplicate(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
-    @Body() body: { name?: string },
+    @Body() body: unknown,
   ) {
-    return this.policiesService.duplicate(id, req.user.orgId, body.name);
+    const { name } = validate(duplicatePolicySchema, body);
+    return this.policiesService.duplicate(id, req.user.orgId, name);
   }
 
   @Post('bulk-action')
@@ -255,6 +263,7 @@ export class PoliciesController {
   }
 
   @Post(':id/retry-evaluation')
+  @Roles('owner', 'admin')
   async retryEvaluation(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     return this.evalQueueService.retryEvaluation(id, req.user.orgId);
   }
