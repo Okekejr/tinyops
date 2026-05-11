@@ -147,7 +147,7 @@ export function NotificationsTab() {
     setLogLoading(true);
     apiClient.getDeliveryLog({ limit: 50 })
       .then(setDeliveryLog)
-      .catch(() => {})
+      .catch(() => { setDeliveryLog([]); })
       .finally(() => setLogLoading(false));
   }, []);
 

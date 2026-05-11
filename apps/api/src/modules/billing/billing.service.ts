@@ -227,7 +227,7 @@ export class BillingService implements OnModuleInit {
       const cached = await this.redis.get(`rules-restored:${orgId}`).catch(() => null);
       if (cached) {
         rulesRestored = JSON.parse(cached);
-        await this.redis.del(`rules-restored:${orgId}`).catch(() => {});
+        await this.redis.del(`rules-restored:${orgId}`).catch((e) => log.debug({ error: String(e) }, 'Redis del best-effort'));
       }
     }
 
@@ -294,7 +294,7 @@ export class BillingService implements OnModuleInit {
     await this.logBillingEvent(orgId, 'checkout.completed', `Plan upgraded to ${newPlan}`);
     const restoreResult = await this.reEnableDowngradeDisabledRules(orgId);
     if (restoreResult.restoredCount > 0 && this.redis) {
-      await this.redis.set(`rules-restored:${orgId}`, JSON.stringify(restoreResult), 'EX', 300).catch(() => {});
+      await this.redis.set(`rules-restored:${orgId}`, JSON.stringify(restoreResult), 'EX', 300).catch((e) => log.debug({ error: String(e) }, 'Redis set best-effort'));
     }
     await this.refreshLastProcessedKey(orgId);
   }
@@ -321,7 +321,7 @@ export class BillingService implements OnModuleInit {
     if (org.paymentStatus !== 'active' && subscription.status === 'active') {
       const restoreResult = await this.reEnableDowngradeDisabledRules(org.id);
       if (restoreResult.restoredCount > 0 && this.redis) {
-        await this.redis.set(`rules-restored:${org.id}`, JSON.stringify(restoreResult), 'EX', 300).catch(() => {});
+        await this.redis.set(`rules-restored:${org.id}`, JSON.stringify(restoreResult), 'EX', 300).catch((e) => log.debug({ error: String(e) }, 'Redis set best-effort'));
       }
 
       await db
@@ -557,7 +557,7 @@ export class BillingService implements OnModuleInit {
     if (org.paymentStatus === 'unpaid') {
       const restoreResult = await this.reEnableDowngradeDisabledRules(org.id);
       if (restoreResult.restoredCount > 0 && this.redis) {
-        await this.redis.set(`rules-restored:${org.id}`, JSON.stringify(restoreResult), 'EX', 300).catch(() => {});
+        await this.redis.set(`rules-restored:${org.id}`, JSON.stringify(restoreResult), 'EX', 300).catch((e) => log.debug({ error: String(e) }, 'Redis set best-effort'));
       }
     }
 
