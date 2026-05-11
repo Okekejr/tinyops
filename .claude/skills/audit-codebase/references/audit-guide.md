@@ -628,11 +628,16 @@ For EACH finding:
    )"
    ```
 
-4. **Batch CLEANUP findings** — Don't create 15 separate issues for dead code. Group them:
-   ```
-   Title: "Cleanup: dead code and unused exports found in audit"
-   Body: List all cleanup items in a checklist
-   ```
+4. **ALL findings must land in issues — no exceptions.** Group into 5-8 issues by theme using markdown checklists (`- [ ] file:line — description`). Typical grouping:
+   - Critical/security findings (individual detail per finding)
+   - Async/race condition bugs (checklist)
+   - Validation/input gaps (checklist)
+   - Performance/unbounded queries (checklist)
+   - Testing gaps (checklist)
+   - Consistency/dead code (checklist)
+   - Remaining functional gaps (checklist)
+   
+   **Completeness check**: Before finishing Step 4, verify: total checklist items across all created issues >= total findings in audit. If not, add the missing findings.
 
 ---
 
@@ -805,7 +810,17 @@ If Agent A says "this function is unused" and Agent B says "this function is cal
 - **Speed vs. accuracy tradeoff**: It's better to audit 6 dimensions thoroughly than 8 dimensions superficially. If running long, prioritize dimensions 1-5.
 - **The audit report is the artifact**: Always produce it, even if the user seems to only want the GitHub issues. The report is the audit trail.
 - **Re-read before reporting**: Every single finding in the final report must reference code you actually read. No exceptions.
-- **Create issues for ALL findings**: Every finding at every severity level gets a GitHub issue. Group related findings into logical batches (e.g., all type-safety issues in one issue, all unbounded queries in one issue). If you have 30+ findings, batch into groups of 3-5 related findings per issue. Create issues in batches if needed to avoid rate limits — but track EVERYTHING.
+- **MANDATORY: Every single finding MUST appear in a GitHub issue**: No exceptions. No "report-only" findings. Every finding at every severity level must be tracked in a GitHub issue — either as a standalone issue or as a checklist item in a grouped issue. The audit report is NOT sufficient on its own; GitHub issues are the source of truth for work tracking.
+- **Grouping strategy**: Create 5-8 issues total. Group by theme, not by severity:
+  - 1 issue for CRITICAL/security findings (individual items)
+  - 1 issue for async/race condition bugs (batched checklist)
+  - 1 issue for validation/input gaps (batched checklist)
+  - 1 issue for performance/unbounded queries (batched checklist)
+  - 1 issue for testing gaps (batched checklist)
+  - 1 issue for consistency/dead code (batched checklist)
+  - 1 issue for remaining functional gaps (batched checklist)
+  Each grouped issue should use a markdown checklist (`- [ ]`) so items can be checked off as fixed. Include file:line for every item.
+- **Verify completeness before finishing**: After creating all issues, count: total checklist items across all issues must equal total findings in the audit report. If there's a mismatch, you missed findings — go back and add them.
 - **Read baseline first**: Always read `docs/context/audit-baseline.md` before reporting. Never re-report tracked issues or accepted patterns.
 - **Check quality rules**: Always read `docs/context/quality-rules.md`. Any violation of a QR-XXX rule is automatically a finding — reference the rule number.
 - **Update baseline after audit**: After creating issues, add them to the "Tracked Issues" table in `docs/context/audit-baseline.md`.

@@ -2,8 +2,8 @@
 
 **Purpose**: Audit baseline — tracks what was audited, what's fixed, what's accepted, and what's deferred
 **Use When**: Running /audit-codebase — read this FIRST to avoid re-reporting known items
-**Last Clean Audit**: 2026-05-07
-**Last Clean Commit**: a27eeac9
+**Last Clean Audit**: 2026-05-08
+**Last Clean Commit**: 11752e1b
 
 ---
 
@@ -57,6 +57,17 @@ These are open GitHub issues from audit findings. They will be fixed. Do not cre
 | #343 | process.env used directly instead of centralized appConfig (QR-013) | Open |
 | #344 | Dead code, unused exports, and minor inconsistencies | Open |
 | #345 | JWT guard fails open on DB error — revoked sessions remain valid | Open |
+| #361 | ReDoS vulnerability in user-supplied glob patterns (condition.service.ts) | Open |
+| #362 | Policy conditions fail OPEN when data is unavailable | Open |
+| #363 | Encrypted credentials returned in integration connect response | Open |
+| #364 | IDOR in billing reconciliation — cross-tenant data leak and mutation | Open |
+| #365 | Deletion purge does not clean up R2 storage objects (GDPR gap) | Open |
+| #366 | Multiple async/race condition bugs in rules, schedules, notifications | Open |
+| #367 | Missing input validation and role guards across multiple endpoints | Open |
+| #368 | Unbounded queries, SELECT *, and performance issues across backend | Open |
+| #369 | Missing test coverage for critical backend services and workers | Open |
+| #370 | Cross-module consistency issues and dead code | Open |
+| #371 | Remaining functional bugs and gaps found in deep audit | Open |
 
 ---
 
