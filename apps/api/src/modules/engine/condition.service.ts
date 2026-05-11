@@ -33,13 +33,13 @@ export class ConditionService {
       if (data === undefined || data === null) {
         const result: ConditionEvalResult = {
           condition,
-          passed: true,
+          passed: false,
           actualValue: null,
-          message: 'Data unavailable, skipped',
+          message: 'Data unavailable — condition cannot be evaluated',
           dataUnavailable: true,
         };
         results.push(result);
-        if (group.logic === 'or') { groupPassed = true; break; }
+        if (group.logic === 'and') { groupPassed = false; break; }
         continue;
       }
 

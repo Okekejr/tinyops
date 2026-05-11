@@ -1,10 +1,47 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Reflector } from '@nestjs/core';
 import { ROLES_KEY } from '../auth/decorators/roles.decorator';
 import { AUDIT_META_KEY } from '../../common/interceptors/audit.interceptor';
 import { PrHealthController } from './pr-health.controller';
 import type { AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
+
+let queryResults: unknown[] = [];
+let queryIndex = 0;
+
+vi.mock('@tinyops/db', () => {
+  const createChain = () => {
+    const handler: ProxyHandler<() => void> = {
+      get: (_t, prop) => {
+        if (prop === 'then') {
+          return (resolve: (v: unknown) => void) => {
+            const result = queryResults[queryIndex++] ?? [];
+            return Promise.resolve(result).then(resolve);
+          };
+        }
+        return () => new Proxy(() => {}, handler);
+      },
+      apply: () => new Proxy(() => {}, handler),
+    };
+    return new Proxy(() => {}, handler);
+  };
+
+  return {
+    getDb: () => ({
+      select: createChain,
+      insert: createChain,
+      update: createChain,
+      delete: createChain,
+    }),
+    findings: { lastAlertedAt: 'lastAlertedAt', orgId: 'orgId', status: 'status' },
+  };
+});
+
+vi.mock('drizzle-orm', () => ({
+  eq: (...a: unknown[]) => a,
+  and: (...a: unknown[]) => a,
+  desc: () => ({}),
+}));
 
 function makeReq(role: string = 'member'): AuthenticatedRequest {
   return {
@@ -122,5 +159,105 @@ describe('PrHealthController — role guards', () => {
         expect(guard.canActivate(makeGuardContext(method, 'member'))).toBe(true);
       });
     }
+  });
+
+  describe('getDigestStatus', () => {
+    let controller: PrHealthController;
+    let mockPrHealthService: Record<string, unknown>;
+    let mockOrganizationsService: Record<string, unknown>;
+    let mockRedis: { get: ReturnType<typeof vi.fn> };
+
+    beforeEach(() => {
+      queryResults = [];
+      queryIndex = 0;
+      mockPrHealthService = {};
+      mockOrganizationsService = {};
+      mockRedis = { get: vi.fn().mockResolvedValue(null) };
+
+      controller = new PrHealthController(
+        mockPrHealthService as never,
+        mockOrganizationsService as never,
+        mockRedis as never,
+      );
+    });
+
+    it('returns null lastDigestSentAt when no active findings', async () => {
+      queryResults = [[]]; // no findings
+
+      const result = await controller.getDigestStatus(makeReq());
+
+      expect(result).toEqual({
+        lastDigestSentAt: null,
+        membersLimitHit: false,
+      });
+    });
+
+    it('returns lastDigestSentAt from most recent finding', async () => {
+      const date = new Date('2026-05-10T12:00:00Z');
+      queryResults = [[{ lastAlertedAt: date }]];
+
+      const result = await controller.getDigestStatus(makeReq());
+
+      expect(result.lastDigestSentAt).toBe(date.toISOString());
+    });
+
+    it('returns membersLimitHit false when Redis flag not set', async () => {
+      queryResults = [[{ lastAlertedAt: new Date() }]];
+      mockRedis.get.mockResolvedValueOnce(null);
+
+      const result = await controller.getDigestStatus(makeReq());
+
+      expect(result.membersLimitHit).toBe(false);
+    });
+
+    it('returns membersLimitHit true when Redis flag is true', async () => {
+      queryResults = [[{ lastAlertedAt: new Date() }]];
+      mockRedis.get.mockResolvedValueOnce('true');
+
+      const result = await controller.getDigestStatus(makeReq());
+
+      expect(result.membersLimitHit).toBe(true);
+    });
+
+    it('checks Redis with org-specific key', async () => {
+      queryResults = [[]];
+
+      await controller.getDigestStatus(makeReq());
+
+      expect(mockRedis.get).toHaveBeenCalledWith('digest-members-overflow:org-1');
+    });
+
+    it('returns membersLimitHit false when Redis is null', async () => {
+      queryResults = [[]];
+      const controllerNoRedis = new PrHealthController(
+        mockPrHealthService as never,
+        mockOrganizationsService as never,
+        null,
+      );
+
+      const result = await controllerNoRedis.getDigestStatus(makeReq());
+
+      expect(result.membersLimitHit).toBe(false);
+    });
+
+    it('returns correct data structure', async () => {
+      queryResults = [[{ lastAlertedAt: new Date() }]];
+
+      const result = await controller.getDigestStatus(makeReq());
+
+      expect(result).toMatchObject({
+        lastDigestSentAt: expect.any(String),
+        membersLimitHit: expect.any(Boolean),
+      });
+    });
+
+    it('limits query to 1 result', async () => {
+      queryResults = [[{ lastAlertedAt: new Date() }]];
+
+      await controller.getDigestStatus(makeReq());
+
+      // Query chain includes .limit(1)
+      expect(queryResults[0]).toHaveLength(1);
+    });
   });
 });

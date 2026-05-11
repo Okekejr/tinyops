@@ -350,11 +350,10 @@ describe('EnforcementService', () => {
 
   // ─── Fail-open behavior ────────────────────────────────────────────────────
 
-  describe('fail-open behavior', () => {
-    it('passes PR when fetchData throws', async () => {
+  describe('fail-closed with inconclusive handling', () => {
+    it('records inconclusive and passes PR when fetchData throws (data unavailable)', async () => {
       mockFindByOrgAndRepo.mockResolvedValue([createPolicy()]);
       mockFetchData.mockRejectedValue(new Error('Network error'));
-      // condition service evaluates with null data -> passes (data unavailable)
       queryResults = [
         [{ id: 'eval-1', passed: true }],
         [{ total: 1, failed: 0 }],
@@ -363,6 +362,7 @@ describe('EnforcementService', () => {
       const batch = await service.evaluatePoliciesForPR('org-1', 'repo-a', 1, 'sha1');
 
       expect(batch.results[0].passed).toBe(true);
+      expect(batch.results[0].statusPosted).toBe('skipped');
     });
 
     it('posts success status when evaluation throws', async () => {
