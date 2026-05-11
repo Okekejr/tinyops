@@ -24,7 +24,7 @@ export const freezeWindows = pgTable(
     startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
     endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
     isRecurring: boolean('is_recurring').notNull().default(false),
-    recurrenceRule: jsonb('recurrence_rule'),
+    recurrenceRule: jsonb('recurrence_rule').$type<{ frequency: string; interval?: number; byDay?: string[]; until?: string } | null>(),
     isActive: boolean('is_active').notNull().default(true),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     endedEarlyBy: uuid('ended_early_by').references(() => users.id, { onDelete: 'set null' }),

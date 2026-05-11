@@ -9,13 +9,3 @@ export const PROVIDER_DISPLAY_NAMES: Record<Provider, string> = {
   slack: 'Slack',
   email: 'Email',
 };
-
-export const WEBHOOK_EVENTS = {
-  github: [
-    'pull_request.opened',
-    'pull_request.closed',
-    'push',
-    'issues.opened',
-    'workflow_run.completed',
-  ],
-} as const;

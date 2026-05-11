@@ -27,7 +27,7 @@ export const policies = pgTable(
     type: varchar('type', { length: 20 }).notNull(),
     enforcementLevel: varchar('enforcement_level', { length: 20 }).notNull().default('advisory'),
     conditions: jsonb('conditions').$type<PolicyConditionGroup>().notNull(),
-    repos: jsonb('repos').notNull().default(sql`'[]'::jsonb`),
+    repos: jsonb('repos').notNull().default(sql`'[]'::jsonb`).$type<string[]>(),
     message: text('message'),
     templateId: varchar('template_id', { length: 64 }),
     isActive: boolean('is_active').default(true),

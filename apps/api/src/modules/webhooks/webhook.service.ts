@@ -1,5 +1,6 @@
 import { Injectable, Inject, forwardRef } from '@nestjs/common';
 import { randomUUID, timingSafeEqual, createHmac } from 'crypto';
+import { RULE_MODES } from '@tinyops/shared';
 import { Queue } from 'bullmq';
 import { RulesService } from '../rules/rules.service';
 import { WebhookDeliveriesService } from './webhook-deliveries.service';
@@ -181,7 +182,7 @@ export class WebhookService {
       }
     }
 
-    if (!rule.enabled || rule.mode === 'disabled') {
+    if (!rule.enabled || rule.mode === RULE_MODES.DISABLED) {
       await this.deliveriesService.create({
         ...baseDelivery,
         status: 'disabled',

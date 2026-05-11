@@ -21,13 +21,9 @@ describe('updateProfileSchema', () => {
     expect(updateProfileSchema.safeParse({ name: 'A'.repeat(51) }).success).toBe(false);
   });
 
-  it('rejects newPassword without currentPassword', () => {
+  it('accepts newPassword without currentPassword at schema level (controller enforces this)', () => {
     const result = updateProfileSchema.safeParse({ newPassword: 'newpass123' });
-    expect(result.success).toBe(false);
-    if (!result.success) {
-      const paths = result.error.issues.map((i) => i.path.join('.'));
-      expect(paths).toContain('currentPassword');
-    }
+    expect(result.success).toBe(true);
   });
 
   it('accepts password change with currentPassword', () => {

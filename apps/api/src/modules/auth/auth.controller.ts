@@ -16,6 +16,8 @@ import { eq, and } from 'drizzle-orm';
 import { hash, compare } from 'bcryptjs';
 import { logger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
+import { validate } from '../../common/validate';
+import { updateProfileSchema } from '@tinyops/shared';
 import type { AuthenticatedRequest } from './guards/jwt.guard';
 
 const RATE_LIMIT_MAX = 5;
@@ -86,47 +88,38 @@ export class AuthController implements OnModuleDestroy {
   @UseGuards(JwtGuard, OrgGuard)
   async updateProfile(
     @Req() req: AuthenticatedRequest,
-    @Body() body: { name?: string; currentPassword?: string; newPassword?: string },
+    @Body() body: unknown,
   ) {
+    const { name, currentPassword, newPassword } = validate(updateProfileSchema, body);
+
     const db = getDb();
     const [user] = await db.select().from(users).where(eq(users.id, req.user.userId)).limit(1);
     if (!user) throw new AppException({ code: 'VALIDATION_FAILED', message: 'User not found', status: HttpStatus.BAD_REQUEST });
 
     const updates: Record<string, unknown> = { updatedAt: new Date() };
 
-    if (body.name !== undefined) {
-      const trimmed = body.name.trim();
-      if (trimmed.length < 2 || trimmed.length > 50) {
-        throw new AppException({ code: 'VALIDATION_FAILED', message: 'Name must be between 2 and 50 characters', status: HttpStatus.BAD_REQUEST });
-      }
-      updates.name = trimmed;
+    if (name !== undefined) {
+      updates.name = name;
     }
 
-    if (body.newPassword) {
+    if (newPassword) {
       if (!user.passwordHash) {
         throw new AppException({ code: 'VALIDATION_FAILED', message: 'Your account uses GitHub login, so passwords are not supported. Manage your security through GitHub.', status: HttpStatus.BAD_REQUEST });
       }
-      if (!body.currentPassword) {
+      if (!currentPassword) {
         throw new AppException({ code: 'VALIDATION_FAILED', message: 'Current password is required to set a new one', status: HttpStatus.BAD_REQUEST });
       }
 
       await this.checkPasswordRateLimit(req.user.userId);
 
-      const valid = await compare(body.currentPassword, user.passwordHash);
+      const valid = await compare(currentPassword, user.passwordHash);
       if (!valid) {
         await this.recordFailedPasswordAttempt(req.user.userId);
         throw new AppException({ code: 'VALIDATION_FAILED', message: 'Current password is incorrect', status: HttpStatus.BAD_REQUEST });
       }
 
       await this.clearPasswordAttempts(req.user.userId);
-
-      if (body.newPassword.length < 8) {
-        throw new AppException({ code: 'VALIDATION_FAILED', message: 'New password must be at least 8 characters', status: HttpStatus.BAD_REQUEST });
-      }
-      if (body.newPassword.length > 72) {
-        throw new AppException({ code: 'VALIDATION_FAILED', message: 'Password must be 72 characters or fewer', status: HttpStatus.BAD_REQUEST });
-      }
-      updates.passwordHash = await hash(body.newPassword, 12);
+      updates.passwordHash = await hash(newPassword, 12);
     }
 
     const [updated] = await db

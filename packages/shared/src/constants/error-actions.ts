@@ -25,4 +25,6 @@ export const ERROR_ACTION_MAP: Record<ErrorCode, ErrorAction> = {
   WEBHOOK_SIGNATURE_MISSING: 'show_message',
   WEBHOOK_SIGNATURE_INVALID: 'show_message',
   ORG_MEMBERSHIP_REVOKED: 'force_logout',
+  ACCOUNT_PENDING_DELETION: 'show_message',
+  ORG_PENDING_DELETION: 'show_message',
 };

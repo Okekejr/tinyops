@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { AppException } from '../../common/app-exception';
 import { AuthController } from './auth.controller';
 
 const mockUser = {
@@ -107,13 +108,21 @@ describe('AuthController', () => {
     it('rejects name shorter than 2 characters', async () => {
       await expect(
         controller.updateProfile(makeReq('user-1'), { name: 'A' }),
-      ).rejects.toThrow('Name must be between 2 and 50 characters');
+      ).rejects.toSatisfy((err: AppException) =>
+        err instanceof AppException &&
+        err.code === 'VALIDATION_FAILED' &&
+        (err.errorDetails as { fields: Record<string, string> }).fields.name === 'Name must be between 2 and 50 characters',
+      );
     });
 
     it('rejects name longer than 50 characters', async () => {
       await expect(
         controller.updateProfile(makeReq('user-1'), { name: 'A'.repeat(51) }),
-      ).rejects.toThrow('Name must be between 2 and 50 characters');
+      ).rejects.toSatisfy((err: AppException) =>
+        err instanceof AppException &&
+        err.code === 'VALIDATION_FAILED' &&
+        (err.errorDetails as { fields: Record<string, string> }).fields.name === 'Name must be between 2 and 50 characters',
+      );
     });
 
     it('rejects password update without current password', async () => {
@@ -146,7 +155,11 @@ describe('AuthController', () => {
           currentPassword: 'correct-password',
           newPassword: 'short',
         }),
-      ).rejects.toThrow('at least 8 characters');
+      ).rejects.toSatisfy((err: AppException) =>
+        err instanceof AppException &&
+        err.code === 'VALIDATION_FAILED' &&
+        (err.errorDetails as { fields: Record<string, string> }).fields.newPassword === 'New password must be at least 8 characters',
+      );
     });
 
     it('rejects new password longer than 72 characters', async () => {
@@ -155,7 +168,11 @@ describe('AuthController', () => {
           currentPassword: 'correct-password',
           newPassword: 'a'.repeat(73),
         }),
-      ).rejects.toThrow('72 characters or fewer');
+      ).rejects.toSatisfy((err: AppException) =>
+        err instanceof AppException &&
+        err.code === 'VALIDATION_FAILED' &&
+        (err.errorDetails as { fields: Record<string, string> }).fields.newPassword === 'Password must be 72 characters or fewer',
+      );
     });
 
     it('rejects password change for OAuth-only users', async () => {

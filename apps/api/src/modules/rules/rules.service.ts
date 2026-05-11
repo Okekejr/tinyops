@@ -39,7 +39,7 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
       .from(rules)
       .where(
         and(
-          ne(rules.mode, 'disabled'),
+          ne(rules.mode, RULE_MODES.DISABLED),
           eq(rules.schedulerStatus, 'registration_failed'),
         ),
       )
@@ -91,7 +91,7 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
         } : null,
         webhookSecret,
         createdBy: userId ?? null,
-        ...(callerRole === 'member' ? { mode: 'shadow' as const, enabled: true } : {}),
+        ...(callerRole === 'member' ? { mode: RULE_MODES.SHADOW, enabled: true } : {}),
       })
       .returning();
 
@@ -117,82 +117,6 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
     }
 
     return { ...rule, warnings };
-  }
-
-  async createBatch(orgId: string, yamlSource: string, orgPlan: PlanType) {
-    const { rules: parsedRules, errors } = this.parser.parse(yamlSource);
-    if (parsedRules.length === 0) {
-      throw new AppException({ code: 'VALIDATION_FAILED', message: 'No valid rules found', status: HttpStatus.BAD_REQUEST, details: { errors } });
-    }
-
-    for (const parsed of parsedRules) {
-      this.validator.validate(parsed, orgPlan);
-    }
-
-    const limit = PLAN_LIMITS[orgPlan].maxRules;
-    if (limit !== -1) {
-      const currentCount = await this.countByOrg(orgId);
-      if (currentCount + parsedRules.length > limit) {
-        throw new AppException({ code: 'PLAN_LIMIT_EXCEEDED', message: `Creating ${parsedRules.length} rules would exceed your ${orgPlan} plan limit (${currentCount}/${limit} used). Upgrade or reduce to ${limit - currentCount} rules.`, status: HttpStatus.FORBIDDEN, details: { resource: 'rules' } });
-      }
-    }
-
-    const db = getDb();
-    const rulesWithYaml = parsedRules.map((parsed) => ({
-      yaml: this.serializeRule(parsed),
-      parsed,
-    }));
-
-    const existingNames = await db
-      .select({ name: rules.name })
-      .from(rules)
-      .where(
-        and(
-          eq(rules.orgId, orgId),
-          inArray(rules.name, parsedRules.map((r) => r.name)),
-        ),
-      );
-    if (existingNames.length > 0) {
-      throw new AppException({
-        code: 'CONFLICT',
-        message: `Rules named ${existingNames.map((r) => `'${r.name}'`).join(', ')} already exist.`,
-        status: HttpStatus.CONFLICT,
-        recoverable: true,
-      });
-    }
-
-    const insertValues = this.buildRuleInsertValues(orgId, rulesWithYaml);
-
-    let created: typeof rules.$inferSelect[];
-    try {
-      created = await db.insert(rules).values(insertValues).returning();
-    } catch (err) {
-      logger.error({ err, orgId }, 'Bulk rule insert failed in createBatch');
-      const isConflict = String(err).includes('unique constraint') || String(err).includes('duplicate key');
-      throw new AppException({
-        code: isConflict ? 'CONFLICT' : 'INTERNAL_ERROR',
-        message: isConflict
-          ? 'A rule name conflict occurred during creation (concurrent modification). No rules were modified. Please retry.'
-          : 'Failed to create rules. No rules were modified. Please retry.',
-        status: isConflict ? HttpStatus.CONFLICT : HttpStatus.INTERNAL_SERVER_ERROR,
-        recoverable: true,
-      });
-    }
-
-    for (let i = 0; i < created.length; i++) {
-      const rule = created[i];
-      const { parsed } = rulesWithYaml[i];
-      if (parsed.trigger.type === 'webhook') continue;
-      try {
-        await this.scheduler.registerRule({ id: rule.id, trigger: parsed.trigger });
-      } catch (error) {
-        logger.error({ error: String(error), ruleId: rule.id }, 'Scheduler registration failed in createBatch');
-        await this.updateSchedulerStatus(rule.id, 'registration_failed');
-        await this.scheduleRetryRegistration(rule.id, orgId, parsed.trigger, parsed.name);
-      }
-    }
-
-    return { created, errors };
   }
 
   private serializeRule(parsed: RuleInput): string {
@@ -264,7 +188,7 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
       .returning();
 
     let schedulerFailed = false;
-    if (existing.mode !== 'disabled') {
+    if (existing.mode !== RULE_MODES.DISABLED) {
       try {
         await this.scheduler.registerRule(
           { id: updated.id, trigger: parsed.trigger },
@@ -351,7 +275,7 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
   async toggle(id: string, orgId: string) {
     const existing = await this.findByIdAndOrg(id, orgId);
     if (!existing) throw new AppException({ code: 'NOT_FOUND', message: 'Rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });
-    const newMode: RuleMode = existing.mode === 'disabled' ? 'live' : 'disabled';
+    const newMode: RuleMode = existing.mode === RULE_MODES.DISABLED ? RULE_MODES.LIVE : RULE_MODES.DISABLED;
     return this.setMode(id, orgId, newMode);
   }
 
@@ -362,11 +286,11 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
     const db = getDb();
     const updates: Record<string, unknown> = {
       mode,
-      enabled: mode !== 'disabled',
+      enabled: mode !== RULE_MODES.DISABLED,
       updatedAt: new Date(),
     };
 
-    if (mode === 'shadow') {
+    if (mode === RULE_MODES.SHADOW) {
       updates.shadowSuccessCount = 0;
       updates.shadowEvaluationCount = 0;
     }
@@ -379,7 +303,7 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
 
     let schedulerFailed = false;
     try {
-      if (mode === 'disabled') {
+      if (mode === RULE_MODES.DISABLED) {
         await this.scheduler.removeRuleJob({
           id: updated.id,
           trigger: updated.triggerConfig as { type: 'schedule' | 'webhook' | 'poll'; cron?: string; interval?: string },
@@ -391,7 +315,7 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
         });
       }
     } catch (error) {
-      if (mode !== 'disabled') {
+      if (mode !== RULE_MODES.DISABLED) {
         schedulerFailed = true;
         logger.error({ error: String(error), ruleId: updated.id }, 'Failed to register rule with scheduler on mode change');
         await this.updateSchedulerStatus(updated.id, 'registration_failed');
@@ -432,8 +356,8 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
 
     for (const row of rows) {
       total += row.count;
-      if (row.mode === 'disabled') disabled += row.count;
-      if (row.lastStatus === 'failure' && row.mode !== 'disabled') failing += row.count;
+      if (row.mode === RULE_MODES.DISABLED) disabled += row.count;
+      if (row.lastStatus === 'failure' && row.mode !== RULE_MODES.DISABLED) failing += row.count;
     }
 
     return { failing, disabled, total };
@@ -674,7 +598,7 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
       webhookSecret: parsed.trigger.type === 'webhook' ? randomBytes(32).toString('hex') : null,
       packId: options?.packId ?? null,
       createdBy: options?.createdBy ?? null,
-      ...(options?.callerRole === 'member' ? { mode: 'shadow' as const, enabled: true } : {}),
+      ...(options?.callerRole === 'member' ? { mode: RULE_MODES.SHADOW, enabled: true } : {}),
     }));
   }
 

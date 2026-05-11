@@ -9,7 +9,7 @@ import { HealthCheckService } from './health-check.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
 import { AppException } from '../../common/app-exception';
-import { DEPLOY_SAFETY_PACK_ID, YAML_UNSAFE_PATTERN } from '@tinyops/shared';
+import { DEPLOY_SAFETY_PACK_ID, YAML_UNSAFE_PATTERN, RULE_MODES } from '@tinyops/shared';
 import { logger as rootLogger } from '../../common/logger';
 
 const log = rootLogger.child({ service: 'DeploySafetyService' });
@@ -52,7 +52,7 @@ export class DeploySafetyService {
   @OnEvent('rule.execution.completed', { async: true })
   async handleRuleCompleted(payload: RuleCompletedEvent): Promise<void> {
     if (payload.packId !== DEPLOY_SAFETY_PACK_ID) return;
-    if (payload.mode === 'shadow') return;
+    if (payload.mode === RULE_MODES.SHADOW) return;
 
     const config = await this.packSettingsService.getConfig<DeploySafetyConfig>(
       payload.orgId,

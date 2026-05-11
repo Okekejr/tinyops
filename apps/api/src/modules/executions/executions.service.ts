@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { getDb, executions, rules } from '@tinyops/db';
 import { eq, and, isNull, lt, desc, sql, inArray, gte } from 'drizzle-orm';
+import { EXECUTION_STATUS, EXECUTION_MODES } from '@tinyops/shared';
 import type { ExecutionStatus } from '@tinyops/shared';
 
 export interface CreateExecutionParams {
@@ -27,8 +28,8 @@ export class ExecutionsService {
       .values({
         orgId: params.orgId,
         ruleId: params.ruleId,
-        status: 'running',
-        mode: params.mode ?? 'live',
+        status: EXECUTION_STATUS.RUNNING,
+        mode: params.mode ?? EXECUTION_MODES.LIVE,
         triggerData: params.triggerData,
         idempotencyKey: params.idempotencyKey,
       })
@@ -139,7 +140,7 @@ export class ExecutionsService {
         lastRun: sql<string>`max(${executions.startedAt})`,
       })
       .from(executions)
-      .where(and(eq(executions.ruleId, ruleId), eq(executions.mode, 'shadow')));
+      .where(and(eq(executions.ruleId, ruleId), eq(executions.mode, EXECUTION_MODES.SHADOW)));
 
     return {
       total: stats?.total ?? 0,
@@ -153,13 +154,13 @@ export class ExecutionsService {
     const result = await db
       .update(executions)
       .set({
-        status: 'timeout',
+        status: EXECUTION_STATUS.TIMEOUT,
         completedAt: new Date(),
         error: 'Worker crashed or timed out',
       })
       .where(
         and(
-          eq(executions.status, 'running'),
+          eq(executions.status, EXECUTION_STATUS.RUNNING),
           lt(executions.startedAt, threshold),
           isNull(executions.completedAt),
         ),

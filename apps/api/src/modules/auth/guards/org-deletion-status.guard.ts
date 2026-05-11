@@ -2,13 +2,14 @@ import {
   Injectable,
   CanActivate,
   ExecutionContext,
-  ForbiddenException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { getDb, organizations } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
+import { DELETION_STATUS } from '@tinyops/shared';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { SKIP_ORG_DELETION_CHECK_KEY } from '../decorators/skip-org-deletion-check.decorator';
+import { AppException } from '../../../common/app-exception';
 
 @Injectable()
 export class OrgDeletionStatusGuard implements CanActivate {
@@ -50,15 +51,17 @@ export class OrgDeletionStatusGuard implements CanActivate {
         .from(organizations)
         .where(eq(organizations.id, orgId))
         .limit(1);
-      status = org?.deletionStatus ?? 'active';
+      status = org?.deletionStatus ?? DELETION_STATUS.ACTIVE;
       this.cache.set(orgId, { status, ts: now });
     }
 
-    if (status === 'pending_deletion') {
-      throw new ForbiddenException({
-        statusCode: 403,
+    if (status === DELETION_STATUS.PENDING_DELETION) {
+      throw new AppException({
+        status: 403,
         code: 'ORG_PENDING_DELETION',
         message: 'This organization is scheduled for deletion. No changes can be saved. Contact the owner to cancel deletion.',
+        recoveryHint: 'Contact the owner to cancel deletion.',
+        recoveryUrl: '/settings?tab=danger',
       });
     }
 

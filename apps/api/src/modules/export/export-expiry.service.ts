@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { getDb, dataExports } from '@tinyops/db';
 import { eq, and, lt, inArray, sql } from 'drizzle-orm';
+import { EXPORT_STATUS } from '@tinyops/shared';
 import { StorageService } from '../../common/services/storage.service';
 import { logger as rootLogger } from '../../common/logger';
 
@@ -18,11 +19,11 @@ export class ExportExpiryService {
     // Mark expired exports (ready but past expiry)
     const expired = await db
       .update(dataExports)
-      .set({ status: 'expired' })
+      .set({ status: EXPORT_STATUS.EXPIRED })
       .where(
         and(
           lt(dataExports.expiresAt, sql`now()`),
-          eq(dataExports.status, 'ready'),
+          eq(dataExports.status, EXPORT_STATUS.READY),
         ),
       )
       .returning({ id: dataExports.id, fileKey: dataExports.fileKey });
@@ -30,10 +31,10 @@ export class ExportExpiryService {
     // Mark stuck exports (pending/processing for over 60 minutes)
     const stuck = await db
       .update(dataExports)
-      .set({ status: 'failed', error: 'Export processing timed out' })
+      .set({ status: EXPORT_STATUS.FAILED, error: 'Export processing timed out' })
       .where(
         and(
-          inArray(dataExports.status, ['pending', 'processing']),
+          inArray(dataExports.status, [EXPORT_STATUS.PENDING, EXPORT_STATUS.PROCESSING]),
           lt(dataExports.createdAt, sql`now() - interval '60 minutes'`),
         ),
       )

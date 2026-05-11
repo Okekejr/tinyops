@@ -3,8 +3,8 @@ import { Worker, Queue } from 'bullmq';
 import IORedis from 'ioredis';
 import { logger } from './common/logger';
 import { getDb, rules, executions, integrations, webhookDeliveries, businessHours, organizations, freezeWindows } from '@tinyops/db';
-import { eq, and, isNull, lt, sql, inArray } from 'drizzle-orm';
-import { parseIntervalMs, evaluateScheduleGuard, isInRecurringFreezeWindow, type ScheduleGuard, type BusinessHoursSchedule } from '@tinyops/shared';
+import { eq, ne, and, isNull, lt, sql, inArray } from 'drizzle-orm';
+import { parseIntervalMs, evaluateScheduleGuard, isInRecurringFreezeWindow, RULE_MODES, EXECUTION_STATUS, EXECUTION_MODES, type ScheduleGuard, type BusinessHoursSchedule } from '@tinyops/shared';
 import { decryptCredentials } from './modules/integrations/credential-encryption';
 import { validateEncryptionKey } from './modules/integrations/credential-encryption';
 import { GitHubProvider } from './modules/integrations/providers/github.provider';
@@ -119,7 +119,7 @@ function resolveTemplates(
 
 async function registerAllRulesFromDb() {
   const db = getDb();
-  const activeRules = await db.select().from(rules).where(sql`${rules.mode} != 'disabled'`);
+  const activeRules = await db.select().from(rules).where(ne(rules.mode, RULE_MODES.DISABLED));
   logger.info({ count: activeRules.length }, 'Re-registering active rules from database');
 
   for (const rule of activeRules) {
@@ -152,7 +152,7 @@ const ruleWorker = new Worker(
 
     const db = getDb();
     const [rule] = await db.select().from(rules).where(eq(rules.id, ruleId)).limit(1);
-    if (!rule || rule.mode === 'disabled') {
+    if (!rule || rule.mode === RULE_MODES.DISABLED) {
       logger.info({ ruleId }, 'Rule not found or disabled, skipping');
       return;
     }
@@ -164,8 +164,8 @@ const ruleWorker = new Worker(
     const [execution] = await db.insert(executions).values({
       orgId: rule.orgId,
       ruleId: rule.id,
-      status: 'running',
-      mode: rule.mode === 'shadow' ? 'shadow' : 'live',
+      status: EXECUTION_STATUS.RUNNING,
+      mode: rule.mode === RULE_MODES.SHADOW ? EXECUTION_MODES.SHADOW : EXECUTION_MODES.LIVE,
       triggerData: triggerData ?? undefined,
       idempotencyKey: idempotencyKey ?? undefined,
     }).returning();
@@ -203,7 +203,7 @@ const ruleWorker = new Worker(
       const guardResult = evaluateScheduleGuard(scheduleGuard, schedule, timezone, new Date(), activeFreezeWindow);
       if (!guardResult.allowed) {
         await db.update(executions).set({
-          status: 'skipped',
+          status: EXECUTION_STATUS.SKIPPED,
           conditionResult: false,
           conditionData: { timeSkipReason: guardResult.reason },
           completedAt: new Date(),
@@ -212,7 +212,7 @@ const ruleWorker = new Worker(
 
         await db.update(rules).set({
           lastRunAt: new Date(),
-          lastStatus: 'skipped',
+          lastStatus: EXECUTION_STATUS.SKIPPED,
           runCount: sql`run_count + 1`,
         }).where(eq(rules.id, rule.id));
 
@@ -252,7 +252,7 @@ const ruleWorker = new Worker(
 
         if (!conditionPassed) {
           await db.update(executions).set({
-            status: 'skipped',
+            status: EXECUTION_STATUS.SKIPPED,
             conditionResult: false,
             conditionData: conditionData,
             completedAt: new Date(),
@@ -261,10 +261,10 @@ const ruleWorker = new Worker(
 
           const skipUpdates: Record<string, unknown> = {
             lastRunAt: new Date(),
-            lastStatus: 'skipped',
+            lastStatus: EXECUTION_STATUS.SKIPPED,
             runCount: sql`run_count + 1`,
           };
-          if (rule.mode === 'shadow') {
+          if (rule.mode === RULE_MODES.SHADOW) {
             skipUpdates.shadowEvaluationCount = sql`shadow_evaluation_count + 1`;
           }
           await db.update(rules).set(skipUpdates).where(eq(rules.id, rule.id));
@@ -274,11 +274,11 @@ const ruleWorker = new Worker(
         }
       }
 
-      if (rule.mode === 'shadow') {
+      if (rule.mode === RULE_MODES.SHADOW) {
         const actionCfg = rule.actionConfig as { provider: string; method: string };
 
         await db.update(executions).set({
-          status: 'success',
+          status: EXECUTION_STATUS.SUCCESS,
           conditionResult: conditionPassed,
           conditionData: conditionData,
           actionResult: {
@@ -291,7 +291,7 @@ const ruleWorker = new Worker(
 
         await db.update(rules).set({
           lastRunAt: new Date(),
-          lastStatus: 'success',
+          lastStatus: EXECUTION_STATUS.SUCCESS,
           runCount: sql`run_count + 1`,
           shadowSuccessCount: sql`shadow_success_count + 1`,
           shadowEvaluationCount: sql`shadow_evaluation_count + 1`,
@@ -318,7 +318,7 @@ const ruleWorker = new Worker(
       logger.info({ ruleId, executionId: execution.id, actionResult }, 'Action executed');
 
       await db.update(executions).set({
-        status: 'success',
+        status: EXECUTION_STATUS.SUCCESS,
         conditionResult: conditionPassed,
         conditionData: conditionData,
         actionResult,
@@ -326,7 +326,7 @@ const ruleWorker = new Worker(
         durationMs: Date.now() - startTime,
       }).where(and(eq(executions.id, execution.id), isNull(executions.completedAt)));
 
-      if (rule.lastStatus === 'timeout' || rule.lastStatus === 'failure') {
+      if (rule.lastStatus === EXECUTION_STATUS.TIMEOUT || rule.lastStatus === EXECUTION_STATUS.FAILURE) {
         notificationTriggersQueue.add('rule-recovered', {
           type: 'rule_recovered',
           orgId: rule.orgId,
@@ -339,14 +339,14 @@ const ruleWorker = new Worker(
 
       await db.update(rules).set({
         lastRunAt: new Date(),
-        lastStatus: 'success',
+        lastStatus: EXECUTION_STATUS.SUCCESS,
         runCount: sql`run_count + 1`,
       }).where(eq(rules.id, rule.id));
 
       logger.info({ ruleId, executionId: execution.id, durationMs: Date.now() - startTime }, 'Rule execution completed successfully');
     } catch (error) {
       await db.update(executions).set({
-        status: 'failure',
+        status: EXECUTION_STATUS.FAILURE,
         error: sanitizeExecutionError(error),
         completedAt: new Date(),
         durationMs: Date.now() - startTime,
@@ -354,7 +354,7 @@ const ruleWorker = new Worker(
 
       await db.update(rules).set({
         lastRunAt: new Date(),
-        lastStatus: 'failure',
+        lastStatus: EXECUTION_STATUS.FAILURE,
         runCount: sql`run_count + 1`,
       }).where(eq(rules.id, rule.id));
 
@@ -382,7 +382,7 @@ const cleanupWorker = new Worker(
       .select({ id: executions.id })
       .from(executions)
       .where(and(
-        eq(executions.status, 'running'),
+        eq(executions.status, EXECUTION_STATUS.RUNNING),
         lt(executions.startedAt, threshold),
         isNull(executions.completedAt),
       ))
@@ -390,7 +390,7 @@ const cleanupWorker = new Worker(
 
     if (staleIds.length > 0) {
       const affected = await db.update(executions).set({
-        status: 'timeout',
+        status: EXECUTION_STATUS.TIMEOUT,
         completedAt: new Date(),
         error: 'This rule took too long to complete. The external service may have been slow or unresponsive.',
       }).where(inArray(executions.id, staleIds.map(r => r.id)))

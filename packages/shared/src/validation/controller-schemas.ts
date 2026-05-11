@@ -39,19 +39,6 @@ export const duplicatePolicySchema = z.object({
   name: z.string().max(64).optional(),
 });
 
-export const avatarPresignSchema = z.object({
-  contentType: z.enum(['image/png', 'image/jpeg', 'image/webp'], {
-    errorMap: () => ({ message: 'Content type must be image/png, image/jpeg, or image/webp' }),
-  }),
-});
-
-export const confirmAvatarSchema = z.object({
-  key: z.string().regex(
-    /^avatars\/[a-f0-9-]+\/\d+\.(webp|jpg|png)$/,
-    'Invalid avatar key',
-  ),
-});
-
 export const snoozeFindingSchema = z.object({
   days: z.coerce.number({ invalid_type_error: 'Snooze duration must be a number' }).int('Snooze duration must be a whole number').min(1, 'Snooze duration must be at least 1 day').max(365, 'Snooze duration cannot exceed 1 year'),
 });

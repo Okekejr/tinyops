@@ -92,7 +92,7 @@ export class PolicyWebhookService implements OnModuleDestroy {
     this.transitionTimestamps = [];
   }
 
-  async generateSecret(orgId: string): Promise<string> {
+  async generateSecret(orgId: string): Promise<string | null> {
     const plaintext = randomBytes(32).toString('hex');
     const encrypted = encrypt(plaintext);
     const db = getDb();
@@ -113,7 +113,7 @@ export class PolicyWebhookService implements OnModuleDestroy {
       .returning();
 
     if (!updated) {
-      return '';
+      return null;
     }
 
     return plaintext;

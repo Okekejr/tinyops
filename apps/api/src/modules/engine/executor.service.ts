@@ -12,7 +12,7 @@ import { SuppressionService } from '../notifications/suppression.service';
 import { appConfig } from '../../common/app-config';
 import { FailedOperationsService } from '../system/failed-operations.service';
 import type { ActionResult, ScheduleGuard, IntegrationBridge } from '@tinyops/shared';
-import { PLAN_LIMITS, RULE_MODES, type PlanType, FAILED_OP_CATEGORIES, FAILED_OP_OPERATIONS } from '@tinyops/shared';
+import { PLAN_LIMITS, RULE_MODES, EXECUTION_MODES, type PlanType, FAILED_OP_CATEGORIES, FAILED_OP_OPERATIONS } from '@tinyops/shared';
 import { getDb, rules, organizations } from '@tinyops/db';
 import { eq, sql, and, asc, inArray } from 'drizzle-orm';
 import { ProviderCheckUnavailableError } from '../integrations/errors';
@@ -67,7 +67,7 @@ export class ExecutorService {
     findRule?: (id: string) => Promise<StoredRule | null>,
   ): Promise<void> {
     const actualRule = findRule ? await findRule(rule.id) : rule;
-    if (!actualRule || actualRule.mode === 'disabled') return;
+    if (!actualRule || actualRule.mode === RULE_MODES.DISABLED) return;
 
     const planCompliant = await this.checkRulePlanCompliance(actualRule);
     if (!planCompliant) return;
@@ -82,7 +82,7 @@ export class ExecutorService {
       orgId: actualRule.orgId,
       ruleId: actualRule.id,
       triggerData,
-      mode: actualRule.mode === 'shadow' ? 'shadow' : 'live',
+      mode: actualRule.mode === RULE_MODES.SHADOW ? EXECUTION_MODES.SHADOW : EXECUTION_MODES.LIVE,
     });
 
     const org = await this.organizationsService.findWithOwner(actualRule.orgId);
@@ -138,7 +138,7 @@ export class ExecutorService {
               conditionResult: false,
               conditionData: conditionData,
             });
-            if (actualRule.mode === 'shadow') {
+            if (actualRule.mode === RULE_MODES.SHADOW) {
               const db = getDb();
               await db.update(rules)
                 .set({ shadowEvaluationCount: sql`shadow_evaluation_count + 1` })
@@ -174,7 +174,7 @@ export class ExecutorService {
           }
         }
 
-        if (actualRule.mode === 'shadow') {
+        if (actualRule.mode === RULE_MODES.SHADOW) {
           const shadowProvider = (actualRule.actionConfig as { provider: string }).provider;
           const shadowMethod = (actualRule.actionConfig as { method: string }).method;
 

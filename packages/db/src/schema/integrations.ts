@@ -9,8 +9,8 @@ export const integrations = pgTable(
       .references(() => organizations.id, { onDelete: 'cascade' })
       .notNull(),
     provider: varchar('provider', { length: 50 }).notNull(),
-    credentials: jsonb('credentials').notNull(),
-    config: jsonb('config').default({}),
+    credentials: jsonb('credentials').notNull().$type<Record<string, string>>(),
+    config: jsonb('config').default({}).$type<Record<string, unknown>>(),
     status: varchar('status', { length: 20 }).default('active'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),

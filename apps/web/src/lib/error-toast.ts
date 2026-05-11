@@ -57,6 +57,11 @@ export function showErrorToast(
         onClick: () => { window.location.href = href; },
       };
     }
+  } else if (status === 403 && error instanceof ApiError && (error.code as string) === 'ACCOUNT_PENDING_DELETION') {
+    action = {
+      label: 'Cancel deletion',
+      onClick: () => { window.location.href = '/settings?tab=danger'; },
+    };
   } else if (status === 403 && error instanceof ApiError && (error.code as string) === 'ORG_PENDING_DELETION') {
     action = {
       label: 'Cancel deletion',

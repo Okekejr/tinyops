@@ -5,7 +5,7 @@ import { Queue } from 'bullmq';
 import { getDb, policyEvaluations } from '@tinyops/db';
 import { eq, and, gte, sql } from 'drizzle-orm';
 import type { EnforcementLevel, ConditionEvalResult, PolicyConditionGroup, ConditionConfig, DryRunResult } from '@tinyops/shared';
-import { policyConditionGroupSchema } from '@tinyops/shared';
+import { ENFORCEMENT_LEVELS, policyConditionGroupSchema } from '@tinyops/shared';
 import { AppException } from '../../common/app-exception';
 import { ConditionService } from '../engine/condition.service';
 import { IntegrationsService } from '../integrations/integrations.service';
@@ -161,7 +161,7 @@ export class EnforcementService {
             prNumber,
             sha,
             passed: true,
-            status: 'timeout',
+            status: 'timeout', // lint:allow-literal — policy evaluation status, not EXECUTION_STATUS
             enforcementLevel: policy.enforcementLevel as EnforcementLevel,
             conditionResults: [] as unknown as ConditionEvalResult[],
             statusPosted: 'success',
@@ -277,7 +277,7 @@ export class EnforcementService {
           target_url: targetUrl,
         });
 
-        if (enforcementLevel === 'warn' && !passed) {
+        if (enforcementLevel === ENFORCEMENT_LEVELS.WARN && !passed) {
           await this.postPrComment(orgId, repo, prNumber, policy, conditionResults);
         }
 
@@ -303,7 +303,7 @@ export class EnforcementService {
         if (!passed) {
           await this.checkAndTripCircuitBreaker(policy.id);
 
-          if (enforcementLevel !== 'advisory') {
+          if (enforcementLevel !== ENFORCEMENT_LEVELS.ADVISORY) {
             this.triggerQueue
               .add('policy-violation', {
                 type: 'policy_violation',
@@ -519,7 +519,7 @@ export class EnforcementService {
           conditionResults,
           // Hypothetical: true for advisory/warn failures (would block if promoted to Require).
           // Block-level failures are already blocked — nothing hypothetical.
-          wouldHaveBlocked: !passed && policy.enforcementLevel !== 'block',
+          wouldHaveBlocked: !passed && policy.enforcementLevel !== ENFORCEMENT_LEVELS.BLOCK,
           dataConfidence: {
             total: uniqueChecks.size,
             available: uniqueChecks.size - failedFetches.length,
@@ -553,11 +553,11 @@ export class EnforcementService {
   private determineStatusState(level: EnforcementLevel, passed: boolean): string {
     if (passed) return 'success';
     switch (level) {
-      case 'advisory':
+      case ENFORCEMENT_LEVELS.ADVISORY:
         return 'success';
-      case 'warn':
+      case ENFORCEMENT_LEVELS.WARN:
         return 'success';
-      case 'block':
+      case ENFORCEMENT_LEVELS.BLOCK:
         return 'failure';
       default:
         return 'success';
@@ -583,7 +583,7 @@ export class EnforcementService {
       return this.truncateDescription('Could not evaluate, all data sources unavailable');
     }
 
-    if (!passed && unavailableCount > 0 && level === 'advisory') {
+    if (!passed && unavailableCount > 0 && level === ENFORCEMENT_LEVELS.ADVISORY) {
       return this.truncateDescription(
         `Observing: ${unavailableCount} check${unavailableCount > 1 ? 's' : ''} blocked (data unavailable) — no action taken in Observe mode`,
       );
@@ -612,11 +612,11 @@ export class EnforcementService {
     );
 
     switch (level) {
-      case 'advisory':
+      case ENFORCEMENT_LEVELS.ADVISORY:
         return this.truncateDescription(`Observing: ${humanMessage}`);
-      case 'warn':
+      case ENFORCEMENT_LEVELS.WARN:
         return this.truncateDescription(`Warning: ${humanMessage}`);
-      case 'block':
+      case ENFORCEMENT_LEVELS.BLOCK:
         return this.truncateDescription(humanMessage);
       default:
         return this.truncateDescription(humanMessage);
@@ -789,7 +789,7 @@ export class EnforcementService {
   }
 
   private async postTimeoutStatus(orgId: string, repo: string, sha: string, slug: string, policyId: string, enforcementLevel: string) {
-    const isBlocking = enforcementLevel === 'block';
+    const isBlocking = enforcementLevel === ENFORCEMENT_LEVELS.BLOCK;
     const description = isBlocking
       ? 'Timed out — could not verify (admin notified). PR is NOT blocked.'
       : 'Timed out — skipped to keep your PR unblocked';
@@ -802,7 +802,7 @@ export class EnforcementService {
   }
 
   private async postCircuitBreakerStatus(orgId: string, repo: string, sha: string, slug: string, policyId: string, enforcementLevel: string) {
-    const isBlocking = enforcementLevel === 'block';
+    const isBlocking = enforcementLevel === ENFORCEMENT_LEVELS.BLOCK;
     const description = isBlocking
       ? 'Temporarily paused — will retry in 30 min (admin notified). PR is NOT blocked.'
       : 'Temporarily paused — will retry automatically in 30 min';
@@ -815,7 +815,7 @@ export class EnforcementService {
   }
 
   private async postFailOpenStatus(orgId: string, repo: string, sha: string, slug: string, policyId: string, enforcementLevel: string) {
-    const isBlocking = enforcementLevel === 'block';
+    const isBlocking = enforcementLevel === ENFORCEMENT_LEVELS.BLOCK;
     const description = isBlocking
       ? 'Auto-passed — could not evaluate (admin notified). PR is NOT blocked.'
       : 'Skipped — auto-passed (policy error, admin notified)';
@@ -825,11 +825,6 @@ export class EnforcementService {
       description,
       target_url: `${appConfig.frontendUrl}/policies/${policyId}?tab=health`,
     });
-  }
-
-  async getMatchingPolicyCount(orgId: string, repo: string): Promise<number> {
-    const policies = await this.policiesService.findByOrgAndRepo(orgId, repo);
-    return policies.length;
   }
 
   async postEvaluationFailedStatuses(orgId: string, repo: string, sha: string): Promise<void> {

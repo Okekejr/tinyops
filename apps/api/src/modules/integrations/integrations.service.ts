@@ -5,7 +5,7 @@ import { logger } from '../../common/logger';
 const log = logger.child({ service: 'IntegrationsService' });
 import { getDb, integrations, rules, organizations, integrationHealthTransitions } from '@tinyops/db';
 import { eq, and, or, sql, inArray } from 'drizzle-orm';
-import { PLAN_LIMITS, type Provider, type PlanType, type IntegrationBridge } from '@tinyops/shared';
+import { PLAN_LIMITS, RULE_MODES, type Provider, type PlanType, type IntegrationBridge } from '@tinyops/shared';
 import { encryptCredentials, decryptCredentials } from './credential-encryption';
 import { BaseProvider, type ProviderContext } from './base.provider';
 import { GitHubProvider } from './providers/github.provider';
@@ -180,7 +180,7 @@ export class IntegrationsService implements IntegrationBridge {
       const ruleIds = dependentRules.map((r) => r.id);
       await db
         .update(rules)
-        .set({ mode: 'disabled', enabled: false, updatedAt: new Date() })
+        .set({ mode: RULE_MODES.DISABLED, enabled: false, updatedAt: new Date() })
         .where(inArray(rules.id, ruleIds));
     }
 
