@@ -42,7 +42,7 @@ export const rules = pgTable(
     schedulerStatus: varchar('scheduler_status', { length: 30 }).default('registered').notNull(),
     lastScheduledAt: timestamp('last_scheduled_at', { withTimezone: true }),
     runCount: integer('run_count').default(0),
-    scheduleGuard: jsonb('schedule_guard').$type<{ days?: number[]; hours?: { start: string; end: string } } | null>(),
+    scheduleGuard: jsonb('schedule_guard').$type<{ duringBusinessHours?: boolean; excludeFreezeWindows?: boolean; daysOfWeek?: number[] } | null>(),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
     disabledByDowngrade: boolean('disabled_by_downgrade').default(false).notNull(),

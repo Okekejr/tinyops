@@ -79,7 +79,7 @@ export class PoliciesService {
         type: input.type,
         enforcementLevel: input.enforcementLevel ?? ENFORCEMENT_LEVELS.ADVISORY,
         conditions,
-        repos: (input.repos ?? []) as unknown as Record<string, unknown>,
+        repos: input.repos ?? [],
         message: input.message,
         templateId: input.templateId,
         isActive: true,
@@ -215,7 +215,7 @@ export class PoliciesService {
       .set({
         ...input,
         conditions: input.conditions,
-        repos: input.repos as unknown as Record<string, unknown> | undefined,
+        repos: input.repos,
         ...(resetAdvisory
           ? {
               advisoryStartedAt: new Date(),
@@ -549,7 +549,7 @@ export class PoliciesService {
         type: source.type,
         enforcementLevel: ENFORCEMENT_LEVELS.ADVISORY,
         conditions: source.conditions,
-        repos: source.repos as unknown as Record<string, unknown>,
+        repos: source.repos,
         message: source.message,
         isActive: false,
         advisoryStartedAt: new Date(),
