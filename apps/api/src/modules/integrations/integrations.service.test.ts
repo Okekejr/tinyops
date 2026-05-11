@@ -297,6 +297,39 @@ describe('IntegrationsService', () => {
       const result = await svc.connect('org-1', 'github', { token: 'ghp_test' });
       expect(result._username).toBe('alice');
     });
+
+    it('should not return credentials in response (new integration)', async () => {
+      setQueryResults([
+        [],
+        [{ id: 'org-1', plan: 'free' }],
+        [{ count: 0 }],
+        [{ id: 'int-new', provider: 'github', status: 'active', config: {}, credentials: 'encrypted-blob', orgId: 'org-1', createdAt: new Date(), updatedAt: new Date() }],
+      ]);
+      const svc = createService();
+      const result = await svc.connect('org-1', 'github', { token: 'ghp_test' });
+
+      expect(result).not.toHaveProperty('credentials');
+      expect(result).not.toHaveProperty('orgId');
+      expect(result).toHaveProperty('id');
+      expect(result).toHaveProperty('provider');
+      expect(result).toHaveProperty('status');
+      expect(result).toHaveProperty('_username');
+    });
+
+    it('should not return credentials in response (existing integration)', async () => {
+      setQueryResults([
+        [{ id: 'int-existing' }],
+        [{ id: 'int-existing', provider: 'github', status: 'active', config: {}, credentials: 'encrypted-blob', orgId: 'org-1', createdAt: new Date(), updatedAt: new Date() }],
+      ]);
+      const svc = createService();
+      const result = await svc.connect('org-1', 'github', { token: 'ghp_test' });
+
+      expect(result).not.toHaveProperty('credentials');
+      expect(result).not.toHaveProperty('orgId');
+      expect(result).toHaveProperty('id');
+      expect(result).toHaveProperty('status');
+      expect(result).toHaveProperty('_username');
+    });
   });
 
   describe('disconnect', () => {

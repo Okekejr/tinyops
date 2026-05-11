@@ -76,7 +76,14 @@ export class IntegrationsService implements IntegrationBridge {
         .update(integrations)
         .set({ credentials: encrypted, config, status: 'active', updatedAt: new Date() })
         .where(eq(integrations.id, existing[0].id))
-        .returning();
+        .returning({
+          id: integrations.id,
+          provider: integrations.provider,
+          status: integrations.status,
+          config: integrations.config,
+          createdAt: integrations.createdAt,
+          updatedAt: integrations.updatedAt,
+        });
 
       if (providerName === 'github' && orgAvatarUrl) {
         await db
@@ -85,7 +92,15 @@ export class IntegrationsService implements IntegrationBridge {
           .where(eq(organizations.id, orgId));
       }
 
-      return { ...updated, _username: enriched._username };
+      return {
+        id: updated.id,
+        provider: updated.provider,
+        status: updated.status,
+        config: updated.config,
+        createdAt: updated.createdAt,
+        updatedAt: updated.updatedAt,
+        _username: enriched._username,
+      };
     }
 
     const [created] = await db
@@ -97,7 +112,14 @@ export class IntegrationsService implements IntegrationBridge {
         config,
         status: 'active',
       })
-      .returning();
+      .returning({
+        id: integrations.id,
+        provider: integrations.provider,
+        status: integrations.status,
+        config: integrations.config,
+        createdAt: integrations.createdAt,
+        updatedAt: integrations.updatedAt,
+      });
 
     if (providerName === 'github' && orgAvatarUrl) {
       await db
@@ -119,7 +141,15 @@ export class IntegrationsService implements IntegrationBridge {
       recipients: [],
     }).catch((error) => log.error({ error: String(error) }, 'Failed to send integration notification'));
 
-    return { ...created, _username: enriched._username };
+    return {
+      id: created.id,
+      provider: created.provider,
+      status: created.status,
+      config: created.config,
+      createdAt: created.createdAt,
+      updatedAt: created.updatedAt,
+      _username: enriched._username,
+    };
   }
 
   async disconnect(orgId: string, providerName: string) {
