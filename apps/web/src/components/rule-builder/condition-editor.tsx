@@ -4,9 +4,11 @@ import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Link2, ChevronDown } from 'lucide-react';
 import { RepoPickerCombobox } from './repo-picker';
+import { PatternInput } from '@/components/ui/pattern-input';
 import { apiClient } from '@/lib/api-client';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
+import { isGlobOperator } from '@tinyops/shared';
 
 const providers = ['github', 'vercel', 'supabase', 'slack', 'webhook_payload'];
 
@@ -333,7 +335,17 @@ export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditor
           </select>
         </div>
 
-        {!noValue && (
+        {!noValue && isGlobOperator(condition.operator) && (
+          <div className="col-span-full space-y-2">
+            <label className="text-xs font-medium text-content-secondary">Pattern</label>
+            <PatternInput
+              value={String(condition.value ?? '')}
+              onChange={(val) => onChange({ ...condition, value: val })}
+            />
+          </div>
+        )}
+
+        {!noValue && !isGlobOperator(condition.operator) && (
           <div className="space-y-2">
             <label className="text-xs font-medium text-content-secondary">Value</label>
             <input

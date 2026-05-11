@@ -1,5 +1,5 @@
 import { Injectable, HttpStatus } from '@nestjs/common';
-import { type RuleInput, PLAN_LIMITS, parseIntervalMinutes, type PlanType } from '@tinyops/shared';
+import { type RuleInput, PLAN_LIMITS, parseIntervalMinutes, type PlanType, GLOB_PATTERN_MAX_LENGTH, isGlobOperator, validateGlobSyntax } from '@tinyops/shared';
 import { AppException } from '../../common/app-exception';
 
 const WEBHOOK_ONLY_CHECKS = ['pr.files', 'pr.labels', 'pr.review_status'];
@@ -10,6 +10,7 @@ export class RuleValidatorService {
     this.validateTriggerConditionCompatibility(rule);
     this.validatePollInterval(rule, orgPlan);
     this.validateGitHubRepo(rule);
+    this.validateGlobPattern(rule);
   }
 
   private validateGitHubRepo(rule: RuleInput): void {
@@ -54,6 +55,37 @@ export class RuleValidatorService {
         message: `Minimum poll interval for ${orgPlan} plan is ${minAllowed} minutes. Upgrade for faster polling.`,
         status: HttpStatus.FORBIDDEN,
         details: { resource: 'poll_interval' },
+      });
+    }
+  }
+
+  private validateGlobPattern(rule: RuleInput): void {
+    if (!rule.condition) return;
+    const { operator, value } = rule.condition;
+    if (!isGlobOperator(operator)) return;
+
+    if (typeof value !== 'string' || value.length === 0) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'A pattern value is required for matching operators. Enter a glob pattern like *.test.* or src/**/*.ts.',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    if (value.length > GLOB_PATTERN_MAX_LENGTH) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: `Pattern must be ${GLOB_PATTERN_MAX_LENGTH} characters or fewer. Use multiple rules with shorter patterns for complex matching.`,
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const syntax = validateGlobSyntax(value);
+    if (!syntax.valid) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: `Invalid glob pattern: ${syntax.error}. Use * for any characters, ? for a single character, ** to match across directories.`,
+        status: HttpStatus.BAD_REQUEST,
       });
     }
   }

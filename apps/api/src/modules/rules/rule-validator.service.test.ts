@@ -114,4 +114,61 @@ describe('RuleValidatorService', () => {
       expect(() => validator.validate(rule, 'free')).not.toThrow();
     });
   });
+
+  describe('glob pattern validation', () => {
+    it('rejects patterns over 200 characters', () => {
+      const rule = makeRule({
+        trigger: { type: 'webhook', event: 'github.pull_request.opened' },
+        condition: { provider: 'github', check: 'pr.files', operator: 'matches', value: '*'.repeat(201), repo: 'user/repo' },
+      });
+      expect(() => validator.validate(rule, 'free')).toThrow('200 characters');
+    });
+
+    it('accepts patterns at exactly 200 characters', () => {
+      const rule = makeRule({
+        trigger: { type: 'webhook', event: 'github.pull_request.opened' },
+        condition: { provider: 'github', check: 'pr.files', operator: 'matches', value: '*'.repeat(200), repo: 'user/repo' },
+      });
+      expect(() => validator.validate(rule, 'free')).not.toThrow();
+    });
+
+    it('rejects undefined value for glob operators', () => {
+      const rule = makeRule({
+        trigger: { type: 'webhook', event: 'github.pull_request.opened' },
+        condition: { provider: 'github', check: 'pr.files', operator: 'matches', value: undefined as unknown as string, repo: 'user/repo' },
+      });
+      expect(() => validator.validate(rule, 'free')).toThrow('pattern value is required');
+    });
+
+    it('rejects empty string value for glob operators', () => {
+      const rule = makeRule({
+        trigger: { type: 'webhook', event: 'github.pull_request.opened' },
+        condition: { provider: 'github', check: 'pr.files', operator: 'matches', value: '', repo: 'user/repo' },
+      });
+      expect(() => validator.validate(rule, 'free')).toThrow('pattern value is required');
+    });
+
+    it('rejects unmatched brackets (strictBrackets)', () => {
+      const rule = makeRule({
+        trigger: { type: 'webhook', event: 'github.pull_request.opened' },
+        condition: { provider: 'github', check: 'pr.files', operator: 'matches', value: '[invalid', repo: 'user/repo' },
+      });
+      expect(() => validator.validate(rule, 'free')).toThrow('Invalid glob pattern');
+    });
+
+    it('skips validation for non-glob operators', () => {
+      const rule = makeRule({
+        condition: { provider: 'github', check: 'repo.open_issues', operator: 'contains', value: '*'.repeat(300), repo: 'user/repo' },
+      });
+      expect(() => validator.validate(rule, 'free')).not.toThrow();
+    });
+
+    it('accepts valid patterns with brackets', () => {
+      const rule = makeRule({
+        trigger: { type: 'webhook', event: 'github.pull_request.opened' },
+        condition: { provider: 'github', check: 'pr.files', operator: 'matches', value: '[abc]*.ts', repo: 'user/repo' },
+      });
+      expect(() => validator.validate(rule, 'free')).not.toThrow();
+    });
+  });
 });

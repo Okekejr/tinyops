@@ -391,4 +391,52 @@ describe('ruleSchema', () => {
       expect(result.success).toBe(false);
     });
   });
+
+  describe('condition schema glob validation', () => {
+    const baseRule = {
+      name: 'test-rule',
+      trigger: { type: 'webhook' as const, event: 'github.pull_request.opened' },
+      action: { provider: 'slack', method: 'send_message', params: {} },
+    };
+
+    it('rejects matches operator with value > 200 chars', () => {
+      const result = ruleSchema.safeParse({
+        ...baseRule,
+        condition: { provider: 'github', check: 'pr.files', operator: 'matches', value: '*'.repeat(201) },
+      });
+      expect(result.success).toBe(false);
+    });
+
+    it('accepts matches operator with value <= 200 chars', () => {
+      const result = ruleSchema.safeParse({
+        ...baseRule,
+        condition: { provider: 'github', check: 'pr.files', operator: 'matches', value: '*.test.*' },
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it('rejects matches operator with undefined value', () => {
+      const result = ruleSchema.safeParse({
+        ...baseRule,
+        condition: { provider: 'github', check: 'pr.files', operator: 'matches' },
+      });
+      expect(result.success).toBe(false);
+    });
+
+    it('does not apply length limit to non-glob operators', () => {
+      const result = ruleSchema.safeParse({
+        ...baseRule,
+        condition: { provider: 'github', check: 'pr.files', operator: 'contains', value: '*'.repeat(300) },
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it('allows non-glob operators without a value', () => {
+      const result = ruleSchema.safeParse({
+        ...baseRule,
+        condition: { provider: 'github', check: 'pr.labels', operator: 'is_empty' },
+      });
+      expect(result.success).toBe(true);
+    });
+  });
 });

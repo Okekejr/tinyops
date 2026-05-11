@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { policyConditionGroupSchema } from './policy-schema';
+import { policyConditionGroupSchema, policyConditionSchema } from './policy-schema';
 
 describe('policyConditionGroupSchema at evaluation time', () => {
   it('validates well-formed conditions', () => {
@@ -53,5 +53,46 @@ describe('policyConditionGroupSchema at evaluation time', () => {
   it('rejects object that looks nothing like conditions', () => {
     const result = policyConditionGroupSchema.safeParse({ broken: true });
     expect(result.success).toBe(false);
+  });
+});
+
+describe('policyConditionSchema glob validation', () => {
+  it('rejects matches operator with value > 200 chars', () => {
+    const result = policyConditionSchema.safeParse({
+      provider: 'github',
+      check: 'pr.files',
+      operator: 'matches',
+      value: '*'.repeat(201),
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects any_match operator with undefined value', () => {
+    const result = policyConditionSchema.safeParse({
+      provider: 'github',
+      check: 'pr.files',
+      operator: 'any_match',
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it('accepts valid glob pattern', () => {
+    const result = policyConditionSchema.safeParse({
+      provider: 'github',
+      check: 'pr.files',
+      operator: 'none_match',
+      value: '*.test.*',
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('does not apply glob limits to non-glob operators', () => {
+    const result = policyConditionSchema.safeParse({
+      provider: 'github',
+      check: 'pr.files',
+      operator: 'contains',
+      value: '*'.repeat(300),
+    });
+    expect(result.success).toBe(true);
   });
 });

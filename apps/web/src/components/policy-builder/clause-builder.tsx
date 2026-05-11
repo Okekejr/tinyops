@@ -3,7 +3,8 @@
 import { useState, useRef } from 'react';
 import { Plus, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { getOperatorsForCheck, CHECK_CATEGORIES, VALUE_HINTS } from '@tinyops/shared';
+import { getOperatorsForCheck, CHECK_CATEGORIES, VALUE_HINTS, isGlobOperator } from '@tinyops/shared';
+import { PatternInput } from '@/components/ui/pattern-input';
 import { CHECK_LABELS, OPERATOR_LABELS } from '@/lib/policy-labels';
 import { Tooltip } from '@/components/ui/tooltip';
 import { Info } from 'lucide-react';
@@ -182,7 +183,7 @@ export function ClauseBuilder({ logic, conditions, onLogicChange, onConditionsCh
                     <option key={o.value} value={o.value}>{o.label}</option>
                   ))}
                 </select>
-                {!['is_empty', 'is_not_empty'].includes(clause.operator) && (
+                {!['is_empty', 'is_not_empty'].includes(clause.operator) && !isGlobOperator(clause.operator) && (
                   <input
                     type="text"
                     inputMode={isNumeric ? 'numeric' : undefined}
@@ -204,12 +205,21 @@ export function ClauseBuilder({ logic, conditions, onLogicChange, onConditionsCh
                   </button>
                 )}
               </div>
+              {isGlobOperator(clause.operator) && (
+                <div className="w-full mt-1.5">
+                  <PatternInput
+                    value={clause.value ?? ''}
+                    onChange={(val) => updateCondition(index, 'value', val)}
+                    onBlur={() => validateValue(index, clause)}
+                  />
+                </div>
+              )}
               {errors[index] && (
                 <p className="text-2xs text-danger mt-1" role="alert">{errors[index]}</p>
               )}
-              {clause.check && !['is_empty', 'is_not_empty'].includes(clause.operator) && (
+              {clause.check && !['is_empty', 'is_not_empty'].includes(clause.operator) && !isGlobOperator(clause.operator) && (
                 <p className="text-2xs text-content-tertiary mt-1">
-                  {isNumeric ? 'Enter a number' : clause.operator === 'matches' ? 'Enter a glob pattern (e.g. *.test.*)' : 'Enter a value'}
+                  {isNumeric ? 'Enter a number' : 'Enter a value'}
                 </p>
               )}
             </div>
