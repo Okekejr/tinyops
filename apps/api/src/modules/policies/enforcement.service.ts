@@ -11,6 +11,7 @@ import { ConditionService } from '../engine/condition.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { ProviderCheckUnavailableError } from '../integrations/errors';
 import { PoliciesService } from './policies.service';
+import { EnforcementGapTracker } from './enforcement-gap-tracker';
 import { logger as rootLogger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
 
@@ -72,6 +73,7 @@ export class EnforcementService {
     private readonly policiesService: PoliciesService,
     @InjectQueue('notification-triggers') private readonly triggerQueue: Queue,
     private readonly eventEmitter: EventEmitter2,
+    private readonly gapTracker: EnforcementGapTracker,
   ) {}
 
   async evaluatePoliciesForPR(
@@ -172,6 +174,7 @@ export class EnforcementService {
           log.error({ err: insertErr }, 'Failed to insert timeout eval row');
         }
         failureErrors.set(policy.id, `Evaluation timed out after ${EVALUATION_TIMEOUT_MS}ms`);
+        this.gapTracker.recordFailure(orgId, policy.id, policy.name, 'timeout');
         try {
           await this.policiesService.incrementErrorCount(policy.id);
         } catch (incErr) {
@@ -202,6 +205,7 @@ export class EnforcementService {
             log.error({ err: insertErr }, 'Failed to insert circuit breaker skip eval row');
           }
           circuitBreakerSkips.add(policy.id);
+          this.gapTracker.recordFailure(orgId, policy.id, policy.name, 'circuit_breaker_skip');
           return this.postCircuitBreakerStatus(orgId, repo, sha, policy.slug, policy.id, policy.enforcementLevel);
         }
 
@@ -241,6 +245,56 @@ export class EnforcementService {
           fetchMetadata,
         );
 
+        const failedResults = conditionResults.filter(r => !r.passed);
+        const allFailuresAreUnavailable = failedResults.length > 0 && failedResults.every(r => r.dataUnavailable);
+        if (!passed && allFailuresAreUnavailable) {
+          const inconclusiveMsg = 'One or more condition checks could not be evaluated because the data source was temporarily unavailable. The policy was not enforced for this event.';
+          const db = getDb();
+          await db
+            .insert(policyEvaluations)
+            .values({
+              orgId,
+              policyId: policy.id,
+              repo,
+              prNumber,
+              sha,
+              passed: true,
+              status: 'inconclusive',
+              enforcementLevel: policy.enforcementLevel as EnforcementLevel,
+              conditionResults: conditionResults as unknown as ConditionEvalResult[],
+              statusPosted: 'skipped',
+              errorMessage: inconclusiveMsg,
+              durationMs: Date.now() - startTime,
+            })
+            .returning();
+
+          await this.postCommitStatus(orgId, repo, sha, {
+            state: 'success',
+            context: `TinyOps/${policy.slug}`,
+            description: this.truncateDescription('Inconclusive — data source unavailable, not enforced'),
+            target_url: `${appConfig.frontendUrl}/policies/${policy.id}?tab=health`,
+          });
+
+          const policyChecks = conditions.conditions.map((c) => `${c.provider}:${c.check}`);
+          const failedForPolicy = dataFetchErrors.filter((e) => policyChecks.includes(e.key));
+          results.push({
+            policyId: policy.id,
+            policySlug: policy.slug,
+            passed: true,
+            enforcementLevel: policy.enforcementLevel as EnforcementLevel,
+            statusPosted: 'skipped',
+            conditionResults,
+            dataConfidence: {
+              total: policyChecks.length,
+              available: policyChecks.length - failedForPolicy.length,
+              failed: failedForPolicy,
+            },
+          });
+
+          log.info({ orgId, repo, policySlug: policy.slug, sha }, 'Policy evaluation inconclusive due to unavailable data');
+          return;
+        }
+
         const enforcementLevel = policy.enforcementLevel as EnforcementLevel;
         const statusState = this.determineStatusState(enforcementLevel, passed);
         const description = this.formatDescription(policy.slug, enforcementLevel, passed, conditionResults);
@@ -265,6 +319,7 @@ export class EnforcementService {
           .returning();
 
         await this.policiesService.updateStats(policy.id, passed);
+        this.gapTracker.recordSuccess(orgId, policy.id);
 
         const targetUrl = evaluation
           ? `${appConfig.frontendUrl}/violations/${evaluation.id}?policy=${encodeURIComponent(policy.name)}&passed=${evaluation.passed}`
@@ -370,6 +425,7 @@ export class EnforcementService {
           log.error({ err: insertErr }, 'Failed to insert error eval row');
         }
         failureErrors.set(policy.id, err instanceof Error ? err.message : String(err));
+        this.gapTracker.recordFailure(orgId, policy.id, policy.name, 'error');
         try {
           await this.policiesService.incrementErrorCount(policy.id);
           await this.postFailOpenStatus(orgId, repo, sha, policy.slug, policy.id, policy.enforcementLevel);

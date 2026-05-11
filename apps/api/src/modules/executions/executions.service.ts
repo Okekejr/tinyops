@@ -39,9 +39,6 @@ export class ExecutionsService {
 
   async complete(id: string, status: ExecutionStatus, data: CompleteExecutionData = {}) {
     const db = getDb();
-    const startedAt = await this.getStartedAt(id);
-    const durationMs = startedAt ? Date.now() - startedAt.getTime() : undefined;
-
     await db
       .update(executions)
       .set({
@@ -50,8 +47,10 @@ export class ExecutionsService {
         conditionData: data.conditionData,
         actionResult: data.actionResult,
         error: data.error,
-        durationMs,
-        completedAt: new Date(),
+        durationMs: sql<number>`CASE WHEN ${executions.startedAt} IS NOT NULL
+          THEN EXTRACT(EPOCH FROM (NOW() - ${executions.startedAt})) * 1000
+          ELSE NULL END`,
+        completedAt: sql`NOW()`,
       })
       .where(and(eq(executions.id, id), isNull(executions.completedAt)));
   }
@@ -182,8 +181,13 @@ export class ExecutionsService {
     return matched.map((r) => r.id);
   }
 
-  async findByRule(ruleId: string, orgId: string, limit: number = 30) {
+  async findByRule(ruleId: string, orgId: string, limit: number = 30, before?: string) {
+    const cappedLimit = Math.min(limit, 100);
     const db = getDb();
+    const conditions = [eq(executions.ruleId, ruleId), eq(executions.orgId, orgId)];
+    if (before) {
+      conditions.push(lt(executions.startedAt, new Date(before)));
+    }
     return db
       .select({
         id: executions.id,
@@ -198,9 +202,9 @@ export class ExecutionsService {
         completedAt: executions.completedAt,
       })
       .from(executions)
-      .where(and(eq(executions.ruleId, ruleId), eq(executions.orgId, orgId)))
+      .where(and(...conditions))
       .orderBy(desc(executions.startedAt))
-      .limit(limit);
+      .limit(cappedLimit);
   }
 
   private async getStartedAt(id: string): Promise<Date | null> {

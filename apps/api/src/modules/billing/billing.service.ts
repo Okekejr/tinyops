@@ -16,11 +16,22 @@ import { appConfig } from '../../common/app-config';
 
 const log = rootLogger.child({ service: 'BillingService' });
 
+const ORG_BILLING_COLUMNS = {
+  id: organizations.id,
+  name: organizations.name,
+  plan: organizations.plan,
+  stripeCustomerId: organizations.stripeCustomerId,
+  stripeSubscriptionId: organizations.stripeSubscriptionId,
+  ownerId: organizations.ownerId,
+  paymentStatus: organizations.paymentStatus,
+  deletionStatus: organizations.deletionStatus,
+} as const;
+
 let stripeInstance: Stripe | null = null;
 
 function getStripe(): Stripe {
   if (!stripeInstance) {
-    const key = process.env.STRIPE_SECRET_KEY;
+    const key = appConfig.stripeSecretKey;
     if (!key) throw new Error('STRIPE_SECRET_KEY is required');
     stripeInstance = new Stripe(key);
   }
@@ -31,12 +42,12 @@ export { getStripe };
 
 function buildPriceMap(): Record<string, { plan: PlanType }> {
   const entries: Array<[string | undefined, PlanType]> = [
-    [process.env.STRIPE_PRO_MONTHLY_PRICE_ID, 'pro'],
-    [process.env.STRIPE_PRO_ANNUAL_PRICE_ID, 'pro'],
-    [process.env.STRIPE_TEAM_MONTHLY_PRICE_ID, 'team'],
-    [process.env.STRIPE_TEAM_ANNUAL_PRICE_ID, 'team'],
-    [process.env.STRIPE_BUSINESS_MONTHLY_PRICE_ID, 'business'],
-    [process.env.STRIPE_BUSINESS_ANNUAL_PRICE_ID, 'business'],
+    [appConfig.stripeProMonthlyPriceId, 'pro'],
+    [appConfig.stripeProAnnualPriceId, 'pro'],
+    [appConfig.stripeTeamMonthlyPriceId, 'team'],
+    [appConfig.stripeTeamAnnualPriceId, 'team'],
+    [appConfig.stripeBusinessMonthlyPriceId, 'business'],
+    [appConfig.stripeBusinessAnnualPriceId, 'business'],
   ];
   const map: Record<string, { plan: PlanType }> = {};
   for (const [priceId, plan] of entries) {
@@ -48,7 +59,7 @@ function buildPriceMap(): Record<string, { plan: PlanType }> {
 const PRICE_MAP = buildPriceMap();
 
 export function isStripeConfigured(): boolean {
-  return !!process.env.STRIPE_SECRET_KEY && Object.keys(PRICE_MAP).length > 0;
+  return !!appConfig.stripeSecretKey && Object.keys(PRICE_MAP).length > 0;
 }
 
 @Injectable()
@@ -73,7 +84,7 @@ export class BillingService implements OnModuleInit {
     const stripe = getStripe();
     const db = getDb();
 
-    const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
+    const [org] = await db.select(ORG_BILLING_COLUMNS).from(organizations).where(eq(organizations.id, orgId)).limit(1);
     if (!org) throw new AppException({ code: 'NOT_FOUND', message: 'Organization not found', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     if (!PRICE_MAP[priceId]) {
@@ -108,7 +119,7 @@ export class BillingService implements OnModuleInit {
     const stripe = getStripe();
     const db = getDb();
 
-    const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
+    const [org] = await db.select(ORG_BILLING_COLUMNS).from(organizations).where(eq(organizations.id, orgId)).limit(1);
     if (!org?.stripeCustomerId) throw new AppException({ code: 'NOT_FOUND', message: 'No billing account found', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     const session = await stripe.billingPortal.sessions.create({
@@ -139,7 +150,7 @@ export class BillingService implements OnModuleInit {
   async getUsage(orgId: string) {
     const db = getDb();
 
-    const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
+    const [org] = await db.select(ORG_BILLING_COLUMNS).from(organizations).where(eq(organizations.id, orgId)).limit(1);
     if (!org) throw new AppException({ code: 'NOT_FOUND', message: 'Organization not found', status: HttpStatus.NOT_FOUND, recoverable: false });
 
     const plan = (org.plan ?? 'free') as PlanType;
@@ -303,7 +314,7 @@ export class BillingService implements OnModuleInit {
     const db = getDb();
     const customerId = subscription.customer as string;
 
-    const [org] = await db.select().from(organizations).where(eq(organizations.stripeCustomerId, customerId)).limit(1);
+    const [org] = await db.select(ORG_BILLING_COLUMNS).from(organizations).where(eq(organizations.stripeCustomerId, customerId)).limit(1);
     if (!org) return;
 
     const priceId = subscription.items.data[0]?.price?.id;
@@ -377,7 +388,7 @@ export class BillingService implements OnModuleInit {
     const db = getDb();
     const customerId = subscription.customer as string;
 
-    const [org] = await db.select().from(organizations).where(eq(organizations.stripeCustomerId, customerId)).limit(1);
+    const [org] = await db.select(ORG_BILLING_COLUMNS).from(organizations).where(eq(organizations.stripeCustomerId, customerId)).limit(1);
     if (!org) return;
 
     // Atomic: plan downgrade + rule disabling in single transaction
@@ -436,7 +447,7 @@ export class BillingService implements OnModuleInit {
   async cancelSubscription(orgId: string): Promise<void> {
     const stripe = getStripe();
     const db = getDb();
-    const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
+    const [org] = await db.select(ORG_BILLING_COLUMNS).from(organizations).where(eq(organizations.id, orgId)).limit(1);
     if (!org?.stripeSubscriptionId) return;
 
     await stripe.subscriptions.cancel(org.stripeSubscriptionId, {
@@ -448,7 +459,7 @@ export class BillingService implements OnModuleInit {
     const stripe = getStripe();
     const db = getDb();
 
-    const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
+    const [org] = await db.select(ORG_BILLING_COLUMNS).from(organizations).where(eq(organizations.id, orgId)).limit(1);
     if (!org?.stripeSubscriptionId) return;
 
     try {

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { History, ChevronDown, RefreshCw } from 'lucide-react';
+import { History, ChevronDown, RefreshCw, Loader2 } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
 import { formatRelative } from '@/lib/format-time';
 import { cn } from '@/lib/utils';
@@ -22,15 +22,35 @@ interface EvaluationRow {
 export function EvaluationHistory({ ruleId, triggerType }: { ruleId: string; triggerType: string }) {
   const [evaluations, setEvaluations] = useState<EvaluationRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [expandedRow, setExpandedRow] = useState<string | null>(null);
 
   const fetchEvaluations = () => {
     setLoading(true);
     apiClient.getRuleEvaluations(ruleId, 30)
-      .then((data) => setEvaluations(data.evaluations))
+      .then((data) => {
+        setEvaluations(data.evaluations);
+        setHasMore(data.evaluations.length === 30);
+      })
       .catch(() => setEvaluations([]))
       .finally(() => setLoading(false));
+  };
+
+  const loadOlder = async () => {
+    if (evaluations.length === 0) return;
+    setLoadingMore(true);
+    try {
+      const oldest = evaluations[evaluations.length - 1];
+      const data = await apiClient.getRuleEvaluations(ruleId, 30, oldest.startedAt);
+      setEvaluations(prev => [...prev, ...data.evaluations]);
+      setHasMore(data.evaluations.length === 30);
+    } catch {
+      // best effort
+    } finally {
+      setLoadingMore(false);
+    }
   };
 
   useEffect(() => { fetchEvaluations(); }, [ruleId]);
@@ -81,7 +101,7 @@ export function EvaluationHistory({ ruleId, triggerType }: { ruleId: string; tri
         </div>
       </button>
       {expanded && (
-        <div className="divide-y divide-edge">
+        <div className="divide-y divide-edge" data-scroll-container>
           {evaluations.map((ev) => {
             const isGracePeriod = ev.status === 'skipped' && (ev.actionResult as Record<string, unknown>)?.gracePeriod === true;
             const rowSummary = isGracePeriod
@@ -138,6 +158,21 @@ export function EvaluationHistory({ ruleId, triggerType }: { ruleId: string; tri
               </div>
             );
           })}
+          {hasMore && (
+            <button
+              onClick={loadOlder}
+              disabled={loadingMore}
+              className="w-full py-3 text-center text-2xs text-accent/80 hover:text-accent hover:bg-accent/5 transition-all border-t border-edge/30 font-medium"
+            >
+              {loadingMore ? (
+                <span className="inline-flex items-center gap-2">
+                  <Loader2 className="h-3 w-3 animate-spin" /> Loading...
+                </span>
+              ) : (
+                'Load older evaluations'
+              )}
+            </button>
+          )}
         </div>
       )}
     </div>

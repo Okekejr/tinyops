@@ -582,13 +582,16 @@ export class IntegrationsService implements IntegrationBridge {
 
   private async enforceIntegrationLimit(orgId: string) {
     const db = getDb();
-    const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
+    const [org] = await db.select({ plan: organizations.plan }).from(organizations).where(eq(organizations.id, orgId)).limit(1);
     const plan = (org?.plan ?? 'free') as PlanType;
     const limit = PLAN_LIMITS[plan].integrations;
     if (limit === -1) return;
 
-    const connected = await db.select().from(integrations).where(eq(integrations.orgId, orgId));
-    if (connected.length >= limit) {
+    const [{ integrationCount }] = await db
+      .select({ integrationCount: sql<number>`count(*)::int` })
+      .from(integrations)
+      .where(eq(integrations.orgId, orgId));
+    if (integrationCount >= limit) {
       throw new AppException({
         code: 'PLAN_LIMIT_EXCEEDED',
         message: `You've reached the ${limit}-integration limit on the ${plan} plan. Upgrade to connect more services.`,

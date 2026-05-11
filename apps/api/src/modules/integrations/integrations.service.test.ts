@@ -201,7 +201,7 @@ describe('IntegrationsService', () => {
 
   describe('connect', () => {
     it('validates credentials via provider before saving', async () => {
-      setQueryResults([[], [{ id: 'org-1', plan: 'free' }], [{ count: 0 }], [{ id: 'int-1' }]]);
+      setQueryResults([[], [{ plan: 'free' }], [{ integrationCount: 0 }], [{ id: 'int-1' }]]);
       const svc = createService();
       await svc.connect('org-1', 'github', { token: 'ghp_test' });
       expect(mockValidateCredentials).toHaveBeenCalledWith({ token: 'ghp_test' });
@@ -214,7 +214,7 @@ describe('IntegrationsService', () => {
     });
 
     it('encrypts credentials before storing in database', async () => {
-      setQueryResults([[], [{ id: 'org-1', plan: 'free' }], [{ count: 0 }], [{ id: 'int-1' }]]);
+      setQueryResults([[], [{ plan: 'free' }], [{ integrationCount: 0 }], [{ id: 'int-1' }]]);
       const { encryptCredentials } = await import('./credential-encryption');
       const svc = createService();
       await svc.connect('org-1', 'github', { token: 'ghp_test' });
@@ -224,8 +224,8 @@ describe('IntegrationsService', () => {
     it('creates new integration when none exists for org+provider', async () => {
       setQueryResults([
         [], // no existing integration
-        [{ id: 'org-1', plan: 'free' }], // org lookup for limit check
-        [{ count: 0 }], // current integration count
+        [{ plan: 'free' }], // org lookup for limit check
+        [{ integrationCount: 0 }], // current integration count
         [{ id: 'int-new', provider: 'github', status: 'active' }], // insert returning
       ]);
       const svc = createService();
@@ -256,7 +256,7 @@ describe('IntegrationsService', () => {
     });
 
     it('stores hasLegacyRepo config flag when credentials contain repo field', async () => {
-      setQueryResults([[], [{ id: 'org-1', plan: 'free' }], [{ count: 0 }], [{ id: 'int-1', config: { hasLegacyRepo: true } }]]);
+      setQueryResults([[], [{ plan: 'free' }], [{ integrationCount: 0 }], [{ id: 'int-1', config: { hasLegacyRepo: true } }]]);
       const svc = createService();
       const result = await svc.connect('org-1', 'github', { token: 'ghp_test', repo: 'org/repo' });
       // The config with hasLegacyRepo should be passed through
@@ -264,8 +264,8 @@ describe('IntegrationsService', () => {
     });
 
     it('sends notification on new integration connection', async () => {
-      // connect() for a new integration: select existing(0) → org lookup → count integrations → insert returning
-      setQueryResults([[], [{ id: 'org-1', plan: 'pro' }], [{ id: 'int-1', provider: 'github', status: 'active' }]]);
+      // connect() for a new integration: select existing(0) → org lookup → insert returning
+      setQueryResults([[], [{ plan: 'pro' }], [{ id: 'int-1', provider: 'github', status: 'active' }]]);
       const svc = createService();
       await svc.connect('org-1', 'github', { token: 'ghp_test' });
       await flushPromises();
@@ -287,14 +287,14 @@ describe('IntegrationsService', () => {
     });
 
     it('does not throw when notification dispatch fails (fire-and-forget)', async () => {
-      setQueryResults([[], [{ id: 'org-1', plan: 'pro' }], [{ id: 'int-1' }]]);
+      setQueryResults([[], [{ plan: 'pro' }], [{ id: 'int-1' }]]);
       mockNotify.mockRejectedValue(new Error('notification service down'));
       const svc = createService();
       await expect(svc.connect('org-1', 'github', { token: 'ghp_test' })).resolves.toBeDefined();
     });
 
     it('returns integration record with _username from enriched credentials', async () => {
-      setQueryResults([[], [{ id: 'org-1', plan: 'free' }], [{ count: 0 }], [{ id: 'int-1' }]]);
+      setQueryResults([[], [{ plan: 'free' }], [{ integrationCount: 0 }], [{ id: 'int-1' }]]);
       const svc = createService();
       const result = await svc.connect('org-1', 'github', { token: 'ghp_test' });
       expect(result._username).toBe('alice');
@@ -303,8 +303,8 @@ describe('IntegrationsService', () => {
     it('should not return credentials in response (new integration)', async () => {
       setQueryResults([
         [],
-        [{ id: 'org-1', plan: 'free' }],
-        [{ count: 0 }],
+        [{ plan: 'free' }],
+        [{ integrationCount: 0 }],
         [{ id: 'int-new', provider: 'github', status: 'active', config: {}, credentials: 'encrypted-blob', orgId: 'org-1', createdAt: new Date(), updatedAt: new Date() }],
       ]);
       const svc = createService();
@@ -645,26 +645,26 @@ describe('IntegrationsService', () => {
   describe('enforceIntegrationLimit', () => {
     it('allows connection when under plan limit', async () => {
       // connect new: select existing(0) → enforceLimit: org lookup → count existing → insert returning
-      setQueryResults([[], [{ id: 'org-1', plan: 'free' }], [{ id: 'int-1' }], [{ id: 'int-new' }]]);
+      setQueryResults([[], [{ plan: 'free' }], [{ integrationCount: 1 }], [{ id: 'int-new' }]]);
       const svc = createService();
       await expect(svc.connect('org-1', 'github', { token: 'ghp_test' })).resolves.toBeDefined();
     });
 
     it('throws PLAN_LIMIT_EXCEEDED when at plan limit', async () => {
-      setQueryResults([[], [{ id: 'org-1', plan: 'free' }], [{ id: 'int-1' }, { id: 'int-2' }]]);
+      setQueryResults([[], [{ plan: 'free' }], [{ integrationCount: 2 }]]);
       const svc = createService();
       await expect(svc.connect('org-1', 'github', { token: 'ghp_test' })).rejects.toThrow('limit');
     });
 
     it('allows unlimited connections when limit is -1', async () => {
       // pro plan has -1 limit → skips count entirely
-      setQueryResults([[], [{ id: 'org-1', plan: 'pro' }], [{ id: 'int-new' }]]);
+      setQueryResults([[], [{ plan: 'pro' }], [{ id: 'int-new' }]]);
       const svc = createService();
       await expect(svc.connect('org-1', 'github', { token: 'ghp_test' })).resolves.toBeDefined();
     });
 
     it('defaults to free plan limit when org is not found in database', async () => {
-      setQueryResults([[], [], [{ id: 'int-1' }, { id: 'int-2' }]]);
+      setQueryResults([[], [], [{ integrationCount: 2 }]]);
       const svc = createService();
       await expect(svc.connect('org-1', 'github', { token: 'ghp_test' })).rejects.toThrow('limit');
     });

@@ -60,7 +60,7 @@ export class StripeWebhookService {
 
   verifyAndConstruct(payload: Buffer | string, signature: string): Stripe.Event {
     const stripe = getStripe();
-    const secret = process.env.STRIPE_WEBHOOK_SECRET;
+    const secret = appConfig.stripeWebhookSecret;
     if (!secret) throw new BadRequestException('Webhook secret not configured');
     return stripe.webhooks.constructEvent(payload, signature, secret);
   }

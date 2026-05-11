@@ -27,10 +27,33 @@ export class SessionService {
 
   async listActive(userId: string) {
     const db = getDb();
-    return db.select().from(sessions)
+    return db.select({
+      id: sessions.id,
+      browser: sessions.browser,
+      os: sessions.os,
+      deviceName: sessions.deviceName,
+      lastActiveAt: sessions.lastActiveAt,
+      createdAt: sessions.createdAt,
+    }).from(sessions)
       .where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt)))
       .orderBy(desc(sessions.lastActiveAt))
       .limit(50);
+  }
+
+  async getSessionWithIp(sessionId: string, userId: string) {
+    const db = getDb();
+    const [session] = await db.select({
+      id: sessions.id,
+      ip: sessions.ip,
+      browser: sessions.browser,
+      os: sessions.os,
+      deviceName: sessions.deviceName,
+      lastActiveAt: sessions.lastActiveAt,
+      createdAt: sessions.createdAt,
+    }).from(sessions)
+      .where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId)))
+      .limit(1);
+    return session ?? null;
   }
 
   async revoke(sessionId: string, userId: string): Promise<void> {

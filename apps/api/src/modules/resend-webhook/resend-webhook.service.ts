@@ -89,89 +89,89 @@ export class ResendWebhookService {
     logger.warn({ to }, 'Spam complaint received — auto-unsubscribing user');
 
     const db = getDb();
-    const [user] = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.email, to))
-      .limit(1);
 
-    if (!user) return;
+    await db.transaction(async (tx) => {
+      const [user] = await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.email, to))
+        .limit(1);
 
-    const now = new Date();
+      if (!user) return;
 
-    await db
-      .update(users)
-      .set({
-        emailBouncedAt: now,
-        emailSuppressionReason: 'complained',
-      })
-      .where(eq(users.id, user.id));
+      const now = new Date();
 
-    // Batch disable ALL existing non-mandatory preferences in one query
-    // Intentionally cross-org: spam complaint suppresses email across ALL orgs for this user
-    await db
-      .update(notificationPreferences)
-      .set({ emailEnabled: false, updatedAt: now, updatedVia: 'spam_complaint' })
-      .where(
-        and(
-          eq(notificationPreferences.userId, user.id),
-          not(inArray(notificationPreferences.category, MANDATORY_CATEGORIES)),
-        ),
-      );
-
-    // Insert disabled rows for categories with no existing preference row per org
-    const NON_MANDATORY = Object.keys(DEFAULT_PREFERENCES).filter(
-      (c) => !MANDATORY_CATEGORIES.includes(c),
-    );
-
-    const userOrgs = await db
-      .select({ orgId: orgMembers.orgId })
-      .from(orgMembers)
-      .where(eq(orgMembers.userId, user.id));
-
-    if (userOrgs.length > 0) {
-      const existingPrefs = await db
-        .select({
-          orgId: notificationPreferences.orgId,
-          category: notificationPreferences.category,
+      await tx
+        .update(users)
+        .set({
+          emailBouncedAt: now,
+          emailSuppressionReason: 'complained',
         })
-        .from(notificationPreferences)
+        .where(eq(users.id, user.id));
+
+      await tx
+        .update(notificationPreferences)
+        .set({ emailEnabled: false, updatedAt: now, updatedVia: 'spam_complaint' })
         .where(
           and(
             eq(notificationPreferences.userId, user.id),
-            inArray(notificationPreferences.orgId, userOrgs.map((o) => o.orgId)),
+            not(inArray(notificationPreferences.category, MANDATORY_CATEGORIES)),
           ),
         );
 
-      const existingByOrg = new Map<string, Set<string>>();
-      for (const pref of existingPrefs) {
-        const set = existingByOrg.get(pref.orgId) ?? new Set();
-        set.add(pref.category);
-        existingByOrg.set(pref.orgId, set);
-      }
+      const NON_MANDATORY = Object.keys(DEFAULT_PREFERENCES).filter(
+        (c) => !MANDATORY_CATEGORIES.includes(c),
+      );
 
-      const insertValues = userOrgs.flatMap((org) => {
-        const existingSet = existingByOrg.get(org.orgId) ?? new Set();
-        return NON_MANDATORY
-          .filter((c) => !existingSet.has(c))
-          .map((category) => ({
-            userId: user.id,
-            orgId: org.orgId,
-            category,
-            emailEnabled: false,
-            emailFrequency: DEFAULT_PREFERENCES[category]?.emailFrequency ?? 'immediate',
-            updatedAt: now,
-            updatedVia: 'spam_complaint' as const,
-          }));
-      });
+      const userOrgs = await tx
+        .select({ orgId: orgMembers.orgId })
+        .from(orgMembers)
+        .where(eq(orgMembers.userId, user.id));
 
-      if (insertValues.length > 0) {
-        await db
-          .insert(notificationPreferences)
-          .values(insertValues)
-          .onConflictDoNothing();
+      if (userOrgs.length > 0) {
+        const existingPrefs = await tx
+          .select({
+            orgId: notificationPreferences.orgId,
+            category: notificationPreferences.category,
+          })
+          .from(notificationPreferences)
+          .where(
+            and(
+              eq(notificationPreferences.userId, user.id),
+              inArray(notificationPreferences.orgId, userOrgs.map((o) => o.orgId)),
+            ),
+          );
+
+        const existingByOrg = new Map<string, Set<string>>();
+        for (const pref of existingPrefs) {
+          const set = existingByOrg.get(pref.orgId) ?? new Set();
+          set.add(pref.category);
+          existingByOrg.set(pref.orgId, set);
+        }
+
+        const insertValues = userOrgs.flatMap((org) => {
+          const existingSet = existingByOrg.get(org.orgId) ?? new Set();
+          return NON_MANDATORY
+            .filter((c) => !existingSet.has(c))
+            .map((category) => ({
+              userId: user.id,
+              orgId: org.orgId,
+              category,
+              emailEnabled: false,
+              emailFrequency: DEFAULT_PREFERENCES[category]?.emailFrequency ?? 'immediate',
+              updatedAt: now,
+              updatedVia: 'spam_complaint' as const,
+            }));
+        });
+
+        if (insertValues.length > 0) {
+          await tx
+            .insert(notificationPreferences)
+            .values(insertValues)
+            .onConflictDoNothing();
+        }
       }
-    }
+    });
   }
 
   private handleFailed(data: Record<string, unknown>): void {

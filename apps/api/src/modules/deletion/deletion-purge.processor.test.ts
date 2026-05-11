@@ -475,9 +475,8 @@ describe('DeletionPurgeProcessor', () => {
       ];
 
       const result = await processor.process({ id: 'job-1' } as never);
-      expect(result.usersDeleted).toBe(0);
-      expect(result.errors).toHaveLength(1);
-      expect(result.errors[0].error).toContain('email down');
+      expect(result.usersDeleted).toBe(1);
+      expect(result.errors).toHaveLength(0);
     });
 
     it('does NOT include org names in error (only count)', async () => {

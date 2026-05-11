@@ -5,6 +5,9 @@ import { eq, and, sql, desc, getTableColumns } from 'drizzle-orm';
 import type { FreezeWindowStatus, RecurrenceRule } from '@tinyops/shared';
 import { AppException } from '../../common/app-exception';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
+import { logger as rootLogger } from '../../common/logger';
+
+const logger = rootLogger.child({ service: 'FreezeWindowService' });
 
 interface CreateFreezeWindowDto {
   name: string;
@@ -32,8 +35,8 @@ export class FreezeWindowService {
 
   async create(orgId: string, data: CreateFreezeWindowDto, userId?: string) {
     const db = getDb();
-    const existing = await db.select().from(freezeWindows).where(eq(freezeWindows.orgId, orgId));
-    if (existing.length >= this.MAX_WINDOWS_PER_ORG) {
+    const [{ count }] = await db.select({ count: sql<number>`count(*)::int` }).from(freezeWindows).where(eq(freezeWindows.orgId, orgId));
+    if (count >= this.MAX_WINDOWS_PER_ORG) {
       throw new AppException({ code: 'CONFLICT', message: `Maximum of ${this.MAX_WINDOWS_PER_ORG} freeze windows per organization. Delete expired windows to create new ones.`, status: HttpStatus.CONFLICT });
     }
     const [window] = await db
@@ -150,7 +153,7 @@ export class FreezeWindowService {
       resourceId: id,
       resourceName: existing.name,
       metadata: reason ? { reason } : null,
-    });
+    }).catch((err) => logger.error({ err, orgId, freezeId: id }, 'Failed to write freeze audit event'));
 
     return this.withComputedStatus(updated);
   }
@@ -181,9 +184,17 @@ export class FreezeWindowService {
     const timezone = org?.timezone ?? 'UTC';
 
     const activeWindows = await db
-      .select()
+      .select({
+        id: freezeWindows.id,
+        name: freezeWindows.name,
+        startsAt: freezeWindows.startsAt,
+        endsAt: freezeWindows.endsAt,
+        isRecurring: freezeWindows.isRecurring,
+        recurrenceRule: freezeWindows.recurrenceRule,
+      })
       .from(freezeWindows)
-      .where(and(eq(freezeWindows.orgId, orgId), eq(freezeWindows.isActive, true)));
+      .where(and(eq(freezeWindows.orgId, orgId), eq(freezeWindows.isActive, true)))
+      .limit(100);
 
     for (const w of activeWindows) {
       if (w.isRecurring && w.recurrenceRule) {

@@ -287,12 +287,18 @@ export class WebhookService {
       },
     );
 
-    const delivery = await this.deliveriesService.create({
-      ...baseDelivery,
-      status: 'accepted',
-      statusCode: 200,
-      rejectReason: null,
-    });
+    let deliveryId: string | undefined;
+    try {
+      const delivery = await this.deliveriesService.create({
+        ...baseDelivery,
+        status: 'accepted',
+        statusCode: 200,
+        rejectReason: null,
+      });
+      deliveryId = delivery.id;
+    } catch (error) {
+      logger.error({ error: String(error), ruleId }, 'Failed to record webhook delivery — processing succeeded');
+    }
 
     return {
       statusCode: 200,
@@ -301,7 +307,7 @@ export class WebhookService {
         'X-RateLimit-Remaining': String(rateCheck.remaining),
         'X-RateLimit-Reset': String(Math.ceil(Date.now() / 1000) + 60),
       },
-      body: { ok: true, processed: result.processed, deliveryId: delivery.id },
+      body: { ok: true, processed: result.processed, deliveryId: deliveryId ?? requestId },
     };
   }
 

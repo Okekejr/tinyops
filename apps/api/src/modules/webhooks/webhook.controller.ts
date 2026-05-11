@@ -12,11 +12,15 @@ import type { RawBodyRequest } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { Public } from '../auth/decorators/public.decorator';
 import { WebhookService } from './webhook.service';
+import { WebhookRateLimiter } from './webhook-rate-limiter';
 
 @Public()
 @Controller('api/webhooks')
 export class WebhookController {
-  constructor(private readonly webhookService: WebhookService) {}
+  constructor(
+    private readonly webhookService: WebhookService,
+    private readonly rateLimiter: WebhookRateLimiter,
+  ) {}
 
   @Post('rules/:ruleId')
   async receiveWebhook(
@@ -26,6 +30,18 @@ export class WebhookController {
     @Ip() ip: string,
     @Res() res: Response,
   ) {
+    const limit = await this.rateLimiter.checkLimit(`ip:${ip}`, 120);
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSeconds));
+      res.setHeader('X-RateLimit-Limit', '120');
+      res.setHeader('X-RateLimit-Remaining', '0');
+      return res.status(429).json({
+        error: 'rate_limit_exceeded',
+        message: 'Too many requests to this endpoint. Please wait before retrying.',
+        retryAfterSeconds: limit.retryAfterSeconds,
+      });
+    }
+
     const secret = headers['x-webhook-secret'] ?? '';
     const body = req.body ?? {};
     const bodySize = req.rawBody?.length ?? 0;

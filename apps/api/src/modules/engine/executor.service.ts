@@ -32,6 +32,7 @@ export interface StoredRule {
   scheduleGuard?: ScheduleGuard | null;
   packId?: string | null;
   createdAt?: string;
+  createdBy?: string | null;
 }
 
 @Injectable()
@@ -161,14 +162,14 @@ export class ExecutorService {
             });
             void this.notificationsService.notify({
               orgId: actualRule.orgId,
-              category: 'rule',
+              category: 'rule_alerts',
               title: `Rule "${actualRule.name}" delayed (first run after fix)`,
               body: `We fixed a bug that was preventing open PR count rules from working correctly. Your rule now detects ${conditionData} open PRs. To prevent alert fatigue, the first action is delayed until ${gracePeriodExpiresAt.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}. The rule will trigger normally on the next evaluation after that.`,
               actionUrl: `/rules/${actualRule.id}`,
               resourceType: 'rule',
               resourceId: actualRule.id,
               severity: 'warning',
-              recipients: await this.recipientResolver.resolve(actualRule.orgId, 'rule'),
+              recipients: await this.recipientResolver.resolve(actualRule.orgId, 'rule_alerts', { ruleCreatorId: actualRule.createdBy ?? undefined }),
             }).catch((err) => log.error({ err, ruleId: actualRule.id }, 'Failed to send grace period notification'));
             return;
           }
@@ -283,6 +284,7 @@ export class ExecutorService {
     return isFirstTrigger;
   }
 
+  private static readonly MAX_CACHE_SIZE = 1000;
   private orgPlanCache = new Map<string, { plan: PlanType; fetchedAt: number }>();
   private static readonly PLAN_CACHE_TTL = 30_000;
 
@@ -303,7 +305,19 @@ export class ExecutorService {
 
     const plan = (org.plan ?? 'free') as PlanType;
     this.orgPlanCache.set(orgId, { plan, fetchedAt: Date.now() });
+    this.evictOldestEntries(this.orgPlanCache, ExecutorService.MAX_CACHE_SIZE);
     return plan;
+  }
+
+  private evictOldestEntries(cache: Map<string, any>, maxSize: number) {
+    if (cache.size <= maxSize) return;
+    const evictCount = Math.floor(maxSize * 0.2);
+    const iterator = cache.keys();
+    for (let i = 0; i < evictCount; i++) {
+      const { value, done } = iterator.next();
+      if (done) break;
+      cache.delete(value);
+    }
   }
 
   private async checkRulePlanCompliance(
@@ -388,10 +402,9 @@ export class ExecutorService {
   }
 
   private async checkExecutionLimit(orgId: string): Promise<boolean> {
-    const org = await this.organizationsService.findById(orgId);
-    if (!org) return false;
+    const plan = await this.getOrgPlanCached(orgId);
+    if (!plan) return false;
 
-    const plan = (org.plan ?? 'free') as PlanType;
     const limit = PLAN_LIMITS[plan].maxExecutionsPerDay;
     if (limit === -1) return true;
 

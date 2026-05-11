@@ -57,6 +57,8 @@ export function createDbMock() {
       return Promise.resolve(r ?? []);
     };
 
+    chain.execute = () => terminal();
+
     return chain;
   };
 

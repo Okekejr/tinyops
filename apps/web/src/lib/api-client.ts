@@ -226,8 +226,12 @@ export const apiClient = {
     request<{ success: boolean; revokedCount: number }>(`/api/auth/admin/invalidate-sessions/${userId}`, { method: 'POST' }),
 
   getRules: () => request<{ data: RuleResponse[]; total: number }>('/api/rules'),
-  getRuleEvaluations: (ruleId: string, limit?: number) =>
-    request<{ evaluations: Array<{
+  getRuleEvaluations: (ruleId: string, limit?: number, before?: string) => {
+    const params = new URLSearchParams();
+    if (limit) params.set('limit', String(limit));
+    if (before) params.set('before', before);
+    const qs = params.toString();
+    return request<{ evaluations: Array<{
       id: string;
       status: string;
       mode: string;
@@ -238,7 +242,8 @@ export const apiClient = {
       durationMs: number | null;
       startedAt: string;
       completedAt: string | null;
-    }> }>(`/api/rules/${ruleId}/evaluations${limit ? `?limit=${limit}` : ''}`),
+    }> }>(`/api/rules/${ruleId}/evaluations${qs ? `?${qs}` : ''}`);
+  },
 
   getRuleHealthCounts: () => request<{ failing: number; disabled: number; total: number }>('/api/rules/health-counts'),
   getRule: (id: string) => request<RuleResponse>(`/api/rules/${id}`),
@@ -635,7 +640,16 @@ export const apiClient = {
     }),
 
   // Team
-  getTeamMembers: () => request<TeamMember[]>('/api/team/members'),
+  getTeamMembers: (opts?: { page?: number; pageSize?: number; search?: string; role?: string }) => {
+    const qs = new URLSearchParams();
+    if (opts?.page) qs.set('page', String(opts.page));
+    if (opts?.pageSize) qs.set('pageSize', String(opts.pageSize));
+    if (opts?.search) qs.set('search', opts.search);
+    if (opts?.role) qs.set('role', opts.role);
+    const query = qs.toString();
+    return request<{ data: TeamMember[]; total: number; page: number; pageSize: number }>(`/api/team/members${query ? `?${query}` : ''}`);
+  },
+  getTeamStats: () => request<{ role: string; count: number }[]>('/api/team/members/stats'),
   getTeamActivity: (params?: { since?: string; pageSize?: number; filter?: string }) => {
     const qs = new URLSearchParams();
     if (params?.since) qs.set('since', params.since);

@@ -394,7 +394,8 @@ export class PoliciesService {
     const coverageRows = await db
       .select({ repos: policies.repos })
       .from(policies)
-      .where(and(eq(policies.orgId, orgId), eq(policies.isActive, true)));
+      .where(and(eq(policies.orgId, orgId), eq(policies.isActive, true)))
+      .limit(1000);
 
     const hasAllReposPolicy = coverageRows.some((r) => (r.repos as string[]).length === 0);
     const coveredRepos = new Set(coverageRows.flatMap((r) => r.repos as string[]));

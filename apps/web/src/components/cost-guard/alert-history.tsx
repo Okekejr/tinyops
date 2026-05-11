@@ -1,10 +1,13 @@
 'use client';
 
+import Link from 'next/link';
 import { CheckCircle2, XCircle, AlertTriangle, Clock } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { formatRelativeTime } from '@/lib/format-relative-time';
 import type { PackEvent } from '@tinyops/shared';
+
+const MAX_VISIBLE = 10;
 
 interface AlertHistoryProps {
   events: PackEvent[];
@@ -45,7 +48,7 @@ export function AlertHistory({ events, loading }: AlertHistoryProps) {
         </p>
       ) : (
         <div className="space-y-1.5 max-h-[280px] overflow-y-auto">
-          {events.map((event) => {
+          {events.slice(0, MAX_VISIBLE).map((event) => {
             const config = statusConfig[event.status] ?? statusConfig.success;
             const Icon = config.icon;
             return (
@@ -61,6 +64,14 @@ export function AlertHistory({ events, loading }: AlertHistoryProps) {
               </div>
             );
           })}
+          {events.length > MAX_VISIBLE && (
+            <Link
+              href="/logs?status=failure"
+              className="block text-center py-2 text-2xs text-accent/80 hover:text-accent transition-colors"
+            >
+              View all {events.length} alerts in activity log
+            </Link>
+          )}
         </div>
       )}
     </div>

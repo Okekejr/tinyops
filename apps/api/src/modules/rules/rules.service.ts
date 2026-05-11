@@ -424,9 +424,10 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
   async activatePack(orgId: string, packId: string, rulesYaml: string[], orgPlan: PlanType) {
     const db = getDb();
     const existing = await db
-      .select()
+      .select({ id: rules.id })
       .from(rules)
-      .where(and(eq(rules.orgId, orgId), eq(rules.packId, packId)));
+      .where(and(eq(rules.orgId, orgId), eq(rules.packId, packId)))
+      .limit(200);
 
     if (existing.length > 0) {
       throw new AppException({ code: 'CONFLICT', message: 'Pack already activated', status: HttpStatus.CONFLICT });
@@ -507,9 +508,10 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
   async deactivatePack(orgId: string, packId: string) {
     const db = getDb();
     const packRules = await db
-      .select()
+      .select({ id: rules.id, triggerType: rules.triggerType, triggerConfig: rules.triggerConfig })
       .from(rules)
-      .where(and(eq(rules.orgId, orgId), eq(rules.packId, packId)));
+      .where(and(eq(rules.orgId, orgId), eq(rules.packId, packId)))
+      .limit(200);
 
     for (const rule of packRules) {
       if (rule.triggerType !== 'webhook') {

@@ -130,8 +130,8 @@ describe('FreezeWindowService', () => {
     it('should create a freeze window when under the limit', async () => {
       const newWindow = createWindow();
       queryResults = [
-        // SELECT existing windows for count check
-        Array(5).fill({}),
+        // SELECT count query for limit check
+        [{ count: 5 }],
         // INSERT returning
         [newWindow],
       ];
@@ -148,8 +148,8 @@ describe('FreezeWindowService', () => {
 
     it('should throw CONFLICT when at 50-window limit', async () => {
       queryResults = [
-        // SELECT existing windows - at limit
-        Array(50).fill({}),
+        // SELECT count query - at limit
+        [{ count: 50 }],
       ];
 
       await expect(
@@ -163,7 +163,7 @@ describe('FreezeWindowService', () => {
 
     it('should set isRecurring to false by default', async () => {
       const newWindow = createWindow({ isRecurring: false });
-      queryResults = [[], [newWindow]];
+      queryResults = [[{ count: 0 }], [newWindow]];
 
       const result = await service.create('org-1', {
         name: 'Simple Freeze',
@@ -176,7 +176,7 @@ describe('FreezeWindowService', () => {
 
     it('should pass userId as createdBy', async () => {
       const newWindow = createWindow({ createdBy: 'user-42' });
-      queryResults = [[], [newWindow]];
+      queryResults = [[{ count: 0 }], [newWindow]];
 
       const result = await service.create(
         'org-1',
@@ -190,7 +190,7 @@ describe('FreezeWindowService', () => {
     it('should support recurring windows with recurrence rule', async () => {
       const rule = { frequency: 'weekly' as const, daysOfWeek: [0, 6], startTime: '22:00', endTime: '06:00' };
       const newWindow = createWindow({ isRecurring: true, recurrenceRule: rule });
-      queryResults = [[], [newWindow]];
+      queryResults = [[{ count: 0 }], [newWindow]];
 
       const result = await service.create('org-1', {
         name: 'Weekend Freeze',
@@ -368,7 +368,7 @@ describe('FreezeWindowService', () => {
       const now = new Date('2025-01-11T12:00:00Z');
       const endsAt = new Date(now.getTime() + 30 * 60_000);
       const newWindow = createWindow({ startsAt: now, endsAt, name: 'Quick freeze (30m)' });
-      queryResults = [[], [newWindow]];
+      queryResults = [[{ count: 0 }], [newWindow]];
 
       const result = await service.quickFreeze('org-1', 30);
 
@@ -385,7 +385,7 @@ describe('FreezeWindowService', () => {
 
     it('should use reason as name when provided', async () => {
       const newWindow = createWindow({ name: 'Hotfix in progress' });
-      queryResults = [[], [newWindow]];
+      queryResults = [[{ count: 0 }], [newWindow]];
 
       const result = await service.quickFreeze('org-1', 60, 'Hotfix in progress');
 
@@ -394,7 +394,7 @@ describe('FreezeWindowService', () => {
 
     it('should auto-generate name when reason is falsy', async () => {
       const newWindow = createWindow({ name: 'Quick freeze (2h)' });
-      queryResults = [[], [newWindow]];
+      queryResults = [[{ count: 0 }], [newWindow]];
 
       const result = await service.quickFreeze('org-1', 120, '');
 
@@ -403,7 +403,7 @@ describe('FreezeWindowService', () => {
 
     it('should format duration with hours and minutes', async () => {
       const newWindow = createWindow({ name: 'Quick freeze (1h 30m)' });
-      queryResults = [[], [newWindow]];
+      queryResults = [[{ count: 0 }], [newWindow]];
 
       const result = await service.quickFreeze('org-1', 90);
 
@@ -412,7 +412,7 @@ describe('FreezeWindowService', () => {
 
     it('should pass userId when provided', async () => {
       const newWindow = createWindow({ createdBy: 'user-99' });
-      queryResults = [[], [newWindow]];
+      queryResults = [[{ count: 0 }], [newWindow]];
 
       const result = await service.quickFreeze('org-1', 30, 'test', 'user-99');
 
