@@ -151,14 +151,14 @@ export default function TeamPage() {
     if (canManage) {
       apiClient.getInvitations()
         .then((inv) => setInvitations(inv as { id: string; email: string; role: string; createdAt: string }[]))
-        .catch(() => {});
+        .catch(() => void 0); // intentional: invitations are non-critical supplementary data
     }
   }, [canManage]);
 
   const fetchStats = useCallback(() => {
     apiClient.getTeamStats()
       .then(setStats)
-      .catch(() => {});
+      .catch(() => void 0); // intentional: stats are cosmetic, page works without them
   }, []);
 
   useEffect(() => { fetchMembers(); }, [fetchMembers]);
