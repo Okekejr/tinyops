@@ -37,21 +37,28 @@ export function PolicyRateLimitGauge() {
   const prefersReducedMotion = useReducedMotion();
   const [status, setStatus] = useState<{ current: number; limit: number; resetsInMs: number; mode: string } | null>(null);
   const [countdown, setCountdown] = useState(0);
+  const [error, setError] = useState(false);
 
   useEffect(() => {
     let mounted = true;
     const poll = async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       try {
         const data = await apiClient.getPolicyWebhookRateLimitStatus();
         if (mounted) {
           setStatus(data);
           setCountdown(Math.ceil(data.resetsInMs / 1000));
+          setError(false);
         }
-      } catch { /* non-critical */ }
+      } catch {
+        if (mounted) setError(true);
+      }
     };
     poll();
     const interval = setInterval(poll, 30_000);
-    return () => { mounted = false; clearInterval(interval); };
+    const handleVisibility = () => { if (!document.hidden) poll(); };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => { mounted = false; clearInterval(interval); document.removeEventListener('visibilitychange', handleVisibility); };
   }, []);
 
   useEffect(() => {
@@ -61,6 +68,14 @@ export function PolicyRateLimitGauge() {
     }, 1000);
     return () => clearInterval(timer);
   }, [countdown]);
+
+  if (!status && error) {
+    return (
+      <div className="flex items-center justify-center my-6" role="status" aria-label="Unable to load rate limit status">
+        <span className="text-2xs text-content-tertiary">Rate limit status unavailable</span>
+      </div>
+    );
+  }
 
   if (!status) return null;
 
@@ -86,6 +101,7 @@ export function PolicyRateLimitGauge() {
         className="relative"
       >
         <svg
+          aria-hidden="true"
           width={SIZE}
           height={SIZE}
           className={getGlowClass(state, prefersReducedMotion)}
@@ -125,7 +141,7 @@ export function PolicyRateLimitGauge() {
         {status.current}/{status.limit} per min
       </span>
       {countdown > 0 && (
-        <span className="font-mono text-2xs text-content-tertiary">
+        <span className="font-mono text-2xs text-content-tertiary" aria-live="polite" aria-atomic="true">
           Resets in {countdown}s
         </span>
       )}

@@ -19,7 +19,7 @@ const TITLE_MAP: Record<string, string> = {
 
 const RECOVERY_TITLE_MAP: Record<string, string> = {
   'webhook-rate-limiter-recovered': 'Webhook rate limiting fully restored',
-  'policy-rate-limiter-recovered': 'Policy rate limiting fully restored',
+  'policy-rate-limiter-recovered': 'Policy webhook rate limiting fully restored',
 };
 
 const RECOVERY_BODY_MAP: Record<string, string> = {

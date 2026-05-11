@@ -26,7 +26,8 @@ export class SystemHealthController {
   ) {}
 
   @Get('health')
-  @UseGuards(JwtGuard, OrgGuard)
+  @UseGuards(JwtGuard, OrgGuard, RolesGuard)
+  @Roles('owner', 'admin', 'member')
   async getHealth(): Promise<SystemHealthResponse> {
     const [redisStatus, dbStatus] = await Promise.all([
       this.checkRedis(),

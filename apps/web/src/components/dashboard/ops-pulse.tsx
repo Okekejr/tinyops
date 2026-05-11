@@ -118,7 +118,7 @@ export function OpsPulse({ className, collapsed }: OpsPulseProps) {
     ? 'Unable to check system health. Your webhooks may still be processing normally.'
     : health === 'critical' ? 'Multiple recent failures'
     : infraDegraded ? 'System using backup method'
-    : error ? 'Could not check system health'
+    : error ? 'Unable to check system health'
     : health === 'attention' ? 'Recent failure detected'
     : 'All systems healthy';
 
@@ -128,6 +128,7 @@ export function OpsPulse({ className, collapsed }: OpsPulseProps) {
         <button
           type="button"
           aria-label={label}
+          aria-expanded={showPopover}
           onClick={() => setShowPopover(!showPopover)}
           className={cn('flex items-center justify-center w-full py-2', className)}
         >
@@ -141,6 +142,7 @@ export function OpsPulse({ className, collapsed }: OpsPulseProps) {
     <div className={cn('relative', className)} ref={popoverRef}>
       <button
         type="button"
+        aria-expanded={showPopover}
         onClick={() => setShowPopover(!showPopover)}
         className="flex items-center gap-2.5 w-full rounded-lg px-3 py-2 text-xs text-content-tertiary hover:text-content-secondary hover:bg-surface-secondary transition-colors"
       >
