@@ -222,6 +222,15 @@ export class BillingService implements OnModuleInit {
       }
     }
 
+    let rulesRestored: { restoredCount: number; byMode: Record<string, number> } | null = null;
+    if (this.redis) {
+      const cached = await this.redis.get(`rules-restored:${orgId}`).catch(() => null);
+      if (cached) {
+        rulesRestored = JSON.parse(cached);
+        await this.redis.del(`rules-restored:${orgId}`).catch((e) => log.debug({ error: String(e) }, 'Redis del best-effort'));
+      }
+    }
+
     return {
       orgId,
       plan: (org.plan ?? 'free') as PlanType,
@@ -235,6 +244,7 @@ export class BillingService implements OnModuleInit {
       stripeConfigured: isStripeConfigured(),
       billingInterval,
       usage,
+      rulesRestored,
     };
   }
 
@@ -282,7 +292,10 @@ export class BillingService implements OnModuleInit {
     }).where(eq(organizations.id, orgId));
 
     await this.logBillingEvent(orgId, 'checkout.completed', `Plan upgraded to ${newPlan}`);
-    await this.reEnableDowngradeDisabledRules(orgId);
+    const restoreResult = await this.reEnableDowngradeDisabledRules(orgId);
+    if (restoreResult.restoredCount > 0 && this.redis) {
+      await this.redis.set(`rules-restored:${orgId}`, JSON.stringify(restoreResult), 'EX', 300).catch((e) => log.debug({ error: String(e) }, 'Redis set best-effort'));
+    }
     await this.refreshLastProcessedKey(orgId);
   }
 
@@ -306,7 +319,10 @@ export class BillingService implements OnModuleInit {
     }
 
     if (org.paymentStatus !== 'active' && subscription.status === 'active') {
-      await this.reEnableDowngradeDisabledRules(org.id);
+      const restoreResult = await this.reEnableDowngradeDisabledRules(org.id);
+      if (restoreResult.restoredCount > 0 && this.redis) {
+        await this.redis.set(`rules-restored:${org.id}`, JSON.stringify(restoreResult), 'EX', 300).catch((e) => log.debug({ error: String(e) }, 'Redis set best-effort'));
+      }
 
       await db
         .update(organizations)
@@ -539,7 +555,10 @@ export class BillingService implements OnModuleInit {
     if (!org.stripeSubscriptionId) return;
 
     if (org.paymentStatus === 'unpaid') {
-      await this.reEnableDowngradeDisabledRules(org.id);
+      const restoreResult = await this.reEnableDowngradeDisabledRules(org.id);
+      if (restoreResult.restoredCount > 0 && this.redis) {
+        await this.redis.set(`rules-restored:${org.id}`, JSON.stringify(restoreResult), 'EX', 300).catch((e) => log.debug({ error: String(e) }, 'Redis set best-effort'));
+      }
     }
 
     await db
@@ -558,36 +577,59 @@ export class BillingService implements OnModuleInit {
 
   // ── Rule re-enablement helper ───────────────────────────────────────
 
-  private async reEnableDowngradeDisabledRules(orgId: string) {
+  private async reEnableDowngradeDisabledRules(orgId: string): Promise<{ restoredCount: number; byMode: Record<string, number> }> {
     const db = getDb();
     const disabledRules = await db
       .select({ id: rules.id, previousMode: rules.previousMode })
       .from(rules)
       .where(and(eq(rules.orgId, orgId), eq(rules.disabledByDowngrade, true)));
 
-    if (disabledRules.length === 0) return;
+    if (disabledRules.length === 0) return { restoredCount: 0, byMode: {} };
 
     const now = new Date();
     const byPreviousMode = new Map<string, string[]>();
     for (const rule of disabledRules) {
-      const mode = rule.previousMode ?? RULE_MODES.LIVE;
+      const mode = rule.previousMode ?? RULE_MODES.SHADOW;
       const ids = byPreviousMode.get(mode) ?? [];
       ids.push(rule.id);
       byPreviousMode.set(mode, ids);
     }
 
+    await db.transaction(async (tx) => {
+      for (const [mode, ids] of byPreviousMode) {
+        await tx
+          .update(rules)
+          .set({
+            mode,
+            enabled: true,
+            disabledByDowngrade: false,
+            previousMode: null,
+            updatedAt: now,
+          })
+          .where(inArray(rules.id, ids));
+      }
+    });
+
+    const byMode: Record<string, number> = {};
     for (const [mode, ids] of byPreviousMode) {
-      await db
-        .update(rules)
-        .set({
-          mode,
-          enabled: true,
-          disabledByDowngrade: false,
-          previousMode: null,
-          updatedAt: now,
-        })
-        .where(inArray(rules.id, ids));
+      byMode[mode] = ids.length;
     }
+
+    log.info({ orgId, restoredCount: disabledRules.length, byMode }, 'Downgraded rules restored');
+
+    await this.notificationsService.notify({
+      orgId,
+      category: 'billing',
+      title: `${disabledRules.length} rules restored after upgrade`,
+      body: `Your rules have been restored: ${Object.entries(byMode).map(([m, c]) => `${c} → ${m}`).join(', ')}`,
+      actionUrl: '/rules',
+      resourceType: 'billing',
+      resourceId: `restore-${orgId}`,
+      severity: 'success',
+      recipients: await this.recipientResolver.resolve(orgId, 'billing'),
+    }).catch((err) => log.error({ error: String(err), orgId }, 'Failed to send rule restore notification'));
+
+    return { restoredCount: disabledRules.length, byMode };
   }
 
   // ── Email helpers ───────────────────────────────────────────────────

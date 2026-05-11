@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import { Check, Loader2, Lock, Send, AlertTriangle, ChevronDown, ChevronRight, Moon, Mail, Clock, Settings2 } from 'lucide-react';
+import { Check, Loader2, Lock, Send, AlertTriangle, ChevronDown, ChevronRight, Moon, Mail, Clock, Settings2, Zap } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
 import { toast } from 'sonner';
@@ -14,6 +14,7 @@ import { formatScheduledTime } from '@/lib/format-digest-time';
 import { formatRelative } from '@/lib/format-time';
 import { DigestStatusCard } from './digest-status-card';
 import { ConfirmationModal } from '@/components/ui/confirmation-modal';
+import { DeliveryLog } from '@/components/notifications/delivery-log';
 
 interface Preference {
   category: string;
@@ -130,6 +131,44 @@ export function NotificationsTab() {
   const [revoking, setRevoking] = useState(false);
   const [revokeCooldown, setRevokeCooldown] = useState(false);
 
+  const [deliveryLog, setDeliveryLog] = useState<Awaited<ReturnType<typeof apiClient.getDeliveryLog>> | null>(null);
+  const [logLoading, setLogLoading] = useState(true);
+
+  const lastFiredByCategory = useMemo(() => {
+    if (!deliveryLog) return {};
+    const map: Record<string, string> = {};
+    for (const entry of deliveryLog) {
+      if (!map[entry.category]) map[entry.category] = entry.createdAt;
+    }
+    return map;
+  }, [deliveryLog]);
+
+  const fetchDeliveryLog = useCallback(() => {
+    setLogLoading(true);
+    apiClient.getDeliveryLog({ limit: 50 })
+      .then(setDeliveryLog)
+      .catch(() => { setDeliveryLog([]); })
+      .finally(() => setLogLoading(false));
+  }, []);
+
+  const [testTriggerCooldown, setTestTriggerCooldown] = useState<Record<string, boolean>>({});
+  const [categoryTestPending, setCategoryTestPending] = useState(false);
+
+  const sendCategoryTest = useCallback(async (category: string) => {
+    setCategoryTestPending(true);
+    try {
+      await apiClient.sendTestTrigger(category);
+      toast.success('Test notification sent — check your notification center');
+      fetchDeliveryLog();
+      setTestTriggerCooldown((prev) => ({ ...prev, [category]: true }));
+      setTimeout(() => setTestTriggerCooldown((prev) => ({ ...prev, [category]: false })), 30_000);
+    } catch {
+      toast.error('Failed to send test notification. Check your notification preferences.');
+    } finally {
+      setCategoryTestPending(false);
+    }
+  }, [fetchDeliveryLog]);
+
   const fetchPreferences = useCallback(async () => {
     try {
       setError(false);
@@ -165,7 +204,8 @@ export function NotificationsTab() {
   useEffect(() => {
     fetchPreferences();
     fetchDigestStatus();
-  }, [fetchPreferences, fetchDigestStatus]);
+    fetchDeliveryLog();
+  }, [fetchPreferences, fetchDigestStatus, fetchDeliveryLog]);
 
   useEffect(() => {
     return () => {
@@ -452,6 +492,27 @@ export function NotificationsTab() {
                     </motion.span>
                   )}
                 </div>
+                <div className="flex items-center gap-3 mt-0.5">
+                  <span className="text-2xs text-content-tertiary">
+                    {logLoading ? (
+                      <span className="inline-block w-16 h-3 bg-surface-secondary animate-pulse rounded" />
+                    ) : lastFiredByCategory[pref.category] ? (
+                      `Last fired ${formatRelative(lastFiredByCategory[pref.category])}`
+                    ) : (
+                      'Never fired'
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => sendCategoryTest(pref.category)}
+                    disabled={categoryTestPending || testTriggerCooldown[pref.category]}
+                    title="Send a test notification for this category"
+                    className="inline-flex items-center gap-1 text-2xs text-accent hover:text-accent-muted disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  >
+                    <Zap className="w-3 h-3" />
+                    Test
+                  </button>
+                </div>
                 <ChangedViaIndicator pref={pref} onUndo={handleUndo} undoing={saving[pref.category] === 'saving'} />
                 {!pref.mandatory && <PreferenceHistory key={`${pref.category}-${pref.updatedAt}`} category={pref.category} />}
               </div>
@@ -621,6 +682,9 @@ export function NotificationsTab() {
         icon={<Lock className="w-5 h-5 text-warning" />}
         subtext="This action cannot be undone."
       />
+
+      {/* Delivery history */}
+      <DeliveryLog />
 
       {/* Test notifications */}
       <div className="mt-8 pt-6 border-t border-edge">

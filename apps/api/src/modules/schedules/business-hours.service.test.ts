@@ -29,6 +29,7 @@ const createChain = (): Record<string, unknown> => {
   chain.orderBy = terminalOrChain;
   chain.insert = terminalOrChain;
   chain.values = terminalOrChain;
+  chain.onConflictDoUpdate = terminalOrChain;
   chain.update = terminalOrChain;
   chain.set = terminalOrChain;
   chain.delete = terminalOrChain;
@@ -129,10 +130,9 @@ describe('BusinessHoursService', () => {
 
   describe('upsert()', () => {
     it('should update existing business hours when row exists', async () => {
-      const existing = createBusinessHoursRow();
       const updated = createBusinessHoursRow({ updatedAt: new Date() });
-      // getByOrgId SELECT, then UPDATE returning
-      queryResults = [[existing], [updated]];
+      // Single atomic INSERT...ON CONFLICT DO UPDATE with returning
+      queryResults = [[updated]];
 
       const result = await service.upsert('org-1', standardSchedule);
 
@@ -141,8 +141,8 @@ describe('BusinessHoursService', () => {
 
     it('should insert new business hours when no row exists', async () => {
       const created = createBusinessHoursRow();
-      // getByOrgId SELECT (empty), then INSERT returning
-      queryResults = [[], [created]];
+      // Single atomic INSERT...ON CONFLICT DO UPDATE with returning
+      queryResults = [[created]];
 
       const result = await service.upsert('org-1', standardSchedule);
 
@@ -159,7 +159,7 @@ describe('BusinessHoursService', () => {
       // Now upsert should invalidate cache
       queryIndex = 0;
       const updated = createBusinessHoursRow();
-      queryResults = [[row], [updated]];
+      queryResults = [[updated]];
       await service.upsert('org-1', standardSchedule);
 
       // Next call should query DB again (cache invalidated)

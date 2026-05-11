@@ -148,6 +148,8 @@ describe('BillingService — Reconciliation', () => {
     vi.clearAllMocks();
     queryResults = [];
     queryIndex = 0;
+    mockNotificationsService.notify.mockResolvedValue({ sent: 1, failed: 0, failedRecipients: [] });
+    mockRecipientResolver.resolve.mockResolvedValue([{ userId: 'owner-1', email: 'owner@test.com', role: 'owner' }]);
 
     const mod = await import('./billing.service');
     service = new mod.BillingService(null as never, { add: mockQueueAdd } as never, mockNotificationsService as never, mockRecipientResolver as never);

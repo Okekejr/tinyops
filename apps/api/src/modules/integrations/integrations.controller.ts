@@ -13,6 +13,8 @@ import { OrgScanService } from './org-scan.service';
 import { validate } from '../../common/validate';
 import { providerEnum, connectIntegrationSchema, listReposQuerySchema } from '@tinyops/shared';
 import { logger } from '../../common/logger';
+import { getDb, integrationHealthTransitions } from '@tinyops/db';
+import { eq, and, desc } from 'drizzle-orm';
 
 @Controller('api/integrations')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
@@ -179,5 +181,28 @@ export class IntegrationsController {
       req.user.orgId,
       provider,
     );
+  }
+
+  @Get(':provider/health-transitions')
+  async getHealthTransitions(
+    @Param('provider') provider: string,
+    @Req() req: AuthenticatedRequest,
+    @Query() query: { limit?: string },
+  ) {
+    const { orgId } = req.user;
+    const limit = Math.min(Number(query.limit) || 10, 25);
+    const db = getDb();
+
+    return db
+      .select()
+      .from(integrationHealthTransitions)
+      .where(
+        and(
+          eq(integrationHealthTransitions.orgId, orgId),
+          eq(integrationHealthTransitions.provider, provider),
+        ),
+      )
+      .orderBy(desc(integrationHealthTransitions.createdAt))
+      .limit(limit);
   }
 }

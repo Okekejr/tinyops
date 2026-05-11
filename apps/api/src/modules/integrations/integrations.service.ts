@@ -3,7 +3,7 @@ import type IORedis from 'ioredis';
 import { logger } from '../../common/logger';
 
 const log = logger.child({ service: 'IntegrationsService' });
-import { getDb, integrations, rules, organizations } from '@tinyops/db';
+import { getDb, integrations, rules, organizations, integrationHealthTransitions } from '@tinyops/db';
 import { eq, and, or, sql, inArray } from 'drizzle-orm';
 import { PLAN_LIMITS, type Provider, type PlanType, type IntegrationBridge } from '@tinyops/shared';
 import { encryptCredentials, decryptCredentials } from './credential-encryption';
@@ -251,16 +251,28 @@ export class IntegrationsService implements IntegrationBridge {
     return provider.listRepos(creds, options);
   }
 
-  async forceCheckHealth(orgId: string, providerName: string): Promise<{ healthy: boolean; checkedAt: number }> {
+  async forceCheckHealth(orgId: string, providerName: string): Promise<{
+    healthy: boolean;
+    checkedAt: number;
+    transitionDetected: boolean;
+    previousStatus?: boolean;
+  }> {
     const cacheKey = `${orgId}:${providerName}`;
+    const previousHealth = await this.getCachedHealth(cacheKey);
     if (this.redis) {
       try { await this.redis.del(`health:${cacheKey}`); } catch { /* best-effort */ }
     }
     this.healthFallback.delete(cacheKey);
-    return this.checkHealth(orgId, providerName);
+    const result = await this.checkHealth(orgId, providerName, previousHealth?.healthy);
+    const transitionDetected = previousHealth?.healthy !== undefined && previousHealth.healthy !== result.healthy;
+    return {
+      ...result,
+      transitionDetected,
+      previousStatus: previousHealth?.healthy,
+    };
   }
 
-  async checkHealth(orgId: string, providerName: string): Promise<{ healthy: boolean; checkedAt: number }> {
+  async checkHealth(orgId: string, providerName: string, previousHealthOverride?: boolean): Promise<{ healthy: boolean; checkedAt: number }> {
     const cacheKey = `${orgId}:${providerName}`;
     const cached = await this.getCachedHealth(cacheKey);
 
@@ -268,7 +280,7 @@ export class IntegrationsService implements IntegrationBridge {
       return { healthy: cached.healthy, checkedAt: cached.checkedAt };
     }
 
-    const wasHealthy = cached?.healthy;
+    const wasHealthy = previousHealthOverride ?? cached?.healthy;
 
     let healthy: boolean;
     try {
@@ -296,6 +308,16 @@ export class IntegrationsService implements IntegrationBridge {
     const displayName = providerName.charAt(0).toUpperCase() + providerName.slice(1);
 
     if (wasHealthy === true && !healthy) {
+      log.info({ orgId, provider: providerName, transition: 'healthy→unhealthy' }, 'Integration health transition detected');
+      const db = getDb();
+      await db.insert(integrationHealthTransitions).values({
+        orgId,
+        provider: providerName,
+        fromHealthy: true,
+        toHealthy: false,
+        trigger: previousHealthOverride !== undefined ? 'manual' : 'automatic',
+        notificationSent: true,
+      }).catch((err) => log.error({ error: String(err), orgId, provider: providerName }, 'Failed to write health transition log'));
       void Promise.resolve().then(async () => {
         const affectedRuleCount = await this.countAffectedRules(orgId, providerName);
         this.notificationsService.notify({
@@ -321,6 +343,15 @@ export class IntegrationsService implements IntegrationBridge {
         }).catch((error) => log.error({ error: String(error) }, 'Failed to send integration issue notification'));
       }).catch((error) => log.error({ error: String(error) }, 'Integration issue notification pipeline error'));
     } else if (wasHealthy === false && healthy) {
+      log.info({ orgId, provider: providerName, transition: 'unhealthy→healthy' }, 'Integration health transition detected');
+      await getDb().insert(integrationHealthTransitions).values({
+        orgId,
+        provider: providerName,
+        fromHealthy: false,
+        toHealthy: true,
+        trigger: previousHealthOverride !== undefined ? 'manual' : 'automatic',
+        notificationSent: true,
+      }).catch((err) => log.error({ error: String(err), orgId, provider: providerName }, 'Failed to write health transition log'));
       void Promise.resolve().then(async () => {
         this.notificationsService.notify({
           orgId,

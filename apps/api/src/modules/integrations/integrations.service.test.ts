@@ -18,6 +18,7 @@ const createChain = (): Record<string, unknown> => {
     new Proxy(chain, {
       get(_, prop) {
         if (prop === 'then') return (...a: unknown[]) => terminal().then(...(a as [never]));
+        if (prop === 'catch') return (...a: unknown[]) => terminal().catch(...(a as [never]));
         return chain[prop as string];
       },
     });
@@ -45,6 +46,7 @@ vi.mock('@tinyops/db', () => ({
   integrations: { id: 'id', orgId: 'orgId', provider: 'provider', credentials: 'credentials', config: 'config', status: 'status', createdAt: 'createdAt', updatedAt: 'updatedAt' },
   rules: { id: 'id', orgId: 'orgId', mode: 'mode', name: 'name', conditionConfig: 'conditionConfig', actionConfig: 'actionConfig', enabled: 'enabled', updatedAt: 'updatedAt', scheduleGuard: 'scheduleGuard' },
   organizations: { id: 'id', githubAvatarUrl: 'githubAvatarUrl', plan: 'plan' },
+  integrationHealthTransitions: { id: 'id', orgId: 'orgId', provider: 'provider', fromHealthy: 'fromHealthy', toHealthy: 'toHealthy', trigger: 'trigger', notificationSent: 'notificationSent', createdAt: 'createdAt' },
 }));
 
 vi.mock('drizzle-orm', () => ({
@@ -398,7 +400,7 @@ describe('IntegrationsService', () => {
       vi.useFakeTimers();
       vi.advanceTimersByTime(11 * 60 * 1000);
       mockValidateCredentials.mockResolvedValue({ valid: false, enriched: {} });
-      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }], [{ count: 3 }]]);
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }], [], [{ count: 3 }]]);
       await svc.checkHealth('org-1', 'github'); // second check: unhealthy
       vi.useRealTimers();
       await flushPromises();
@@ -531,7 +533,7 @@ describe('IntegrationsService', () => {
       expect(mockValidateCredentials).toHaveBeenCalledTimes(2);
     });
 
-    it('does not trigger transition notifications', async () => {
+    it('detects transitions and sends notifications on forced checks', async () => {
       setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
       const svc = createService();
       await svc.checkHealth('org-1', 'github');
@@ -539,11 +541,13 @@ describe('IntegrationsService', () => {
 
       mockNotify.mockClear();
       mockValidateCredentials.mockResolvedValue({ valid: false, enriched: {} });
-      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
-      await svc.forceCheckHealth('org-1', 'github');
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }], [], [{ count: 3 }]]);
+      const result = await svc.forceCheckHealth('org-1', 'github');
       await flushPromises();
 
-      expect(mockNotify).not.toHaveBeenCalled();
+      expect(result.transitionDetected).toBe(true);
+      expect(result.healthy).toBe(false);
+      expect(mockNotify).toHaveBeenCalled();
     });
   });
 
