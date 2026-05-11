@@ -14,6 +14,8 @@ export const ROLE_PERMISSIONS: Record<OrgRole, {
   canViewAuditLog: boolean;
   canExportAuditLog: boolean;
   canManageBilling: boolean;
+  canRetryEvaluation: boolean;
+  canPromotePolicy: boolean;
 }> = {
   owner: {
     canCreateRules: true,
@@ -29,6 +31,8 @@ export const ROLE_PERMISSIONS: Record<OrgRole, {
     canViewAuditLog: true,
     canExportAuditLog: true,
     canManageBilling: true,
+    canRetryEvaluation: true,
+    canPromotePolicy: true,
   },
   admin: {
     canCreateRules: true,
@@ -44,6 +48,8 @@ export const ROLE_PERMISSIONS: Record<OrgRole, {
     canViewAuditLog: true,
     canExportAuditLog: true,
     canManageBilling: false,
+    canRetryEvaluation: true,
+    canPromotePolicy: true,
   },
   member: {
     canCreateRules: true,
@@ -59,5 +65,7 @@ export const ROLE_PERMISSIONS: Record<OrgRole, {
     canViewAuditLog: true,
     canExportAuditLog: false,
     canManageBilling: false,
+    canRetryEvaluation: false,
+    canPromotePolicy: false,
   },
 };

@@ -25,17 +25,38 @@ import { PoliciesService } from './policies.service';
 import { EnforcementService } from './enforcement.service';
 import { PolicyEvaluationQueueService } from './policy-evaluation-queue.service';
 import { POLICY_TEMPLATES, createPolicySchema, updatePolicySchema, policyConditionGroupSchema, paginationSchema } from '@tinyops/shared';
+import { duplicatePolicySchema } from './dto/duplicate-policy.dto';
 
 const log = rootLogger.child({ service: 'PoliciesController' });
 
 @Controller('api/policies')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
 export class PoliciesController {
+  private readonly retryTimestamps = new Map<string, number>();
+
   constructor(
     private readonly policiesService: PoliciesService,
     private readonly enforcementService: EnforcementService,
     private readonly evalQueueService: PolicyEvaluationQueueService,
   ) {}
+
+  private checkRateLimit(key: string, windowMs: number): boolean {
+    const now = Date.now();
+    for (const [k, ts] of this.retryTimestamps) {
+      if (now - ts > windowMs) {
+        this.retryTimestamps.delete(k);
+      }
+    }
+    if (this.retryTimestamps.size > 10_000) {
+      this.retryTimestamps.clear();
+    }
+    const lastRetry = this.retryTimestamps.get(key);
+    if (lastRetry && now - lastRetry < windowMs) {
+      return false;
+    }
+    this.retryTimestamps.set(key, now);
+    return true;
+  }
 
   @Get('templates')
   getTemplates() {
@@ -111,6 +132,17 @@ export class PoliciesController {
     return this.evalQueueService.getStaleChecks(req.user.orgId);
   }
 
+  @Get('unhardened-count')
+  async getUnhardenedCount(@Req() req: AuthenticatedRequest) {
+    return this.policiesService.getUnhardenedCount(req.user.orgId);
+  }
+
+  @Post('bulk/harden')
+  @Roles('owner', 'admin')
+  async hardenAllPolicies(@Req() req: AuthenticatedRequest) {
+    return this.policiesService.hardenAllPolicies(req.user.orgId);
+  }
+
   @Get(':id')
   async findById(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     return this.policiesService.findById(id, req.user.orgId);
@@ -149,6 +181,12 @@ export class PoliciesController {
 
   @Post(':id/promote')
   @Roles('owner', 'admin')
+  @Audit({
+    action: 'policy.promoted',
+    resourceType: 'policy',
+    getResourceId: (_body, result) => (result as { id?: string })?.id ?? null,
+    getResourceName: (_body, result) => (result as { name?: string })?.name ?? null,
+  })
   async promote(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     await this.policiesService.findById(id, req.user.orgId);
     return this.policiesService.promote(id, req.user.orgId);
@@ -198,9 +236,10 @@ export class PoliciesController {
   async duplicate(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
-    @Body() body: { name?: string },
+    @Body() body: unknown,
   ) {
-    return this.policiesService.duplicate(id, req.user.orgId, body.name);
+    const { name } = validate(duplicatePolicySchema, body);
+    return this.policiesService.duplicate(id, req.user.orgId, name);
   }
 
   @Post('bulk-action')
@@ -255,7 +294,61 @@ export class PoliciesController {
   }
 
   @Post(':id/retry-evaluation')
+  @Roles('owner', 'admin')
   async retryEvaluation(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     return this.evalQueueService.retryEvaluation(id, req.user.orgId);
+  }
+
+  @Post(':id/evaluations/:evalId/retry')
+  @Roles('owner', 'admin', 'member')
+  async retryPolicyEvaluation(
+    @Param('id') policyId: string,
+    @Param('evalId') evaluationId: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const orgId = req.user.orgId;
+
+    const evaluation = await this.policiesService.findEvaluation(evaluationId, orgId);
+    if (!evaluation) {
+      throw new AppException({
+        code: 'NOT_FOUND',
+        message: 'Evaluation not found',
+        status: 404,
+        recoverable: false,
+      });
+    }
+
+    const rateLimitKey = `eval-retry:${orgId}:${evaluation.repo}:${evaluation.prNumber}:${evaluation.sha}`;
+    if (!this.checkRateLimit(rateLimitKey, 30_000)) {
+      throw new AppException({
+        code: 'RATE_LIMITED',
+        message: 'Please wait 30 seconds between retry attempts',
+        status: 429,
+        recoverable: true,
+      });
+    }
+
+    const batch = await this.enforcementService.evaluatePoliciesForPR(
+      orgId,
+      evaluation.repo,
+      evaluation.prNumber,
+      evaluation.sha,
+    );
+
+    const policyResult = batch.results.find((r) => r.policyId === policyId);
+    const otherBlockers = batch.results.filter(
+      (r) => r.policyId !== policyId && !r.passed && r.enforcementLevel === 'block',
+    );
+
+    return {
+      success: true,
+      passed: policyResult?.passed ?? null,
+      conditionResults: policyResult?.conditionResults ?? [],
+      previouslyBlocked: !evaluation.passed,
+      nowPassed: policyResult?.passed ?? false,
+      autoRecovered: !evaluation.passed && (policyResult?.passed ?? false),
+      otherPoliciesStillBlocking: otherBlockers.length,
+      otherBlockingPolicies: otherBlockers.map((r) => r.policySlug),
+    };
   }
 }

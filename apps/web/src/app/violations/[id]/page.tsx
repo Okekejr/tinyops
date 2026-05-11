@@ -1,9 +1,9 @@
 'use client';
 
-import { Suspense, useState, useEffect, useCallback } from 'react';
-import { useParams, useSearchParams } from 'next/navigation';
+import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
+import { useParams, useSearchParams, useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { CheckCircle, AlertTriangle, Shield, ExternalLink, Lock, WifiOff, Loader2, HelpCircle } from 'lucide-react';
+import { CheckCircle, AlertTriangle, Shield, ExternalLink, Lock, WifiOff, Loader2, HelpCircle, RotateCcw, Clock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { LogoMark } from '@/components/brand/logo';
 import { apiClient, ApiError } from '@/lib/api-client';
@@ -26,6 +26,9 @@ interface ViolationData {
       actualValue: unknown;
       message: string;
       dataUnavailable?: boolean;
+      skipped?: boolean;
+      retryAttempts?: number;
+      dataNotConfigured?: boolean;
     }>;
     statusPosted: string;
     violationMessage: string | null;
@@ -87,6 +90,11 @@ function ViolationDetailContent() {
   const [overrideSubmitted, setOverrideSubmitted] = useState(false);
   const [overrideLoading, setOverrideLoading] = useState(false);
   const [overrideError, setOverrideError] = useState('');
+  const [retrying, setRetrying] = useState(false);
+  const [retryResult, setRetryResult] = useState<'idle' | 'success' | 'still_blocked' | 'error'>('idle');
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
+  const cooldownRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const router = useRouter();
 
   const fetchViolation = useCallback(() => {
     setPageState('loading');
@@ -138,6 +146,49 @@ function ViolationDetailContent() {
       setOverrideLoading(false);
     }
   };
+
+  const handleRetryEvaluation = async () => {
+    if (!data?.policy || !data?.evaluation || retrying || cooldownSeconds > 0) return;
+    setRetrying(true);
+    setRetryResult('idle');
+    try {
+      const result = await apiClient.retryPolicyEvaluation(data.policy.id, data.evaluation.id);
+      if (result.autoRecovered) {
+        setRetryResult('success');
+        toast.success('Data is now available — check passed');
+        setTimeout(() => router.refresh(), 1500);
+      } else {
+        setRetryResult('still_blocked');
+        toast.info('Data still unavailable — check remains blocked');
+      }
+    } catch (err) {
+      setRetryResult('error');
+      if (err instanceof ApiError && err.status === 429) {
+        toast.error('Rate limited — please wait before retrying');
+      } else {
+        toast.error(formatErrorForUser(err));
+      }
+    } finally {
+      setRetrying(false);
+      setCooldownSeconds(30);
+      if (cooldownRef.current) clearInterval(cooldownRef.current);
+      cooldownRef.current = setInterval(() => {
+        setCooldownSeconds((prev) => {
+          if (prev <= 1) {
+            if (cooldownRef.current) clearInterval(cooldownRef.current);
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (cooldownRef.current) clearInterval(cooldownRef.current);
+    };
+  }, []);
 
   const signInUrl = `/login?callbackUrl=${encodeURIComponent(typeof window !== 'undefined' ? window.location.pathname + window.location.search : `/violations/${id}`)}`;
 
@@ -315,12 +366,68 @@ function ViolationDetailContent() {
                 What happened
               </h2>
               <div className="space-y-2">
-                {evaluation.conditionResults.length > 0 &&
-                  evaluation.conditionResults.every((r) => r.dataUnavailable) && (
-                  <div className="rounded-lg border border-dashed border-warning/30 bg-warning/5 p-3">
-                    <p className="text-xs text-warning">
-                      All data sources were unavailable. This check auto-passed to keep your PR unblocked.
-                    </p>
+                {evaluation.conditionResults.some((r) => r.dataUnavailable) && (
+                  <div className="rounded-lg border border-warning/20 bg-warning/5 p-4 space-y-3">
+                    <div className="flex items-start gap-2.5">
+                      <WifiOff className="h-4 w-4 text-warning shrink-0 mt-0.5" aria-hidden="true" />
+                      <div className="space-y-1">
+                        <p className="text-sm font-medium text-content-primary">
+                          {evaluation.conditionResults.every((r) => r.dataUnavailable)
+                            ? 'All data sources were unavailable'
+                            : 'Some data sources were unavailable'}
+                        </p>
+                        <p className="text-xs text-content-tertiary">
+                          {evaluation.conditionResults.some((r) => r.dataUnavailable && !r.dataNotConfigured)
+                            ? 'The data provider could not be reached after multiple attempts. This may be a temporary outage.'
+                            : 'Some checks require data sources that are not yet configured for this repository.'}
+                        </p>
+                        {evaluation.conditionResults.some((r) => r.retryAttempts && r.retryAttempts > 1) && (
+                          <p className="text-2xs text-content-tertiary flex items-center gap-1">
+                            <Clock className="h-3 w-3" />
+                            Retried {Math.max(...evaluation.conditionResults.filter((r) => r.retryAttempts).map((r) => r.retryAttempts!))} times before giving up
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    {!evaluation.passed && data.policy && (
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          onClick={handleRetryEvaluation}
+                          disabled={retrying || cooldownSeconds > 0}
+                          className={cn(
+                            'inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors min-h-[36px]',
+                            retryResult === 'success'
+                              ? 'bg-success/10 text-success border border-success/20'
+                              : 'bg-surface-primary border border-edge text-content-primary hover:bg-surface-secondary disabled:opacity-50 disabled:cursor-not-allowed',
+                          )}
+                        >
+                          {retrying ? (
+                            <>
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                              Retrying...
+                            </>
+                          ) : retryResult === 'success' ? (
+                            <>
+                              <CheckCircle className="h-3 w-3" />
+                              Passed
+                            </>
+                          ) : cooldownSeconds > 0 ? (
+                            <>
+                              <Clock className="h-3 w-3" />
+                              Retry in {cooldownSeconds}s
+                            </>
+                          ) : (
+                            <>
+                              <RotateCcw className="h-3 w-3" />
+                              Retry now
+                            </>
+                          )}
+                        </button>
+                        {retryResult === 'still_blocked' && (
+                          <span className="text-2xs text-content-tertiary">Data still unavailable</span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
                 {evaluation.conditionResults.map((result, i) => (
@@ -328,29 +435,42 @@ function ViolationDetailContent() {
                     key={i}
                     className={cn(
                       'rounded-lg border p-3',
-                      result.dataUnavailable
-                        ? 'border-dashed border-edge bg-surface-secondary/50'
-                        : result.passed
-                          ? 'bg-surface-secondary border-edge'
-                          : 'bg-danger/5 border-danger/20',
+                      result.skipped
+                        ? 'border-dashed border-edge bg-surface-secondary/30'
+                        : result.dataUnavailable
+                          ? 'border-dashed border-warning/20 bg-warning/5'
+                          : result.passed
+                            ? 'bg-surface-secondary border-edge'
+                            : 'bg-danger/5 border-danger/20',
                     )}
                   >
                     <div className="flex items-center gap-2">
-                      {result.dataUnavailable ? (
+                      {result.skipped ? (
                         <HelpCircle className="h-3.5 w-3.5 text-content-tertiary shrink-0" />
+                      ) : result.dataUnavailable ? (
+                        <WifiOff className="h-3.5 w-3.5 text-warning shrink-0" />
                       ) : result.passed ? (
                         <CheckCircle className="h-3.5 w-3.5 text-success shrink-0" />
                       ) : (
                         <AlertTriangle className="h-3.5 w-3.5 text-danger shrink-0" />
                       )}
-                      <p className={cn(
-                        'text-sm',
-                        result.dataUnavailable ? 'text-content-tertiary' : 'text-content-primary',
-                      )}>
-                        {result.dataUnavailable
-                          ? `Could not verify: ${result.message}`
-                          : result.message}
-                      </p>
+                      <div className="flex-1 min-w-0">
+                        <p className={cn(
+                          'text-sm',
+                          result.skipped || result.dataUnavailable ? 'text-content-tertiary' : 'text-content-primary',
+                        )}>
+                          {result.skipped
+                            ? `Skipped: ${result.message}`
+                            : result.dataUnavailable
+                              ? `Could not verify: ${result.message}`
+                              : result.message}
+                        </p>
+                        {result.dataNotConfigured && (
+                          <p className="text-2xs text-content-tertiary mt-0.5">
+                            This data source is not configured for this repository
+                          </p>
+                        )}
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -377,6 +497,11 @@ function ViolationDetailContent() {
               <h2 id="help-heading" className="text-xs font-medium text-content-tertiary uppercase tracking-wide mb-2">
                 Need help?
               </h2>
+              {evaluation.conditionResults.some((r) => r.dataUnavailable) && !evaluation.passed && (
+                <p className="text-xs text-content-tertiary mb-2">
+                  This check was blocked because data could not be fetched and the policy is set to fail-closed. An admin can change the behavior to &ldquo;skip&rdquo; or &ldquo;allow&rdquo; if this is expected.
+                </p>
+              )}
               <div className="flex flex-wrap gap-2">
                 {policy && (
                   <a
@@ -384,6 +509,14 @@ function ViolationDetailContent() {
                     className="inline-flex items-center gap-1.5 rounded-lg bg-surface-secondary border border-edge px-3 py-2 text-xs text-content-tertiary hover:text-content-primary hover:border-content-tertiary transition-colors min-h-[44px]"
                   >
                     View this policy <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+                {policy && evaluation.conditionResults.some((r) => r.dataUnavailable) && (
+                  <a
+                    href={`/policies/${policy.id}?section=behavior`}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-surface-secondary border border-edge px-3 py-2 text-xs text-content-tertiary hover:text-content-primary hover:border-content-tertiary transition-colors min-h-[44px]"
+                  >
+                    Change data-unavailable behavior <ExternalLink className="h-3 w-3" />
                   </a>
                 )}
                 {evaluation.enforcementLevel === 'block' && !evaluation.passed && !overrideSubmitted && (

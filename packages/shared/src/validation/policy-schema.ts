@@ -27,12 +27,14 @@ export const policyConditionSchema = z.object({
 
 export const policyTypeEnum = z.enum(['pr', 'deploy', 'org']);
 export const enforcementLevelEnum = z.enum(['advisory', 'warn', 'block']);
+export const dataUnavailableBehaviorEnum = z.enum(['fail_closed', 'skip', 'fail_open']);
 
 export const policyConditionGroupSchema = z.object({
   logic: z.enum(['and', 'or']),
   conditions: z
     .array(policyConditionSchema)
     .min(1, 'At least one condition is required').max(50, 'Maximum 50 conditions per group'),
+  dataUnavailableBehavior: dataUnavailableBehaviorEnum.optional(),
 });
 
 export const createPolicySchema = z.object({

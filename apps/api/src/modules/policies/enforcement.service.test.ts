@@ -352,7 +352,15 @@ describe('EnforcementService', () => {
 
   describe('fail-closed with inconclusive handling', () => {
     it('records inconclusive and passes PR when fetchData throws (data unavailable)', async () => {
-      mockFindByOrgAndRepo.mockResolvedValue([createPolicy()]);
+      mockFindByOrgAndRepo.mockResolvedValue([createPolicy({
+        conditions: {
+          logic: 'and',
+          dataUnavailableBehavior: 'fail_closed',
+          conditions: [
+            { provider: 'github', check: 'pr.lines_changed', operator: 'lt', value: 500 },
+          ],
+        },
+      })]);
       mockFetchData.mockRejectedValue(new Error('Network error'));
       queryResults = [
         [{ id: 'eval-1', passed: true }],

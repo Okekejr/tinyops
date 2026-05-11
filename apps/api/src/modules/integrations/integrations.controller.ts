@@ -11,7 +11,8 @@ import { IntegrationsPublicThrottleGuard } from '../../common/guards/integration
 import { PreviewCheckThrottleGuard } from '../../common/guards/preview-check-throttle.guard';
 import { OrgScanService } from './org-scan.service';
 import { validate } from '../../common/validate';
-import { providerEnum, connectIntegrationSchema, listReposQuerySchema } from '@tinyops/shared';
+import { connectIntegrationSchema, listReposQuerySchema } from '@tinyops/shared';
+import { ParseProviderPipe } from './pipes/parse-provider.pipe';
 import { logger } from '../../common/logger';
 import { getDb, integrationHealthTransitions } from '@tinyops/db';
 import { eq, and, desc } from 'drizzle-orm';
@@ -72,10 +73,9 @@ export class IntegrationsController {
   @Audit({ action: 'integration.connected', resourceType: 'integration' })
   async connect(
     @Req() req: AuthenticatedRequest,
-    @Param('provider') provider: string,
+    @Param('provider', ParseProviderPipe) provider: string,
     @Body() body: Record<string, unknown>,
   ) {
-    validate(providerEnum, provider);
     const credentials = validate(connectIntegrationSchema, body);
     return this.integrationsService.connect(req.user.orgId, provider, credentials);
   }
@@ -83,7 +83,7 @@ export class IntegrationsController {
   @Post(':provider/disconnect')
   @Roles('owner', 'admin')
   @Audit({ action: 'integration.disconnected', resourceType: 'integration' })
-  async disconnect(@Req() req: AuthenticatedRequest, @Param('provider') provider: string) {
+  async disconnect(@Req() req: AuthenticatedRequest, @Param('provider', ParseProviderPipe) provider: string) {
     return this.integrationsService.disconnect(req.user.orgId, provider);
   }
 
@@ -91,7 +91,7 @@ export class IntegrationsController {
   @UseGuards(IntegrationsPublicThrottleGuard)
   @Get(':provider/checks')
   @Header('Cache-Control', 'public, max-age=300')
-  getChecks(@Param('provider') provider: string) {
+  getChecks(@Param('provider', ParseProviderPipe) provider: string) {
     return this.integrationsService.getChecks(provider);
   }
 
@@ -99,14 +99,14 @@ export class IntegrationsController {
   @UseGuards(IntegrationsPublicThrottleGuard)
   @Get(':provider/actions')
   @Header('Cache-Control', 'public, max-age=300')
-  getActions(@Param('provider') provider: string) {
+  getActions(@Param('provider', ParseProviderPipe) provider: string) {
     return this.integrationsService.getActions(provider);
   }
 
   @Get(':provider/repos')
   async listRepos(
     @Req() req: AuthenticatedRequest,
-    @Param('provider') provider: string,
+    @Param('provider', ParseProviderPipe) provider: string,
     @Query('page') page?: string,
     @Query('per_page') perPage?: string,
     @Query('search') search?: string,
@@ -123,7 +123,7 @@ export class IntegrationsController {
   @UseGuards(PreviewCheckThrottleGuard)
   async previewCheck(
     @Req() req: AuthenticatedRequest,
-    @Param('provider') provider: string,
+    @Param('provider', ParseProviderPipe) provider: string,
     @Query('check') check?: string,
     @Query('repo') repo?: string,
     @Query('channel') channel?: string,
@@ -149,7 +149,7 @@ export class IntegrationsController {
   @Get(':provider/health')
   async checkHealth(
     @Req() req: AuthenticatedRequest,
-    @Param('provider') provider: string,
+    @Param('provider', ParseProviderPipe) provider: string,
   ) {
     return this.integrationsService.checkHealth(req.user.orgId, provider);
   }
@@ -157,24 +157,24 @@ export class IntegrationsController {
   @Post(':provider/health/check')
   async forceCheckHealth(
     @Req() req: AuthenticatedRequest,
-    @Param('provider') provider: string,
+    @Param('provider', ParseProviderPipe) provider: string,
   ) {
     return this.integrationsService.forceCheckHealth(req.user.orgId, provider);
   }
 
   @Get(':provider/verify')
-  async verify(@Param('provider') provider: string, @Req() req: AuthenticatedRequest) {
+  async verify(@Param('provider', ParseProviderPipe) provider: string, @Req() req: AuthenticatedRequest) {
     return this.integrationsService.verifyConnection(req.user.orgId, provider);
   }
 
   @Get(':provider/dependencies')
-  async getDependencies(@Param('provider') provider: string, @Req() req: AuthenticatedRequest) {
+  async getDependencies(@Param('provider', ParseProviderPipe) provider: string, @Req() req: AuthenticatedRequest) {
     return this.integrationsService.getDependencyCount(req.user.orgId, provider);
   }
 
   @Get(':provider/dependencies/details')
   async getDependencyDetails(
-    @Param('provider') provider: string,
+    @Param('provider', ParseProviderPipe) provider: string,
     @Req() req: AuthenticatedRequest,
   ) {
     return this.integrationsService.getDependencyDetails(
@@ -185,7 +185,7 @@ export class IntegrationsController {
 
   @Get(':provider/health-transitions')
   async getHealthTransitions(
-    @Param('provider') provider: string,
+    @Param('provider', ParseProviderPipe) provider: string,
     @Req() req: AuthenticatedRequest,
     @Query() query: { limit?: string },
   ) {

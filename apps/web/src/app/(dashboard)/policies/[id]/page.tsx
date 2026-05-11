@@ -11,6 +11,7 @@ import {
 import { toast } from 'sonner';
 import { showErrorToast } from '@/lib/error-toast';
 import { Tooltip } from '@/components/ui/tooltip';
+import { PermissionGate } from '@/components/ui/permission-gate';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ConfirmationModal } from '@/components/ui/confirmation-modal';
@@ -180,7 +181,7 @@ export default function PolicyDetailPage() {
   const searchParams = useSearchParams();
   const id = params.id as string;
 
-  const { canApprove } = usePermissions();
+  const { canApprove, canRetryEvaluation, canPromotePolicy } = usePermissions();
   const { data: session } = useSession();
   const currentUserId = (session as { user?: { id?: string } })?.user?.id;
 
@@ -209,6 +210,7 @@ export default function PolicyDetailPage() {
   const [editEnforcement, setEditEnforcement] = useState('advisory');
   const [editMessage, setEditMessage] = useState('');
   const [editRepos, setEditRepos] = useState<string[]>([]);
+  const [editDataUnavailableBehavior, setEditDataUnavailableBehavior] = useState<'fail_closed' | 'skip' | 'fail_open'>('fail_open');
   const [saving, setSaving] = useState(false);
   const [showDiff, setShowDiff] = useState(false);
 
@@ -361,6 +363,7 @@ export default function PolicyDetailPage() {
     setEditEnforcement(policy.enforcementLevel);
     setEditMessage(policy.message ?? '');
     setEditRepos([...(policy.repos as string[])]);
+    setEditDataUnavailableBehavior(conditions.dataUnavailableBehavior ?? 'fail_open');
     setEditing(true);
     setShowDiff(false);
   };
@@ -384,6 +387,7 @@ export default function PolicyDetailPage() {
               provider: c.provider, check: c.check, operator: c.operator,
               ...(c.value ? { value: isNaN(Number(c.value)) ? c.value : Number(c.value) } : {}),
             })),
+          dataUnavailableBehavior: editDataUnavailableBehavior,
         },
         repos: editRepos,
         message: editMessage || undefined,
@@ -759,9 +763,11 @@ export default function PolicyDetailPage() {
                 {complianceRate !== null && ` ${complianceRate}% pass rate.`}
               </p>
             </div>
-            <Button size="sm" onClick={handlePromoteClick}>
-              Promote to {policy.enforcementLevel === 'advisory' ? 'Warn' : 'Require'}
-            </Button>
+            <PermissionGate permission="canPromotePolicy">
+              <Button size="sm" onClick={handlePromoteClick} disabled={!canPromotePolicy}>
+                Promote to {policy.enforcementLevel === 'advisory' ? 'Warn' : 'Require'}
+              </Button>
+            </PermissionGate>
           </motion.div>
         )}
 
@@ -828,16 +834,18 @@ export default function PolicyDetailPage() {
                 </p>
               )}
               <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  variant={nextLevel === 'block' ? 'danger' : 'primary'}
-                  onClick={handlePromote}
-                  disabled={promoting}
-                  loading={promoting}
-                  aria-describedby={nextLevel === 'block' ? 'promote-block-warning' : 'promote-warn-info'}
-                >
-                  {promoting ? 'Promoting...' : `Promote to ${nextLevel === 'block' ? 'Require' : 'Warn'}`}
-                </Button>
+                <PermissionGate permission="canPromotePolicy">
+                  <Button
+                    size="sm"
+                    variant={nextLevel === 'block' ? 'danger' : 'primary'}
+                    onClick={handlePromote}
+                    disabled={promoting || !canPromotePolicy}
+                    loading={promoting}
+                    aria-describedby={nextLevel === 'block' ? 'promote-block-warning' : 'promote-warn-info'}
+                  >
+                    {promoting ? 'Promoting...' : `Promote to ${nextLevel === 'block' ? 'Require' : 'Warn'}`}
+                  </Button>
+                </PermissionGate>
                 <Button size="sm" variant="secondary" onClick={() => { setShowPromotionPreview(false); setPromotionDismissed(true); }}>
                   Remind me later
                 </Button>
@@ -964,6 +972,10 @@ export default function PolicyDetailPage() {
                     conditions={editConditions}
                     onLogicChange={setEditLogic}
                     onConditionsChange={setEditConditions}
+                    dataUnavailableBehavior={editDataUnavailableBehavior}
+                    onDataUnavailableBehaviorChange={setEditDataUnavailableBehavior}
+                    enforcementLevel={editEnforcement as 'advisory' | 'warn' | 'block'}
+                    isEditMode
                   />
                   <div className="mt-4">
                     <EnforcementPicker value={editEnforcement} onChange={setEditEnforcement} />
@@ -1033,6 +1045,25 @@ export default function PolicyDetailPage() {
                       <span className="text-content-tertiary font-medium">{summary.skipped}</span> skipped
                     </span>
                   )}
+                  <div className="ml-auto">
+                    <PermissionGate permission="canRetryEvaluation">
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        disabled={!canRetryEvaluation}
+                        onClick={async () => {
+                          try {
+                            await apiClient.retryEvaluation(id);
+                            toast.success('Evaluation queued for retry');
+                          } catch (err) {
+                            showErrorToast(err);
+                          }
+                        }}
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" /> Retry
+                      </Button>
+                    </PermissionGate>
+                  </div>
                 </div>
               )}
 

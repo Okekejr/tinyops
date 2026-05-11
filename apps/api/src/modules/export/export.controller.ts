@@ -5,6 +5,7 @@ import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { ExportService } from './export.service';
+import { ParseUuidOr404Pipe } from '../../common/pipes/parse-uuid-or-404.pipe';
 import { validate } from '../../common/validate';
 import { requestExportSchema } from '@tinyops/shared';
 
@@ -27,7 +28,7 @@ export class ExportController {
   @Roles('owner', 'admin')
   async getStatus(
     @Req() req: AuthenticatedRequest,
-    @Param('exportId') exportId: string,
+    @Param('exportId', new ParseUuidOr404Pipe('Export')) exportId: string,
   ) {
     return this.exportService.getExportStatus(req.user.orgId, exportId);
   }
@@ -36,7 +37,7 @@ export class ExportController {
   @Roles('owner', 'admin')
   async getDownloadUrl(
     @Req() req: AuthenticatedRequest,
-    @Param('exportId') exportId: string,
+    @Param('exportId', new ParseUuidOr404Pipe('Export')) exportId: string,
   ) {
     return this.exportService.getDownloadUrl(req.user.orgId, exportId);
   }
@@ -63,7 +64,7 @@ export class ExportController {
   @Roles('owner', 'admin')
   async cancelExport(
     @Req() req: AuthenticatedRequest,
-    @Param('exportId') exportId: string,
+    @Param('exportId', new ParseUuidOr404Pipe('Export')) exportId: string,
   ) {
     return this.exportService.cancelExport(req.user.orgId, exportId);
   }
