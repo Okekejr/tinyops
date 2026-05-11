@@ -20,6 +20,7 @@ import { PacksService } from './packs.service';
 import { PACK_REGISTRY, notificationPreferencesSchema, type PlanType } from '@tinyops/shared';
 import { AppException } from '../../common/app-exception';
 import { validate } from '../../common/validate';
+import { activatePackSchema, activatePrHealthSchema, activateDeploySafetySchema } from './dto/activate-pack.dto';
 
 @Controller('api/packs')
 @UseGuards(JwtGuard, OrgGuard)
@@ -61,21 +62,23 @@ export class PacksController {
   async activate(
     @Req() req: AuthenticatedRequest,
     @Param('packId') packId: string,
-    @Body() body: Record<string, unknown>,
+    @Body() body: unknown,
   ) {
     const pack = PACK_REGISTRY[packId];
     if (!pack) throw new AppException({ code: 'VALIDATION_FAILED', message: `Unknown pack: ${packId}`, status: HttpStatus.BAD_REQUEST });
 
-    if (packId === 'pr-health' && !body.repo) {
-      throw new AppException({ code: 'VALIDATION_FAILED', message: 'repo is required for PR Health pack', status: HttpStatus.BAD_REQUEST });
-    }
-    if (packId === 'deploy-safety' && !body.repo) {
-      throw new AppException({ code: 'VALIDATION_FAILED', message: 'repo is required for Deploy Safety pack', status: HttpStatus.BAD_REQUEST });
+    let validated: Record<string, unknown>;
+    if (packId === 'pr-health') {
+      validated = validate(activatePrHealthSchema, body);
+    } else if (packId === 'deploy-safety') {
+      validated = validate(activateDeploySafetySchema, body);
+    } else {
+      validated = validate(activatePackSchema, body) as Record<string, unknown>;
     }
 
     const org = await this.organizationsService.findById(req.user.orgId);
     const plan = (org?.plan ?? 'free') as PlanType;
-    return this.packsService.activatePack(req.user.orgId, packId, body, plan);
+    return this.packsService.activatePack(req.user.orgId, packId, validated, plan);
   }
 
   @Post(':packId/deactivate')

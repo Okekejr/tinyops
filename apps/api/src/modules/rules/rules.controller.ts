@@ -31,6 +31,7 @@ import { z } from 'zod';
 import type { PlanType, ConditionConfig, RuleMode, RuleResponse } from '@tinyops/shared';
 import { paginationSchema, limitOffsetSchema } from '@tinyops/shared';
 import { validate } from '../../common/validate';
+import { ruleBodySchema, hmacToggleSchema } from './dto/rule-body.dto';
 
 const setModeSchema = z.object({
   mode: z.enum(['disabled', 'shadow', 'live'], {
@@ -60,11 +61,12 @@ export class RulesController {
 
   @Post()
   @Audit({ action: 'rule.created', resourceType: 'rule' })
-  async create(@Req() req: AuthenticatedRequest, @Body() body: { yaml: string }) {
+  async create(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    const { yaml } = validate(ruleBodySchema, body);
     const org = await this.organizationsService.findById(req.user.orgId);
     const result = await this.rulesService.create(
       req.user.orgId,
-      body.yaml,
+      yaml,
       (org?.plan ?? 'free') as PlanType,
       req.user.userId,
       req.user.orgRole,
@@ -164,8 +166,9 @@ export class RulesController {
   async update(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
-    @Body() body: { yaml: string },
+    @Body() body: unknown,
   ) {
+    const { yaml } = validate(ruleBodySchema, body);
     const role = req.user.orgRole;
 
     if (!['owner', 'admin'].includes(role)) {
@@ -192,7 +195,7 @@ export class RulesController {
     }
 
     const org = await this.organizationsService.findById(req.user.orgId);
-    const result = await this.rulesService.update(id, req.user.orgId, body.yaml, (org?.plan ?? 'free') as PlanType, req.user.userId);
+    const result = await this.rulesService.update(id, req.user.orgId, yaml, (org?.plan ?? 'free') as PlanType, req.user.userId);
     const { warnings, ...rule } = result;
     return { ...toRuleResponse(rule), warnings };
   }
@@ -380,9 +383,10 @@ export class RulesController {
   async setHmac(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
-    @Body() body: { enabled: boolean },
+    @Body() body: unknown,
   ) {
-    return this.rulesService.setHmacSecret(id, req.user.orgId, body.enabled);
+    const { enabled } = validate(hmacToggleSchema, body);
+    return this.rulesService.setHmacSecret(id, req.user.orgId, enabled);
   }
 
   @Post(':id/retry-scheduler')

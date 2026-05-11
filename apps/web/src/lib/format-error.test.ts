@@ -39,8 +39,13 @@ describe('formatErrorForUser', () => {
       expect(formatErrorForUser(err)).toBe('Name is required');
     });
 
-    it('returns not found for NOT_FOUND', () => {
-      const err = new ApiError('nope', 404, undefined, 'NOT_FOUND');
+    it('returns server message for NOT_FOUND when present', () => {
+      const err = new ApiError('Execution not found.', 404, undefined, 'NOT_FOUND');
+      expect(formatErrorForUser(err)).toBe('Execution not found.');
+    });
+
+    it('returns fallback for NOT_FOUND without message', () => {
+      const err = new ApiError('', 404, undefined, 'NOT_FOUND');
       expect(formatErrorForUser(err)).toBe('Resource not found.');
     });
   });

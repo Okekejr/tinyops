@@ -422,7 +422,12 @@ export function Sidebar() {
           </div>
           {!collapsed && (
             <div className="flex-1 min-w-0">
-              <p className="text-xs font-medium text-content-primary truncate">{userName}</p>
+              <div className="flex items-center gap-1.5">
+                <p className="text-xs font-medium text-content-primary truncate">{userName}</p>
+                <Link href="/settings?tab=team" className="text-2xs capitalize text-content-tertiary bg-surface-secondary px-1.5 py-0.5 rounded-full hover:text-content-secondary transition-colors">
+                  {session?.user?.orgRole ?? 'member'}
+                </Link>
+              </div>
               <Link
                 href="/settings?tab=billing"
                 className="text-2xs text-content-tertiary hover:text-content-secondary transition-colors truncate block"

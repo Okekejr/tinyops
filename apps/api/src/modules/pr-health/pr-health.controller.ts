@@ -11,6 +11,7 @@ import { OrganizationsService } from '../organizations/organizations.service';
 import { PrHealthService } from './pr-health.service';
 import type { PlanType } from '@tinyops/shared';
 import { AppException } from '../../common/app-exception';
+import { ParseUuidOr404Pipe } from '../../common/pipes/parse-uuid-or-404.pipe';
 import { snoozeFindingSchema, updateThresholdSchema } from '@tinyops/shared';
 import { validate } from '../../common/validate';
 import { getDb, findings } from '@tinyops/db';
@@ -139,7 +140,7 @@ export class PrHealthController {
   @UseGuards(RoleFreshnessGuard, RolesGuard)
   @Roles('owner', 'admin')
   @Audit({ action: 'pr-health.finding_snoozed', resourceType: 'finding' })
-  async snooze(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: Record<string, unknown>) {
+  async snooze(@Req() req: AuthenticatedRequest, @Param('id', new ParseUuidOr404Pipe('Finding')) id: string, @Body() body: Record<string, unknown>) {
     const { days } = validate(snoozeFindingSchema, body);
     await this.prHealthService.snoozeFinding(req.user.orgId, id, days);
     return { success: true };
@@ -149,7 +150,7 @@ export class PrHealthController {
   @UseGuards(RoleFreshnessGuard, RolesGuard)
   @Roles('owner', 'admin')
   @Audit({ action: 'pr-health.finding_woken', resourceType: 'finding' })
-  async wake(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+  async wake(@Req() req: AuthenticatedRequest, @Param('id', new ParseUuidOr404Pipe('Finding')) id: string) {
     await this.prHealthService.wakeFinding(req.user.orgId, id);
     return { success: true };
   }
@@ -158,7 +159,7 @@ export class PrHealthController {
   @UseGuards(RoleFreshnessGuard, RolesGuard)
   @Roles('owner', 'admin')
   @Audit({ action: 'pr-health.finding_dismissed', resourceType: 'finding' })
-  async dismiss(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+  async dismiss(@Req() req: AuthenticatedRequest, @Param('id', new ParseUuidOr404Pipe('Finding')) id: string) {
     await this.prHealthService.dismissFinding(req.user.orgId, id);
     return { success: true };
   }
@@ -173,7 +174,7 @@ export class PrHealthController {
   })
   async updateThreshold(
     @Req() req: AuthenticatedRequest,
-    @Param('ruleId') ruleId: string,
+    @Param('ruleId', new ParseUuidOr404Pipe('Rule')) ruleId: string,
     @Body() body: Record<string, unknown>,
   ) {
     const { value } = validate(updateThresholdSchema, body);
