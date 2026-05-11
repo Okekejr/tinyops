@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { operatorEnum } from './rule-schema';
+import { GLOB_PATTERN_MAX_LENGTH, GLOB_OPERATORS } from '../constants/glob';
 
 export const policyConditionSchema = z.object({
   provider: z.string().min(1),
@@ -8,7 +9,21 @@ export const policyConditionSchema = z.object({
   value: z.union([z.string(), z.number(), z.boolean()]).optional(),
   repo: z.string().min(1).optional(),
   channel: z.string().min(1).optional(),
-});
+}).refine(
+  (data) => {
+    if (!GLOB_OPERATORS.includes(data.operator as (typeof GLOB_OPERATORS)[number])) {
+      return true;
+    }
+    if (typeof data.value !== 'string') {
+      return false;
+    }
+    return data.value.length <= GLOB_PATTERN_MAX_LENGTH;
+  },
+  {
+    message: `Glob patterns require a value and must be ${GLOB_PATTERN_MAX_LENGTH} characters or fewer.`,
+    path: ['value'],
+  },
+);
 
 export const policyTypeEnum = z.enum(['pr', 'deploy', 'org']);
 export const enforcementLevelEnum = z.enum(['advisory', 'warn', 'block']);

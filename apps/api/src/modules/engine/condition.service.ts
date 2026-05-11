@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { createGlobMatcher } from '@tinyops/shared';
 import type { ConditionConfig, Operator, ConditionResult, PolicyConditionGroup, ConditionEvalResult } from '@tinyops/shared';
 
 @Injectable()
@@ -86,10 +87,14 @@ export class ConditionService {
         return !String(actual).includes(String(expected));
       case 'matches':
         return globMatch(String(actual), String(expected));
-      case 'none_match':
-        return this.asArray(actual).every((item) => !globMatch(String(item), String(expected)));
-      case 'any_match':
-        return this.asArray(actual).some((item) => globMatch(String(item), String(expected)));
+      case 'none_match': {
+        const noMatcher = createGlobMatcher(String(expected));
+        return this.asArray(actual).every((item) => !noMatcher(String(item)));
+      }
+      case 'any_match': {
+        const anyMatcher = createGlobMatcher(String(expected));
+        return this.asArray(actual).some((item) => anyMatcher(String(item)));
+      }
       case 'is_empty':
         return this.isEmpty(actual);
       case 'is_not_empty':
@@ -133,13 +138,5 @@ export function getNestedValue(data: unknown, path: string): unknown {
 }
 
 function globMatch(value: string, pattern: string): boolean {
-  const regex = new RegExp(
-    '^' +
-      pattern
-        .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-        .replace(/\*/g, '.*')
-        .replace(/\?/g, '.') +
-      '$',
-  );
-  return regex.test(value);
+  return createGlobMatcher(pattern)(value);
 }

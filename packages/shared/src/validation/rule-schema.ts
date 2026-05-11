@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { parseIntervalMinutes } from '../constants/limits';
+import { GLOB_PATTERN_MAX_LENGTH, GLOB_OPERATORS } from '../constants/glob';
 
 export const triggerSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('schedule'), cron: z.string().min(1) }),
@@ -47,7 +48,21 @@ export const conditionSchema = z.object({
   operator: operatorEnum,
   value: z.union([z.string(), z.number(), z.boolean()]).optional(),
   repo: z.string().min(1).optional(),
-});
+}).refine(
+  (data) => {
+    if (!GLOB_OPERATORS.includes(data.operator as (typeof GLOB_OPERATORS)[number])) {
+      return true;
+    }
+    if (typeof data.value !== 'string') {
+      return false;
+    }
+    return data.value.length <= GLOB_PATTERN_MAX_LENGTH;
+  },
+  {
+    message: `Glob patterns require a value and must be ${GLOB_PATTERN_MAX_LENGTH} characters or fewer.`,
+    path: ['value'],
+  },
+);
 
 export const actionSchema = z.object({
   provider: z.string().min(1),
