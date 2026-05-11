@@ -41,6 +41,7 @@ const createChain = (): Record<string, unknown> => {
   chain.limit = terminalOrChain;
   chain.offset = terminalOrChain;
   chain.innerJoin = terminalOrChain;
+  chain.leftJoin = terminalOrChain;
   chain.returning = () => {
     const r = queryResults[queryIndex];
     queryIndex++;
@@ -64,6 +65,7 @@ vi.mock('@tinyops/db', () => ({
   users: {
     id: 'id',
     email: 'email',
+    name: 'name',
     deletionStatus: 'deletionStatus',
     deletionScheduledFor: 'deletionScheduledFor',
     deletionRequestedAt: 'deletionRequestedAt',
@@ -95,6 +97,12 @@ const mockEmailQueue = {
   queueEmail: vi.fn().mockResolvedValue(undefined),
 };
 
+const mockStorage = {
+  isConfigured: vi.fn().mockReturnValue(true),
+  listObjects: vi.fn().mockResolvedValue([]),
+  deleteObject: vi.fn().mockResolvedValue(undefined),
+};
+
 function buildOrg(overrides: Record<string, unknown> = {}) {
   return {
     id: 'org-1',
@@ -104,7 +112,15 @@ function buildOrg(overrides: Record<string, unknown> = {}) {
     plan: 'pro',
     deletionStatus: 'pending_deletion',
     deletionScheduledFor: new Date('2026-05-01T04:00:00Z'),
+    deletionRequestedAt: new Date('2026-04-01T10:00:00Z'),
     ...overrides,
+  };
+}
+
+function buildOrgRow(orgOverrides: Record<string, unknown> = {}, userOverrides: Record<string, unknown> = {}) {
+  return {
+    organizations: buildOrg(orgOverrides),
+    users: { id: 'user-1', email: 'owner@test.com', name: 'Owner', ...userOverrides },
   };
 }
 
@@ -127,9 +143,12 @@ describe('DeletionPurgeProcessor', () => {
     vi.clearAllMocks();
     queryResults = [];
     queryIndex = 0;
+    mockStorage.isConfigured.mockReturnValue(true);
+    mockStorage.listObjects.mockResolvedValue([]);
+    mockStorage.deleteObject.mockResolvedValue(undefined);
 
     const mod = await import('./deletion-purge.processor');
-    processor = new mod.DeletionPurgeProcessor(mockEmailQueue as never);
+    processor = new mod.DeletionPurgeProcessor(mockEmailQueue as never, mockStorage as never);
   });
 
   afterEach(() => {
@@ -138,10 +157,10 @@ describe('DeletionPurgeProcessor', () => {
 
   describe('process', () => {
     it('purges organizations with deletionScheduledFor <= now', async () => {
-      const org1 = buildOrg({ id: 'org-1' });
-      const org2 = buildOrg({ id: 'org-2', name: 'Org Two' });
+      const row1 = buildOrgRow({ id: 'org-1' });
+      const row2 = buildOrgRow({ id: 'org-2' }, { id: 'user-2', email: 'owner2@test.com', name: 'Owner 2' });
       queryResults = [
-        [org1, org2],    // SELECT orgs with expired deletion
+        [row1, row2],    // SELECT orgs with leftJoin
         [{ deletion_status: 'pending_deletion' }], // FOR UPDATE lock org-1
         [],              // DELETE failedAuditEvents for org-1
         [],              // UPDATE deletionRequests for org-1
@@ -190,11 +209,11 @@ describe('DeletionPurgeProcessor', () => {
     });
 
     it('continues processing remaining orgs when one fails', async () => {
-      const org1 = buildOrg({ id: 'org-1' });
-      const org2 = buildOrg({ id: 'org-2' });
-      const org3 = buildOrg({ id: 'org-3' });
+      const row1 = buildOrgRow({ id: 'org-1' });
+      const row2 = buildOrgRow({ id: 'org-2' });
+      const row3 = buildOrgRow({ id: 'org-3' });
       queryResults = [
-        [org1, org2, org3],   // SELECT orgs
+        [row1, row2, row3],   // SELECT orgs
         [{ deletion_status: 'pending_deletion' }], // FOR UPDATE lock org-1
         [],                    // DELETE failedAuditEvents for org-1
         [],                    // UPDATE deletionRequests for org-1
@@ -237,10 +256,10 @@ describe('DeletionPurgeProcessor', () => {
     });
 
     it('returns aggregate results with error details', async () => {
-      const org = buildOrg({ id: 'org-1' });
+      const row = buildOrgRow({ id: 'org-1' });
       const user = buildUser({ id: 'user-1', email: 'u@test.com' });
       queryResults = [
-        [org],                 // SELECT orgs
+        [row],                 // SELECT orgs
         [{ deletion_status: 'pending_deletion' }], // FOR UPDATE lock
         new Error('org fail'), // DELETE failedAuditEvents fails
         [user],                // SELECT users
@@ -263,13 +282,13 @@ describe('DeletionPurgeProcessor', () => {
       ];
 
       const result = await processor.process({ id: 'job-1' } as never);
-      expect(result).toEqual({ orgsDeleted: 0, usersDeleted: 0, errors: [] });
+      expect(result).toEqual({ orgsDeleted: 0, usersDeleted: 0, storageObjectsDeleted: 0, storageErrors: 0, errors: [] });
     });
 
     it('uses lte(now) for date comparison ensuring exact boundary works', async () => {
-      const org = buildOrg({ deletionScheduledFor: new Date() });
+      const row = buildOrgRow({ deletionScheduledFor: new Date() });
       queryResults = [
-        [org],  // SELECT orgs (boundary date = now)
+        [row],  // SELECT orgs (boundary date = now)
         [{ deletion_status: 'pending_deletion' }], // FOR UPDATE lock
         [],     // DELETE failedAuditEvents
         [],     // UPDATE deletionRequests
@@ -284,9 +303,9 @@ describe('DeletionPurgeProcessor', () => {
 
   describe('purgeOrganization', () => {
     it('deletes failedAuditEvents before the organization record', async () => {
-      const org = buildOrg();
+      const row = buildOrgRow();
       queryResults = [
-        [org],  // SELECT orgs
+        [row],  // SELECT orgs
         [{ deletion_status: 'pending_deletion' }], // FOR UPDATE lock
         [],     // DELETE failedAuditEvents
         [],     // UPDATE deletionRequests
@@ -299,9 +318,9 @@ describe('DeletionPurgeProcessor', () => {
     });
 
     it('marks pending deletionRequests as completed', async () => {
-      const org = buildOrg();
+      const row = buildOrgRow();
       queryResults = [
-        [org],
+        [row],
         [{ deletion_status: 'pending_deletion' }], // FOR UPDATE lock
         [],  // DELETE failedAuditEvents
         [],  // UPDATE deletionRequests → status='completed', completedAt set
@@ -315,9 +334,9 @@ describe('DeletionPurgeProcessor', () => {
     });
 
     it('hard-deletes the organization record', async () => {
-      const org = buildOrg();
+      const row = buildOrgRow();
       queryResults = [
-        [org],
+        [row],
         [{ deletion_status: 'pending_deletion' }], // FOR UPDATE lock
         [],  // DELETE failedAuditEvents
         [],  // UPDATE deletionRequests
@@ -329,26 +348,24 @@ describe('DeletionPurgeProcessor', () => {
       expect(result.orgsDeleted).toBe(1);
     });
 
-    it('handles org with no failedAuditEvents', async () => {
-      const org = buildOrg();
+    it('skips purge when org is no longer pending deletion (concurrent cancel)', async () => {
+      const row = buildOrgRow();
       queryResults = [
-        [org],
-        [{ deletion_status: 'pending_deletion' }], // FOR UPDATE lock
-        [],  // DELETE failedAuditEvents (empty is fine)
-        [],  // UPDATE deletionRequests
-        [],  // DELETE organizations
+        [row],
+        [{ deletion_status: 'active' }], // FOR UPDATE lock — org was cancelled
         [],  // SELECT users
       ];
 
       const result = await processor.process({ id: 'job-1' } as never);
-      expect(result.orgsDeleted).toBe(1);
-      expect(result.errors).toHaveLength(0);
+      expect(result.orgsDeleted).toBe(0);
+      expect(mockStorage.listObjects).not.toHaveBeenCalled();
+      expect(mockEmailQueue.queueEmail).not.toHaveBeenCalled();
     });
 
     it('propagates database errors upward for aggregate error tracking', async () => {
-      const org = buildOrg();
+      const row = buildOrgRow();
       queryResults = [
-        [org],
+        [row],
         [{ deletion_status: 'pending_deletion' }], // FOR UPDATE lock
         [],                            // DELETE failedAuditEvents ok
         [],                            // UPDATE deletionRequests ok
@@ -477,21 +494,211 @@ describe('DeletionPurgeProcessor', () => {
     });
   });
 
-  describe('purgeOrganization — known limitations', () => {
-    it('does NOT cascade to R2 storage objects (exports, avatars)', async () => {
-      const org = buildOrg();
+  describe('R2 storage cleanup', () => {
+    it('calls listObjects for avatars and exports prefixes after successful purge', async () => {
+      const row = buildOrgRow({ id: 'org-abc' });
       queryResults = [
-        [org],
-        [{ deletion_status: 'pending_deletion' }], // FOR UPDATE lock
-        [],  // DELETE failedAuditEvents
-        [],  // UPDATE deletionRequests
-        [],  // DELETE organizations
-        [],  // SELECT users
+        [row],
+        [{ deletion_status: 'pending_deletion' }],
+        [], [], [],  // transaction queries
+        [],          // SELECT users
+      ];
+
+      await processor.process({ id: 'job-1' } as never);
+      expect(mockStorage.listObjects).toHaveBeenCalledWith('avatars/org-abc/');
+      expect(mockStorage.listObjects).toHaveBeenCalledWith('exports/org-abc/');
+    });
+
+    it('calls deleteObject for each listed key', async () => {
+      const row = buildOrgRow({ id: 'org-abc' });
+      mockStorage.listObjects
+        .mockResolvedValueOnce(['avatars/org-abc/1.webp', 'avatars/org-abc/2.png'])
+        .mockResolvedValueOnce(['exports/org-abc/export-1.zip']);
+      queryResults = [
+        [row],
+        [{ deletion_status: 'pending_deletion' }],
+        [], [], [],
+        [],
+      ];
+
+      const result = await processor.process({ id: 'job-1' } as never);
+      expect(mockStorage.deleteObject).toHaveBeenCalledWith('avatars/org-abc/1.webp');
+      expect(mockStorage.deleteObject).toHaveBeenCalledWith('avatars/org-abc/2.png');
+      expect(mockStorage.deleteObject).toHaveBeenCalledWith('exports/org-abc/export-1.zip');
+      expect(result.storageObjectsDeleted).toBe(3);
+      expect(result.storageErrors).toBe(0);
+    });
+
+    it('continues if deleteObject throws for one key', async () => {
+      const row = buildOrgRow({ id: 'org-abc' });
+      mockStorage.listObjects
+        .mockResolvedValueOnce(['avatars/org-abc/1.webp', 'avatars/org-abc/2.png'])
+        .mockResolvedValueOnce([]);
+      mockStorage.deleteObject
+        .mockRejectedValueOnce(new Error('R2 timeout'))
+        .mockResolvedValueOnce(undefined);
+      queryResults = [
+        [row],
+        [{ deletion_status: 'pending_deletion' }],
+        [], [], [],
+        [],
+      ];
+
+      const result = await processor.process({ id: 'job-1' } as never);
+      expect(result.storageObjectsDeleted).toBe(1);
+      expect(result.storageErrors).toBe(1);
+      expect(result.orgsDeleted).toBe(1);
+    });
+
+    it('continues if listObjects throws', async () => {
+      const row = buildOrgRow({ id: 'org-abc' });
+      mockStorage.listObjects
+        .mockRejectedValueOnce(new Error('R2 down'))
+        .mockResolvedValueOnce([]);
+      queryResults = [
+        [row],
+        [{ deletion_status: 'pending_deletion' }],
+        [], [], [],
+        [],
+      ];
+
+      const result = await processor.process({ id: 'job-1' } as never);
+      expect(result.storageErrors).toBe(1);
+      expect(result.orgsDeleted).toBe(1);
+    });
+
+    it('skips storage cleanup if not configured', async () => {
+      mockStorage.isConfigured.mockReturnValue(false);
+      const row = buildOrgRow({ id: 'org-abc' });
+      queryResults = [
+        [row],
+        [{ deletion_status: 'pending_deletion' }],
+        [], [], [],
+        [],
+      ];
+
+      const result = await processor.process({ id: 'job-1' } as never);
+      expect(mockStorage.listObjects).not.toHaveBeenCalled();
+      expect(result.storageObjectsDeleted).toBe(0);
+      expect(result.orgsDeleted).toBe(1);
+    });
+
+    it('does NOT run storage cleanup when purge is skipped (concurrent cancel)', async () => {
+      const row = buildOrgRow();
+      queryResults = [
+        [row],
+        [{ deletion_status: 'active' }], // cancelled
+        [],
+      ];
+
+      await processor.process({ id: 'job-1' } as never);
+      expect(mockStorage.listObjects).not.toHaveBeenCalled();
+    });
+
+    it('tracks storageObjectsDeleted and storageErrors in result', async () => {
+      const row = buildOrgRow({ id: 'org-abc' });
+      mockStorage.listObjects
+        .mockResolvedValueOnce(['avatars/org-abc/1.webp'])
+        .mockResolvedValueOnce(['exports/org-abc/e1.zip', 'exports/org-abc/e2.zip']);
+      mockStorage.deleteObject
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error('fail'))
+        .mockResolvedValueOnce(undefined);
+      queryResults = [
+        [row],
+        [{ deletion_status: 'pending_deletion' }],
+        [], [], [],
+        [],
+      ];
+
+      const result = await processor.process({ id: 'job-1' } as never);
+      expect(result.storageObjectsDeleted).toBe(2);
+      expect(result.storageErrors).toBe(1);
+    });
+  });
+
+  describe('org deletion complete email', () => {
+    it('queues org-deletion-complete email after successful purge', async () => {
+      const row = buildOrgRow({ id: 'org-abc', name: 'Acme', deletionRequestedAt: new Date('2026-04-10T00:00:00Z') });
+      queryResults = [
+        [row],
+        [{ deletion_status: 'pending_deletion' }],
+        [], [], [],
+        [],
+      ];
+
+      await processor.process({ id: 'job-1' } as never);
+      expect(mockEmailQueue.queueEmail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: 'owner@test.com',
+          templateId: 'org-deletion-complete',
+          data: expect.objectContaining({
+            orgName: 'Acme',
+            recipientName: 'Owner',
+            referenceId: 'DEL-org-abc',
+          }),
+        }),
+      );
+    });
+
+    it('does not send email when purge is skipped (concurrent cancel)', async () => {
+      const row = buildOrgRow();
+      queryResults = [
+        [row],
+        [{ deletion_status: 'active' }],
+        [],
+      ];
+
+      await processor.process({ id: 'job-1' } as never);
+      expect(mockEmailQueue.queueEmail).not.toHaveBeenCalled();
+    });
+
+    it('does not send email if owner email is null', async () => {
+      const row = { organizations: buildOrg({ id: 'org-no-owner' }), users: null };
+      queryResults = [
+        [row],
+        [{ deletion_status: 'pending_deletion' }],
+        [], [], [],
+        [],
       ];
 
       const result = await processor.process({ id: 'job-1' } as never);
       expect(result.orgsDeleted).toBe(1);
-      // No StorageService calls — documents GDPR Art. 17 gap
+      expect(mockEmailQueue.queueEmail).not.toHaveBeenCalled();
+    });
+
+    it('does not fail the purge if email queueing throws', async () => {
+      const row = buildOrgRow({ id: 'org-abc' });
+      mockEmailQueue.queueEmail.mockRejectedValueOnce(new Error('queue full'));
+      queryResults = [
+        [row],
+        [{ deletion_status: 'pending_deletion' }],
+        [], [], [],
+        [],
+      ];
+
+      const result = await processor.process({ id: 'job-1' } as never);
+      expect(result.orgsDeleted).toBe(1);
+      expect(result.errors).toHaveLength(0);
+    });
+
+    it('includes referenceId as DEL-{first 8 chars of orgId}', async () => {
+      const row = buildOrgRow({ id: 'abcdef12-3456-7890-abcd-ef1234567890' });
+      queryResults = [
+        [row],
+        [{ deletion_status: 'pending_deletion' }],
+        [], [], [],
+        [],
+      ];
+
+      await processor.process({ id: 'job-1' } as never);
+      expect(mockEmailQueue.queueEmail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            referenceId: 'DEL-abcdef12',
+          }),
+        }),
+      );
     });
   });
 });
