@@ -167,6 +167,7 @@ export function DeleteOrganizationModal({
                       <li>{stats.policyCount} {stats.policyCount !== 1 ? 'policies' : 'policy'}</li>
                     )}
                     <li>All credentials and API keys</li>
+                    <li>Uploaded files, avatars, and data exports</li>
                     <li>Audit logs and analytics data</li>
                   </ul>
                 </div>

@@ -51,6 +51,7 @@ import { TransferUndoReminder } from './templates/transfer-undo-reminder';
 import { ProductUpdate } from './templates/product-update';
 import { OrgDeletionInitiated } from './templates/org-deletion-initiated';
 import { OrgDeletionCancelled } from './templates/org-deletion-cancelled';
+import { OrgDeletionComplete } from './templates/org-deletion-complete';
 import { AccountDeletionConfirm } from './templates/account-deletion-confirm';
 import { AccountDeletionComplete } from './templates/account-deletion-complete';
 import { OwnershipTransferred } from './templates/ownership-transferred';
@@ -63,7 +64,7 @@ export {
   NotificationTest, PasswordReset, OauthLoginHelp, RuleExecution, SystemAlert, ProductUpdate,
   TransferCompleteOldOwner, TransferCompleteNewOwner, TransferUndone,
   ExportReady, ExportFailed, ExportExpiryReminder, TransferUndoReminder,
-  OrgDeletionInitiated, OrgDeletionCancelled, AccountDeletionConfirm, AccountDeletionComplete, OwnershipTransferred,
+  OrgDeletionInitiated, OrgDeletionCancelled, OrgDeletionComplete, AccountDeletionConfirm, AccountDeletionComplete, OwnershipTransferred,
   SecurityAlert,
 };
 export type { WelcomeProps } from './templates/welcome';
@@ -100,6 +101,7 @@ export type { TransferUndoReminderProps } from './templates/transfer-undo-remind
 export type { ProductUpdateProps } from './templates/product-update';
 export type { OrgDeletionInitiatedProps } from './templates/org-deletion-initiated';
 export type { OrgDeletionCancelledProps } from './templates/org-deletion-cancelled';
+export type { OrgDeletionCompleteProps } from './templates/org-deletion-complete';
 export type { AccountDeletionConfirmProps } from './templates/account-deletion-confirm';
 export type { AccountDeletionCompleteProps } from './templates/account-deletion-complete';
 export type { OwnershipTransferredProps } from './templates/ownership-transferred';
@@ -145,6 +147,7 @@ export const templates: Record<string, TemplateEntry> = {
   'product-update': { component: ProductUpdate, from: 'transactional' },
   'org-deletion-initiated': { component: OrgDeletionInitiated, from: 'transactional' },
   'org-deletion-cancelled': { component: OrgDeletionCancelled, from: 'transactional' },
+  'org-deletion-complete': { component: OrgDeletionComplete, from: 'transactional' },
   'account-deletion-confirm': { component: AccountDeletionConfirm, from: 'transactional' },
   'account-deletion-complete': { component: AccountDeletionComplete, from: 'transactional' },
   'ownership-transferred': { component: OwnershipTransferred, from: 'transactional' },
