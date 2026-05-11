@@ -64,6 +64,8 @@ export class PolicyWebhookService implements OnModuleDestroy {
   private fallbackCleanupInterval: ReturnType<typeof setInterval> | null = null;
   private transitionTimestamps: number[] = [];
 
+  private degradedOrgCleanupInterval: ReturnType<typeof setInterval> | null = null;
+
   constructor(
     @Inject('REDIS') private readonly redis: IORedis | null,
     private readonly eventEmitter: EventEmitter2,
@@ -72,11 +74,18 @@ export class PolicyWebhookService implements OnModuleDestroy {
       () => this.cleanupFallbackCounters(),
       FALLBACK_CLEANUP_INTERVAL_MS,
     );
+    this.degradedOrgCleanupInterval = setInterval(
+      () => this.cleanupDegradedOrgs(),
+      DEGRADED_EVENT_THROTTLE_MS,
+    );
   }
 
   onModuleDestroy() {
     if (this.fallbackCleanupInterval) {
       clearInterval(this.fallbackCleanupInterval);
+    }
+    if (this.degradedOrgCleanupInterval) {
+      clearInterval(this.degradedOrgCleanupInterval);
     }
     this.fallbackCounters.clear();
     this.degradedOrgs.clear();
@@ -342,8 +351,18 @@ export class PolicyWebhookService implements OnModuleDestroy {
 
     if (!entry || now >= entry.resetAt) {
       if (this.fallbackCounters.size >= MAX_FALLBACK_ENTRIES) {
-        const firstKey = this.fallbackCounters.keys().next().value;
-        if (firstKey) this.fallbackCounters.delete(firstKey);
+        let evicted = false;
+        for (const [k, v] of this.fallbackCounters) {
+          if (now >= v.resetAt) {
+            this.fallbackCounters.delete(k);
+            evicted = true;
+            break;
+          }
+        }
+        if (!evicted) {
+          const firstKey = this.fallbackCounters.keys().next().value;
+          if (firstKey) this.fallbackCounters.delete(firstKey);
+        }
       }
       this.fallbackCounters.set(key, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
       return { allowed: true, remaining: RATE_LIMIT_MAX - 1, retryAfterSeconds: 0, mode: 'memory-fallback' };
@@ -390,6 +409,24 @@ export class PolicyWebhookService implements OnModuleDestroy {
         this.fallbackCounters.delete(key);
       }
     }
+    if (this.fallbackCounters.size > MAX_FALLBACK_ENTRIES) {
+      const excess = this.fallbackCounters.size - MAX_FALLBACK_ENTRIES;
+      let removed = 0;
+      for (const key of this.fallbackCounters.keys()) {
+        if (removed >= excess) break;
+        this.fallbackCounters.delete(key);
+        removed++;
+      }
+    }
+  }
+
+  private cleanupDegradedOrgs(): void {
+    const now = Date.now();
+    for (const [orgId, timestamp] of this.degradedOrgs) {
+      if (now - timestamp >= DEGRADED_EVENT_THROTTLE_MS * 2) {
+        this.degradedOrgs.delete(orgId);
+      }
+    }
   }
 
   async logDelivery(delivery: DeliveryInput): Promise<{ id: string } | null> {
@@ -416,7 +453,7 @@ export class PolicyWebhookService implements OnModuleDestroy {
       }).returning({ id: policyWebhookDeliveries.id });
       return row ?? null;
     } catch (err) {
-      log.warn({ err: String(err) }, 'Failed to log policy webhook delivery');
+      log.error({ err: String(err) }, 'Failed to log policy webhook delivery');
       return null;
     }
   }
@@ -447,7 +484,7 @@ export class PolicyWebhookService implements OnModuleDestroy {
         .set(updateData)
         .where(eq(policyWebhookDeliveries.id, deliveryId));
     } catch (err) {
-      log.warn({ err, deliveryId }, 'Failed to update delivery eval status');
+      log.error({ err, deliveryId }, 'Failed to update delivery eval status');
     }
   }
 

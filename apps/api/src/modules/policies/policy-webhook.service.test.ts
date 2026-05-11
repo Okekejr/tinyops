@@ -684,7 +684,7 @@ describe('PolicyWebhookService', () => {
         statusCode: 401,
       });
 
-      expect(mockLogChild.warn).toHaveBeenCalledWith(
+      expect(mockLogChild.error).toHaveBeenCalledWith(
         expect.objectContaining({ err: expect.any(String) }),
         'Failed to log policy webhook delivery',
       );

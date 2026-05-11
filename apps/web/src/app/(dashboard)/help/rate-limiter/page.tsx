@@ -1,6 +1,11 @@
+export const metadata = {
+  title: 'Rate Limiting Help',
+  description: 'How TinyOps rate limiting works, including backup methods and recovery.',
+};
+
 export default function RateLimiterHelpPage() {
   return (
-    <div className="max-w-2xl mx-auto py-8 space-y-8">
+    <main className="max-w-2xl mx-auto py-8 space-y-8">
       <h1 className="text-xl font-semibold text-content-primary">Rate Limiting: Backup Method</h1>
 
       <section className="space-y-3">
@@ -40,7 +45,7 @@ export default function RateLimiterHelpPage() {
 
       <hr className="border-edge" />
 
-      <section id="policy-webhooks" className="space-y-6 scroll-mt-8">
+      <section id="policy-webhooks" className="space-y-6 scroll-mt-8 target:bg-accent/5 target:rounded-xl target:p-4 target:-m-4 transition-colors duration-1000">
         <h2 className="text-lg font-semibold text-content-primary">Policy Webhooks</h2>
 
         <div className="space-y-3">
@@ -97,7 +102,7 @@ export default function RateLimiterHelpPage() {
         </div>
 
         <details className="group">
-          <summary className="text-sm font-medium text-content-primary cursor-pointer hover:text-accent">
+          <summary className="text-sm font-medium text-content-primary cursor-pointer hover:text-accent focus:outline-none focus:text-accent focus:underline focus:ring-2 focus:ring-accent/30 rounded">
             Technical details
           </summary>
           <div className="mt-3 space-y-2 pl-4 border-l-2 border-edge">
@@ -110,6 +115,6 @@ export default function RateLimiterHelpPage() {
           </div>
         </details>
       </section>
-    </div>
+    </main>
   );
 }

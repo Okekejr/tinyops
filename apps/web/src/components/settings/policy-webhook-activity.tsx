@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { DegradedModeBanner } from '@/components/webhooks/degraded-mode-banner';
 import { PolicyRateLimitGauge } from '@/components/settings/policy-rate-limit-gauge';
 import { useRateLimitWarning } from '@/hooks/use-rate-limit-warning';
+import { useSystemHealth } from '@/contexts/system-health-context';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
 import type { PolicyWebhookDelivery, PolicyWebhookDeliveryStats, EvaluationAttempt } from '@tinyops/shared';
@@ -69,7 +70,7 @@ function relativeTime(iso: string) {
 
 function KpiCard({ label, value, trend }: { label: string; value: string | number; trend?: number }) {
   return (
-    <div className="rounded-xl border border-edge bg-surface-secondary/30 p-4">
+    <div className="rounded-xl border border-edge bg-surface-secondary/30 p-4" aria-label={`${label}: ${value}`}>
       <p className="text-2xs font-medium text-content-tertiary uppercase tracking-wider mb-1">{label}</p>
       <div className="flex items-baseline gap-2">
         <span className="text-xl font-semibold text-content-primary">{value}</span>
@@ -121,6 +122,12 @@ export function PolicyWebhookActivity() {
   const latestRef = useRef<string | null>(null);
 
   useRateLimitWarning(total > 0);
+  const systemHealth = useSystemHealth();
+  const isHealthy = systemHealth.data?.policyRateLimiter === 'redis';
+  const hasThrottledEntries = deliveries.some(d => d.status === 'throttled_degraded');
+  const lastThrottled = hasThrottledEntries
+    ? deliveries.find(d => d.status === 'throttled_degraded')?.receivedAt
+    : null;
 
   useEffect(() => {
     Promise.all([
@@ -205,13 +212,21 @@ export function PolicyWebhookActivity() {
   return (
     <div className="space-y-6">
       <DegradedModeBanner />
+      {isHealthy && hasThrottledEntries && lastThrottled && (
+        <div className="rounded-lg border border-status-success/20 bg-status-success-subtle px-4 py-2.5">
+          <p className="text-xs text-content-secondary">
+            System briefly used backup rate limiting {relativeTime(lastThrottled)}. All retries were processed successfully.
+          </p>
+        </div>
+      )}
       <div className="flex items-center justify-end -mb-4">
         <a
           href="/help/rate-limiter#policy-webhooks"
-          className="inline-flex items-center gap-1 text-2xs text-content-tertiary hover:text-content-secondary transition-colors"
+          className="inline-flex items-center gap-1 text-2xs text-content-tertiary hover:text-content-secondary transition-colors focus:outline-none focus:ring-2 focus:ring-accent rounded"
           aria-label="Help: policy webhook rate limiting"
         >
-          <HelpCircle className="h-3.5 w-3.5" />
+          <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+          <span className="sr-only">Help: policy webhook rate limiting</span>
         </a>
       </div>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -238,7 +253,8 @@ export function PolicyWebhookActivity() {
             Ping events from the setup wizard are also logged here.
           </p>
           <p className="text-2xs text-content-tertiary mt-3">
-            Policy webhooks are rate-limited to 120 per minute. In rare cases, you may see temporary throttling during system maintenance — GitHub handles this automatically.
+            Policy webhooks are rate-limited to 120 per minute. In rare cases, you may see temporary throttling during system maintenance — GitHub handles this automatically.{' '}
+            <a href="/help/rate-limiter#policy-webhooks" className="text-accent hover:underline">Learn more</a>
           </p>
         </div>
       ) : (
@@ -247,7 +263,8 @@ export function PolicyWebhookActivity() {
             <select
               value={statusFilter}
               onChange={(e) => handleFilterChange(e.target.value)}
-              className="h-8 px-2 rounded-lg bg-surface-secondary border border-edge text-xs text-content-secondary focus:outline-none focus:ring-2 focus:ring-accent/30"
+              aria-label="Filter deliveries by status"
+              className="h-8 px-2 rounded-lg bg-surface-secondary border border-edge text-xs text-content-secondary focus:outline-none focus:ring-2 focus:ring-accent"
             >
               <option value="all">All</option>
               <optgroup label="Receipt">
@@ -261,6 +278,11 @@ export function PolicyWebhookActivity() {
                 <option value="evaluation_failed">Check Failed</option>
               </optgroup>
             </select>
+            {statusFilter === 'rate_limited' && deliveries.some(d => d.status === 'throttled_degraded') && (
+              <span className="text-2xs text-content-tertiary">
+                System-throttled entries appear under &quot;Throttled (System)&quot; in the filter.
+              </span>
+            )}
           </div>
 
           {hasNew && (
@@ -301,7 +323,7 @@ export function PolicyWebhookActivity() {
                     </Badge>
                   )}
                   <span className="text-content-tertiary ml-auto shrink-0">{relativeTime(d.receivedAt)}</span>
-                  {expandedId === d.id ? <ChevronDown className="h-3.5 w-3.5 text-content-tertiary shrink-0" /> : <ChevronRight className="h-3.5 w-3.5 text-content-tertiary shrink-0" />}
+                  {expandedId === d.id ? <ChevronDown className="h-3.5 w-3.5 text-content-tertiary shrink-0" aria-hidden="true" /> : <ChevronRight className="h-3.5 w-3.5 text-content-tertiary shrink-0" aria-hidden="true" />}
                 </button>
                 <AnimatePresence>
                   {expandedId === d.id && (
@@ -348,7 +370,7 @@ export function PolicyWebhookActivity() {
                                 : ' You are sending more than 120 webhooks per minute.'}
                             </p>
                             <details className="mt-2">
-                              <summary className="text-2xs text-content-tertiary cursor-pointer hover:text-content-secondary">
+                              <summary className="text-2xs text-content-tertiary cursor-pointer hover:text-content-secondary focus:outline-none focus:text-accent focus:underline">
                                 Show technical details
                               </summary>
                               <div className="mt-1 space-y-1 font-mono text-2xs text-content-tertiary">

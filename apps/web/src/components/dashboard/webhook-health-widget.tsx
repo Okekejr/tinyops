@@ -14,7 +14,7 @@ interface KpiProps {
 
 function Kpi({ label, value, tooltip }: KpiProps) {
   return (
-    <div className="rounded-lg border border-edge bg-surface-primary px-3 py-2.5" title={tooltip}>
+    <div className="rounded-lg border border-edge bg-surface-primary px-3 py-2.5" title={tooltip} aria-label={`${label}: ${value}`}>
       <p className="text-2xs text-content-tertiary mb-0.5">{label}</p>
       <p className="text-lg font-semibold text-content-primary font-mono">{value}</p>
     </div>
@@ -56,7 +56,7 @@ export function WebhookHealthWidget() {
   const rateLimitedTotal = stats.rateLimited + stats.throttledDegraded;
   const isBackup = healthData?.rateLimiter === 'memory-fallback';
   const isPolicyBackup = healthData?.policyRateLimiter === 'memory-fallback';
-  const dedupMode = (healthData as unknown as { dedup?: { mode: string } } | undefined)?.dedup?.mode;
+  const dedupMode = healthData?.dedup?.mode;
 
   return (
     <div className="rounded-xl border border-edge bg-surface-secondary p-5">
@@ -81,7 +81,7 @@ export function WebhookHealthWidget() {
           <div className="flex items-center gap-2" role="status">
             <span className="h-1.5 w-1.5 rounded-full bg-status-warning motion-safe:animate-pulse" />
             <span className="text-2xs text-content-secondary font-medium">
-              Policy Rate Limiter: Backup ⚠
+              Policy Rate Limiter: <span aria-label="Policy rate limiter using backup mode">Backup</span>
             </span>
           </div>
         </div>
@@ -91,21 +91,21 @@ export function WebhookHealthWidget() {
         <div className="flex items-center gap-2" role="status">
           <span className={`h-1.5 w-1.5 rounded-full ${isBackup ? 'bg-status-warning motion-safe:animate-pulse' : 'bg-status-success'}`} />
           <span className="text-2xs text-content-tertiary">
-            Rate Limiter: {isBackup ? 'Backup ⚠' : 'Redis ✓'}
+            Rate Limiter: {isBackup ? <span aria-label="Rate limiter using backup mode">Backup</span> : <span aria-label="Rate limiter healthy">Redis</span>}
           </span>
         </div>
         {!isPolicyBackup && (
           <div className="flex items-center gap-2" role="status">
             <span className="h-1.5 w-1.5 rounded-full bg-status-success" />
             <span className="text-2xs text-content-tertiary">
-              Policy Rate Limiter: Redis ✓
+              Policy Rate Limiter: <span aria-label="Policy rate limiter healthy">Redis</span>
             </span>
           </div>
         )}
         <div className="flex items-center gap-2" role="status">
           <span className={`h-1.5 w-1.5 rounded-full ${dedupMode === 'memory-fallback' ? 'bg-status-warning motion-safe:animate-pulse' : 'bg-status-success'}`} />
           <span className="text-2xs text-content-tertiary">
-            Dedup Store: {dedupMode === 'memory-fallback' ? 'Backup ⚠' : 'Redis ✓'}
+            Dedup Store: {dedupMode === 'memory-fallback' ? <span aria-label="Dedup store using backup mode">Backup</span> : <span aria-label="Dedup store healthy">Redis</span>}
           </span>
         </div>
       </div>

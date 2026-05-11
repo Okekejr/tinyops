@@ -6,30 +6,33 @@ import { apiClient } from '@/lib/api-client';
 
 const POLL_INTERVAL_MS = 30_000;
 const THRESHOLD = 0.9;
+const DISMISS_TTL_MS = 24 * 60 * 60 * 1000;
 
 export function useRateLimitWarning(hasDeliveries: boolean) {
-  const lastFiredAtRef = useRef(0);
-  const resetsInMsRef = useRef(0);
+  const lastWindowStartRef = useRef(0);
 
   const checkAndWarn = useCallback(async () => {
     if (!hasDeliveries) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
 
-    const dismissed = localStorage.getItem('rate-limit-warning-dismissed');
-    if (dismissed === 'true') return;
+    try {
+      const dismissedAt = localStorage.getItem('rate-limit-warning-dismissed-at');
+      if (dismissedAt && Date.now() - Number(dismissedAt) < DISMISS_TTL_MS) return;
+    } catch { /* localStorage unavailable */ }
 
     try {
       const status = await apiClient.getPolicyWebhookRateLimitStatus();
-      resetsInMsRef.current = status.resetsInMs;
       const percentage = status.limit > 0 ? status.current / status.limit : 0;
+      const windowStart = Date.now() - (status.resetsInMs > 0 ? (60_000 - status.resetsInMs) : 0);
 
       if (percentage >= THRESHOLD) {
-        const now = Date.now();
-        if (now - lastFiredAtRef.current < resetsInMsRef.current) return;
-        lastFiredAtRef.current = now;
+        if (Math.abs(windowStart - lastWindowStartRef.current) < 10_000) return;
+        lastWindowStartRef.current = windowStart;
 
         toast.warning('Approaching rate limit', {
           description: `You're at ${Math.round(percentage * 100)}% of the 120 webhook/minute limit. If exceeded, GitHub will be asked to slow down and retry.`,
-          duration: Infinity,
+          duration: 15_000,
+          closeButton: true,
           action: {
             label: 'Learn more',
             onClick: () => {
@@ -37,9 +40,9 @@ export function useRateLimitWarning(hasDeliveries: boolean) {
             },
           },
           cancel: {
-            label: 'Got it',
+            label: "Don't show again",
             onClick: () => {
-              localStorage.setItem('rate-limit-warning-dismissed', 'true');
+              try { localStorage.setItem('rate-limit-warning-dismissed-at', String(Date.now())); } catch { /* ignore */ }
             },
           },
         });

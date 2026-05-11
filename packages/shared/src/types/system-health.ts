@@ -13,8 +13,8 @@ export interface SystemHealthResponse {
   database?: ComponentHealth;
   pool?: PoolHealth;
   rateLimiter: RateLimitMode;
-  policyRateLimiter?: RateLimitMode;
-  policyRateLimiterFlapping?: boolean;
+  policyRateLimiter: RateLimitMode;
+  policyRateLimiterFlapping: boolean;
   dedup?: {
     mode: RateLimitMode;
   };

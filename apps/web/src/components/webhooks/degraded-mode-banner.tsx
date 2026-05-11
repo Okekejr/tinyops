@@ -93,9 +93,7 @@ export function DegradedModeBanner() {
     : { initial: { opacity: 0, y: -8 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0, y: -8 }, transition: { duration: 0.2 } };
 
   const flappingClass = isFlapping && showDegradedBanner
-    ? prefersReducedMotion
-      ? 'border-dashed border-status-warning/40'
-      : 'border-status-warning/20 bg-[linear-gradient(90deg,rgb(var(--status-warning)/0.04)_0%,transparent_50%,rgb(var(--status-warning)/0.04)_100%)] bg-[length:200%_100%] animate-shimmer'
+    ? 'border-dashed border-status-warning/40'
     : '';
 
   return (
@@ -133,7 +131,7 @@ export function DegradedModeBanner() {
               {!showRecoveryBanner && (
                 <>
                   {' '}
-                  <Link href="/help/rate-limiter#policy-webhooks" className="text-accent hover:underline">
+                  <Link href="/help/rate-limiter#policy-webhooks" className="text-accent hover:underline focus:underline focus:outline-none">
                     Learn more
                   </Link>
                 </>

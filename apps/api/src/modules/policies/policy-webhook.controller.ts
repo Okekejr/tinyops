@@ -116,9 +116,10 @@ export class PolicyWebhookController {
         responseRetryAfter: rateCheck.retryAfterSeconds,
         responseRateLimitRemaining: rateCheck.remaining,
       });
-      res.setHeader('Retry-After', String(rateCheck.retryAfterSeconds));
+      const retryAfter = Math.max(0, rateCheck.retryAfterSeconds);
+      res.setHeader('Retry-After', String(retryAfter));
       res.setHeader('X-RateLimit-Remaining', String(rateCheck.remaining));
-      res.setHeader('X-RateLimit-Reset', String(Math.ceil(Date.now() / 1000) + rateCheck.retryAfterSeconds));
+      res.setHeader('X-RateLimit-Reset', String(Math.floor((Date.now() + retryAfter * 1000) / 1000)));
       throw new AppException({
         code: 'RATE_LIMITED',
         message: 'Too many webhook requests',
