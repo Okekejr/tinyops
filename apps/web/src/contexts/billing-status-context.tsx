@@ -1,6 +1,7 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { usePoll } from '@/hooks/use-poll';
 import { apiClient } from '@/lib/api-client';
 
@@ -35,6 +36,20 @@ export function BillingStatusProvider({ children }: { children: React.ReactNode 
       setPollInterval((prev) => prev !== nextInterval ? nextInterval : prev);
     }
   }, [paymentStatus]);
+
+  const restoredShown = useRef(false);
+  useEffect(() => {
+    if (data?.rulesRestored && data.rulesRestored.restoredCount > 0 && !restoredShown.current) {
+      restoredShown.current = true;
+      const { restoredCount, byMode } = data.rulesRestored;
+      const breakdown = Object.entries(byMode).map(([mode, count]) => `${count} → ${mode}`).join(', ');
+      toast.success(`${restoredCount} rules restored`, {
+        description: breakdown,
+        action: { label: 'View rules', onClick: () => window.location.assign('/rules') },
+        duration: 8000,
+      });
+    }
+  }, [data?.rulesRestored]);
 
   useEffect(() => {
     const handleVisibilityChange = () => {

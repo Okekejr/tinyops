@@ -115,6 +115,7 @@ export function BusinessHoursEditor() {
       setDirty(false);
       setSaved(true);
       toast.success('Business hours saved. Changes may take up to a minute to apply to running rules.');
+      setTimeout(() => setSaved(false), 3000);
     } catch (e) {
       showErrorToast(e);
     } finally {
@@ -297,10 +298,18 @@ export function BusinessHoursEditor() {
           {saving ? 'Saving...' : 'Save Changes'}
         </Button>
         {saved && (
-          <span className="text-xs text-content-tertiary">
-            Enable on your rules to start using them.{' '}
-            <Link href="/rules" className="text-accent hover:underline">Go to Rules</Link>
-          </span>
+          <motion.span
+            initial={{ opacity: 0, x: -4 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0 }}
+            className="text-xs text-success flex items-center gap-1.5"
+          >
+            <span>Saved ✓</span>
+            <span className="text-content-tertiary">
+              Enable on your rules to start using them.{' '}
+              <Link href="/rules" className="text-accent hover:underline">Go to Rules</Link>
+            </span>
+          </motion.span>
         )}
       </div>
     </div>

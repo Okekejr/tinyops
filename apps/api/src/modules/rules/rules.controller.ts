@@ -548,7 +548,7 @@ export class RulesController {
   @Post('restore-downgraded')
   @Roles('owner', 'admin')
   async restoreDowngraded(@Req() req: AuthenticatedRequest) {
-    await this.rulesService.restoreDowngradedRules(req.user.orgId);
-    return { success: true };
+    const result = await this.rulesService.restoreDowngradedRules(req.user.orgId);
+    return { success: true, ...result };
   }
 }

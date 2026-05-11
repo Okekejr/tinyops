@@ -309,7 +309,18 @@ export const apiClient = {
   checkIntegrationHealth: (provider: string) =>
     request<{ healthy: boolean; checkedAt: number }>(`/api/integrations/${provider}/health`),
   forceCheckIntegrationHealth: (provider: string) =>
-    request<{ healthy: boolean; checkedAt: number }>(`/api/integrations/${provider}/health/check`, { method: 'POST' }),
+    request<{ healthy: boolean; checkedAt: number; transitionDetected: boolean; previousStatus?: boolean }>(`/api/integrations/${provider}/health/check`, { method: 'POST' }),
+  getHealthTransitions: (provider: string, limit?: number) =>
+    request<Array<{
+      id: string;
+      orgId: string;
+      provider: string;
+      fromHealthy: boolean;
+      toHealthy: boolean;
+      trigger: string;
+      notificationSent: boolean;
+      createdAt: string;
+    }>>(`/api/integrations/${provider}/health-transitions${limit ? `?limit=${limit}` : ''}`),
   verifyIntegration: (provider: string) =>
     request<{ verified: boolean; provider: string }>(`/api/integrations/${provider}/verify`),
   getIntegrationDependencies: (provider: string) =>
@@ -369,6 +380,7 @@ export const apiClient = {
         integrations: { used: number; limit: number };
         teamMembers: { used: number; limit: number };
       };
+      rulesRestored: { restoredCount: number; byMode: Record<string, number> } | null;
     }>('/api/billing/status'),
 
   getWebhookStatus: () =>
@@ -987,6 +999,33 @@ export const apiClient = {
 
   getUsageCheckStatus: () =>
     request<{ lastCheckedAt: string | null }>('/api/notifications/usage-check-status'),
+
+  getDeliveryLog: (params?: { limit?: number; offset?: number; triggerType?: string }) => {
+    const query = new URLSearchParams();
+    if (params?.limit) query.set('limit', String(params.limit));
+    if (params?.offset) query.set('offset', String(params.offset));
+    if (params?.triggerType) query.set('triggerType', params.triggerType);
+    const qs = query.toString();
+    return request<Array<{
+      id: string;
+      orgId: string;
+      triggerType: string;
+      category: string;
+      title: string;
+      resourceType: string | null;
+      resourceId: string | null;
+      status: string;
+      errorMessage: string | null;
+      recipientCount: number | null;
+      createdAt: string;
+    }>>(`/api/notifications/delivery-log${qs ? `?${qs}` : ''}`);
+  },
+
+  sendTestTrigger: (category: string) =>
+    request<{ sent: boolean }>('/api/notifications/test-trigger', {
+      method: 'POST',
+      body: JSON.stringify({ category }),
+    }),
 
   // Policy Webhook
   getPolicyWebhookStatus: () =>

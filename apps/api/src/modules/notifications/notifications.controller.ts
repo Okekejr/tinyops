@@ -20,9 +20,10 @@ import { OrgGuard } from '../auth/guards/org.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import type { AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { AppException } from '../../common/app-exception';
-import { getDb, users } from '@tinyops/db';
-import { eq } from 'drizzle-orm';
+import { getDb, users, notificationDeliveryLog } from '@tinyops/db';
+import { eq, and, desc } from 'drizzle-orm';
 import { NotificationsService } from './notifications.service';
+import { NotificationTriggerProcessor } from './notification-trigger.processor';
 import { appConfig } from '../../common/app-config';
 import { validate } from '../../common/validate';
 import { userNotificationPreferenceSchema, quietHoursSchema, markReadSchema, limitOffsetSchema, NOTIFICATION_UPDATE_SOURCES } from '@tinyops/shared';
@@ -33,6 +34,7 @@ import { DEFAULT_PREFERENCES } from './constants';
 export class NotificationsController implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly notificationsService: NotificationsService,
+    private readonly triggerProcessor: NotificationTriggerProcessor,
     @Inject('REDIS') private readonly redis: IORedis | null,
   ) {}
 
@@ -309,5 +311,39 @@ export class NotificationsController implements OnModuleInit, OnModuleDestroy {
     if (!this.redis) return { lastCheckedAt: null };
     const lastChecked = await this.redis.get(`usage-check:${req.user.orgId}`);
     return { lastCheckedAt: lastChecked ?? null };
+  }
+
+  @Get('delivery-log')
+  async getDeliveryLog(
+    @Req() req: AuthenticatedRequest,
+    @Query() query: { limit?: string; offset?: string; triggerType?: string },
+  ) {
+    const { orgId } = req.user;
+    const limit = Math.min(Number(query.limit) || 20, 50);
+    const offset = Math.min(Number(query.offset) || 0, 200);
+    const db = getDb();
+
+    const conditions = [eq(notificationDeliveryLog.orgId, orgId)];
+    if (query.triggerType) {
+      conditions.push(eq(notificationDeliveryLog.triggerType, query.triggerType));
+    }
+
+    return db
+      .select()
+      .from(notificationDeliveryLog)
+      .where(and(...conditions))
+      .orderBy(desc(notificationDeliveryLog.createdAt))
+      .offset(offset)
+      .limit(limit);
+  }
+
+  @Post('test-trigger')
+  async sendTestTrigger(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { category: string },
+  ) {
+    const { orgId, userId } = req.user;
+    await this.triggerProcessor.processTestTrigger(orgId, userId, body.category);
+    return { sent: true };
   }
 }

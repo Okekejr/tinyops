@@ -3,6 +3,9 @@ import { toZonedTime } from 'date-fns-tz';
 import { getDb, businessHours, organizations } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
 import type { BusinessHoursSchedule } from '@tinyops/shared';
+import { logger as rootLogger } from '../../common/logger';
+
+const logger = rootLogger.child({ service: 'BusinessHoursService' });
 
 interface CacheEntry {
   data: { schedule: BusinessHoursSchedule | null; timezone: string };
@@ -26,24 +29,19 @@ export class BusinessHoursService {
 
   async upsert(orgId: string, schedule: BusinessHoursSchedule) {
     const db = getDb();
-    const existing = await this.getByOrgId(orgId);
 
-    if (existing) {
-      const [updated] = await db
-        .update(businessHours)
-        .set({ schedule, updatedAt: new Date() })
-        .where(eq(businessHours.orgId, orgId))
-        .returning();
-      this.cache.delete(orgId);
-      return updated;
-    }
-
-    const [created] = await db
+    const [result] = await db
       .insert(businessHours)
-      .values({ orgId, schedule })
+      .values({ orgId, schedule, updatedAt: new Date() })
+      .onConflictDoUpdate({
+        target: businessHours.orgId,
+        set: { schedule, updatedAt: new Date() },
+      })
       .returning();
+
     this.cache.delete(orgId);
-    return created;
+    logger.info({ orgId }, 'Business hours upserted');
+    return result;
   }
 
   async isCurrentlyBusinessHours(orgId: string, now = new Date()): Promise<boolean> {

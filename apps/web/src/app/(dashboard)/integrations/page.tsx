@@ -5,6 +5,7 @@ import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { ExternalLink, Plug } from 'lucide-react';
 import { apiClient, ApiError } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
@@ -284,12 +285,23 @@ export default function IntegrationsPage() {
     if (refreshingProviders.has(providerId)) return;
     setRefreshingProviders((prev) => new Set(prev).add(providerId));
 
+    const providerName = providers.find((p) => p.id === providerId)?.name ?? providerId;
     apiClient.forceCheckIntegrationHealth(providerId)
       .then((res) => {
         setHealthStatus((prev) => ({ ...prev, [providerId]: res }));
+        if (res.transitionDetected) {
+          if (res.healthy) {
+            toast.success(`${providerName} reconnected — notification sent`, { duration: 6000 });
+          } else {
+            toast.warning(`${providerName} disconnected — notification sent`, { duration: 6000 });
+          }
+        } else if (res.healthy) {
+          toast.success(`Checked: ${providerName} is healthy`);
+        } else {
+          toast.error(`Still unhealthy — check your ${providerName} credentials`, { duration: 6000 });
+        }
       })
       .catch(() => {
-        const providerName = providers.find((p) => p.id === providerId)?.name ?? providerId;
         showErrorToast(new Error(`Failed to check ${providerName} health`));
       })
       .finally(() => {

@@ -6,8 +6,9 @@ import { RecipientResolver } from './recipient-resolver';
 import { SuppressionService } from './suppression.service';
 import { logger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
-import { getDb, executions, rules } from '@tinyops/db';
+import { getDb, executions, rules, notificationDeliveryLog } from '@tinyops/db';
 import { eq, and, gte, sql } from 'drizzle-orm';
+import { AppException } from '../../common/app-exception';
 
 interface RuleFailureTrigger {
   type: 'rule_failure';
@@ -540,38 +541,113 @@ export class NotificationTriggerProcessor extends WorkerHost {
     conditionConfig?: Record<string, unknown> | null;
     actionResult?: Record<string, unknown>;
   }) {
-    if (payload.mode !== 'live') return;
-    if (!payload.conditionConfig) return;
-    if (payload.actionResult?.gracePeriod === true) return;
+    try {
+      if (payload.mode !== 'live') return;
+      if (!payload.conditionConfig) return;
+      if (payload.actionResult?.gracePeriod === true) return;
 
-    const db = getDb();
-    const [rule] = await db.select({ name: rules.name }).from(rules).where(eq(rules.id, payload.ruleId)).limit(1);
-    if (!rule) return;
+      const db = getDb();
+      const [rule] = await db.select({ name: rules.name }).from(rules).where(eq(rules.id, payload.ruleId)).limit(1);
+      if (!rule) return;
 
-    const body = this.buildRuleNotificationBody(
-      { name: rule.name, conditionConfig: payload.conditionConfig },
-      payload.conditionData,
-    );
+      const body = this.buildRuleNotificationBody(
+        { name: rule.name, conditionConfig: payload.conditionConfig },
+        payload.conditionData,
+      );
 
-    const suppressed = await this.suppressionService.isSuppressed(
-      payload.orgId,
-      'rule-success',
-      payload.ruleId,
-      3_600_000,
-    );
-    if (suppressed) return;
+      const suppressed = await this.suppressionService.isSuppressed(
+        payload.orgId,
+        'rule-success',
+        payload.ruleId,
+        3_600_000,
+      );
+      if (suppressed) return;
+
+      const title = `Rule "${rule.name}" triggered`;
+      const result = await this.notificationsService.notify({
+        orgId: payload.orgId,
+        category: 'rule_alerts',
+        title,
+        body,
+        actionUrl: `/rules/${payload.ruleId}`,
+        resourceType: 'rule',
+        resourceId: payload.ruleId,
+        severity: 'info',
+        recipients: await this.recipientResolver.resolve(payload.orgId, 'rule_alerts'),
+      });
+
+      await db.insert(notificationDeliveryLog).values({
+        orgId: payload.orgId,
+        triggerType: 'rule_execution_completed',
+        category: 'rule_alerts',
+        title,
+        resourceType: 'rule',
+        resourceId: payload.ruleId,
+        status: 'sent',
+        recipientCount: result.sent,
+      }).catch((logErr) => logger.error({ error: String(logErr), orgId: payload.orgId }, 'Failed to write notification delivery log'));
+
+      logger.info({ ruleId: payload.ruleId, orgId: payload.orgId }, 'Rule execution notification sent');
+    } catch (err) {
+      logger.error({ error: String(err), ruleId: payload.ruleId, orgId: payload.orgId }, 'handleRuleExecutionCompleted failed');
+
+      const db = getDb();
+      await db.insert(notificationDeliveryLog).values({
+        orgId: payload.orgId,
+        triggerType: 'rule_execution_completed',
+        category: 'rule_alerts',
+        title: 'Rule execution notification',
+        resourceType: 'rule',
+        resourceId: payload.ruleId,
+        status: 'failed',
+        errorMessage: String(err),
+      }).catch((logErr) => logger.error({ error: String(logErr), orgId: payload.orgId }, 'Failed to write notification delivery log'));
+    }
+  }
+
+  async processTestTrigger(orgId: string, userId: string, category: string): Promise<void> {
+    const validCategories = [
+      'rule_alerts', 'system_alerts', 'policy_violations', 'cost_guard',
+      'deploy_safety', 'integration_issues', 'billing', 'approvals',
+      'pr_health', 'team_updates', 'security',
+    ];
+
+    if (!validCategories.includes(category)) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: `Invalid notification category: ${category}`,
+        status: 400,
+      });
+    }
+
+    const displayCategory = category.replace(/_/g, ' ');
+    const title = `[Test] ${displayCategory} notification`;
+
+    const resourceId = `test-${Date.now()}`;
 
     await this.notificationsService.notify({
-      orgId: payload.orgId,
-      category: 'rule',
-      title: `Rule "${rule.name}" triggered`,
-      body,
-      actionUrl: `/rules/${payload.ruleId}`,
-      resourceType: 'rule',
-      resourceId: payload.ruleId,
+      orgId,
+      category,
+      title,
+      body: 'This is a test notification to verify your notification pipeline is working.',
+      actionUrl: '/settings/notifications',
+      resourceType: 'test',
+      resourceId,
       severity: 'info',
-      recipients: await this.recipientResolver.resolve(payload.orgId, 'rule'),
+      recipients: [{ userId, email: '', role: 'owner' }],
     });
+
+    const db = getDb();
+    await db.insert(notificationDeliveryLog).values({
+      orgId,
+      triggerType: `test_${category}`,
+      category,
+      title,
+      resourceType: 'test',
+      resourceId,
+      status: 'sent',
+      recipientCount: 1,
+    }).catch((err) => logger.error({ error: String(err), orgId }, 'Failed to write test delivery log'));
   }
 
   private buildRuleNotificationBody(

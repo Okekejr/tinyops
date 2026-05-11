@@ -8,6 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
 import { DependencyMap } from '@/components/integrations/dependency-map';
+import { HealthTransitionHistory } from '@/components/integrations/health-transition-history';
 import { apiClient } from '@/lib/api-client';
 import type { DependencyNode } from './dependency-map';
 import type { ProviderInfo } from '@/lib/integration-providers';
@@ -191,6 +192,9 @@ export function HealthDetail({ provider, healthy, onClose }: HealthDetailProps) 
               ))}
             </div>
           </div>
+
+          {/* Health transition history */}
+          <HealthTransitionHistory provider={provider.id} />
 
           {/* Dependency map */}
           <div>

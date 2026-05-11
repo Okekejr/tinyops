@@ -785,7 +785,7 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  async restoreDowngradedRules(orgId: string): Promise<void> {
+  async restoreDowngradedRules(orgId: string): Promise<{ restoredCount: number; byMode: Record<string, number> }> {
     const db = getDb();
 
     const downgradedRules = await db
@@ -796,10 +796,9 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
           eq(rules.orgId, orgId),
           eq(rules.disabledByDowngrade, true),
         ),
-      )
-      .limit(500);
+      );
 
-    if (downgradedRules.length === 0) return;
+    if (downgradedRules.length === 0) return { restoredCount: 0, byMode: {} };
 
     const restoreGroups = new Map<string, string[]>();
     for (const rule of downgradedRules) {
@@ -809,17 +808,27 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
       restoreGroups.set(targetMode, group);
     }
 
-    for (const [targetMode, ids] of restoreGroups) {
-      await db
-        .update(rules)
-        .set({
-          mode: targetMode,
-          enabled: true,
-          disabledByDowngrade: false,
-          previousMode: null,
-          updatedAt: new Date(),
-        })
-        .where(inArray(rules.id, ids));
+    await db.transaction(async (tx) => {
+      for (const [targetMode, ids] of restoreGroups) {
+        await tx
+          .update(rules)
+          .set({
+            mode: targetMode,
+            enabled: true,
+            disabledByDowngrade: false,
+            previousMode: null,
+            updatedAt: new Date(),
+          })
+          .where(inArray(rules.id, ids));
+      }
+    });
+
+    const byMode: Record<string, number> = {};
+    for (const [mode, ids] of restoreGroups) {
+      byMode[mode] = ids.length;
     }
+
+    logger.info({ orgId, restoredCount: downgradedRules.length, byMode }, 'Downgraded rules restored');
+    return { restoredCount: downgradedRules.length, byMode };
   }
 }
