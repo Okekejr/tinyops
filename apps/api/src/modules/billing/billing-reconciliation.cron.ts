@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import { getDb, organizations } from '@tinyops/db';
+import { isNotNull } from 'drizzle-orm';
 import { BillingService } from './billing.service';
 import { logger as rootLogger } from '../../common/logger';
 
@@ -12,15 +14,30 @@ export class BillingReconciliationCron {
   @Cron(CronExpression.EVERY_DAY_AT_3AM)
   async reconcile() {
     log.info('Running daily billing reconciliation');
-    const result = await this.billingService.getReconciliationMismatches();
 
-    if (result.mismatches.length > 0) {
-      log.warn(
-        { count: result.mismatches.length, mismatches: result.mismatches },
-        'Billing reconciliation found mismatches',
-      );
+    const db = getDb();
+    const orgsWithSubs = await db
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(isNotNull(organizations.stripeSubscriptionId))
+      .limit(200);
+
+    let mismatchCount = 0;
+    let failedCount = 0;
+
+    for (const org of orgsWithSubs) {
+      const result = await this.billingService.getReconciliationMismatches(org.id);
+      if (result.status === 'mismatch_detected') {
+        mismatchCount += result.mismatches.length;
+      } else if (result.status === 'check_failed') {
+        failedCount++;
+      }
+    }
+
+    if (mismatchCount > 0 || failedCount > 0) {
+      log.warn({ mismatchCount, failedCount, totalOrgs: orgsWithSubs.length }, 'Billing reconciliation found issues');
     } else {
-      log.info('Billing reconciliation: all healthy');
+      log.info({ totalOrgs: orgsWithSubs.length }, 'Billing reconciliation: all healthy');
     }
   }
 }

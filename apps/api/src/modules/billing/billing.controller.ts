@@ -7,6 +7,7 @@ import {
   Param,
   Query,
   UseGuards,
+  Header,
   Headers,
   RawBodyRequest,
   BadRequestException,
@@ -14,6 +15,7 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
+import { validate } from '../../common/validate';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
 import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
@@ -26,6 +28,10 @@ import { Public } from '../auth/decorators/public.decorator';
 import { logger as rootLogger } from '../../common/logger';
 
 const log = rootLogger.child({ service: 'BillingController' });
+
+const reconcileActionSchema = z.object({
+  action: z.enum(['set_past_due', 'set_unpaid']),
+});
 
 @Controller('api/billing')
 export class BillingController {
@@ -131,8 +137,8 @@ export class BillingController {
   @Post('reconcile/fix')
   @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
   @Roles('owner')
-  async fixBillingReconciliation(@Body() body: unknown) {
-    return this.billingService.fixBillingDrift(body);
+  async fixBillingReconciliation(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    return this.billingService.fixBillingDrift(req.user.orgId, body);
   }
 
   @Public()
@@ -161,19 +167,31 @@ export class BillingController {
     }
   }
 
-  // ── Admin Reconciliation (Mismatch Detection) ──────────────────────────────────────
+  // ── Admin Reconciliation (Legacy — deprecated, use reconcile/* endpoints) ───────────
 
   @Get('admin/reconciliation/mismatches')
   @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
   @Roles('owner')
-  async getReconciliationMismatches() {
-    return this.billingService.getReconciliationMismatches();
+  @Header('Deprecation', 'true')
+  @Header('Sunset', 'Wed, 01 Jul 2026 00:00:00 GMT')
+  @Header('Link', '</api/billing/reconcile/start>; rel="successor-version"')
+  async getReconciliationMismatches(@Req() req: AuthenticatedRequest) {
+    log.info({ orgId: req.user.orgId, userId: req.user.userId }, 'Legacy reconciliation mismatches endpoint accessed');
+    return this.billingService.getReconciliationMismatches(req.user.orgId);
   }
 
   @Post('admin/reconciliation/resolve')
   @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
   @Roles('owner')
-  async resolveReconciliationMismatch(@Body() body: { orgId: string; action: string }) {
-    return this.billingService.resolveReconciliationMismatch(body.orgId, body.action);
+  @Header('Deprecation', 'true')
+  @Header('Sunset', 'Wed, 01 Jul 2026 00:00:00 GMT')
+  @Header('Link', '</api/billing/reconcile/fix>; rel="successor-version"')
+  async resolveReconciliationMismatch(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: unknown,
+  ) {
+    const { action } = validate(reconcileActionSchema, body);
+    log.info({ orgId: req.user.orgId, userId: req.user.userId, action }, 'Legacy reconciliation resolve endpoint accessed');
+    return this.billingService.resolveReconciliationMismatch(req.user.orgId, action);
   }
 }

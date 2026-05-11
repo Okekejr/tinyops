@@ -3,7 +3,17 @@ import 'reflect-metadata';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 
 vi.mock('../../common/validate', () => ({
-  validate: vi.fn((_schema: unknown, data: Record<string, unknown>) => {
+  validate: vi.fn((schema: unknown, data: Record<string, unknown>) => {
+    if (schema && typeof schema === 'object' && 'shape' in schema) {
+      const shape = (schema as { shape: Record<string, unknown> }).shape;
+      if ('action' in shape) {
+        const validActions = ['set_past_due', 'set_unpaid'];
+        if (!data?.action || !validActions.includes(data.action as string)) {
+          throw new Error(`Invalid action. Must be one of: ${validActions.join(', ')}`);
+        }
+        return { action: data.action };
+      }
+    }
     if (!data?.priceId) throw new Error('priceId is required');
     return data;
   }),
@@ -27,6 +37,9 @@ const mockBillingService = {
   getUsage: vi.fn().mockResolvedValue({ rules: 5 }),
   getBillingStatus: vi.fn().mockResolvedValue({ plan: 'pro' }),
   markDowngradeNotified: vi.fn().mockResolvedValue({ ok: true }),
+  getReconciliationMismatches: vi.fn().mockResolvedValue({ status: 'healthy', mismatches: [], checkedAt: '2026-05-11T00:00:00.000Z' }),
+  resolveReconciliationMismatch: vi.fn().mockResolvedValue({ resolved: true }),
+  fixBillingDrift: vi.fn().mockResolvedValue({ fixed: 1 }),
 };
 
 const mockWebhookService = {
@@ -134,6 +147,78 @@ describe('BillingController', () => {
     });
   });
 
+  describe('GET /api/billing/admin/reconciliation/mismatches', () => {
+    it('passes req.user.orgId to service', async () => {
+      await controller.getReconciliationMismatches(makeReq({ orgId: 'org-isolated' }));
+      expect(mockBillingService.getReconciliationMismatches).toHaveBeenCalledWith('org-isolated');
+    });
+
+    it('uses the token orgId, not any other source', async () => {
+      await controller.getReconciliationMismatches(makeReq({ orgId: 'org-from-jwt' }));
+      expect(mockBillingService.getReconciliationMismatches).toHaveBeenCalledWith('org-from-jwt');
+    });
+  });
+
+  describe('POST /api/billing/admin/reconciliation/resolve', () => {
+    it('uses req.user.orgId and validated action', async () => {
+      await controller.resolveReconciliationMismatch(
+        makeReq({ orgId: 'org-from-token' }),
+        { action: 'set_past_due' },
+      );
+      expect(mockBillingService.resolveReconciliationMismatch).toHaveBeenCalledWith('org-from-token', 'set_past_due');
+    });
+
+    it('ignores any body.orgId — only uses token orgId', async () => {
+      await controller.resolveReconciliationMismatch(
+        makeReq({ orgId: 'org-real' }),
+        { orgId: 'org-attacker', action: 'set_unpaid' } as unknown,
+      );
+      expect(mockBillingService.resolveReconciliationMismatch).toHaveBeenCalledWith('org-real', 'set_unpaid');
+    });
+
+    it('rejects invalid action values', async () => {
+      await expect(
+        controller.resolveReconciliationMismatch(
+          makeReq(),
+          { action: 'drop_tables' },
+        ),
+      ).rejects.toThrow();
+    });
+
+    it('rejects missing action', async () => {
+      await expect(
+        controller.resolveReconciliationMismatch(
+          makeReq(),
+          {} as unknown,
+        ),
+      ).rejects.toThrow();
+    });
+  });
+
+  describe('POST /api/billing/reconcile/fix', () => {
+    it('passes req.user.orgId as first argument to fixBillingDrift', async () => {
+      await controller.fixBillingReconciliation(
+        makeReq({ orgId: 'org-from-token' }),
+        { fixes: [{ orgId: 'org-from-token', plan: 'pro' }] },
+      );
+      expect(mockBillingService.fixBillingDrift).toHaveBeenCalledWith(
+        'org-from-token',
+        { fixes: [{ orgId: 'org-from-token', plan: 'pro' }] },
+      );
+    });
+
+    it('always uses token orgId regardless of body content', async () => {
+      await controller.fixBillingReconciliation(
+        makeReq({ orgId: 'org-real' }),
+        { fixes: [{ orgId: 'org-attacker', plan: 'free' }] },
+      );
+      expect(mockBillingService.fixBillingDrift).toHaveBeenCalledWith(
+        'org-real',
+        { fixes: [{ orgId: 'org-attacker', plan: 'free' }] },
+      );
+    });
+  });
+
   describe('guard enforcement', () => {
     function getGuards(method: Function) {
       return Reflect.getMetadata(GUARDS_METADATA, method) ?? [];
@@ -177,6 +262,24 @@ describe('BillingController', () => {
       expect(getRoles(BillingController.prototype.createCheckout)).toEqual(['owner', 'admin']);
       expect(getRoles(BillingController.prototype.createPortal)).toEqual(['owner', 'admin']);
       expect(getRoles(BillingController.prototype.markDowngradeNotified)).toEqual(['owner', 'admin']);
+    });
+
+    it('reconciliation mismatches endpoint requires owner role with full guard chain', () => {
+      const guards = getGuards(BillingController.prototype.getReconciliationMismatches);
+      expect(guards).toEqual([JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard]);
+      expect(getRoles(BillingController.prototype.getReconciliationMismatches)).toEqual(['owner']);
+    });
+
+    it('reconciliation resolve endpoint requires owner role with full guard chain', () => {
+      const guards = getGuards(BillingController.prototype.resolveReconciliationMismatch);
+      expect(guards).toEqual([JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard]);
+      expect(getRoles(BillingController.prototype.resolveReconciliationMismatch)).toEqual(['owner']);
+    });
+
+    it('reconcile/fix endpoint requires owner role with full guard chain', () => {
+      const guards = getGuards(BillingController.prototype.fixBillingReconciliation);
+      expect(guards).toEqual([JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard]);
+      expect(getRoles(BillingController.prototype.fixBillingReconciliation)).toEqual(['owner']);
     });
   });
 });
