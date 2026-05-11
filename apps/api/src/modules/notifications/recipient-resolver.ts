@@ -117,7 +117,8 @@ export class RecipientResolver {
           eq(orgMembers.orgId, orgId),
           eq(orgMembers.role, 'admin'),
         ),
-      );
+      )
+      .limit(100);
 
     return rows
       .filter((r) => r.userId !== excludeUserId)

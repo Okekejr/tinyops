@@ -41,7 +41,30 @@ export class OrganizationsService {
     private readonly emailQueue: EmailQueueService,
     private readonly auditWriter: AuditWriterService,
   ) {}
+  private static readonly ORG_SAFE_COLUMNS = {
+    id: organizations.id,
+    name: organizations.name,
+    slug: organizations.slug,
+    plan: organizations.plan,
+    ownerId: organizations.ownerId,
+    createdAt: organizations.createdAt,
+    updatedAt: organizations.updatedAt,
+    avatarUrl: organizations.avatarUrl,
+    githubAvatarUrl: organizations.githubAvatarUrl,
+    timezone: organizations.timezone,
+    notificationPreferences: organizations.notificationPreferences,
+    paymentStatus: organizations.paymentStatus,
+    deletionStatus: organizations.deletionStatus,
+    deletionScheduledFor: organizations.deletionScheduledFor,
+  } as const;
+
   async findById(id: string) {
+    const db = getDb();
+    const [org] = await db.select(OrganizationsService.ORG_SAFE_COLUMNS).from(organizations).where(eq(organizations.id, id)).limit(1);
+    return org ?? null;
+  }
+
+  async findByIdFull(id: string) {
     const db = getDb();
     const [org] = await db.select().from(organizations).where(eq(organizations.id, id)).limit(1);
     return org ?? null;
@@ -49,10 +72,10 @@ export class OrganizationsService {
 
   async findWithOwner(orgId: string): Promise<OrgWithOwner | null> {
     const db = getDb();
-    const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
+    const [org] = await db.select(OrganizationsService.ORG_SAFE_COLUMNS).from(organizations).where(eq(organizations.id, orgId)).limit(1);
     if (!org) return null;
 
-    const [owner] = await db.select().from(users).where(eq(users.id, org.ownerId)).limit(1);
+    const [owner] = await db.select({ id: users.id, email: users.email, name: users.name }).from(users).where(eq(users.id, org.ownerId)).limit(1);
     if (!owner) return null;
 
     return {
@@ -139,17 +162,23 @@ export class OrganizationsService {
 
   async getOrgStats(orgId: string): Promise<OrgStats> {
     const db = getDb();
-    const [ruleResult] = await db.select({ value: count() }).from(rules).where(eq(rules.orgId, orgId));
-    const [execResult] = await db.select({ value: count() }).from(executions).where(eq(executions.orgId, orgId));
-    const [intResult] = await db.select({ value: count() }).from(integrations).where(eq(integrations.orgId, orgId));
-    const [memberResult] = await db.select({ value: count() }).from(orgMembers).where(eq(orgMembers.orgId, orgId));
-    const [policyResult] = await db.select({ value: count() }).from(policies).where(eq(policies.orgId, orgId));
+    const results = await Promise.allSettled([
+      db.select({ value: count() }).from(rules).where(eq(rules.orgId, orgId)),
+      db.select({ value: count() }).from(executions).where(eq(executions.orgId, orgId)),
+      db.select({ value: count() }).from(integrations).where(eq(integrations.orgId, orgId)),
+      db.select({ value: count() }).from(orgMembers).where(eq(orgMembers.orgId, orgId)),
+      db.select({ value: count() }).from(policies).where(eq(policies.orgId, orgId)),
+    ]);
+
+    const getValue = (r: PromiseSettledResult<{ value: number }[]>) =>
+      r.status === 'fulfilled' ? (r.value[0]?.value ?? 0) : 0;
+
     return {
-      ruleCount: ruleResult?.value ?? 0,
-      executionCount: execResult?.value ?? 0,
-      integrationCount: intResult?.value ?? 0,
-      teamMemberCount: memberResult?.value ?? 0,
-      policyCount: policyResult?.value ?? 0,
+      ruleCount: getValue(results[0]),
+      executionCount: getValue(results[1]),
+      integrationCount: getValue(results[2]),
+      teamMemberCount: getValue(results[3]),
+      policyCount: getValue(results[4]),
     };
   }
 

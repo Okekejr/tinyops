@@ -92,7 +92,7 @@ export function NotificationCenter() {
 
   useEffect(() => {
     if (isOpen) {
-      fetchNotifications({ limit: 60 });
+      fetchNotifications({ limit: 20 });
       apiClient.getDigestStatus()
         .then((d) => setDigestInfo({
           nextScheduledHour: d.nextScheduledHour,

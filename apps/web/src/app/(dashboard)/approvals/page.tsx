@@ -107,9 +107,9 @@ export default function ApprovalsPage() {
 
   useEffect(() => {
     apiClient.getTeamMembers()
-      .then((m: TeamMember[]) => {
+      .then((res) => {
         const map = new Map<string, string>();
-        m.forEach((member) => map.set(member.userId, member.name ?? member.email));
+        res.data.forEach((member) => map.set(member.userId, member.name ?? member.email));
         setMembers(map);
       })
       .catch((e) => { console.error(e); });
