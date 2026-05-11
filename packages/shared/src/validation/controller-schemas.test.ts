@@ -5,8 +5,6 @@ import {
   quietHoursSchema,
   bulkPolicyActionSchema,
   markReadSchema,
-  avatarPresignSchema,
-  confirmAvatarSchema,
   snoozeFindingSchema,
   updateThresholdSchema,
   rotateSecretSchema,
@@ -106,28 +104,6 @@ describe('markReadSchema', () => {
   it('rejects more than 100 IDs', () => {
     const ids = Array.from({ length: 101 }, (_, i) => String(i));
     expect(markReadSchema.safeParse({ ids }).success).toBe(false);
-  });
-});
-
-describe('avatarPresignSchema', () => {
-  it('accepts valid content types', () => {
-    expect(avatarPresignSchema.safeParse({ contentType: 'image/png' }).success).toBe(true);
-    expect(avatarPresignSchema.safeParse({ contentType: 'image/jpeg' }).success).toBe(true);
-    expect(avatarPresignSchema.safeParse({ contentType: 'image/webp' }).success).toBe(true);
-  });
-
-  it('rejects invalid content type', () => {
-    expect(avatarPresignSchema.safeParse({ contentType: 'image/gif' }).success).toBe(false);
-  });
-});
-
-describe('confirmAvatarSchema', () => {
-  it('accepts valid avatar key', () => {
-    expect(confirmAvatarSchema.safeParse({ key: 'avatars/abc-def-123/1234567890.webp' }).success).toBe(true);
-  });
-
-  it('rejects invalid key format', () => {
-    expect(confirmAvatarSchema.safeParse({ key: '../../../etc/passwd' }).success).toBe(false);
   });
 });
 

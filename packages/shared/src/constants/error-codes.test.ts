@@ -24,7 +24,7 @@ describe('ErrorCode', () => {
     expect(new Set(values).size).toBe(values.length);
   });
 
-  it('contains exactly 14 codes', () => {
-    expect(Object.keys(ErrorCode)).toHaveLength(14);
+  it('contains exactly 16 codes', () => {
+    expect(Object.keys(ErrorCode)).toHaveLength(16);
   });
 });

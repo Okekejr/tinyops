@@ -63,6 +63,8 @@ const CODE_MESSAGES: Partial<Record<ErrorCode, (error: ApiError) => FormattedErr
     description: 'You are no longer a member of this organization. Contact the org owner if you think this is a mistake.',
     persistent: true,
   }),
+  ACCOUNT_PENDING_DELETION: () => ({ message: 'Your account is scheduled for deletion. Cancel deletion in Settings to continue.', persistent: true }),
+  ORG_PENDING_DELETION: () => ({ message: 'This organization is scheduled for deletion. Contact the owner to cancel.', persistent: true }),
 };
 
 export interface FormattedError {

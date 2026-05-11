@@ -2,13 +2,14 @@ import {
   Injectable,
   CanActivate,
   ExecutionContext,
-  ForbiddenException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { getDb, users } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
+import { DELETION_STATUS } from '@tinyops/shared';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { SKIP_DELETION_CHECK_KEY } from '../decorators/skip-deletion-check.decorator';
+import { AppException } from '../../../common/app-exception';
 
 @Injectable()
 export class DeletionStatusGuard implements CanActivate {
@@ -47,17 +48,19 @@ export class DeletionStatusGuard implements CanActivate {
         .from(users)
         .where(eq(users.id, userId))
         .limit(1);
-      status = user?.deletionStatus ?? 'active';
+      status = user?.deletionStatus ?? DELETION_STATUS.ACTIVE;
       this.cache.set(userId, { status, ts: now });
     }
 
-    if (status === 'pending_deletion') {
+    if (status === DELETION_STATUS.PENDING_DELETION) {
       const method = request.method;
       if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
-        throw new ForbiddenException({
-          statusCode: 403,
+        throw new AppException({
+          status: 403,
           code: 'ACCOUNT_PENDING_DELETION',
           message: 'Your account is scheduled for deletion. Cancel deletion in Settings to continue.',
+          recoveryHint: 'Cancel deletion in Settings to continue.',
+          recoveryUrl: '/settings?tab=danger',
         });
       }
     }

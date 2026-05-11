@@ -1,14 +1,6 @@
 import { PipeTransform, HttpStatus } from '@nestjs/common';
-import { providerEnum } from '@tinyops/shared';
+import { providerEnum, PROVIDER_DISPLAY_NAMES } from '@tinyops/shared';
 import { AppException } from '../../../common/app-exception';
-
-const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
-  github: 'GitHub',
-  vercel: 'Vercel',
-  supabase: 'Supabase',
-  slack: 'Slack',
-  email: 'Email',
-};
 
 export class ParseProviderPipe implements PipeTransform<string, string> {
   transform(value: string): string {

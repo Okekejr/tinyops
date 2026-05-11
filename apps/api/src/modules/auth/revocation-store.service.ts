@@ -99,16 +99,6 @@ export class RevocationStoreService {
     await this.setRedis(`revocation:user-invalidated:${userId}`, JSON.stringify(at.toISOString()));
   }
 
-  async bustSessionCache(sessionId: string): Promise<void> {
-    this.sessionCache.delete(sessionId);
-    await this.deleteRedis(`revocation:session:${sessionId}`);
-  }
-
-  async bustInvalidationCache(userId: string): Promise<void> {
-    this.invalidationCache.delete(userId);
-    await this.deleteRedis(`revocation:user-invalidated:${userId}`);
-  }
-
   getHealthStatus(): { status: 'healthy' | 'degraded'; lastDbCheck: string; lastRedisCheck: string } {
     const now = Date.now();
     const dbStale = now - this.lastSuccessfulDbCheck.getTime() > HEALTH_STALE_THRESHOLD_MS;

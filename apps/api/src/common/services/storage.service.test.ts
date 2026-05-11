@@ -113,33 +113,6 @@ describe('StorageService', () => {
     });
   });
 
-  describe('validateExportKey()', () => {
-    it('accepts valid export key', () => {
-      const result = service.validateExportKey('exports/abc-123/def-456.zip', 'abc-123');
-      expect(result).toBe(true);
-    });
-
-    it('rejects key with wrong orgId', () => {
-      const result = service.validateExportKey('exports/org-456/def-456.zip', 'org-123');
-      expect(result).toBe(false);
-    });
-
-    it('rejects key with invalid extension', () => {
-      const result = service.validateExportKey('exports/abc-123/def-456.tar.gz', 'abc-123');
-      expect(result).toBe(false);
-    });
-
-    it('rejects key without proper UUID format', () => {
-      const result = service.validateExportKey('exports/abc-123/export.zip', 'abc-123');
-      expect(result).toBe(false);
-    });
-
-    it('rejects key with path traversal', () => {
-      const result = service.validateExportKey('exports/../secrets/def-456.zip', 'abc-123');
-      expect(result).toBe(false);
-    });
-  });
-
   describe('generateUploadUrl()', () => {
     it('generates presigned PUT URL with 300s expiry', async () => {
       mockGetSignedUrl.mockResolvedValue('https://presigned-url.example.com');

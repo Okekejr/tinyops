@@ -170,14 +170,14 @@ describe('PolicyWebhookService', () => {
       expect(mockEncrypt).toHaveBeenCalledWith(Buffer.alloc(32, 'ab').toString('hex'));
     });
 
-    it('returns empty string when secret already exists', async () => {
+    it('returns null when secret already exists', async () => {
       queryResults = [
         [], // returning from update → no rows (WHERE IS NULL condition fails)
       ];
 
       const result = await service.generateSecret('org-1');
 
-      expect(result).toBe('');
+      expect(result).toBeNull();
     });
 
     it('sets policySecretConfiguredAt timestamp', async () => {

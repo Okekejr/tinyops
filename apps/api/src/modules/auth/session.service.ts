@@ -1,7 +1,7 @@
 import { Injectable, HttpStatus } from '@nestjs/common';
 import { UAParser } from 'ua-parser-js';
 import { getDb, sessions } from '@tinyops/db';
-import { eq, and, isNull, isNotNull, lt, ne, desc } from 'drizzle-orm';
+import { eq, and, or, isNull, isNotNull, lt, ne, desc, inArray } from 'drizzle-orm';
 import { AppException } from '../../common/app-exception';
 
 @Injectable()
@@ -91,9 +91,20 @@ export class SessionService {
 
   async cleanupOldSessions(): Promise<number> {
     const db = getDb();
-    const cutoff = new Date(Date.now() - 90 * 24 * 3600_000);
+    const revocationCutoff = new Date(Date.now() - 90 * 24 * 3600_000);
+    const expiryCutoff = new Date(Date.now() - 180 * 24 * 3600_000);
+
+    const stale = await db.select({ id: sessions.id }).from(sessions)
+      .where(
+        or(
+          and(isNotNull(sessions.revokedAt), lt(sessions.revokedAt, revocationCutoff)),
+          and(isNull(sessions.revokedAt), lt(sessions.createdAt, expiryCutoff)),
+        ),
+      )
+      .limit(10_000);
+    if (stale.length === 0) return 0;
     const result = await db.delete(sessions)
-      .where(and(isNotNull(sessions.revokedAt), lt(sessions.revokedAt, cutoff)))
+      .where(inArray(sessions.id, stale.map(s => s.id)))
       .returning({ id: sessions.id });
     return result.length;
   }

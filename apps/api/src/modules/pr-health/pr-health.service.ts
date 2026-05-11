@@ -416,29 +416,6 @@ export class PrHealthService implements OnModuleDestroy {
     };
   }
 
-  async scanRepository(orgId: string, repo: string): Promise<ScanResult> {
-    const { status } = await this.startScan(orgId, repo);
-    if (status === 'running') {
-      const start = Date.now();
-      const TIMEOUT = this.SCAN_TIMEOUT_MS + 30_000;
-      let nullRetries = 0;
-      while (true) {
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        if (Date.now() - start > TIMEOUT) throw new Error('Scan timed out');
-        const state = await this.scanState.get(orgId);
-        if (!state) {
-          nullRetries++;
-          if (nullRetries >= 3) throw new Error('Scan state lost');
-          continue;
-        }
-        nullRetries = 0;
-        if (state.status === 'completed' && state.result) return state.result;
-        if (state.status === 'failed') throw new Error(state.error ?? 'Scan failed');
-      }
-    }
-    throw new Error('Unexpected scan state');
-  }
-
   // ── Scan: core execution ───────────────────────────────────────────
 
   private async executeScan(
@@ -810,25 +787,6 @@ export class PrHealthService implements OnModuleDestroy {
       .where(isNotNull(organizations.prHealthDegradedAt))
       .orderBy(organizations.prHealthDegradedAt)
       .limit(500);
-  }
-
-  // ── Unchanged methods ──────────────────────────────────────────────
-
-  async shouldAlert(orgId: string, repo: string, prNumber: number, rule: string): Promise<boolean> {
-    const db = getDb();
-    const [finding] = await db
-      .select()
-      .from(findings)
-      .where(and(eq(findings.orgId, orgId), eq(findings.repo, repo), eq(findings.prNumber, prNumber), eq(findings.rule, rule)));
-
-    if (!finding) return true;
-    if (finding.status === 'snoozed' && finding.snoozedUntil && finding.snoozedUntil > new Date()) return false;
-    if (finding.status === 'dismissed') return false;
-    if (finding.lastAlertedAt) {
-      const cooldownMs = 24 * 60 * 60 * 1000;
-      if (Date.now() - finding.lastAlertedAt.getTime() < cooldownMs) return false;
-    }
-    return true;
   }
 
   async activatePack(orgId: string, repoFullName: string, orgPlan: PlanType) {

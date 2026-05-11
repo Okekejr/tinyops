@@ -1,7 +1,7 @@
 import { Injectable, HttpStatus } from '@nestjs/common';
 import { getDb, policies, policyEvaluations, organizations } from '@tinyops/db';
 import { eq, and, sql, desc, gte, inArray } from 'drizzle-orm';
-import { PLAN_LIMITS, type PlanType, type CreatePolicyInput, type UpdatePolicyInput, type PolicySummary, type EnforcementHealthResponse, type EnforcementConfidence, type EvaluationStatus, type PolicyConditionGroup } from '@tinyops/shared';
+import { PLAN_LIMITS, ENFORCEMENT_LEVELS, type PlanType, type CreatePolicyInput, type UpdatePolicyInput, type PolicySummary, type EnforcementHealthResponse, type EnforcementConfidence, type EvaluationStatus, type PolicyConditionGroup } from '@tinyops/shared';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { AppException } from '../../common/app-exception';
 import { logger as rootLogger } from '../../common/logger';
@@ -77,9 +77,9 @@ export class PoliciesService {
         slug,
         description: input.description,
         type: input.type,
-        enforcementLevel: input.enforcementLevel ?? 'advisory',
+        enforcementLevel: input.enforcementLevel ?? ENFORCEMENT_LEVELS.ADVISORY,
         conditions,
-        repos: (input.repos ?? []) as unknown as Record<string, unknown>,
+        repos: input.repos ?? [],
         message: input.message,
         templateId: input.templateId,
         isActive: true,
@@ -215,7 +215,7 @@ export class PoliciesService {
       .set({
         ...input,
         conditions: input.conditions,
-        repos: input.repos as unknown as Record<string, unknown> | undefined,
+        repos: input.repos,
         ...(resetAdvisory
           ? {
               advisoryStartedAt: new Date(),
@@ -261,10 +261,10 @@ export class PoliciesService {
   async promote(id: string, orgId: string) {
     const existing = await this.findById(id, orgId);
     const nextLevel =
-      existing.enforcementLevel === 'advisory'
-        ? 'warn'
-        : existing.enforcementLevel === 'warn'
-          ? 'block'
+      existing.enforcementLevel === ENFORCEMENT_LEVELS.ADVISORY
+        ? ENFORCEMENT_LEVELS.WARN
+        : existing.enforcementLevel === ENFORCEMENT_LEVELS.WARN
+          ? ENFORCEMENT_LEVELS.BLOCK
           : null;
 
     if (!nextLevel) {
@@ -476,7 +476,7 @@ export class PoliciesService {
   }
 
   private checkReadyToPromote(policy: typeof policies.$inferSelect): boolean {
-    if (policy.enforcementLevel === 'block') return false;
+    if (policy.enforcementLevel === ENFORCEMENT_LEVELS.BLOCK) return false;
     if (!policy.advisoryStartedAt) return false;
 
     const daysSinceAdvisory =
@@ -494,7 +494,7 @@ export class PoliciesService {
     evaluationsRequired: number;
     readyToPromote: boolean;
   } | null {
-    if (policy.enforcementLevel === 'block') return null;
+    if (policy.enforcementLevel === ENFORCEMENT_LEVELS.BLOCK) return null;
     if (!policy.advisoryStartedAt) return null;
 
     const daysSinceAdvisory =
@@ -547,9 +547,9 @@ export class PoliciesService {
         slug,
         description: source.description,
         type: source.type,
-        enforcementLevel: 'advisory',
+        enforcementLevel: ENFORCEMENT_LEVELS.ADVISORY,
         conditions: source.conditions,
-        repos: source.repos as unknown as Record<string, unknown>,
+        repos: source.repos,
         message: source.message,
         isActive: false,
         advisoryStartedAt: new Date(),

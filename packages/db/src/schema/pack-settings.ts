@@ -16,7 +16,7 @@ export const packSettings = pgTable(
       .references(() => organizations.id, { onDelete: 'cascade' })
       .notNull(),
     packId: varchar('pack_id', { length: 100 }).notNull(),
-    config: jsonb('config').notNull().default({}),
+    config: jsonb('config').notNull().default({}).$type<Record<string, unknown>>(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
   },
   (table) => [

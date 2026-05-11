@@ -5,9 +5,12 @@
     "build": "turbo build",
     "dev": "turbo dev",
     "lint": "turbo lint",
+    "lint:dead-code": "knip --include exports,types || true",
+    "lint:hardcoded-strings": "bash scripts/lint-hardcoded-strings.sh",
     "test": "turbo test"
   },
   "devDependencies": {
+    "knip": "^5.0.0",
     "turbo": "^2.5.0"
   },
   "packageManager": "pnpm@9.15.9",

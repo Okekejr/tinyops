@@ -132,10 +132,4 @@ export class StorageService {
     return upload;
   }
 
-  private static readonly EXPORT_KEY_REGEX = /^exports\/[a-f0-9-]+\/[a-f0-9-]+\.zip$/;
-
-  validateExportKey(key: string, orgId: string): boolean {
-    if (!StorageService.EXPORT_KEY_REGEX.test(key)) return false;
-    return key.startsWith(`exports/${orgId}/`);
-  }
 }

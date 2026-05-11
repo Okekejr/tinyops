@@ -232,6 +232,7 @@ export class PoliciesController {
   }
 
   @Post(':id/duplicate')
+  @Roles('owner', 'admin')
   @Audit({ action: 'policy.duplicated', resourceType: 'policy' })
   async duplicate(
     @Req() req: AuthenticatedRequest,
@@ -281,6 +282,7 @@ export class PoliciesController {
 
   @Post('pause-all')
   @Roles('owner', 'admin')
+  @Audit({ action: 'policy.paused_all', resourceType: 'policy' })
   async pauseAll(@Req() req: AuthenticatedRequest) {
     await this.policiesService.pauseAll(req.user.orgId);
     return { paused: true };
@@ -288,6 +290,7 @@ export class PoliciesController {
 
   @Post('resume-all')
   @Roles('owner', 'admin')
+  @Audit({ action: 'policy.resumed_all', resourceType: 'policy' })
   async resumeAll(@Req() req: AuthenticatedRequest) {
     await this.policiesService.resumeAll(req.user.orgId);
     return { resumed: true };
@@ -295,12 +298,14 @@ export class PoliciesController {
 
   @Post(':id/retry-evaluation')
   @Roles('owner', 'admin')
+  @Audit({ action: 'policy.evaluation_retried', resourceType: 'policy' })
   async retryEvaluation(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     return this.evalQueueService.retryEvaluation(id, req.user.orgId);
   }
 
   @Post(':id/evaluations/:evalId/retry')
   @Roles('owner', 'admin', 'member')
+  @Audit({ action: 'policy.evaluation_retried', resourceType: 'policy' })
   async retryPolicyEvaluation(
     @Param('id') policyId: string,
     @Param('evalId') evaluationId: string,
