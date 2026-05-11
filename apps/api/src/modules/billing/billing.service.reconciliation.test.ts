@@ -330,14 +330,16 @@ describe('BillingService — Reconciliation', () => {
   });
 
   describe('fixBillingDrift', () => {
+    const callerOrgId = '550e8400-e29b-41d4-a716-446655440000';
+
     it('applies plan fix to specified org', async () => {
       queryResults = [
         [],  // UPDATE organizations
         [],  // INSERT billingEvents
       ];
 
-      const result = await service.fixBillingDrift({
-        fixes: [{ orgId: '550e8400-e29b-41d4-a716-446655440000', plan: 'team' }],
+      const result = await service.fixBillingDrift(callerOrgId, {
+        fixes: [{ orgId: callerOrgId, plan: 'team' }],
       });
       expect(result.fixed).toBe(1);
     });
@@ -348,8 +350,8 @@ describe('BillingService — Reconciliation', () => {
         [],  // INSERT billingEvents
       ];
 
-      const result = await service.fixBillingDrift({
-        fixes: [{ orgId: '550e8400-e29b-41d4-a716-446655440000', paymentStatus: 'active' }],
+      const result = await service.fixBillingDrift(callerOrgId, {
+        fixes: [{ orgId: callerOrgId, paymentStatus: 'active' }],
       });
       expect(result.fixed).toBe(1);
     });
@@ -360,56 +362,73 @@ describe('BillingService — Reconciliation', () => {
         [],  // INSERT billingEvents
       ];
 
-      const result = await service.fixBillingDrift({
-        fixes: [{ orgId: '550e8400-e29b-41d4-a716-446655440000', plan: 'team', paymentStatus: 'active' }],
+      const result = await service.fixBillingDrift(callerOrgId, {
+        fixes: [{ orgId: callerOrgId, plan: 'team', paymentStatus: 'active' }],
       });
       expect(result.fixed).toBe(1);
     });
 
     it('processes up to 50 fixes in one call', async () => {
-      const fixes = Array.from({ length: 50 }, (_, i) => ({
-        orgId: `550e8400-e29b-41d4-a716-4466554400${String(i).padStart(2, '0')}`,
+      const fixes = Array.from({ length: 50 }, () => ({
+        orgId: callerOrgId,
         plan: 'pro' as const,
       }));
       queryResults = Array.from({ length: 100 }, () => []);  // 50 * (update + event)
 
-      const result = await service.fixBillingDrift({ fixes });
+      const result = await service.fixBillingDrift(callerOrgId, { fixes });
       expect(result.fixed).toBe(50);
     });
 
     it('rejects more than 50 fixes', async () => {
-      const fixes = Array.from({ length: 51 }, (_, i) => ({
-        orgId: `550e8400-e29b-41d4-a716-4466554400${String(i).padStart(2, '0')}`,
+      const fixes = Array.from({ length: 51 }, () => ({
+        orgId: callerOrgId,
         plan: 'pro' as const,
       }));
 
-      await expect(service.fixBillingDrift({ fixes })).rejects.toThrow();
+      await expect(service.fixBillingDrift(callerOrgId, { fixes })).rejects.toThrow();
     });
 
     it('logs billing event for each fix applied', async () => {
       queryResults = [
-        [],  // UPDATE org 1
-        [],  // INSERT billingEvent 1
-        [],  // UPDATE org 2
-        [],  // INSERT billingEvent 2
-        [],  // UPDATE org 3
-        [],  // INSERT billingEvent 3
+        [],  // UPDATE organizations
+        [],  // INSERT billingEvents
       ];
 
       const fixes = [
-        { orgId: '550e8400-e29b-41d4-a716-446655440001', plan: 'pro' as const },
-        { orgId: '550e8400-e29b-41d4-a716-446655440002', plan: 'team' as const },
-        { orgId: '550e8400-e29b-41d4-a716-446655440003', paymentStatus: 'active' as const },
+        { orgId: callerOrgId, plan: 'pro' as const },
+        { orgId: callerOrgId, plan: 'team' as const },
+        { orgId: callerOrgId, paymentStatus: 'active' as const },
       ];
 
-      const result = await service.fixBillingDrift({ fixes });
+      const result = await service.fixBillingDrift(callerOrgId, { fixes });
       expect(result.fixed).toBe(3);
     });
 
     it('validates orgId format via Zod', async () => {
       await expect(
-        service.fixBillingDrift({ fixes: [{ orgId: 'not-a-uuid', plan: 'pro' }] }),
+        service.fixBillingDrift(callerOrgId, { fixes: [{ orgId: 'not-a-uuid', plan: 'pro' }] }),
       ).rejects.toThrow();
+    });
+
+    it('rejects fixes targeting a different org (IDOR prevention)', async () => {
+      const attackerOrgId = '550e8400-e29b-41d4-a716-446655440099';
+      await expect(
+        service.fixBillingDrift(callerOrgId, {
+          fixes: [{ orgId: attackerOrgId, plan: 'free' }],
+        }),
+      ).rejects.toThrow('Cannot modify billing state for other organizations');
+    });
+
+    it('rejects mixed fixes where some target other orgs', async () => {
+      const otherOrgId = '550e8400-e29b-41d4-a716-446655440099';
+      await expect(
+        service.fixBillingDrift(callerOrgId, {
+          fixes: [
+            { orgId: callerOrgId, plan: 'pro' },
+            { orgId: otherOrgId, plan: 'free' },
+          ],
+        }),
+      ).rejects.toThrow('Cannot modify billing state for other organizations');
     });
   });
 
@@ -705,6 +724,133 @@ describe('BillingService — Reconciliation', () => {
       ];
 
       await service.handleSubscriptionDeleted({ id: 'sub_1', customer: 'cus_1' } as never);
+    });
+  });
+
+  describe('getReconciliationMismatches — tenant isolation', () => {
+    it('returns mismatch_detected when Stripe says past_due but DB says active', async () => {
+      mockStripe.subscriptions.retrieve.mockResolvedValue(createStripeSub({ status: 'past_due' }));
+      queryResults = [
+        [createOrg({ id: 'org-caller', paymentStatus: 'active' })],
+        [],  // logBillingEvent
+      ];
+
+      const result = await service.getReconciliationMismatches('org-caller');
+      expect(result.status).toBe('mismatch_detected');
+      expect(result.mismatches).toHaveLength(1);
+      expect(result.mismatches[0]).toHaveProperty('currentStatus', 'active');
+      expect(result.mismatches[0]).toHaveProperty('providerStatus', 'past_due');
+      expect(result.mismatches[0]).toHaveProperty('resolution', 'set_past_due');
+      expect(result.mismatches[0]).toHaveProperty('description');
+      expect(result.mismatches[0]).not.toHaveProperty('orgId');
+      expect(result.mismatches[0]).not.toHaveProperty('orgName');
+    });
+
+    it('returns healthy when statuses match', async () => {
+      mockStripe.subscriptions.retrieve.mockResolvedValue(createStripeSub({ status: 'active' }));
+      queryResults = [
+        [createOrg({ id: 'org-caller', paymentStatus: 'active' })],
+        [],  // logBillingEvent
+      ];
+
+      const result = await service.getReconciliationMismatches('org-caller');
+      expect(result.status).toBe('healthy');
+      expect(result.mismatches).toHaveLength(0);
+    });
+
+    it('returns healthy when org has no subscription', async () => {
+      queryResults = [[]];
+
+      const result = await service.getReconciliationMismatches('org-no-sub');
+      expect(result.status).toBe('healthy');
+      expect(result.mismatches).toHaveLength(0);
+    });
+
+    it('returns check_failed when Stripe is unreachable', async () => {
+      mockStripe.subscriptions.retrieve.mockRejectedValue(new Error('network timeout'));
+      queryResults = [
+        [createOrg({ id: 'org-caller' })],
+      ];
+
+      const result = await service.getReconciliationMismatches('org-caller');
+      expect(result.status).toBe('check_failed');
+      expect(result.mismatches).toHaveLength(0);
+    });
+
+    it('detects unpaid/canceled mismatch', async () => {
+      mockStripe.subscriptions.retrieve.mockResolvedValue(createStripeSub({ status: 'canceled' }));
+      queryResults = [
+        [createOrg({ id: 'org-caller', paymentStatus: 'active' })],
+        [],  // logBillingEvent
+      ];
+
+      const result = await service.getReconciliationMismatches('org-caller');
+      expect(result.status).toBe('mismatch_detected');
+      expect(result.mismatches[0]).toHaveProperty('resolution', 'set_unpaid');
+    });
+
+    it('includes checkedAt timestamp', async () => {
+      queryResults = [[]];
+
+      const result = await service.getReconciliationMismatches('org-any');
+      expect(result.checkedAt).toBeDefined();
+      expect(new Date(result.checkedAt).getTime()).not.toBeNaN();
+    });
+  });
+
+  describe('resolveReconciliationMismatch — tenant isolation', () => {
+    beforeEach(() => {
+      mockNotificationsService.notify.mockResolvedValue(undefined);
+    });
+
+    it('updates the specified org with set_past_due', async () => {
+      queryResults = [
+        [],  // UPDATE organizations
+        [{ ownerId: 'user-1', name: 'My Org' }],  // SELECT for notification
+        [],  // logBillingEvent
+      ];
+
+      const result = await service.resolveReconciliationMismatch('org-mine', 'set_past_due');
+      expect(result.resolved).toBe(true);
+    });
+
+    it('updates the specified org with set_unpaid', async () => {
+      queryResults = [
+        [],  // UPDATE organizations
+        [{ ownerId: 'user-1', name: 'My Org' }],  // SELECT for notification
+        [],  // logBillingEvent
+      ];
+
+      const result = await service.resolveReconciliationMismatch('org-mine', 'set_unpaid');
+      expect(result.resolved).toBe(true);
+    });
+
+    it('throws VALIDATION_FAILED for invalid action', async () => {
+      await expect(
+        service.resolveReconciliationMismatch('org-mine', 'drop_tables'),
+      ).rejects.toThrow('Invalid action');
+    });
+
+    it('throws VALIDATION_FAILED for empty orgId', async () => {
+      await expect(
+        service.resolveReconciliationMismatch('', 'set_past_due'),
+      ).rejects.toThrow();
+    });
+
+    it('sends notification with reassuring copy', async () => {
+      queryResults = [
+        [],  // UPDATE
+        [{ ownerId: 'user-1', name: 'Test Org' }],  // SELECT
+        [],  // logBillingEvent
+      ];
+
+      await service.resolveReconciliationMismatch('org-1', 'set_past_due');
+      expect(mockNotificationsService.notify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Billing sync complete',
+          body: expect.stringContaining('No action needed'),
+        }),
+      );
     });
   });
 });

@@ -787,6 +787,7 @@ export class BillingService implements OnModuleInit {
   }
 
   async fixBillingDrift(
+    callerOrgId: string,
     body: unknown,
   ): Promise<{ fixed: number; failedOrgIds?: string[] }> {
     const { z } = await import('zod');
@@ -802,6 +803,16 @@ export class BillingService implements OnModuleInit {
     });
 
     const { fixes } = fixBillingDriftSchema.parse(body);
+
+    const unauthorizedOrgs = fixes.filter(f => f.orgId !== callerOrgId);
+    if (unauthorizedOrgs.length > 0) {
+      throw new AppException({
+        code: 'FORBIDDEN',
+        message: 'Cannot modify billing state for other organizations',
+        status: 403,
+      });
+    }
+
     const db = getDb();
     const now = new Date();
 
@@ -1031,13 +1042,13 @@ export class BillingService implements OnModuleInit {
     return { events, hasMore, nextCursor };
   }
 
-  // ── Reconciliation ──────────────────────────────────────────
+  // ── Legacy Reconciliation (deprecated — use startReconciliation/fixBillingDrift) ────
 
-  async getReconciliationMismatches() {
+  async getReconciliationMismatches(orgId: string) {
     const db = getDb();
     const stripe = getStripe();
 
-    const orgsWithSubs = await db
+    const [org] = await db
       .select({
         id: organizations.id,
         name: organizations.name,
@@ -1046,62 +1057,56 @@ export class BillingService implements OnModuleInit {
         stripeSubscriptionId: organizations.stripeSubscriptionId,
       })
       .from(organizations)
-      .where(isNotNull(organizations.stripeSubscriptionId))
-      .limit(200);
+      .where(and(
+        eq(organizations.id, orgId),
+        isNotNull(organizations.stripeSubscriptionId),
+      ))
+      .limit(1);
+
+    if (!org) {
+      return { status: 'healthy' as const, mismatches: [], checkedAt: new Date().toISOString() };
+    }
 
     const mismatches: Array<{
-      orgId: string;
-      orgName: string;
-      dbStatus: string;
-      stripeStatus: string;
-      action: string;
+      currentStatus: string;
+      providerStatus: string;
+      resolution: string;
+      description: string;
       detectedAt: string;
     }> = [];
 
-    const throttle = (ms: number) => new Promise((r) => setTimeout(r, ms));
-    const startTime = Date.now();
-    const MAX_DURATION_MS = 60_000;
+    try {
+      const sub = await stripe.subscriptions.retrieve(org.stripeSubscriptionId!);
+      const currentStatus = org.paymentStatus ?? 'active';
 
-    let isPartial = false;
-    for (const org of orgsWithSubs) {
-      if (Date.now() - startTime > MAX_DURATION_MS) {
-        isPartial = true;
-        log.warn({ checked: orgsWithSubs.indexOf(org), total: orgsWithSubs.length }, 'Reconciliation loop timed out — partial results');
-        break;
+      if (sub.status === 'past_due' && currentStatus === 'active') {
+        mismatches.push({
+          currentStatus,
+          providerStatus: sub.status,
+          resolution: 'set_past_due',
+          description: 'Payment is overdue according to your payment provider',
+          detectedAt: new Date().toISOString(),
+        });
+      } else if (
+        (sub.status === 'unpaid' || sub.status === 'canceled') &&
+        currentStatus === 'active'
+      ) {
+        mismatches.push({
+          currentStatus,
+          providerStatus: sub.status,
+          resolution: 'set_unpaid',
+          description: 'Subscription is inactive according to your payment provider',
+          detectedAt: new Date().toISOString(),
+        });
       }
-      await throttle(100);
-      try {
-        const sub = await stripe.subscriptions.retrieve(org.stripeSubscriptionId!);
-        const dbStatus = org.paymentStatus ?? 'active';
-
-        if (sub.status === 'past_due' && dbStatus === 'active') {
-          mismatches.push({
-            orgId: org.id,
-            orgName: org.name,
-            dbStatus,
-            stripeStatus: sub.status,
-            action: 'set_past_due',
-            detectedAt: new Date().toISOString(),
-          });
-        } else if (
-          (sub.status === 'unpaid' || sub.status === 'canceled') &&
-          dbStatus === 'active'
-        ) {
-          mismatches.push({
-            orgId: org.id,
-            orgName: org.name,
-            dbStatus,
-            stripeStatus: sub.status,
-            action: 'set_unpaid',
-            detectedAt: new Date().toISOString(),
-          });
-        }
-      } catch (err) {
-        log.warn({ orgId: org.id, err }, 'Failed to check Stripe status for reconciliation');
-      }
+    } catch (err) {
+      log.warn({ orgId, err }, 'Failed to check Stripe status for reconciliation');
+      return { status: 'check_failed' as const, mismatches: [], checkedAt: new Date().toISOString() };
     }
 
-    return { mismatches, checkedAt: new Date().toISOString(), total: orgsWithSubs.length, isPartial };
+    const status = mismatches.length > 0 ? 'mismatch_detected' as const : 'healthy' as const;
+    await this.logBillingEvent(orgId, 'reconciliation.checked', `Reconciliation check completed: ${mismatches.length} mismatch(es) found`);
+    return { status, mismatches, checkedAt: new Date().toISOString() };
   }
 
   async resolveReconciliationMismatch(orgId: string, action: string) {
@@ -1140,8 +1145,8 @@ export class BillingService implements OnModuleInit {
       await this.notificationsService.notify({
         orgId,
         category: 'billing',
-        title: 'Billing status corrected',
-        body: `We detected and corrected a billing status discrepancy for ${org.name}. Your account now shows the correct status.`,
+        title: 'Billing sync complete',
+        body: `We noticed your billing was slightly out of sync and fixed it automatically. No action needed.`,
         actionUrl: '/settings/billing',
         resourceType: 'organization',
         resourceId: orgId,
