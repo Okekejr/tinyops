@@ -34,6 +34,7 @@ vi.mock('drizzle-orm', () => {
 });
 
 const mockBillingService = { getUsage: vi.fn() };
+const mockIntegrationsService = { getConnectedCount: vi.fn().mockResolvedValue(2) };
 
 describe('AnalyticsService', () => {
   let service: AnalyticsService;
@@ -42,7 +43,7 @@ describe('AnalyticsService', () => {
     vi.clearAllMocks();
     queryIndex = 0;
     queryResults = [];
-    service = new AnalyticsService(mockBillingService as never);
+    service = new AnalyticsService(mockBillingService as never, mockIntegrationsService as never);
     mockBillingService.getUsage.mockResolvedValue({
       plan: 'free', rules: { used: 3, limit: 5 },
       executionsPerDay: { used: 42, limit: 100 }, integrations: { used: 1, limit: 2 },

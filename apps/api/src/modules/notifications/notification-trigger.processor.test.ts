@@ -8,6 +8,7 @@ vi.mock('../../common/logger', () => ({
 describe('NotificationTriggerProcessor', () => {
   let mockNotifications: { notify: ReturnType<typeof vi.fn> };
   let mockResolver: { resolve: ReturnType<typeof vi.fn> };
+  let mockSuppression: { isSuppressed: ReturnType<typeof vi.fn>; record: ReturnType<typeof vi.fn> };
   let processor: NotificationTriggerProcessor;
 
   const recipients = [
@@ -19,9 +20,11 @@ describe('NotificationTriggerProcessor', () => {
     vi.stubEnv('FRONTEND_URL', 'https://app.tinyops.cc');
     mockNotifications = { notify: vi.fn().mockResolvedValue({ sent: 1, failed: 0, failedRecipients: [] }) };
     mockResolver = { resolve: vi.fn().mockResolvedValue(recipients) };
+    mockSuppression = { isSuppressed: vi.fn().mockResolvedValue(false), record: vi.fn().mockResolvedValue(undefined) };
     processor = new NotificationTriggerProcessor(
       mockNotifications as never,
       mockResolver as never,
+      mockSuppression as never,
     );
   });
 

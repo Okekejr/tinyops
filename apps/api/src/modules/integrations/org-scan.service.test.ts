@@ -301,4 +301,156 @@ describe('OrgScanService', () => {
       expect(state!.result!.summary.reposScanned).toBe(2);
     });
   });
+
+  describe('cancelScan', () => {
+    it('returns cancelled false when no scan in progress', async () => {
+      const result = await service.cancelScan('org-1');
+      expect(result).toEqual({ cancelled: false, forced: false });
+    });
+
+    it('returns cancelled true with forced false for active scan', async () => {
+      mockListRepos.mockImplementation(() => new Promise(() => {}));
+
+      await service.startScan('org-1');
+      const result = await service.cancelScan('org-1');
+
+      expect(result).toEqual({ cancelled: true, forced: false });
+    });
+
+    it('returns cancelled true with forced true for zombie scan', async () => {
+      mockListRepos.mockImplementation(() => new Promise(() => {}));
+
+      const startTime = Date.now();
+      await service.startScan('org-1');
+
+      // Set time directly without triggering interval
+      vi.setSystemTime(startTime + 185_000);
+
+      const result = await service.cancelScan('org-1');
+
+      expect(result).toEqual({ cancelled: true, forced: true });
+    });
+
+    it('sets scan state to failed when forcing zombie cleanup', async () => {
+      mockListRepos.mockImplementation(() => new Promise(() => {}));
+
+      const startTime = Date.now();
+      await service.startScan('org-1');
+
+      vi.setSystemTime(startTime + 185_000);
+
+      await service.cancelScan('org-1');
+
+      const state = await service.getScanState('org-1');
+      expect(state.status).toBe('failed');
+      expect(state.error).toContain('stuck');
+    });
+
+    it('removes inProgress entry for zombie scan', async () => {
+      mockListRepos.mockImplementation(() => new Promise(() => {}));
+
+      await service.startScan('org-1');
+      await vi.advanceTimersByTimeAsync(200_000);
+
+      await service.cancelScan('org-1');
+
+      const secondStart = await service.startScan('org-1');
+      expect(secondStart.status).toBe('running');
+    });
+  });
+
+  describe('checkScanPermissions', () => {
+    it('returns canScan false when GitHub is not connected', async () => {
+      mockGetCredentials.mockRejectedValueOnce(new Error('Not connected'));
+
+      const result = await service.checkScanPermissions('org-1');
+
+      expect(result).toEqual({
+        canScan: false,
+        scopeIssue: 'GitHub is not connected',
+      });
+    });
+
+    it('returns canScan false when token is missing', async () => {
+      mockGetCredentials.mockResolvedValueOnce({ token: null });
+
+      const result = await service.checkScanPermissions('org-1');
+
+      expect(result).toEqual({
+        canScan: false,
+        scopeIssue: 'Token is missing',
+      });
+    });
+
+    it('returns canScan true when no repos exist', async () => {
+      mockListRepos.mockResolvedValueOnce({ repos: [], hasMore: false });
+
+      const result = await service.checkScanPermissions('org-1');
+
+      expect(result).toEqual({ canScan: true });
+    });
+
+    it('returns canScan true when branch protection check succeeds', async () => {
+      mockListRepos.mockResolvedValueOnce({
+        repos: [makeRepo('test-repo')],
+        hasMore: false,
+      });
+      globalFetch.mockImplementationOnce(() => makeFetchResponse(true, 200, {}));
+
+      const result = await service.checkScanPermissions('org-1');
+
+      expect(result).toEqual({ canScan: true });
+    });
+
+    it('returns canScan true with adminIssue true when branch protection returns 403', async () => {
+      mockListRepos.mockResolvedValueOnce({
+        repos: [makeRepo('test-repo')],
+        hasMore: false,
+      });
+      globalFetch.mockImplementationOnce(() => makeFetchResponse(false, 403));
+
+      const result = await service.checkScanPermissions('org-1');
+
+      expect(result).toEqual({ canScan: true, adminIssue: true });
+    });
+
+    it('returns canScan true when branch protection returns 404', async () => {
+      mockListRepos.mockResolvedValueOnce({
+        repos: [makeRepo('test-repo')],
+        hasMore: false,
+      });
+      globalFetch.mockImplementationOnce(() => makeFetchResponse(false, 404));
+
+      const result = await service.checkScanPermissions('org-1');
+
+      expect(result).toEqual({ canScan: true });
+    });
+
+    it('checks first repo branch protection endpoint', async () => {
+      mockListRepos.mockResolvedValueOnce({
+        repos: [makeRepo('test-repo')],
+        hasMore: false,
+      });
+      globalFetch.mockImplementationOnce(() => makeFetchResponse(true, 200, {}));
+
+      await service.checkScanPermissions('org-1');
+
+      expect(globalFetch).toHaveBeenCalledWith(
+        'https://api.github.com/repos/org/test-repo/branches/main/protection',
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            Authorization: 'token ghp_test123',
+          }),
+        }),
+      );
+    });
+
+    it('returns canScan true when listRepos throws', async () => {
+      mockListRepos.mockRejectedValueOnce(new Error('Network error'));
+
+      const result = await service.checkScanPermissions('org-1');
+
+      expect(result).toEqual({ canScan: true });
+    });
+  });
 });
