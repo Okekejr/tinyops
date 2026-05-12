@@ -80,6 +80,13 @@ export class BillingController {
     return this.billingService.markDowngradeNotified(req.user.orgId);
   }
 
+  @Post('restore-rules')
+  @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  async restoreRules(@Req() req: AuthenticatedRequest) {
+    return this.billingService.retryRuleRestoration(req.user.orgId, req.user.userId);
+  }
+
   @Get('webhook-status')
   @UseGuards(JwtGuard, OrgGuard)
   async getWebhookStatus(@Req() req: AuthenticatedRequest) {

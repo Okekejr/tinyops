@@ -1,8 +1,10 @@
 import {
   Injectable,
+  Inject,
   HttpStatus,
 } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
+import type IORedis from 'ioredis';
 import { AppException } from '../../common/app-exception';
 import { logger } from '../../common/logger';
 
@@ -34,6 +36,7 @@ export class ApprovalsService {
     private readonly auditWriter: AuditWriterService,
     private readonly notificationsService: NotificationsService,
     private readonly recipientResolver: RecipientResolver,
+    @Inject('REDIS') private readonly redis: IORedis | null,
   ) {}
 
   async requestApproval(input: {
@@ -73,6 +76,21 @@ export class ApprovalsService {
       metadata: { actionType: input.actionType, ruleId: input.ruleId, ruleName: rule.name },
     });
 
+    await db.update(approvals)
+      .set({ notificationStatus: { delivered: 0, failed: 0, sentAt: new Date().toISOString() } })
+      .where(eq(approvals.id, approval.id));
+
+    let recipients: Awaited<ReturnType<typeof this.recipientResolver.resolve>>;
+    try {
+      recipients = await this.recipientResolver.resolve(input.orgId, 'approvals');
+    } catch (err) {
+      log.error({ error: String(err), approvalId: approval.id }, 'Failed to resolve notification recipients');
+      await db.update(approvals)
+        .set({ notificationStatus: { delivered: 0, failed: 0, sentAt: new Date().toISOString() } })
+        .where(eq(approvals.id, approval.id));
+      return approval;
+    }
+
     this.notificationsService.notify({
       orgId: input.orgId,
       category: 'approvals',
@@ -82,7 +100,7 @@ export class ApprovalsService {
       resourceType: 'approval',
       resourceId: approval.id,
       severity: 'warning',
-      recipients: await this.recipientResolver.resolve(input.orgId, 'approvals'),
+      recipients,
       emailTemplateId: 'approval-request',
       emailSubject: `Approval requested: ${rule.name}`,
       emailData: {
@@ -96,7 +114,36 @@ export class ApprovalsService {
         approvalId: approval.id,
         appUrl: appConfig.frontendUrl,
       },
-    }).catch((error) => log.warn({ error: String(error) }, 'Failed to send approval notification'));
+    }).then(async (result) => {
+      await db.update(approvals)
+        .set({
+          notificationStatus: {
+            delivered: result.sent ?? 0,
+            failed: result.failed ?? 0,
+            failedRecipients: result.failedRecipients.length > 0 ? result.failedRecipients : undefined,
+            sentAt: new Date().toISOString(),
+          },
+        })
+        .where(eq(approvals.id, approval.id));
+    }).catch(async (error) => {
+      log.error({ error: String(error), approvalId: approval.id }, 'Failed to send approval notification');
+      const safeRecipients = recipients ?? [];
+      const failedIds = safeRecipients.map((r) => r.userId).filter((id): id is string => id !== null);
+      try {
+        await db.update(approvals)
+          .set({
+            notificationStatus: {
+              delivered: 0,
+              failed: safeRecipients.length,
+              failedRecipients: failedIds,
+              sentAt: new Date().toISOString(),
+            },
+          })
+          .where(eq(approvals.id, approval.id));
+      } catch (dbErr) {
+        log.error({ error: String(dbErr), approvalId: approval.id }, 'Failed to record notification failure status');
+      }
+    });
 
     return approval;
   }
@@ -201,7 +248,7 @@ export class ApprovalsService {
           approvalId,
           appUrl: appConfig.frontendUrl,
         },
-      }).catch((error) => log.warn({ error: String(error) }, 'Failed to send execution failure notification'));
+      }).catch((error) => log.error({ error: String(error) }, 'Failed to send execution failure notification'));
     } else if (finalStatus === 'approved') {
       this.notificationsService.notify({
         orgId: existing.orgId,
@@ -224,7 +271,7 @@ export class ApprovalsService {
           approvalId,
           appUrl: appConfig.frontendUrl,
         },
-      }).catch((error) => log.warn({ error: String(error) }, 'Failed to send approval notification'));
+      }).catch((error) => log.error({ error: String(error) }, 'Failed to send approval notification'));
     } else {
       log.warn({ finalStatus, approvalId }, 'Unexpected approval status after execution');
     }
@@ -298,7 +345,7 @@ export class ApprovalsService {
         approvalId,
         appUrl: appConfig.frontendUrl,
       },
-    }).catch((error) => log.warn({ error: String(error) }, 'Failed to send approval notification'));
+    }).catch((error) => log.error({ error: String(error) }, 'Failed to send approval notification'));
 
     return updated;
   }
@@ -414,7 +461,7 @@ export class ApprovalsService {
           orgId, actorId, action: 'approval.retry_succeeded', resourceType: 'approval',
           resourceId: approvalId, resourceName: claimed.ruleSnapshot?.name ?? null,
           metadata: { actionType: claimed.actionType, ruleId: claimed.ruleId, attempt: claimed.retryCount + 1, cronRecovered: true },
-        }).catch((error) => log.warn({ error: String(error), approvalId }, 'Failed to write cron-recovered retry audit'));
+        }).catch((error) => log.error({ error: String(error), approvalId }, 'Failed to write cron-recovered retry audit'));
         return corrected;
       }
 
@@ -447,7 +494,7 @@ export class ApprovalsService {
         },
         suppressionKey: `approval-retry-success:${approvalId}`,
         suppressionWindowMs: 3_600_000,
-      }).catch((error) => log.warn({ error: String(error) }, 'Failed to send retry success notification'));
+      }).catch((error) => log.error({ error: String(error) }, 'Failed to send retry success notification'));
 
       return updated;
     } catch (error) {
@@ -471,7 +518,7 @@ export class ApprovalsService {
         orgId, actorId, action: 'approval.retry_failed', resourceType: 'approval',
         resourceId: approvalId, resourceName: claimed.ruleSnapshot?.name ?? null,
         metadata: { actionType: claimed.actionType, ruleId: claimed.ruleId, attempt: claimed.retryCount + 1, rawError },
-      }).catch((error) => log.warn({ error: String(error), approvalId }, 'Failed to write retry failure audit'));
+      }).catch((error) => log.error({ error: String(error), approvalId }, 'Failed to write retry failure audit'));
 
       if (claimed.retryCount + 1 >= ApprovalsService.MAX_RETRIES) {
         this.notificationsService.notify({
@@ -495,7 +542,7 @@ export class ApprovalsService {
             approvalId,
             appUrl: appConfig.frontendUrl,
           },
-        }).catch((err) => log.warn({ error: String(err) }, 'Failed to send max-retries notification'));
+        }).catch((err) => log.error({ error: String(err) }, 'Failed to send max-retries notification'));
       }
 
       throw new AppException({
@@ -624,7 +671,7 @@ export class ApprovalsService {
             reason: 'expiry_timeout',
             expiryHours: APPROVAL_EXPIRY_HOURS,
           },
-        }).catch((error) => log.warn({ error: String(error), approvalId: approval.id }, 'Failed to write expiry audit'));
+        }).catch((error) => log.error({ error: String(error), approvalId: approval.id }, 'Failed to write expiry audit'));
 
         this.notificationsService.notify({
           orgId,
@@ -646,7 +693,7 @@ export class ApprovalsService {
             approvalId: approval.id,
             appUrl: appConfig.frontendUrl,
           },
-        }).catch((error) => log.warn({ error: String(error), approvalId: approval.id }, 'Failed to send expiry notification to requester'));
+        }).catch((error) => log.error({ error: String(error), approvalId: approval.id }, 'Failed to send expiry notification to requester'));
       }
 
       if (orgApprovals.length > 0) {
@@ -667,7 +714,7 @@ export class ApprovalsService {
           recipients: approverRecipients,
           suppressionKey: `approver-expiry-digest:${orgId}:${new Date().toISOString().slice(0, 13)}`,
           suppressionWindowMs: 60 * 60 * 1000,
-        }).catch((error) => log.warn({ error: String(error), orgId }, 'Failed to send expiry digest to approvers'));
+        }).catch((error) => log.error({ error: String(error), orgId }, 'Failed to send expiry digest to approvers'));
       }
     }
 
@@ -803,9 +850,81 @@ export class ApprovalsService {
       resourceId: approvalId,
       severity: 'info',
       recipients: await this.recipientResolver.resolve(orgId, 'approvals'),
-    }).catch((error) => log.warn({ error: String(error), approvalId }, 'Failed to send cancel notification'));
+    }).catch((error) => log.error({ error: String(error), approvalId }, 'Failed to send cancel notification'));
 
     return cancelled;
+  }
+
+  async resendNotification(approvalId: string, orgId: string): Promise<{
+    delivered: number;
+    failed: number;
+    failedRecipients?: string[];
+    sentAt: string;
+    suppressed?: boolean;
+    retryAfter?: string;
+  }> {
+    const db = getDb();
+    const [approval] = await db.select().from(approvals)
+      .where(and(eq(approvals.id, approvalId), eq(approvals.orgId, orgId), eq(approvals.status, 'pending')))
+      .limit(1);
+
+    if (!approval) {
+      throw new AppException({ code: 'NOT_FOUND', message: 'Pending approval not found', status: HttpStatus.NOT_FOUND, recoverable: false });
+    }
+
+    const suppressionKey = `approval-resend:${approvalId}`;
+    if (this.redis) {
+      const existing = await this.redis.get(suppressionKey).catch(() => null);
+      if (existing) {
+        const retryAfter = new Date(parseInt(existing) + 4 * 60 * 60 * 1000).toISOString();
+        return { delivered: 0, failed: 0, sentAt: '', suppressed: true, retryAfter };
+      }
+      await this.redis.set(suppressionKey, String(Date.now()), 'EX', 4 * 60 * 60).catch((err) => log.error({ err, approvalId }, 'Failed to write resend suppression key'));
+    }
+
+    const ruleName = approval.ruleSnapshot?.name || 'a rule';
+    const recipients = await this.recipientResolver.resolve(orgId, 'approvals');
+    const deliveryResult = await this.notificationsService.notify({
+      orgId,
+      category: 'approvals',
+      title: `Reminder: Approval requested for ${ruleName}`,
+      body: `Action: ${approval.actionType}`,
+      actionUrl: `${appConfig.frontendUrl}/approvals/${approvalId}`,
+      resourceType: 'approval',
+      resourceId: approvalId,
+      severity: 'warning',
+      recipients,
+      emailTemplateId: 'approval-request',
+      emailSubject: `Reminder: Approval requested for ${ruleName}`,
+      emailData: {
+        requesterName: 'A team member',
+        ruleName,
+        repoName: '',
+        triggerEvent: approval.actionType,
+        requestedAt: new Date(approval.createdAt ?? new Date()).toLocaleString('en-US'),
+        notes: approval.notes,
+        expiryHours: APPROVAL_EXPIRY_HOURS,
+        approvalId,
+        appUrl: appConfig.frontendUrl,
+      },
+    }).catch((error) => {
+      log.error({ error: String(error), approvalId }, 'Failed to resend approval notification');
+      return { sent: 0, failed: recipients.length, failedRecipients: recipients.map((r) => r.userId).filter((id): id is string => id !== null) };
+    });
+
+    const failedList = deliveryResult.failedRecipients.length > 0 ? deliveryResult.failedRecipients : undefined;
+    const notificationStatus = {
+      delivered: deliveryResult.sent ?? 0,
+      failed: deliveryResult.failed ?? 0,
+      ...(failedList && { failedRecipients: failedList }),
+      sentAt: new Date().toISOString(),
+    };
+
+    await db.update(approvals)
+      .set({ notificationStatus })
+      .where(eq(approvals.id, approvalId));
+
+    return notificationStatus;
   }
 
   @Cron('*/5 * * * *')

@@ -52,6 +52,8 @@ const AUDIT_EXCEPTIONS = new Set([
   'BillingController.fixBillingReconciliation',
   'BillingController.resolveReconciliationMismatch',
   'BillingController.markDowngradeNotified',
+  'BillingController.restoreRules',
+  'ApprovalsController.resendNotification',
   'TeamController.sendInvitation',
   'TeamController.acceptInvitation',
   'TeamController.revokeInvitation',

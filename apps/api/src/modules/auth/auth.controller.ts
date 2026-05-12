@@ -243,6 +243,13 @@ export class AuthController implements OnModuleDestroy {
     return this.revocationStore.getHealthStatus();
   }
 
+  @Get('cleanup-health')
+  @UseGuards(JwtGuard, OrgGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  getCleanupHealth() {
+    return this.sessionService.getCleanupHealth();
+  }
+
   @Get('admin/sessions/:userId')
   @UseGuards(JwtGuard, OrgGuard, RolesGuard)
   @Roles('owner', 'admin')

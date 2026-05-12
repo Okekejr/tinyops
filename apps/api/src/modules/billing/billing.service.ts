@@ -256,6 +256,7 @@ export class BillingService implements OnModuleInit {
       billingInterval,
       usage,
       rulesRestored,
+      rulesRestorationFailedAt: org.rulesRestorationFailedAt?.toISOString() ?? null,
     };
   }
 
@@ -265,6 +266,25 @@ export class BillingService implements OnModuleInit {
       .update(organizations)
       .set({ downgradeNotifiedAt: new Date(), updatedAt: new Date() })
       .where(eq(organizations.id, orgId));
+  }
+
+  async retryRuleRestoration(orgId: string, actorId: string): Promise<{ restoredCount: number; byMode: Record<string, number> }> {
+    const db = getDb();
+    const [org] = await db.select({ paymentStatus: organizations.paymentStatus, plan: organizations.plan })
+      .from(organizations).where(eq(organizations.id, orgId)).limit(1);
+
+    if (!org || org.paymentStatus !== 'active' || org.plan === 'free') {
+      throw new AppException({ code: 'CONFLICT', message: 'Can only restore rules when plan is active and paid', status: HttpStatus.BAD_REQUEST, recoverable: false });
+    }
+
+    const result = await this.reEnableDowngradeDisabledRules(orgId);
+    if (result.restoredCount > 0 && this.redis) {
+      await this.redis.set(`rules-restored:${orgId}`, JSON.stringify(result), 'EX', 300).catch((e) => log.error({ error: String(e), orgId }, 'Failed to cache manual restoration result'));
+    }
+
+    await this.logBillingEvent(orgId, 'rules.manual_restore', `Manual rule restoration: ${result.restoredCount} rules restored by admin`);
+
+    return result;
   }
 
   // ── Webhook handlers ────────────────────────────────────────────────
@@ -303,7 +323,14 @@ export class BillingService implements OnModuleInit {
     }).where(eq(organizations.id, orgId));
 
     await this.logBillingEvent(orgId, 'checkout.completed', `Plan upgraded to ${newPlan}`);
-    const restoreResult = await this.reEnableDowngradeDisabledRules(orgId);
+    const restoreResult = await this.reEnableDowngradeDisabledRules(orgId).catch(async (err) => {
+      log.error({ error: String(err), orgId }, 'Rule restoration failed after checkout');
+      const db2 = getDb();
+      await db2.update(organizations)
+        .set({ rulesRestorationFailedAt: new Date(), updatedAt: new Date() })
+        .where(eq(organizations.id, orgId));
+      return { restoredCount: 0, byMode: {} };
+    });
     if (restoreResult.restoredCount > 0 && this.redis) {
       await this.redis.set(`rules-restored:${orgId}`, JSON.stringify(restoreResult), 'EX', 300).catch((e) => log.debug({ error: String(e) }, 'Redis set best-effort'));
     }
@@ -330,11 +357,6 @@ export class BillingService implements OnModuleInit {
     }
 
     if (org.paymentStatus !== 'active' && subscription.status === 'active') {
-      const restoreResult = await this.reEnableDowngradeDisabledRules(org.id);
-      if (restoreResult.restoredCount > 0 && this.redis) {
-        await this.redis.set(`rules-restored:${org.id}`, JSON.stringify(restoreResult), 'EX', 300).catch((e) => log.debug({ error: String(e) }, 'Redis set best-effort'));
-      }
-
       await db
         .update(organizations)
         .set({
@@ -345,6 +367,17 @@ export class BillingService implements OnModuleInit {
           updatedAt: new Date(),
         })
         .where(eq(organizations.id, org.id));
+
+      const restoreResult = await this.reEnableDowngradeDisabledRules(org.id).catch(async (err) => {
+        log.error({ error: String(err), orgId: org.id }, 'Rule restoration failed after subscription update');
+        await db.update(organizations)
+          .set({ rulesRestorationFailedAt: new Date(), updatedAt: new Date() })
+          .where(eq(organizations.id, org.id));
+        return { restoredCount: 0, byMode: {} };
+      });
+      if (restoreResult.restoredCount > 0 && this.redis) {
+        await this.redis.set(`rules-restored:${org.id}`, JSON.stringify(restoreResult), 'EX', 300).catch((e) => log.debug({ error: String(e) }, 'Redis set best-effort'));
+      }
     }
 
     await this.refreshLastProcessedKey(org.id);
@@ -565,13 +598,6 @@ export class BillingService implements OnModuleInit {
     if (org.paymentStatus === 'active') return;
     if (!org.stripeSubscriptionId) return;
 
-    if (org.paymentStatus === 'unpaid') {
-      const restoreResult = await this.reEnableDowngradeDisabledRules(org.id);
-      if (restoreResult.restoredCount > 0 && this.redis) {
-        await this.redis.set(`rules-restored:${org.id}`, JSON.stringify(restoreResult), 'EX', 300).catch((e) => log.debug({ error: String(e) }, 'Redis set best-effort'));
-      }
-    }
-
     await db
       .update(organizations)
       .set({
@@ -581,6 +607,19 @@ export class BillingService implements OnModuleInit {
         updatedAt: new Date(),
       })
       .where(eq(organizations.id, org.id));
+
+    if (org.paymentStatus === 'unpaid' || org.paymentStatus === 'past_due') {
+      const restoreResult = await this.reEnableDowngradeDisabledRules(org.id).catch(async (err) => {
+        log.error({ error: String(err), orgId: org.id }, 'Rule restoration failed after payment succeeded');
+        await db.update(organizations)
+          .set({ rulesRestorationFailedAt: new Date(), updatedAt: new Date() })
+          .where(eq(organizations.id, org.id));
+        return { restoredCount: 0, byMode: {} };
+      });
+      if (restoreResult.restoredCount > 0 && this.redis) {
+        await this.redis.set(`rules-restored:${org.id}`, JSON.stringify(restoreResult), 'EX', 300).catch((e) => log.debug({ error: String(e) }, 'Redis set best-effort'));
+      }
+    }
 
     await this.logBillingEvent(org.id, 'payment.succeeded', 'Payment received — subscription restored');
     await this.refreshLastProcessedKey(org.id);
@@ -625,6 +664,10 @@ export class BillingService implements OnModuleInit {
     for (const [mode, ids] of byPreviousMode) {
       byMode[mode] = ids.length;
     }
+
+    await db.update(organizations)
+      .set({ rulesRestorationFailedAt: null, updatedAt: new Date() })
+      .where(eq(organizations.id, orgId));
 
     log.info({ orgId, restoredCount: disabledRules.length, byMode }, 'Downgraded rules restored');
 
