@@ -2,20 +2,22 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Check, Minus, Plus, ArrowRight } from 'lucide-react';
+import { MarketingNav } from '@/components/marketing/marketing-nav';
+import { MarketingFooter } from '@/components/marketing/marketing-footer';
 import { ScrollFadeIn } from '@/components/motion/scroll-fade-in';
 import { Logo } from '@/components/brand/logo';
-import { BillingToggle } from '@/components/pricing/billing-toggle';
-import { PlanCard } from '@/components/pricing/plan-card';
-import { FeatureMatrix } from '@/components/pricing/feature-matrix';
-import { PricingFaq } from '@/components/pricing/pricing-faq';
-import { EnterpriseCta } from '@/components/pricing/enterprise-cta';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import { useBillingStatus } from '@/contexts/billing-status-context';
 import { useUpgrade } from '@/hooks/use-upgrade';
-import { PLANS } from '@/lib/pricing-data';
+import { PLANS, FEATURES, BILLING_FAQS } from '@/lib/pricing-data';
 import type { PlanType } from '@tinyops/shared';
 
 export default function PricingPage() {
   const [annual, setAnnual] = useState(false);
+  const [openFaq, setOpenFaq] = useState<number | null>(null);
   const { billingStatus } = useBillingStatus();
   const { upgrade, loading } = useUpgrade();
   const currentPlan = (billingStatus?.plan ?? null) as PlanType | null;
@@ -35,72 +37,325 @@ export default function PricingPage() {
 
   return (
     <main className="min-h-screen bg-surface-primary">
-      {/* Nav */}
-      <nav className="fixed top-0 inset-x-0 z-50 pt-3 px-4 md:px-6">
-        <div className="max-w-4xl mx-auto flex items-center justify-between h-14 px-5 rounded-2xl border border-edge/20 bg-surface-primary/30 backdrop-blur-md">
-          <Link href="/"><Logo size="sm" /></Link>
-          <Link href="/" className="text-xs text-content-tertiary hover:text-content-secondary transition-colors">
-            Home
-          </Link>
-        </div>
-      </nav>
+      <MarketingNav links={[
+        { href: '/pricing', label: 'Pricing' },
+        { href: '/changelog', label: 'Changelog' },
+        { href: 'https://docs.tinyops.cc', label: 'Docs' },
+      ]} />
 
       {/* Hero */}
-      <section className="pt-28 pb-12 px-6 text-center relative">
-        <div className="absolute top-20 left-1/2 -translate-x-1/2 w-[600px] h-[300px] bg-[radial-gradient(ellipse,rgb(var(--emerald-3)/0.08),transparent_70%)] pointer-events-none" />
-        <ScrollFadeIn>
-          <h1 className="text-4xl md:text-5xl font-bold text-content-primary tracking-tight mb-4">
-            Ship faster with guardrails, not blockers
-          </h1>
-          <p className="text-lg text-content-secondary mb-8">
-            Start free. Every plan includes the visual rule builder, YAML editor, and all integrations.
-          </p>
-          <BillingToggle annual={annual} setAnnual={setAnnual} />
-        </ScrollFadeIn>
+      <section className="pt-32 md:pt-44 pb-16 px-6">
+        <div className="max-w-5xl mx-auto text-center">
+          <ScrollFadeIn>
+            <p className="text-sm font-medium text-accent mb-4 tracking-wide">Pricing</p>
+            <h1 className="text-4xl md:text-6xl font-bold text-content-primary tracking-tight leading-none mb-6">
+              Simple pricing.
+              <br />
+              Scale as you grow.
+            </h1>
+            <p className="text-lg text-content-secondary max-w-xl mx-auto mb-10">
+              Start free. Every plan includes the visual rule builder, YAML editor, and all five integrations.
+            </p>
+          </ScrollFadeIn>
+
+          {/* Billing Toggle */}
+          <ScrollFadeIn delay={0.1}>
+            <div className="inline-flex items-center gap-3">
+              <div className="relative inline-flex rounded-full bg-surface-secondary border border-edge p-1 w-[180px]">
+                <motion.div
+                  className="absolute top-1 bottom-1 w-[calc(50%-4px)] rounded-full bg-accent/15 border border-accent/30"
+                  animate={{ left: annual ? 'calc(50% + 2px)' : '4px' }}
+                  transition={{ type: 'spring', bounce: 0.15, duration: 0.4 }}
+                />
+                <button
+                  onClick={() => setAnnual(false)}
+                  className={cn(
+                    'relative z-10 rounded-full py-1.5 text-sm font-medium transition-colors w-1/2 text-center',
+                    !annual ? 'text-content-primary' : 'text-content-tertiary hover:text-content-secondary',
+                  )}
+                >
+                  Monthly
+                </button>
+                <button
+                  onClick={() => setAnnual(true)}
+                  className={cn(
+                    'relative z-10 rounded-full py-1.5 text-sm font-medium transition-colors w-1/2 text-center',
+                    annual ? 'text-content-primary' : 'text-content-tertiary hover:text-content-secondary',
+                  )}
+                >
+                  Annual
+                </button>
+              </div>
+              <span
+                className={cn(
+                  'rounded-full bg-accent/10 border border-accent/20 px-2.5 py-1 text-2xs font-medium text-accent transition-opacity duration-300',
+                  annual ? 'opacity-100' : 'opacity-0',
+                )}
+              >
+                Save 2 months
+              </span>
+            </div>
+          </ScrollFadeIn>
+        </div>
       </section>
 
       {/* Plan Cards */}
-      <section className="pb-8 px-6">
+      <section className="pb-20 px-6">
         <div className="max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-start">
-          {PLANS.map((plan, i) => (
-            <ScrollFadeIn key={plan.id} delay={i * 0.08}>
-              <PlanCard
-                plan={plan}
-                annual={annual}
-                currentPlan={currentPlan}
-                onUpgrade={handleUpgrade}
-                upgradeLoading={loading}
-              />
-            </ScrollFadeIn>
-          ))}
+          {PLANS.map((plan, i) => {
+            const price = annual ? plan.annual : plan.monthly;
+            const isPro = plan.id === 'pro';
+            const isCurrent = currentPlan === plan.id;
+            const tierOrder: PlanType[] = ['free', 'pro', 'team', 'business'];
+            const isUpgrade = currentPlan ? tierOrder.indexOf(plan.id) > tierOrder.indexOf(currentPlan) : false;
+            const isLower = currentPlan ? tierOrder.indexOf(plan.id) < tierOrder.indexOf(currentPlan) : false;
+
+            let ctaLabel = plan.cta;
+            let ctaDisabled = false;
+            let ctaVariant: 'primary' | 'secondary' = isPro ? 'primary' : 'secondary';
+            if (isCurrent) { ctaLabel = 'Current Plan'; ctaDisabled = true; ctaVariant = 'secondary'; }
+            else if (isLower) { ctaLabel = 'Included'; ctaDisabled = true; ctaVariant = 'secondary'; }
+            else if (plan.id === 'business') { ctaLabel = 'Contact Sales'; ctaVariant = 'secondary'; }
+            else if (currentPlan && isUpgrade) { ctaLabel = `Upgrade to ${plan.name}`; }
+
+            return (
+              <ScrollFadeIn key={plan.id} delay={i * 0.06}>
+                <div className={cn(
+                  'relative rounded-2xl border p-6 flex flex-col h-full transition-all duration-300',
+                  isPro && [
+                    'border-accent/40',
+                    'bg-gradient-to-b from-accent/[0.06] to-transparent',
+                    'ring-1 ring-accent/20',
+                    'shadow-[0_0_60px_-12px_rgb(var(--emerald-3)/0.15)]',
+                    'lg:-mt-3 lg:pb-9',
+                  ],
+                  !isPro && 'border-edge/60 bg-surface-secondary/20 hover:border-edge hover:bg-surface-secondary/40',
+                )}>
+                  {isPro && (
+                    <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-accent px-3 py-0.5 text-2xs font-semibold text-gray-950">
+                      Most Popular
+                    </span>
+                  )}
+
+                  <h3 className="text-base font-semibold text-content-primary mb-1">{plan.name}</h3>
+                  <p className="text-xs text-content-tertiary mb-5">{plan.description}</p>
+
+                  <div className="flex items-baseline gap-1 mb-6">
+                    <motion.span
+                      key={`${plan.id}-${annual}`}
+                      initial={{ opacity: 0, y: -8, filter: 'blur(4px)' }}
+                      animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                      transition={{ duration: 0.3, ease: [0.25, 0.46, 0.45, 0.94] }}
+                      className="text-4xl font-bold text-content-primary tracking-tight"
+                    >
+                      ${price}
+                    </motion.span>
+                    <span className="text-sm text-content-tertiary">
+                      {plan.id === 'free' ? '' : annual ? '/year' : '/mo'}
+                    </span>
+                  </div>
+
+                  <ul className="space-y-3 mb-8 flex-1">
+                    {plan.highlights.map((feature) => (
+                      <li key={feature} className="flex items-start gap-2.5 text-sm text-content-secondary">
+                        <Check className="h-4 w-4 text-accent shrink-0 mt-0.5" />
+                        {feature}
+                      </li>
+                    ))}
+                  </ul>
+
+                  {plan.id === 'business' && !isCurrent ? (
+                    <a href="mailto:hello@tinyops.cc?subject=TinyOps%20Business%20Plan">
+                      <Button variant={ctaVariant} size="md" className="w-full">{ctaLabel}</Button>
+                    </a>
+                  ) : plan.id === 'free' && !currentPlan ? (
+                    <Link href="/signup">
+                      <Button variant={ctaVariant} size="md" className="w-full">{ctaLabel}</Button>
+                    </Link>
+                  ) : (
+                    <Button
+                      variant={ctaVariant}
+                      size="md"
+                      className="w-full"
+                      disabled={ctaDisabled}
+                      loading={loading === plan.id}
+                      onClick={() => {
+                        if (!ctaDisabled && plan.id !== 'free') {
+                          handleUpgrade(plan.id as Exclude<PlanType, 'free'>);
+                        }
+                      }}
+                    >
+                      {ctaLabel}
+                    </Button>
+                  )}
+                </div>
+              </ScrollFadeIn>
+            );
+          })}
         </div>
       </section>
 
-      {/* Trust Bar */}
-      <section className="py-10 px-6 border-y border-edge/20">
-        <div className="max-w-3xl mx-auto flex flex-col gap-6 md:flex-row md:gap-12 items-center justify-center text-center">
+      {/* Trust Stats */}
+      <section className="py-12 px-6 border-y border-edge/20">
+        <div className="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-8 md:gap-0 md:divide-x md:divide-edge/30 text-center">
           {[
             { value: '256-bit', label: 'AES-GCM encryption' },
-            { value: '99.9%', label: 'uptime SLA' },
-            { value: '0', label: 'data stored from your repos' },
-          ].map((stat, i) => (
-            <div key={stat.label} className="flex md:block items-center gap-3 md:gap-0">
-              {i > 0 && <div className="hidden md:block h-8 w-px bg-edge absolute -left-6" />}
-              <p className="text-2xl font-bold text-content-primary font-mono">{stat.value}</p>
-              <p className="text-xs text-content-tertiary md:mt-1">{stat.label}</p>
+            { value: '99.9%', label: 'Uptime SLA' },
+            { value: '0', label: 'Repo data stored' },
+          ].map((stat) => (
+            <div key={stat.label} className="px-8">
+              <p className="text-2xl font-bold text-content-primary font-mono tracking-tight">{stat.value}</p>
+              <p className="text-xs text-content-tertiary mt-1">{stat.label}</p>
             </div>
           ))}
         </div>
       </section>
 
-      {/* Feature Comparison Matrix */}
-      <FeatureMatrix />
+      {/* Feature Matrix */}
+      <section className="py-20 px-6">
+        <div className="max-w-5xl mx-auto">
+          <ScrollFadeIn>
+            <p className="text-sm font-medium text-accent mb-3 text-center">Compare</p>
+            <h2 className="text-2xl md:text-3xl font-bold text-content-primary text-center tracking-tight mb-3">
+              Everything included, at every level.
+            </h2>
+            <p className="text-sm text-content-tertiary text-center mb-12 max-w-lg mx-auto">
+              All plans include the visual rule builder, YAML editor, rule templates, and all five integrations.
+            </p>
+          </ScrollFadeIn>
+
+          <div className="rounded-2xl border border-edge/60 overflow-hidden">
+            <div className="overflow-x-auto">
+              <div className="min-w-[680px]">
+                {/* Header */}
+                <div className="grid grid-cols-[1.5fr_repeat(4,1fr)] bg-surface-secondary/40 border-b border-edge/40">
+                  <div className="p-4" />
+                  {PLANS.map((p) => (
+                    <div key={p.id} className={cn(
+                      'p-4 text-center border-l border-edge/30',
+                      p.id === 'pro' && 'bg-accent/[0.04]',
+                    )}>
+                      <span className="text-sm font-semibold text-content-primary">{p.name}</span>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Feature Groups */}
+                {FEATURES.map((group) => (
+                  <div key={group.category}>
+                    <div className="grid grid-cols-[1.5fr_repeat(4,1fr)] border-b border-edge/30">
+                      <div className="px-5 py-3 col-span-5 bg-surface-secondary/20">
+                        <span className="text-xs font-semibold text-content-tertiary uppercase tracking-wider">{group.category}</span>
+                      </div>
+                    </div>
+                    {group.items.map((item) => (
+                      <div key={item.name} className="grid grid-cols-[1.5fr_repeat(4,1fr)] border-b border-edge/20 last:border-b-0">
+                        <div className="px-5 py-3.5 flex items-center">
+                          <span className="text-sm text-content-secondary">{item.name}</span>
+                        </div>
+                        {item.values.map((val, idx) => (
+                          <div key={idx} className={cn(
+                            'px-4 py-3.5 border-l border-edge/20 flex items-center justify-center',
+                            idx === 1 && 'bg-accent/[0.02]',
+                          )}>
+                            {val === true ? (
+                              <Check className="h-4 w-4 text-accent" />
+                            ) : val === false ? (
+                              <Minus className="h-4 w-4 text-content-tertiary/30" />
+                            ) : (
+                              <span className="text-sm text-content-secondary text-center">{val}</span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* FAQ */}
-      <PricingFaq />
+      <section className="py-20 px-6">
+        <div className="max-w-2xl mx-auto">
+          <ScrollFadeIn>
+            <p className="text-sm font-medium text-accent mb-3 text-center">FAQ</p>
+            <h2 className="text-2xl md:text-3xl font-bold text-content-primary text-center tracking-tight mb-12">
+              Billing questions
+            </h2>
+          </ScrollFadeIn>
+
+          <div className="space-y-px rounded-2xl overflow-hidden border border-edge/40">
+            {BILLING_FAQS.map((faq, i) => {
+              const isOpen = openFaq === i;
+              return (
+                <div key={i} className="bg-surface-secondary/20 border-b border-edge/20 last:border-b-0">
+                  <button
+                    onClick={() => setOpenFaq(isOpen ? null : i)}
+                    aria-expanded={isOpen}
+                    className="flex items-center justify-between w-full px-6 py-5 text-left group"
+                  >
+                    <span className="text-sm font-medium text-content-primary pr-4 group-hover:text-accent transition-colors">{faq.q}</span>
+                    <Plus className={cn(
+                      'h-4 w-4 text-content-tertiary shrink-0 transition-transform duration-200',
+                      isOpen && 'rotate-45 text-accent',
+                    )} />
+                  </button>
+                  <AnimatePresence initial={false}>
+                    {isOpen && (
+                      <motion.div
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: 'auto', opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        transition={{ duration: 0.25, ease: [0.25, 0.46, 0.45, 0.94] }}
+                        className="overflow-hidden"
+                      >
+                        <p className="px-6 pb-5 text-sm text-content-tertiary leading-relaxed max-w-[60ch]">
+                          {faq.a}
+                        </p>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
 
       {/* Enterprise CTA */}
-      <EnterpriseCta />
+      <section className="py-20 px-6">
+        <div className="max-w-3xl mx-auto">
+          <ScrollFadeIn>
+            <div className="rounded-3xl border border-edge/40 bg-gradient-to-br from-surface-secondary/60 to-surface-primary p-10 md:p-14 text-center relative overflow-hidden">
+              <div
+                className="absolute inset-0 opacity-[0.03] pointer-events-none"
+                style={{
+                  backgroundImage: 'radial-gradient(circle, rgb(var(--emerald-4)) 1px, transparent 1px)',
+                  backgroundSize: '32px 32px',
+                }}
+              />
+              <p className="text-sm font-medium text-accent mb-4 relative">Enterprise</p>
+              <h3 className="text-2xl md:text-3xl font-bold text-content-primary mb-4 relative tracking-tight">
+                Need custom limits?
+              </h3>
+              <p className="text-base text-content-tertiary mb-8 relative max-w-md mx-auto">
+                Business plans include unlimited everything, SLA guarantees, and dedicated support tailored to your organization.
+              </p>
+              <a href="mailto:hello@tinyops.cc?subject=TinyOps%20Enterprise" className="relative inline-block">
+                <Button variant="primary" size="lg">
+                  Talk to us
+                  <ArrowRight className="h-4 w-4 ml-2" />
+                </Button>
+              </a>
+            </div>
+          </ScrollFadeIn>
+        </div>
+      </section>
+
+      <MarketingFooter />
     </main>
   );
 }

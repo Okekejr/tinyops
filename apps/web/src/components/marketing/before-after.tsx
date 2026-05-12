@@ -1,14 +1,11 @@
 'use client';
 
-import { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { ArrowRight, Check, X, Zap } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import { GSAPReveal } from '@/components/motion/gsap-animations';
-import { cn } from '@/lib/utils';
 
 function MessyTerminal() {
   return (
-    <div className="rounded-xl border border-danger/20 bg-surface-primary overflow-hidden">
+    <div className="rounded-xl border border-danger/20 bg-surface-primary/80 overflow-hidden">
       <div className="flex items-center gap-1.5 px-3 py-2 bg-danger/5 border-b border-danger/10">
         <div className="h-2 w-2 rounded-full bg-danger/40" />
         <div className="h-2 w-2 rounded-full bg-warning/40" />
@@ -33,7 +30,7 @@ function MessyTerminal() {
 
 function CleanRule() {
   return (
-    <div className="rounded-xl border border-accent/30 bg-surface-primary overflow-hidden glow-accent">
+    <div className="rounded-xl border border-accent/30 bg-surface-primary/80 overflow-hidden">
       <div className="flex items-center gap-1.5 px-3 py-2 bg-accent/5 border-b border-accent/10">
         <div className="h-2 w-2 rounded-full bg-[#28c840]" />
         <div className="h-2 w-2 rounded-full bg-[#28c840]" />
@@ -55,7 +52,7 @@ function CleanRule() {
         <div className="flex items-center gap-1.5 text-[9px]">
           <div className="h-1.5 w-1.5 rounded-full bg-[#28c840]" />
           <span className="text-[#28c840] font-medium">Last run: 2m ago</span>
-          <span className="text-content-tertiary ml-auto">142ms &middot; $42 under budget</span>
+          <span className="text-content-tertiary ml-auto">142ms</span>
         </div>
       </div>
     </div>
@@ -63,113 +60,76 @@ function CleanRule() {
 }
 
 export function BeforeAfter() {
-  const [showAfter, setShowAfter] = useState(false);
-
   return (
-    <section className="py-24 md:py-32 px-6 relative overflow-hidden">
-      <div className="absolute inset-0 bg-cross-grid opacity-[0.02]" />
-      <div className="relative max-w-5xl mx-auto">
-        <GSAPReveal className="text-center mb-16">
-          <p className="text-sm text-accent font-medium uppercase tracking-wider mb-4">The difference</p>
-          <h2 className="text-3xl md:text-5xl font-bold text-content-primary tracking-tight">
-            From duct tape to declarative
+    <section className="py-24 md:py-32 px-6">
+      <div className="max-w-6xl mx-auto">
+        <GSAPReveal className="text-center mb-14 md:mb-20">
+          <p className="text-sm text-accent font-medium mb-4">The difference</p>
+          <h2 className="text-3xl md:text-5xl lg:text-6xl font-bold text-content-primary tracking-tighter leading-[0.95]">
+            From duct tape to declarative.
           </h2>
-          <p className="text-sm text-content-tertiary mt-4 max-w-lg mx-auto">
-            Replace scattered scripts, expired webhooks, and mystery cron jobs with clean, version-controlled YAML rules.
-          </p>
         </GSAPReveal>
 
-        {/* Toggle */}
-        <div className="flex justify-center mb-10">
-          <div className="inline-flex items-center rounded-full border border-edge bg-surface-secondary/30 p-1">
-            <button
-              onClick={() => setShowAfter(false)}
-              className={cn(
-                'px-5 py-2 rounded-full text-xs font-medium transition-all',
-                !showAfter ? 'bg-surface-primary text-content-primary shadow-sm' : 'text-content-tertiary hover:text-content-secondary'
-              )}
-            >
-              <X className="h-3 w-3 inline mr-1.5" />
-              Before
-            </button>
-            <button
-              onClick={() => setShowAfter(true)}
-              className={cn(
-                'px-5 py-2 rounded-full text-xs font-medium transition-all',
-                showAfter ? 'bg-accent text-surface-primary shadow-sm' : 'text-content-tertiary hover:text-content-secondary'
-              )}
-            >
-              <Check className="h-3 w-3 inline mr-1.5" />
-              After
-            </button>
+        {/* Side by side cards - Apple style */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          {/* Before */}
+          <div className="group rounded-3xl border border-edge/20 bg-surface-secondary/20 p-6 md:p-8 opacity-60 hover:opacity-100 transition-opacity duration-500">
+            <div className="mb-5">
+              <div className="flex items-center gap-2 mb-2">
+                <X className="h-4 w-4 text-danger/60" />
+                <h3 className="text-lg font-semibold text-content-primary">Before</h3>
+              </div>
+              <p className="text-sm text-content-tertiary leading-relaxed">
+                Scattered scripts, expired webhooks, mystery cron jobs on forgotten instances.
+              </p>
+            </div>
+
+            <MessyTerminal />
+
+            <ul className="mt-5 space-y-2">
+              {[
+                'Webhook expired 3 months ago',
+                'Running on forgotten EC2',
+                'No logs or audit trail',
+                'Breaks silently',
+              ].map((pain) => (
+                <li key={pain} className="flex items-center gap-2 text-xs text-content-tertiary">
+                  <X className="h-3 w-3 text-danger/50 shrink-0" />
+                  {pain}
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {/* After */}
+          <div className="group rounded-3xl border border-accent/20 bg-surface-secondary/20 p-6 md:p-8 transition-opacity duration-500">
+            <div className="mb-5">
+              <div className="flex items-center gap-2 mb-2">
+                <Check className="h-4 w-4 text-accent" />
+                <h3 className="text-lg font-semibold text-content-primary">After</h3>
+              </div>
+              <p className="text-sm text-content-tertiary leading-relaxed">
+                Clean YAML rules, version-controlled, running on managed infrastructure.
+              </p>
+            </div>
+
+            <CleanRule />
+
+            <ul className="mt-5 space-y-2">
+              {[
+                'Version-controlled in git',
+                'Managed infrastructure',
+                'Full execution logs',
+                'Alerts when it matters',
+              ].map((benefit) => (
+                <li key={benefit} className="flex items-center gap-2 text-xs text-content-secondary">
+                  <Check className="h-3 w-3 text-accent shrink-0" />
+                  {benefit}
+                </li>
+              ))}
+            </ul>
           </div>
         </div>
-
-        {/* Card area */}
-        <div className="max-w-xl mx-auto">
-          <AnimatePresence mode="wait">
-            {!showAfter ? (
-              <motion.div
-                key="before"
-                initial={{ opacity: 0, x: -20, filter: 'blur(6px)' }}
-                animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
-                exit={{ opacity: 0, x: 20, filter: 'blur(6px)' }}
-                transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-              >
-                <MessyTerminal />
-                <div className="mt-6 grid grid-cols-2 gap-3">
-                  {[
-                    'Webhook URL expired 3 months ago',
-                    'Running on a forgotten EC2 instance',
-                    'No execution logs or audit trail',
-                    'Breaks silently, nobody knows',
-                  ].map((pain) => (
-                    <div key={pain} className="flex items-start gap-2 text-xs text-content-tertiary">
-                      <X className="h-3.5 w-3.5 text-danger/50 mt-0.5 shrink-0" />
-                      <span>{pain}</span>
-                    </div>
-                  ))}
-                </div>
-              </motion.div>
-            ) : (
-              <motion.div
-                key="after"
-                initial={{ opacity: 0, x: 20, filter: 'blur(6px)' }}
-                animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
-                exit={{ opacity: 0, x: -20, filter: 'blur(6px)' }}
-                transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-              >
-                <CleanRule />
-                <div className="mt-6 grid grid-cols-2 gap-3">
-                  {[
-                    'Version-controlled in git',
-                    'Runs on managed infrastructure',
-                    'Full execution logs per run',
-                    'Alerts in Slack when it matters',
-                  ].map((benefit) => (
-                    <div key={benefit} className="flex items-start gap-2 text-xs text-content-secondary">
-                      <Check className="h-3.5 w-3.5 text-accent mt-0.5 shrink-0" />
-                      <span>{benefit}</span>
-                    </div>
-                  ))}
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-
-        {/* Transformation arrow */}
-        <GSAPReveal className="flex justify-center mt-10">
-          <button
-            onClick={() => setShowAfter(!showAfter)}
-            className="group inline-flex items-center gap-2 text-xs text-content-tertiary hover:text-accent transition-colors"
-          >
-            <span>{showAfter ? 'See the mess' : 'See the fix'}</span>
-            <div className="h-7 w-7 rounded-full border border-edge group-hover:border-accent/30 flex items-center justify-center transition-all group-hover:bg-accent/5">
-              <ArrowRight className="h-3 w-3 group-hover:translate-x-0.5 transition-transform" />
-            </div>
-          </button>
-        </GSAPReveal>
       </div>
     </section>
   );

@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { Rss, Check } from 'lucide-react';
 import { MarketingNav } from '@/components/marketing/marketing-nav';
 import { MarketingFooter } from '@/components/marketing/marketing-footer';
+import { ScrollFadeIn } from '@/components/motion/scroll-fade-in';
 import { CategoryFilter } from './category-filter';
 import { ChangelogTimeline } from './changelog-timeline';
 import type { ChangelogEntry, ChangelogCategory } from '@/lib/changelog-types';
@@ -51,32 +52,43 @@ export function ChangelogPageClient({ entries }: ChangelogPageClientProps) {
 
   return (
     <main className="min-h-screen bg-surface-primary">
-      <MarketingNav />
+      <MarketingNav links={[
+        { href: '/pricing', label: 'Pricing' },
+        { href: '/changelog', label: 'Changelog' },
+        { href: 'https://docs.tinyops.cc', label: 'Docs' },
+      ]} />
 
       {/* Hero */}
-      <section className="pt-32 md:pt-40 pb-12 px-6">
+      <section className="pt-32 md:pt-44 pb-12 px-6">
         <div className="max-w-4xl mx-auto">
-          <h1 className="text-3xl md:text-5xl font-bold tracking-tight text-content-primary mb-4">
-            What we&apos;ve been shipping
-          </h1>
-          <div className="flex items-center justify-between gap-4">
-            <p className="text-base text-content-secondary">
-              Product updates, improvements, and fixes.
-            </p>
-            <button
-              onClick={handleRssCopy}
-              className="flex items-center gap-1.5 text-xs text-content-tertiary hover:text-content-secondary transition-colors shrink-0"
-              aria-label={rssCopied ? 'RSS URL copied' : 'Copy RSS feed URL'}
-            >
-              {rssCopied ? <Check className="h-3.5 w-3.5 text-accent" /> : <Rss className="h-3.5 w-3.5" />}
-              <span className="hidden sm:inline">{rssCopied ? 'Copied!' : 'RSS'}</span>
-            </button>
-          </div>
+          <ScrollFadeIn>
+            <p className="text-sm font-medium text-accent mb-4 tracking-wide">Changelog</p>
+            <h1 className="text-4xl md:text-6xl font-bold tracking-tight text-content-primary leading-none mb-5">
+              What we&apos;ve been
+              <br />
+              shipping.
+            </h1>
+          </ScrollFadeIn>
+          <ScrollFadeIn delay={0.1}>
+            <div className="flex items-center justify-between gap-4">
+              <p className="text-base text-content-secondary max-w-md">
+                Product updates, improvements, and fixes. Follow along as we build.
+              </p>
+              <button
+                onClick={handleRssCopy}
+                className="flex items-center gap-2 text-xs text-content-tertiary hover:text-content-secondary transition-colors shrink-0 rounded-lg border border-edge/40 px-3 py-2 hover:border-edge"
+                aria-label={rssCopied ? 'RSS URL copied' : 'Copy RSS feed URL'}
+              >
+                {rssCopied ? <Check className="h-3.5 w-3.5 text-accent" /> : <Rss className="h-3.5 w-3.5" />}
+                <span>{rssCopied ? 'Copied!' : 'RSS Feed'}</span>
+              </button>
+            </div>
+          </ScrollFadeIn>
         </div>
       </section>
 
       {/* Filter bar */}
-      <div className="sticky top-20 z-20 bg-surface-primary/80 backdrop-blur-sm border-b border-edge/30 py-3 px-6 mb-12">
+      <div className="sticky top-20 z-20 bg-surface-primary/80 backdrop-blur-md border-b border-edge/20 py-3 px-6 mb-12">
         <div className="max-w-4xl mx-auto">
           <CategoryFilter
             onSearchChange={setSearchQuery}

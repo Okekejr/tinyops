@@ -295,6 +295,14 @@ This section MUST be included in every plan. List each relevant rule from `docs/
 
 If ANY rule cannot be satisfied, explain the tradeoff and get explicit user approval before proceeding.
 
+## Changelog
+
+**Include entry:** Yes / No
+**Reason:** [Why this does or doesn't warrant a changelog entry]
+**Category:** feature | improvement | fix | integration | security
+**Draft title:** "[User-friendly title]"
+**Draft summary:** "[One sentence for the changelog card]"
+
 ## Migration Notes
 
 [If applicable, how to handle existing data/systems]
@@ -306,7 +314,38 @@ If ANY rule cannot be satisfied, explain the tradeoff and get explicit user appr
 - Similar implementation: `[file:line]`
 ````
 
-### Step 5: Present and Review
+### Step 5: Changelog Assessment
+
+Before presenting the plan, determine whether this work warrants a changelog entry. Add a `## Changelog` section to the plan with the decision.
+
+**Include a changelog entry when the work is:**
+- A new user-facing feature
+- A meaningful improvement to existing functionality
+- A security fix or hardening
+- A new integration
+- A significant bug fix that users would have noticed
+
+**Skip a changelog entry when:**
+- Internal refactoring with no user-visible change
+- Dev tooling, CI/CD, or infrastructure-only changes
+- Minor bug fixes (typos, off-by-one, cosmetic)
+- Test additions without feature changes
+- Dependency updates
+
+**Format in the plan:**
+```markdown
+## Changelog
+
+**Include entry:** Yes / No
+**Reason:** [One sentence explaining why this does or doesn't warrant an entry]
+**Category:** feature | improvement | fix | integration | security
+**Draft title:** "[Short, user-friendly title]"
+**Draft summary:** "[One sentence summary for the changelog card]"
+```
+
+If "No", still include the section with the reason so the decision is documented.
+
+### Step 6: Present and Review
 
 1. **Present the draft plan location**:
    ```
