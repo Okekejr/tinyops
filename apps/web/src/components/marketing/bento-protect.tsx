@@ -1,54 +1,58 @@
 'use client';
 
-import { GSAPStagger } from '@/components/motion/gsap-animations';
+import { GSAPReveal, GSAPStagger } from '@/components/motion/gsap-animations';
 import { PrHealthMockup } from './mockups/pr-health-mockup';
 import { CostGuardMockup } from './mockups/cost-guard-mockup';
 import { DeploySafetyMockup } from './mockups/deploy-safety-mockup';
 
 export function BentoProtect() {
   return (
-    <section id="features" className="py-24 md:py-32 px-6">
+    <section className="py-28 md:py-36 px-6">
       <div className="max-w-6xl mx-auto">
-        <div className="mb-12 md:mb-16">
-          <span className="section-number">§01</span>
-          <p className="text-sm text-accent font-medium uppercase tracking-wider mt-1 mb-4">Protect</p>
-          <h2 className="text-3xl md:text-5xl font-bold text-content-primary tracking-tight leading-[1.1]">
-            Your code has a<br className="hidden md:block" /> bodyguard now
+        <GSAPReveal className="mb-14 md:mb-20">
+          <p className="text-sm text-accent font-medium mb-4">Protect</p>
+          <h2 className="text-3xl md:text-5xl lg:text-6xl font-bold text-content-primary tracking-tighter leading-[0.95]">
+            Your code has a
+            <br />
+            bodyguard now.
           </h2>
-        </div>
+        </GSAPReveal>
 
-        <GSAPStagger className="grid grid-cols-1 md:grid-cols-2 gap-4" stagger={0.15}>
-          <div className="md:row-span-2 group rounded-2xl border border-edge bg-surface-secondary/20 p-6 transition-all hover:border-accent/20 hover:bg-surface-secondary/30">
-            <div className="flex items-center gap-2 mb-1">
-              <div className="h-2 w-2 rounded-full bg-accent" />
-              <h3 className="text-sm font-semibold text-content-primary">PR Health</h3>
+        <GSAPStagger className="grid grid-cols-1 md:grid-cols-2 gap-4" stagger={0.12}>
+          {/* PR Health - tall card */}
+          <div className="md:row-span-2 group relative rounded-2xl border border-edge/30 bg-surface-primary/60 p-6 md:p-8 transition-all duration-300 hover:border-accent/20 overflow-hidden">
+            <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgb(var(--emerald-1)/0.08),transparent_60%)] pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+            <div className="relative">
+              <h3 className="text-lg font-semibold text-content-primary mb-1">PR Health</h3>
+              <p className="text-sm text-content-tertiary mb-5 max-w-xs">
+                Monitors pull requests for stale PRs, missing tests, oversized changes, and risky Friday merges.
+              </p>
+              <PrHealthMockup />
             </div>
-            <p className="text-xs text-content-tertiary mb-4">
-              Monitors pull requests for stale PRs, missing tests, oversized changes, slow reviews, and risky Friday merges.
-            </p>
-            <PrHealthMockup />
           </div>
 
-          <div className="group rounded-2xl border border-edge bg-surface-secondary/20 p-6 transition-all hover:border-accent/20 hover:bg-surface-secondary/30">
-            <div className="flex items-center gap-2 mb-1">
-              <div className="h-2 w-2 rounded-full bg-accent" />
-              <h3 className="text-sm font-semibold text-content-primary">Cost Guard</h3>
+          {/* Cost Guard */}
+          <div className="group relative rounded-2xl border border-edge/30 bg-surface-primary/60 p-6 transition-all duration-300 hover:border-accent/20 overflow-hidden">
+            <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_bottom_left,rgb(var(--emerald-1)/0.08),transparent_60%)] pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+            <div className="relative">
+              <h3 className="text-base font-semibold text-content-primary mb-1">Cost Guard</h3>
+              <p className="text-xs text-content-tertiary mb-4">
+                Tracks Vercel billing and Supabase usage. Alerts before budgets surprise you.
+              </p>
+              <CostGuardMockup />
             </div>
-            <p className="text-xs text-content-tertiary mb-4">
-              Tracks Vercel billing and Supabase usage. Alerts before budgets surprise you.
-            </p>
-            <CostGuardMockup />
           </div>
 
-          <div className="group rounded-2xl border border-edge bg-surface-secondary/20 p-6 transition-all hover:border-accent/20 hover:bg-surface-secondary/30">
-            <div className="flex items-center gap-2 mb-1">
-              <div className="h-2 w-2 rounded-full bg-accent" />
-              <h3 className="text-sm font-semibold text-content-primary">Deploy Safety</h3>
+          {/* Deploy Safety */}
+          <div className="group relative rounded-2xl border border-edge/30 bg-surface-primary/60 p-6 transition-all duration-300 hover:border-accent/20 overflow-hidden">
+            <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,rgb(var(--emerald-1)/0.08),transparent_60%)] pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+            <div className="relative">
+              <h3 className="text-base font-semibold text-content-primary mb-1">Deploy Safety</h3>
+              <p className="text-xs text-content-tertiary mb-4">
+                Flags risky deploys and sends Slack notifications for every production push.
+              </p>
+              <DeploySafetyMockup />
             </div>
-            <p className="text-xs text-content-tertiary mb-4">
-              Flags risky deploys and sends Slack notifications for every production push.
-            </p>
-            <DeploySafetyMockup />
           </div>
         </GSAPStagger>
       </div>

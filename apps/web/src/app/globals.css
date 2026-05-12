@@ -289,6 +289,14 @@ html {
   }
   .animate-float-slow { animation: float-slow 4s ease-in-out infinite; }
   .animate-float-delayed { animation: float-delayed 4s ease-in-out 1s infinite; }
+
+  /* ── Security Shield Pulse ── */
+  @keyframes pulse-ring {
+    0%, 100% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.15); opacity: 0.5; }
+  }
+  .animate-pulse-ring { animation: pulse-ring 3s ease-in-out infinite; }
+  .animate-pulse-ring-delayed { animation: pulse-ring 3s ease-in-out 0.5s infinite; }
 }
 
 @keyframes progress-slide {
