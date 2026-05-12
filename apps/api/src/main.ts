@@ -41,9 +41,9 @@ async function bootstrap() {
 
   app.useGlobalFilters(new GlobalExceptionFilter());
 
-  if (process.env.REDIS_URL) {
+  if (appConfig.redisUrl) {
     try {
-      const redis = new IORedis(process.env.REDIS_URL, { maxRetriesPerRequest: null });
+      const redis = new IORedis(appConfig.redisUrl, { maxRetriesPerRequest: null });
       const rulesQueue = new Queue('rules', { connection: redis });
       const scheduler = app.get(SchedulerService);
       scheduler.setQueue(rulesQueue);
@@ -57,7 +57,7 @@ async function bootstrap() {
 
   app.enableShutdownHooks();
 
-  const port = process.env.PORT ?? 3001;
+  const port = appConfig.port;
   await app.listen(port);
   logger.info({ port }, 'API running');
 }

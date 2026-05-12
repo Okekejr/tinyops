@@ -57,6 +57,6 @@ export * from './types/operations-health';
 export * from './constants/enforcement-levels';
 export * from './constants/execution-status';
 export * from './constants/approval-status';
-export { WEBHOOK_DELIVERY_STATUS } from './constants/webhook-delivery-status';
+export { WEBHOOK_DELIVERY_STATUS, type WebhookDeliveryStatus } from './constants/webhook-delivery-status';
 export * from './constants/deletion-status';
 export * from './constants/notification-categories';

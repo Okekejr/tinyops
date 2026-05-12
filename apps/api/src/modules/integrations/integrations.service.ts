@@ -288,7 +288,7 @@ export class IntegrationsService implements IntegrationBridge {
       const provider = this.getProvider(providerName);
       let timer: ReturnType<typeof setTimeout>;
       const timeout = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Health check timed out')), 3000);
+        timer = setTimeout(() => reject(new Error('Health check timed out')), appConfig.http.healthCheckTimeoutMs);
       });
       const validation = provider.validateCredentials(creds).catch(
         () => ({ valid: false, enriched: {} }) as Awaited<ReturnType<typeof provider.validateCredentials>>,
@@ -497,7 +497,7 @@ export class IntegrationsService implements IntegrationBridge {
     if (verifyUrl) {
       const token = creds.token as string;
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 10_000);
+      const timeout = setTimeout(() => controller.abort(), appConfig.http.defaultTimeoutMs);
       try {
         const res = await fetch(verifyUrl, {
           headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'TinyOps' },
