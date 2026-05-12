@@ -17,9 +17,10 @@ import { AppException } from '../../common/app-exception';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RecipientResolver } from '../notifications/recipient-resolver';
 import { appConfig } from '../../common/app-config';
+import { BoundedMap } from '../../common/bounded-map';
+import { CACHE_NAMES } from '../../common/cache-names';
 
 const HEALTH_CACHE_TTL_MS = 10 * 60 * 1000;
-const MAX_HEALTH_FALLBACK_ENTRIES = 500;
 
 const PROVIDER_VERIFY_URLS: Record<string, string> = {
   github: 'https://api.github.com/user',
@@ -29,8 +30,18 @@ const PROVIDER_VERIFY_URLS: Record<string, string> = {
 @Injectable()
 export class IntegrationsService implements IntegrationBridge {
   private providers: Map<string, BaseProvider> = new Map();
-  private readonly healthFallback = new Map<string, { healthy: boolean; checkedAt: number }>();
-  private readonly inFlightChecks = new Map<string, Promise<{ healthy: boolean; checkedAt: number }>>();
+  private readonly healthFallback = new BoundedMap<string, { healthy: boolean; checkedAt: number }>({
+    maxSize: 500,
+    ttlMs: 24 * 60 * 60 * 1000,
+    mode: 'count',
+    name: CACHE_NAMES.INTEGRATION_HEALTH,
+  });
+  private readonly inFlightChecks = new BoundedMap<string, Promise<{ healthy: boolean; checkedAt: number }>>({
+    maxSize: 500,
+    ttlMs: 60_000,
+    mode: 'count',
+    name: CACHE_NAMES.INTEGRATION_IN_FLIGHT,
+  });
 
   constructor(
     private readonly notificationsService: NotificationsService,
@@ -498,10 +509,6 @@ export class IntegrationsService implements IntegrationBridge {
       }
     }
 
-    if (this.healthFallback.size >= MAX_HEALTH_FALLBACK_ENTRIES) {
-      const oldest = this.healthFallback.keys().next().value;
-      if (oldest) this.healthFallback.delete(oldest);
-    }
     this.healthFallback.set(cacheKey, { healthy, checkedAt });
     return checkedAt;
   }

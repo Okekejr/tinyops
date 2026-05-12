@@ -34,6 +34,7 @@ import { HealthController } from './health.controller';
 import { JwtGuard } from './modules/auth/guards/jwt.guard';
 import { DeletionStatusGuard } from './modules/auth/guards/deletion-status.guard';
 import { OrgDeletionStatusGuard } from './modules/auth/guards/org-deletion-status.guard';
+import { MemoryPressureService } from './common/memory-pressure.service';
 
 @Module({
   imports: [
@@ -86,6 +87,7 @@ import { OrgDeletionStatusGuard } from './modules/auth/guards/org-deletion-statu
     { provide: APP_GUARD, useClass: JwtGuard },
     { provide: APP_GUARD, useClass: DeletionStatusGuard },
     { provide: APP_GUARD, useClass: OrgDeletionStatusGuard },
+    MemoryPressureService,
   ],
 })
 export class AppModule {}

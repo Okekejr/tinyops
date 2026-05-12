@@ -41,6 +41,7 @@ export interface SystemHealthDetailResponse {
   overall: 'healthy' | 'degraded' | 'critical';
   services: ServiceHealthEntry[];
   recentEvents: HealthEvent[];
+  startedAt?: string;
 }
 
 export interface ServiceHealthEntry {

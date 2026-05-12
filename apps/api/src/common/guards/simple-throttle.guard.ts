@@ -1,30 +1,24 @@
-import { Injectable, Inject, CanActivate, ExecutionContext, HttpStatus, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Inject, CanActivate, ExecutionContext, HttpStatus } from '@nestjs/common';
 import type IORedis from 'ioredis';
 import type { AuthenticatedRequest } from '../../modules/auth/guards/jwt.guard';
 import { AppException } from '../app-exception';
 import { ErrorCode } from '@tinyops/shared';
+import { BoundedMap } from '../bounded-map';
+import { CACHE_NAMES } from '../cache-names';
 
 const WINDOW_MS = 60_000;
 const MAX_HITS = 10;
 
 @Injectable()
-export class SlugCheckThrottleGuard implements CanActivate, OnModuleDestroy {
-  private readonly fallbackHits = new Map<string, { count: number; resetAt: number }>();
-  private readonly cleanupInterval: ReturnType<typeof setInterval>;
+export class SlugCheckThrottleGuard implements CanActivate {
+  private readonly fallbackHits = new BoundedMap<string, { count: number; resetAt: number }>({
+    maxSize: 500,
+    ttlMs: Math.ceil(WINDOW_MS * 1.5),
+    mode: 'count',
+    name: CACHE_NAMES.THROTTLE_SIMPLE,
+  });
 
-  constructor(@Inject('REDIS') private readonly redis: IORedis | null) {
-    this.cleanupInterval = setInterval(() => {
-      const now = Date.now();
-      for (const [key, entry] of this.fallbackHits) {
-        if (now > entry.resetAt) this.fallbackHits.delete(key);
-      }
-    }, 5 * 60_000);
-  }
-
-  onModuleDestroy(): void {
-    clearInterval(this.cleanupInterval);
-    this.fallbackHits.clear();
-  }
+  constructor(@Inject('REDIS') private readonly redis: IORedis | null) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
@@ -62,11 +56,6 @@ export class SlugCheckThrottleGuard implements CanActivate, OnModuleDestroy {
   }
 
   private checkFallback(key: string): boolean {
-    if (this.fallbackHits.size >= 500) {
-      const oldest = this.fallbackHits.keys().next().value;
-      if (oldest) this.fallbackHits.delete(oldest);
-    }
-
     const now = Date.now();
     const entry = this.fallbackHits.get(key);
     if (!entry || now > entry.resetAt) {

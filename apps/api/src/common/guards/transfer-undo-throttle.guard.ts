@@ -4,7 +4,6 @@ import {
   CanActivate,
   ExecutionContext,
   HttpStatus,
-  OnModuleDestroy,
 } from '@nestjs/common';
 import type IORedis from 'ioredis';
 import type { Request } from 'express';
@@ -13,6 +12,8 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { AppException } from '../app-exception';
 import { ErrorCode } from '@tinyops/shared';
 import { logger } from '../logger';
+import { BoundedMap } from '../bounded-map';
+import { CACHE_NAMES } from '../cache-names';
 
 const TIER_1_MAX = 10;
 const TIER_2_MAX = 15;
@@ -23,9 +24,7 @@ const TIER_3_COOLDOWN_S = 120;
 const TIER_4_COOLDOWN_S = 900;
 
 const WINDOW_S = 3600;
-const MAX_FALLBACK_ENTRIES = 500;
 const FALLBACK_TIER_1_MAX = 5;
-const CLEANUP_INTERVAL_MS = 5 * 60_000;
 const ALERT_COOLDOWN_MS = 4 * 60 * 60_000;
 const MAX_GRACE_MS = 2 * 60 * 60 * 1000;
 const INVALID_TOKEN_MAX = 10;
@@ -49,31 +48,24 @@ return newVal
 const log = logger.child({ guard: 'TransferUndoThrottle' });
 
 @Injectable()
-export class TransferUndoThrottleGuard implements CanActivate, OnModuleDestroy {
-  private readonly fallbackHits = new Map<string, { count: number; resetAt: number }>();
-  private readonly alertCooldowns = new Map<string, number>();
-  private readonly cleanupInterval: ReturnType<typeof setInterval>;
+export class TransferUndoThrottleGuard implements CanActivate {
+  private readonly fallbackHits = new BoundedMap<string, { count: number; resetAt: number }>({
+    maxSize: 500,
+    ttlMs: Math.ceil(WINDOW_S * 1000 * 1.5),
+    mode: 'count',
+    name: CACHE_NAMES.THROTTLE_TRANSFER_UNDO,
+  });
+  private readonly alertCooldowns = new BoundedMap<string, number>({
+    maxSize: 500,
+    ttlMs: ALERT_COOLDOWN_MS,
+    mode: 'count',
+    name: CACHE_NAMES.THROTTLE_TRANSFER_UNDO_COOLDOWNS,
+  });
 
   constructor(
     @Inject('REDIS') private readonly redis: IORedis | null,
     private readonly eventEmitter: EventEmitter2,
-  ) {
-    this.cleanupInterval = setInterval(() => {
-      const now = Date.now();
-      for (const [key, entry] of this.fallbackHits) {
-        if (now > entry.resetAt) this.fallbackHits.delete(key);
-      }
-      for (const [key, expiresAt] of this.alertCooldowns) {
-        if (now > expiresAt) this.alertCooldowns.delete(key);
-      }
-    }, CLEANUP_INTERVAL_MS);
-  }
-
-  onModuleDestroy(): void {
-    clearInterval(this.cleanupInterval);
-    this.fallbackHits.clear();
-    this.alertCooldowns.clear();
-  }
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request>();
@@ -148,11 +140,6 @@ export class TransferUndoThrottleGuard implements CanActivate, OnModuleDestroy {
     ip: string,
   ): boolean {
     const now = Date.now();
-
-    if (this.fallbackHits.size >= MAX_FALLBACK_ENTRIES) {
-      const oldest = this.fallbackHits.keys().next().value;
-      if (oldest) this.fallbackHits.delete(oldest);
-    }
 
     const perIpEntry = this.fallbackHits.get(perIpKey);
     if (!perIpEntry || now > perIpEntry.resetAt) {
@@ -260,9 +247,8 @@ export class TransferUndoThrottleGuard implements CanActivate, OnModuleDestroy {
         })
         .catch((err) => log.error({ err, tokenHash }, 'Failed to check alert cooldown'));
     } else {
-      const existingCooldown = this.alertCooldowns.get(cooldownKey);
-      if (!existingCooldown || now > existingCooldown) {
-        this.alertCooldowns.set(cooldownKey, now + ALERT_COOLDOWN_MS);
+      if (!this.alertCooldowns.has(cooldownKey)) {
+        this.alertCooldowns.set(cooldownKey, now);
         this.eventEmitter.emit('security.transfer_undo_brute_force', {
           token,
           tokenHash,

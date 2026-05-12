@@ -10,20 +10,31 @@ import { LAST_PROCESSED_KEY_PREFIX, FALLBACK_COUNT_KEY } from './billing.constan
 import { logger as rootLogger } from '../../common/logger';
 import { healthRegistry } from '../../common/health-registry';
 import { appConfig } from '../../common/app-config';
+import { BoundedMap } from '../../common/bounded-map';
+import { CACHE_NAMES } from '../../common/cache-names';
 
 const log = rootLogger.child({ service: 'StripeWebhookService' });
 
 // 72 hours — matches Stripe's live-mode retry window
 const DEDUP_TTL_MS = 72 * 60 * 60 * 1000;
 const FALLBACK_DEDUP_TTL_MS = 24 * 60 * 60 * 1000;
-const MAX_FALLBACK_ENTRIES = 10_000;
 const THROTTLE_DEDUP_LOG_MS = 60_000;
+const ORG_CACHE_TTL_MS = 60_000;
 
 @Injectable()
 export class StripeWebhookService {
-  private readonly dedupMap = new Map<string, number>();
-  private readonly orgCache = new Map<string, { orgId: string | null; expiresAt: number }>();
-  private static readonly ORG_CACHE_TTL_MS = 60_000;
+  private readonly dedupMap = new BoundedMap<string, number>({
+    maxSize: 10_000,
+    ttlMs: FALLBACK_DEDUP_TTL_MS,
+    mode: 'count',
+    name: CACHE_NAMES.STRIPE_WEBHOOK_DEDUP,
+  });
+  private readonly orgCache = new BoundedMap<string, string | null>({
+    maxSize: 500,
+    ttlMs: ORG_CACHE_TTL_MS,
+    mode: 'count',
+    name: CACHE_NAMES.STRIPE_WEBHOOK_ORG,
+  });
   private dedupMode: 'redis' | 'memory-fallback';
   private lastDegradedEmitAt = 0;
 
@@ -43,18 +54,12 @@ export class StripeWebhookService {
 
   private async resolveOrgFromCustomer(customerId: string): Promise<string | null> {
     const cached = this.orgCache.get(customerId);
-    if (cached && cached.expiresAt > Date.now()) {
-      return cached.orgId;
+    if (cached !== undefined) {
+      return cached;
     }
 
     const orgId = await this.billingService.resolveOrgIdByCustomerId(customerId);
-    this.orgCache.set(customerId, { orgId, expiresAt: Date.now() + StripeWebhookService.ORG_CACHE_TTL_MS });
-
-    if (this.orgCache.size > 500) {
-      const firstKey = this.orgCache.keys().next().value;
-      if (firstKey) this.orgCache.delete(firstKey);
-    }
-
+    this.orgCache.set(customerId, orgId);
     return orgId;
   }
 
@@ -185,38 +190,12 @@ export class StripeWebhookService {
   }
 
   private tryFallbackDedup(eventId: string): boolean {
-    const ts = this.dedupMap.get(eventId);
-    if (ts !== undefined) {
-      if (Date.now() - ts <= FALLBACK_DEDUP_TTL_MS) {
-        return true;
-      }
-      this.dedupMap.delete(eventId);
-    }
-
-    if (this.dedupMap.size >= MAX_FALLBACK_ENTRIES) {
-      this.evictExpiredOrOldest();
+    if (this.dedupMap.has(eventId)) {
+      return true;
     }
 
     this.dedupMap.set(eventId, Date.now());
     return false;
-  }
-
-  private evictExpiredOrOldest(): void {
-    const now = Date.now();
-
-    let evicted = 0;
-    for (const [key, ts] of this.dedupMap) {
-      if (now - ts > FALLBACK_DEDUP_TTL_MS) {
-        this.dedupMap.delete(key);
-        evicted++;
-        if (evicted >= 100) break;
-      }
-    }
-
-    if (evicted === 0) {
-      const firstKey = this.dedupMap.keys().next().value;
-      if (firstKey) this.dedupMap.delete(firstKey);
-    }
   }
 
   private async unmarkProcessed(eventId: string): Promise<void> {

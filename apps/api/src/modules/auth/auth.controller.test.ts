@@ -316,10 +316,4 @@ describe('AuthController', () => {
     });
   });
 
-  describe('onModuleDestroy', () => {
-    it('clears interval and map', () => {
-      const ctrl = new AuthController(null);
-      ctrl.onModuleDestroy();
-    });
-  });
 });
