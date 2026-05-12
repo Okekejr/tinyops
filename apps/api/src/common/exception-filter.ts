@@ -96,6 +96,10 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       ...(recoveryUrl ? { recoveryUrl } : {}),
     };
 
+    if (exception instanceof AppException && exception.errorDetails?.retryAfter) {
+      response.setHeader('Retry-After', String(exception.errorDetails.retryAfter));
+    }
+
     response.status(status).json(body);
   }
 }

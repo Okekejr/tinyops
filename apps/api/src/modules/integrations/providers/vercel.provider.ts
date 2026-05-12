@@ -1,5 +1,37 @@
+import { z } from 'zod';
 import { BaseProvider } from '../base.provider';
 import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult, ValidateCredentialsResult } from '@tinyops/shared';
+
+const VercelBillingResponseSchema = z.object({
+  totalAmount: z.number().optional(),
+  projectedAmount: z.number().optional(),
+});
+
+const VercelDeploymentSchema = z.object({
+  uid: z.string(),
+  url: z.string().optional(),
+  state: z.string().optional(),
+  createdAt: z.union([z.number(), z.string()]).optional(),
+  created: z.union([z.number(), z.string()]).optional(),
+  meta: z.record(z.unknown()).optional(),
+});
+
+const VercelDeploymentsResponseSchema = z.object({
+  deployments: z.array(VercelDeploymentSchema),
+});
+
+const VercelUsageResponseSchema = z.object({
+  bandwidth: z.object({ total: z.number() }).optional(),
+  serverlessFunctionExecution: z.object({ total: z.number() }).optional(),
+});
+
+function parseResponse<T>(schema: z.ZodType<T>, raw: unknown, context: string): T {
+  const result = schema.safeParse(raw);
+  if (!result.success) {
+    throw new Error(`Vercel API response validation failed (${context}): ${result.error.issues.map(i => i.message).join(', ')}`);
+  }
+  return result.data;
+}
 
 export class VercelProvider extends BaseProvider {
   readonly name = 'vercel';
@@ -40,59 +72,62 @@ export class VercelProvider extends BaseProvider {
         const now = new Date();
         const period = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
         const url = this.buildUrl('https://api.vercel.com/v1/billing/usage', creds, { period });
-        const data = await this.httpGet(url, h) as Record<string, unknown>;
-        return check === 'billing.mtd' ? data.totalAmount : data.projectedAmount;
+        const raw = await this.httpGet(url, h);
+        const data = parseResponse(VercelBillingResponseSchema, raw, 'billing');
+        return check === 'billing.mtd' ? (data.totalAmount ?? 0) : (data.projectedAmount ?? 0);
       }
       case 'deployment.status': {
         const url = this.buildUrl('https://api.vercel.com/v6/deployments', creds, { limit: '1' });
-        const data = await this.httpGet(url, h) as { deployments: { state: string }[] };
-        return data.deployments?.[0]?.state ?? 'unknown';
+        const raw = await this.httpGet(url, h);
+        const data = parseResponse(VercelDeploymentsResponseSchema, raw, 'deployments');
+        return data.deployments[0]?.state ?? 'unknown';
       }
       case 'deployment.domain': {
         const url = this.buildUrl('https://api.vercel.com/v6/deployments', creds, { limit: '1' });
-        const data = await this.httpGet(url, h) as { deployments: { url: string }[] };
-        return data.deployments?.[0]?.url ?? '';
+        const raw = await this.httpGet(url, h);
+        const data = parseResponse(VercelDeploymentsResponseSchema, raw, 'deployments');
+        return data.deployments[0]?.url ?? '';
       }
       case 'deployment.latest': {
         const url = this.buildUrl('https://api.vercel.com/v6/deployments', creds, { limit: '1' });
-        const data = await this.httpGet(url, h) as { deployments: Record<string, unknown>[] };
-        const d = data.deployments?.[0];
+        const raw = await this.httpGet(url, h);
+        const data = parseResponse(VercelDeploymentsResponseSchema, raw, 'deployments');
+        const d = data.deployments[0];
         if (!d) return null;
-        const meta = d.meta as Record<string, unknown> | undefined;
         return {
           uid: d.uid,
           url: d.url,
           state: d.state,
           createdAt: d.createdAt ?? d.created,
-          commitSha: meta?.githubCommitSha ?? null,
-          commitMessage: meta?.githubCommitMessage ?? 'Manual deployment',
-          commitAuthor: meta?.githubCommitAuthorName ?? 'Unknown',
+          commitSha: d.meta?.githubCommitSha ?? null,
+          commitMessage: d.meta?.githubCommitMessage ?? 'Manual deployment',
+          commitAuthor: d.meta?.githubCommitAuthorName ?? 'Unknown',
         };
       }
       case 'deployment.list': {
         const url = this.buildUrl('https://api.vercel.com/v6/deployments', creds, { limit: '5' });
-        const data = await this.httpGet(url, h) as { deployments: Record<string, unknown>[] };
-        return (data.deployments ?? []).map((d) => {
-          const meta = d.meta as Record<string, unknown> | undefined;
-          return {
-            uid: d.uid,
-            url: d.url,
-            state: d.state,
-            createdAt: d.createdAt ?? d.created,
-            commitSha: meta?.githubCommitSha ?? null,
-            commitMessage: meta?.githubCommitMessage ?? 'Manual deployment',
-            commitAuthor: meta?.githubCommitAuthorName ?? 'Unknown',
-          };
-        });
+        const raw = await this.httpGet(url, h);
+        const data = parseResponse(VercelDeploymentsResponseSchema, raw, 'deployments');
+        return data.deployments.map((d) => ({
+          uid: d.uid,
+          url: d.url,
+          state: d.state,
+          createdAt: d.createdAt ?? d.created,
+          commitSha: d.meta?.githubCommitSha ?? null,
+          commitMessage: d.meta?.githubCommitMessage ?? 'Manual deployment',
+          commitAuthor: d.meta?.githubCommitAuthorName ?? 'Unknown',
+        }));
       }
       case 'usage.bandwidth': {
         const url = this.buildUrl('https://api.vercel.com/v1/usage', creds);
-        const data = await this.httpGet(url, h) as { bandwidth: { total: number } };
+        const raw = await this.httpGet(url, h);
+        const data = parseResponse(VercelUsageResponseSchema, raw, 'usage');
         return (data.bandwidth?.total ?? 0) / (1024 * 1024 * 1024);
       }
       case 'usage.serverless_invocations': {
         const url = this.buildUrl('https://api.vercel.com/v1/usage', creds);
-        const data = await this.httpGet(url, h) as { serverlessFunctionExecution: { total: number } };
+        const raw = await this.httpGet(url, h);
+        const data = parseResponse(VercelUsageResponseSchema, raw, 'usage');
         return data.serverlessFunctionExecution?.total ?? 0;
       }
       default:
@@ -108,8 +143,9 @@ export class VercelProvider extends BaseProvider {
         const extra: Record<string, string> = { limit: '1' };
         if (params.project) extra.project = String(params.project);
         const listUrl = this.buildUrl('https://api.vercel.com/v6/deployments', creds, extra);
-        const data = await this.httpGet(listUrl, h) as { deployments: { uid: string }[] };
-        if (!data.deployments?.[0]) return { success: false, error: 'No deployment found' };
+        const raw = await this.httpGet(listUrl, h);
+        const data = parseResponse(VercelDeploymentsResponseSchema, raw, 'deployments');
+        if (!data.deployments[0]) return { success: false, error: 'No deployment found' };
         const deployUrl = this.buildUrl('https://api.vercel.com/v13/deployments', creds);
         const result = await this.httpPost(deployUrl, {
           deploymentId: data.deployments[0].uid,
@@ -124,8 +160,9 @@ export class VercelProvider extends BaseProvider {
         try {
           const rollbackExtra: Record<string, string> = { limit: '2', project };
           const rollbackListUrl = this.buildUrl('https://api.vercel.com/v6/deployments', creds, rollbackExtra);
-          const rollbackData = await this.httpGet(rollbackListUrl, h) as { deployments: { uid: string; url?: string }[] };
-          if (!rollbackData.deployments?.[1]) {
+          const rollbackRaw = await this.httpGet(rollbackListUrl, h);
+          const rollbackData = parseResponse(VercelDeploymentsResponseSchema, rollbackRaw, 'deployments');
+          if (!rollbackData.deployments[1]) {
             return { success: false, error: 'Only one deployment exists — nothing to roll back to' };
           }
           const rollbackUrl = this.buildUrl('https://api.vercel.com/v13/deployments', creds);
