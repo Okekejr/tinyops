@@ -9,6 +9,7 @@ import {
   updateThresholdSchema,
   rotateSecretSchema,
   alertConfigSchema,
+  prioritizeRulesSchema,
 } from './controller-schemas';
 
 describe('analyticsPeriodSchema', () => {
@@ -220,5 +221,36 @@ describe('alertConfigSchema', () => {
 
   it('accepts empty config (all optional)', () => {
     expect(alertConfigSchema.safeParse({}).success).toBe(true);
+  });
+});
+
+describe('prioritizeRulesSchema', () => {
+  const validUuid = '550e8400-e29b-41d4-a716-446655440000';
+
+  it('accepts array of valid UUIDs', () => {
+    const result = prioritizeRulesSchema.safeParse({ keepIds: [validUuid] });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.keepIds).toEqual([validUuid]);
+  });
+
+  it('rejects empty array', () => {
+    expect(prioritizeRulesSchema.safeParse({ keepIds: [] }).success).toBe(false);
+  });
+
+  it('rejects non-UUID strings in array', () => {
+    const result = prioritizeRulesSchema.safeParse({ keepIds: ['not-a-uuid'] });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues[0].message).toContain('Invalid rule selection');
+    }
+  });
+
+  it('rejects more than 500 IDs', () => {
+    const ids = Array.from({ length: 501 }, () => validUuid);
+    expect(prioritizeRulesSchema.safeParse({ keepIds: ids }).success).toBe(false);
+  });
+
+  it('rejects missing keepIds', () => {
+    expect(prioritizeRulesSchema.safeParse({}).success).toBe(false);
   });
 });

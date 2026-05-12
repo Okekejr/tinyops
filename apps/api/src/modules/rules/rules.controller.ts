@@ -29,7 +29,7 @@ import { WebhookService } from '../webhooks/webhook.service';
 import { WebhookRateLimiter } from '../webhooks/webhook-rate-limiter';
 import { z } from 'zod';
 import type { PlanType, ConditionConfig, RuleMode, RuleResponse } from '@tinyops/shared';
-import { paginationSchema, limitOffsetSchema } from '@tinyops/shared';
+import { paginationSchema, limitOffsetSchema, prioritizeRulesSchema } from '@tinyops/shared';
 import { validate } from '../../common/validate';
 import { ruleBodySchema, hmacToggleSchema, webhookRateLimitSchema } from './dto/rule-body.dto';
 
@@ -546,17 +546,11 @@ export class RulesController {
   @Post('prioritize')
   @Roles('owner', 'admin')
   async prioritizeRules(
-    @Body() body: { keepIds: string[] },
+    @Body() body: Record<string, unknown>,
     @Req() req: AuthenticatedRequest,
   ) {
-    if (!Array.isArray(body?.keepIds) || body.keepIds.length === 0) {
-      throw new AppException({
-        code: 'VALIDATION_FAILED',
-        message: 'keepIds must be a non-empty array of rule IDs',
-        status: HttpStatus.BAD_REQUEST,
-      });
-    }
-    await this.rulesService.prioritizeForDowngrade(req.user.orgId, body.keepIds);
+    const { keepIds } = validate(prioritizeRulesSchema, body);
+    await this.rulesService.prioritizeForDowngrade(req.user.orgId, keepIds);
     return { success: true };
   }
 

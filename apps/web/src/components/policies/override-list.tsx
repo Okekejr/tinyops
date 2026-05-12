@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Clock, Check, X, AlertTriangle, Loader2, Shield } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
 import { TableSkeleton } from '@/components/ui/skeleton';
 import { apiClient } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
@@ -56,6 +57,7 @@ export function OverrideList({ policyId, canApprove, currentUserId }: OverrideLi
   const [listState, setListState] = useState<ListState>('loading');
   const [rowAction, setRowAction] = useState<RowAction>(null);
   const [confirming, setConfirming] = useState<Confirming>(null);
+  const [reason, setReason] = useState('');
   const confirmRef = useRef<HTMLButtonElement>(null);
 
   const fetchOverrides = useCallback(async () => {
@@ -81,7 +83,7 @@ export function OverrideList({ policyId, canApprove, currentUserId }: OverrideLi
   useEffect(() => {
     if (!confirming) return;
     const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setConfirming(null);
+      if (e.key === 'Escape') { setConfirming(null); setReason(''); }
     };
     document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);
@@ -91,12 +93,14 @@ export function OverrideList({ policyId, canApprove, currentUserId }: OverrideLi
     setRowAction({ id: overrideId, type });
     setConfirming(null);
     const override = overrides.find((o) => o.id === overrideId);
+    const trimmedReason = reason.trim() || undefined;
+    setReason('');
     try {
       if (type === 'approve') {
-        await apiClient.approveOverride(overrideId);
+        await apiClient.approveOverride(overrideId, trimmedReason);
         toast.success(`Override approved — commit status updated for ${override?.repo}#${override?.prNumber}`);
       } else {
-        await apiClient.denyOverride(overrideId);
+        await apiClient.denyOverride(overrideId, trimmedReason);
         toast.success(`Override denied for ${override?.repo}#${override?.prNumber}`);
       }
       await fetchOverrides();
@@ -206,7 +210,7 @@ export function OverrideList({ policyId, canApprove, currentUserId }: OverrideLi
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={() => setConfirming({ id: override.id, type: 'deny' })}
+                        onClick={() => { setReason(''); setConfirming({ id: override.id, type: 'deny' }); }}
                         disabled={!!isActioning}
                         aria-label={`Deny override for ${override.repo}#${override.prNumber}`}
                       >
@@ -215,7 +219,7 @@ export function OverrideList({ policyId, canApprove, currentUserId }: OverrideLi
                       </Button>
                       <Button
                         size="sm"
-                        onClick={() => setConfirming({ id: override.id, type: 'approve' })}
+                        onClick={() => { setReason(''); setConfirming({ id: override.id, type: 'approve' }); }}
                         disabled={!!isActioning}
                         aria-label={`Approve override for ${override.repo}#${override.prNumber}`}
                       >
@@ -226,36 +230,62 @@ export function OverrideList({ policyId, canApprove, currentUserId }: OverrideLi
                   )}
 
                   {isConfirming && (
-                    <div className="flex items-center justify-end gap-2">
+                    <div className="flex flex-col items-end gap-2">
                       <span className="text-2xs text-content-tertiary">
                         {confirming.type === 'approve'
                           ? `Approve override for ${override.repo}#${override.prNumber}?`
                           : `Deny override for ${override.repo}#${override.prNumber}?`}
                       </span>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setConfirming(null)}
-                        disabled={!!isActioning}
-                      >
-                        Cancel
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant={confirming.type === 'deny' ? 'danger' : 'primary'}
-                        ref={confirmRef}
-                        onClick={() => handleAction(override.id, confirming.type)}
-                        disabled={!!isActioning}
-                      >
-                        {isActioning ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Check className="h-3.5 w-3.5" />
-                        )}
-                        {isActioning
-                          ? (confirming.type === 'approve' ? 'Approving…' : 'Denying…')
-                          : 'Confirm'}
-                      </Button>
+                      <div className="w-full max-w-[280px]">
+                        <Textarea
+                          placeholder="Brief reason for your decision (optional)"
+                          value={reason}
+                          onChange={(e) => {
+                            const value = e.target.value.slice(0, 500);
+                            setReason(value);
+                          }}
+                          className={cn(
+                            'text-xs min-h-[60px] resize-none',
+                            reason.length >= 500 && 'border-status-danger focus:ring-status-danger',
+                          )}
+                          rows={2}
+                        />
+                        <span
+                          className={cn(
+                            'text-2xs text-right block mt-1 transition-opacity duration-150',
+                            reason.length >= 400 ? 'opacity-100' : 'opacity-0',
+                            reason.length >= 500 ? 'text-status-danger' : 'text-content-tertiary',
+                          )}
+                        >
+                          {reason.length}/500
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => { setConfirming(null); setReason(''); }}
+                          disabled={!!isActioning}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant={confirming.type === 'deny' ? 'danger' : 'primary'}
+                          ref={confirmRef}
+                          onClick={() => handleAction(override.id, confirming.type)}
+                          disabled={!!isActioning}
+                        >
+                          {isActioning ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Check className="h-3.5 w-3.5" />
+                          )}
+                          {isActioning
+                            ? (confirming.type === 'approve' ? 'Approving…' : 'Denying…')
+                            : 'Confirm'}
+                        </Button>
+                      </div>
                     </div>
                   )}
 

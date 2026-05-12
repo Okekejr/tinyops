@@ -25,3 +25,13 @@ export const overrideRequestSchema = z.object({
 });
 
 export type OverrideRequestInput = z.infer<typeof overrideRequestSchema>;
+
+export const overrideDecisionSchema = z.object({
+  reason: z
+    .string()
+    .max(500, 'Reason must be 500 characters or fewer')
+    .transform((s) => s.trim() || undefined)
+    .optional(),
+});
+
+export type OverrideDecisionInput = z.infer<typeof overrideDecisionSchema>;

@@ -61,3 +61,12 @@ export const alertConfigSchema = z.object({
   commitStatusOnFailure: z.boolean().optional(),
   escalationThreshold: z.number().int().positive().optional(),
 });
+
+export const prioritizeRulesSchema = z.object({
+  keepIds: z
+    .array(z.string().uuid('Invalid rule selection'))
+    .min(1, 'At least one rule ID is required')
+    .max(500, 'Cannot prioritize more than 500 rules at once'),
+});
+
+export type PrioritizeRulesInput = z.infer<typeof prioritizeRulesSchema>;

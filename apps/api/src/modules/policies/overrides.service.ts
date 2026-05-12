@@ -10,6 +10,12 @@ import { FAILED_OP_CATEGORIES, FAILED_OP_OPERATIONS } from '@tinyops/shared';
 const log = rootLogger.child({ service: 'OverridesService' });
 const OVERRIDE_DURATION_HOURS = 24;
 
+function sanitizeForMarkdown(text: string): string {
+  return text
+    .replace(/[[\]()#*_~`>|\\!<]/g, '\\$&')
+    .replace(/\r?\n/g, ' ');
+}
+
 @Injectable()
 export class OverridesService {
 
@@ -154,9 +160,10 @@ export class OverridesService {
       });
     }
 
+    const commentBody = `**TinyOps Override Approved**\n\nOverride approved. Commit status updated to passing.${reason ? `\n\nReason: ${sanitizeForMarkdown(reason)}` : ''}`;
     try {
       await this.integrationsService.executeAction(orgId, 'github', 'pr_comment', {
-        body: `**TinyOps Override Approved**\n\nOverride approved. Commit status updated to passing.${reason ? `\n\nReason: ${reason}` : ''}`,
+        body: commentBody,
         number: updated.prNumber,
       }, { repo: updated.repo });
     } catch (err) {
@@ -171,7 +178,7 @@ export class OverridesService {
         severity: 'info',
         title: 'PR comment failed to post',
         detail: 'Override approval comment could not be posted to the PR.',
-        context: { overrideId, repo: updated.repo, prNumber: updated.prNumber, body: `**TinyOps Override Approved**\n\nOverride approved. Commit status updated to passing.${reason ? `\n\nReason: ${reason}` : ''}` },
+        context: { overrideId, repo: updated.repo, prNumber: updated.prNumber, body: commentBody },
       });
     }
 
@@ -213,9 +220,10 @@ export class OverridesService {
 
     if (!updated) throw new AppException({ code: 'NOT_FOUND', message: 'Override not found or already resolved', status: HttpStatus.NOT_FOUND, recoverable: false });
 
+    const denyCommentBody = `**TinyOps Override Denied**\n\nOverride request was denied.${reason ? `\n\nReason: ${sanitizeForMarkdown(reason)}` : ''}\n\nPlease update your PR to meet the policy requirements, or submit a new override request with additional context.`;
     try {
       await this.integrationsService.executeAction(orgId, 'github', 'pr_comment', {
-        body: `**TinyOps Override Denied**\n\nOverride request was denied.${reason ? `\n\nReason: ${reason}` : ''}\n\nPlease update your PR to meet the policy requirements, or submit a new override request with additional context.`,
+        body: denyCommentBody,
         number: updated.prNumber,
       }, { repo: updated.repo });
     } catch (err) {
@@ -230,7 +238,7 @@ export class OverridesService {
         severity: 'info',
         title: 'PR comment failed to post',
         detail: 'Override denial comment could not be posted to the PR.',
-        context: { overrideId, repo: updated.repo, prNumber: updated.prNumber, body: `**TinyOps Override Denied**\n\nOverride request was denied.${reason ? `\n\nReason: ${reason}` : ''}\n\nPlease update your PR to meet the policy requirements, or submit a new override request with additional context.` },
+        context: { overrideId, repo: updated.repo, prNumber: updated.prNumber, body: denyCommentBody },
       });
     }
 

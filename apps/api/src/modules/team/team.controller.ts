@@ -28,6 +28,8 @@ import {
   transferOwnershipSchema,
   updateApprovalSettingsSchema,
   paginationSchema,
+  invitationStatusSchema,
+  activityCategorySchema,
 } from '@tinyops/shared';
 import { validate } from '../../common/validate';
 import { AppException } from '../../common/app-exception';
@@ -85,7 +87,8 @@ export class TeamController {
     @Req() req: AuthenticatedRequest,
     @Query('status') status?: string,
   ) {
-    return this.teamService.listInvitations(req.user.orgId, status);
+    const validatedStatus = status ? validate(invitationStatusSchema, status) : undefined;
+    return this.teamService.listInvitations(req.user.orgId, validatedStatus);
   }
 
   @Post('invitations/:id/resend')
@@ -230,10 +233,13 @@ export class TeamController {
     const { pageSize: ps } = validate(paginationSchema, { page: 1, pageSize: pageSize ?? 20 });
     const sinceDate = since ? new Date(since) : undefined;
     const validSince = sinceDate && !isNaN(sinceDate.getTime()) ? sinceDate : undefined;
+    const validatedFilter = filter && filter !== 'all'
+      ? validate(activityCategorySchema, filter)
+      : undefined;
     return this.teamService.getActivity(req.user.orgId, {
       since: validSince,
       pageSize: ps,
-      filter: filter || undefined,
+      filter: validatedFilter,
     });
   }
 }

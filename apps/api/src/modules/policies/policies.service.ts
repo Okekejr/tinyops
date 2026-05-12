@@ -4,6 +4,7 @@ import { eq, and, sql, desc, gte, inArray } from 'drizzle-orm';
 import { PLAN_LIMITS, ENFORCEMENT_LEVELS, type PlanType, type CreatePolicyInput, type UpdatePolicyInput, type PolicySummary, type EnforcementHealthResponse, type EnforcementConfidence, type EvaluationStatus, type PolicyConditionGroup } from '@tinyops/shared';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { AppException } from '../../common/app-exception';
+import { escapeIlike } from '../../common/utils/escape-ilike';
 import { logger as rootLogger } from '../../common/logger';
 
 const log = rootLogger.child({ service: 'PoliciesService' });
@@ -123,7 +124,8 @@ export class PoliciesService {
     }
 
     if (options.search) {
-      const searchTerm = `%${options.search}%`;
+      const escaped = escapeIlike(options.search);
+      const searchTerm = `%${escaped}%`;
       conditions.push(
         sql`(${policies.name} ILIKE ${searchTerm} OR ${policies.description} ILIKE ${searchTerm} OR ${policies.repos}::text ILIKE ${searchTerm})`,
       );
