@@ -14,6 +14,7 @@ import { ErrorCode } from '@tinyops/shared';
 import { logger } from '../logger';
 import { BoundedMap } from '../bounded-map';
 import { CACHE_NAMES } from '../cache-names';
+import { THROTTLE_INCR_SCRIPT } from '../redis/throttle-incr-script';
 
 const TIER_1_MAX = 10;
 const TIER_2_MAX = 15;
@@ -29,12 +30,6 @@ const ALERT_COOLDOWN_MS = 4 * 60 * 60_000;
 const MAX_GRACE_MS = 2 * 60 * 60 * 1000;
 const INVALID_TOKEN_MAX = 10;
 const INVALID_TOKEN_WINDOW_S = 60;
-
-const INCR_SCRIPT = `
-local count = redis.call('INCR', KEYS[1])
-if count == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
-return count
-`;
 
 const GRACE_SCRIPT = `
 local current = tonumber(redis.call('GET', KEYS[1]) or '0')
@@ -91,7 +86,7 @@ export class TransferUndoThrottleGuard implements CanActivate {
 
     if (this.redis) {
       try {
-        const count = await this.redis.eval(INCR_SCRIPT, 1, key, String(INVALID_TOKEN_WINDOW_S)) as number;
+        const count = await this.redis.eval(THROTTLE_INCR_SCRIPT, 1, key, String(INVALID_TOKEN_WINDOW_S)) as number;
         if (count > INVALID_TOKEN_MAX) {
           const ttl = await this.redis.ttl(key);
           const retryAfter = Math.max(ttl, 1);
@@ -120,8 +115,8 @@ export class TransferUndoThrottleGuard implements CanActivate {
     ip: string,
   ): Promise<boolean> {
     try {
-      const perIpCount = await this.redis!.eval(INCR_SCRIPT, 1, perIpKey, String(WINDOW_S)) as number;
-      const globalCount = await this.redis!.eval(INCR_SCRIPT, 1, globalKey, String(WINDOW_S)) as number;
+      const perIpCount = await this.redis!.eval(THROTTLE_INCR_SCRIPT, 1, perIpKey, String(WINDOW_S)) as number;
+      const globalCount = await this.redis!.eval(THROTTLE_INCR_SCRIPT, 1, globalKey, String(WINDOW_S)) as number;
 
       const count = Math.max(perIpCount, globalCount);
       return this.enforce(count, tokenHash, token, ip, 'redis');

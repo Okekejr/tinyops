@@ -12,7 +12,7 @@ import { SuppressionService } from '../notifications/suppression.service';
 import { appConfig } from '../../common/app-config';
 import { FailedOperationsService } from '../system/failed-operations.service';
 import type { ActionResult, ScheduleGuard, IntegrationBridge } from '@tinyops/shared';
-import { PLAN_LIMITS, RULE_MODES, EXECUTION_MODES, type PlanType, FAILED_OP_CATEGORIES, FAILED_OP_OPERATIONS, parseConditionConfig, parseActionConfig, SKIP_REASONS } from '@tinyops/shared';
+import { PLAN_LIMITS, RULE_MODES, EXECUTION_MODES, type PlanType, FAILED_OP_CATEGORIES, FAILED_OP_OPERATIONS, TIME_MS, parseConditionConfig, parseActionConfig, SKIP_REASONS } from '@tinyops/shared';
 import { getDb, rules, organizations } from '@tinyops/db';
 import { eq, sql, and, asc, inArray } from 'drizzle-orm';
 import { ProviderCheckUnavailableError } from '../integrations/errors';
@@ -40,8 +40,8 @@ export class ExecutorService {
   private integrationBridge: IntegrationBridge | null = null;
 
   private static readonly GRACE_PERIOD_HOURS = 24;
-  private static readonly GRACE_PERIOD_MS = ExecutorService.GRACE_PERIOD_HOURS * 3600 * 1000;
-  private static readonly SUPPRESSION_TTL_MS = 30 * 24 * 3600 * 1000;
+  private static readonly GRACE_PERIOD_MS = ExecutorService.GRACE_PERIOD_HOURS * TIME_MS.ONE_HOUR;
+  private static readonly SUPPRESSION_TTL_MS = 30 * TIME_MS.ONE_DAY;
   private static readonly OPEN_PRS_FIX_DEPLOYED_AT = new Date(appConfig.openPrsFixDeployedAt ?? '2026-05-08T00:00:00Z');
 
   constructor(
@@ -442,7 +442,7 @@ export class ExecutorService {
           severity: 'warning',
           recipients: await this.recipientResolver.resolve(orgId, 'billing'),
           suppressionKey: `exec-limit:${orgId}:${new Date().toISOString().slice(0, 10)}`,
-          suppressionWindowMs: 24 * 60 * 60 * 1000,
+          suppressionWindowMs: TIME_MS.ONE_DAY,
         });
       } catch (err) {
         log.error(

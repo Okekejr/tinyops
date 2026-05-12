@@ -4,7 +4,7 @@ import { Queue } from 'bullmq';
 import type IORedis from 'ioredis';
 import { getDb, rules, findings, organizations, users, orgMembers, notificationPreferences, notificationDeliveryLog, notifications } from '@tinyops/db';
 import { eq, and, gt, desc, sql, inArray } from 'drizzle-orm';
-import { PR_HEALTH_PACK_ID, SCORE_WEIGHTS, FAILED_OP_CATEGORIES, FAILED_OP_OPERATIONS, parseConditionConfig } from '@tinyops/shared';
+import { PR_HEALTH_PACK_ID, SCORE_WEIGHTS, FAILED_OP_CATEGORIES, FAILED_OP_OPERATIONS, TIME_MS, parseConditionConfig } from '@tinyops/shared';
 import { sendTemplateEmail } from '@tinyops/email';
 import { appConfig } from '../../common/app-config';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -163,7 +163,7 @@ export class PrHealthDigestService {
     );
     if (recentlyAlerted) return;
 
-    const oneDayAgo = new Date(Date.now() - 86400000);
+    const oneDayAgo = new Date(Date.now() - TIME_MS.ONE_DAY);
     const resolvedRecently = await db
       .select()
       .from(findings)
