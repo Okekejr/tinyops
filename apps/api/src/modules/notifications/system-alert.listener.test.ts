@@ -339,7 +339,7 @@ describe('SystemAlertListener', () => {
       expect(mockTriggerQueue.add).toHaveBeenCalledWith(
         'system-alert',
         expect.objectContaining({
-          title: 'Notification delivery degraded',
+          title: 'Notification delivery running in degraded mode',
         }),
         expect.any(Object),
       );

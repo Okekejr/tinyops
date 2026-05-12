@@ -17,6 +17,7 @@ export interface RuleAlertProps {
   ruleId: string;
   appUrl: string;
   unsubscribeUrl?: string | null;
+  isResend?: boolean;
 }
 
 export function RuleAlert({
@@ -28,12 +29,14 @@ export function RuleAlert({
   ruleId,
   appUrl,
   unsubscribeUrl,
+  isResend,
 }: RuleAlertProps) {
   return (
     <Layout
       preview={`Rule "${ruleName}" failed${circuitBreakerTripped ? ' and was auto-disabled' : ''}.`}
       unsubscribeUrl={unsubscribeUrl}
       category="rule alerts"
+      isResend={isResend}
     >
       <StatusIndicator status="danger" label="Rule failure" />
       <Text style={text.h1}>Your rule stopped working</Text>

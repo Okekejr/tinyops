@@ -18,6 +18,7 @@ export interface PolicyEvaluationErrorProps {
   isCritical: boolean;
   appUrl: string;
   unsubscribeUrl?: string | null;
+  isResend?: boolean;
 }
 
 export function PolicyEvaluationError({
@@ -31,12 +32,14 @@ export function PolicyEvaluationError({
   isCritical,
   appUrl,
   unsubscribeUrl,
+  isResend,
 }: PolicyEvaluationErrorProps) {
   return (
     <Layout
       preview={`Policy evaluation error: ${policyName} on ${repoName}`}
       unsubscribeUrl={unsubscribeUrl}
       category="policy violations"
+      isResend={isResend}
     >
       <StatusIndicator
         status={severity}

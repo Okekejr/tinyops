@@ -66,7 +66,7 @@ describe('ExecutorService', () => {
     mockNotificationsService = { notify: vi.fn().mockResolvedValue(undefined) };
     mockRecipientResolver = { resolve: vi.fn().mockResolvedValue([]) };
     mockFailedOperationsService = { record: vi.fn().mockResolvedValue(undefined) };
-    mockSuppressionService = { isSuppressed: vi.fn().mockResolvedValue(false), record: vi.fn().mockResolvedValue(undefined) };
+    mockSuppressionService = { isSuppressed: vi.fn().mockResolvedValue({ suppressed: false, reason: 'none' }), record: vi.fn().mockResolvedValue(undefined) };
     mockEventEmitter = { emit: vi.fn() };
     mockBridge = {
       fetchData: vi.fn().mockResolvedValue(42),
@@ -441,7 +441,7 @@ describe('ExecutorService', () => {
     });
 
     it('applies grace period for repo.open_prs rules created before fix date', async () => {
-      mockSuppressionService.isSuppressed.mockResolvedValue(false);
+      mockSuppressionService.isSuppressed.mockResolvedValue({ suppressed: false, reason: 'none' });
       const rule = createMockRule({
         conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gte', value: 3 },
         createdAt: '2026-04-01T00:00:00Z',
@@ -474,7 +474,7 @@ describe('ExecutorService', () => {
     });
 
     it('uses suppressionService to track first trigger', async () => {
-      mockSuppressionService.isSuppressed.mockResolvedValue(true);
+      mockSuppressionService.isSuppressed.mockResolvedValue({ suppressed: true, reason: 'duplicate' });
       const rule = createMockRule({
         conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gte', value: 3 },
         createdAt: '2026-04-01T00:00:00Z',
