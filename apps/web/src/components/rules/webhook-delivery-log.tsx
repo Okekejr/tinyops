@@ -13,6 +13,8 @@ import type { WebhookDelivery } from '@tinyops/shared';
 const statusConfig: Record<string, { icon: typeof CheckCircle; badge: 'success' | 'danger' | 'warning' | 'default'; label: string; helpText?: string }> = {
   accepted: { icon: CheckCircle, badge: 'success', label: 'Accepted' },
   rejected: { icon: XCircle, badge: 'danger', label: 'Rejected' },
+  failed: { icon: XCircle, badge: 'danger', label: 'Failed', helpText: 'The webhook delivery failed. Check the target endpoint is reachable and returning 2xx responses.' },
+  pending: { icon: Clock, badge: 'warning', label: 'Pending', helpText: 'This delivery is queued and will be sent shortly.' },
   rate_limited: { icon: Clock, badge: 'warning', label: 'Rate Limited', helpText: 'This rule is receiving too many webhooks. Consider reducing webhook frequency.' },
   throttled_degraded: { icon: AlertTriangle, badge: 'warning', label: 'Throttled (System)', helpText: 'This delivery was temporarily slowed due to a brief system update. Your webhook was still received. No action needed — this resolves automatically.' },
   disabled: { icon: MinusCircle, badge: 'default', label: 'Disabled', helpText: 'Enable this rule to start processing webhooks.' },

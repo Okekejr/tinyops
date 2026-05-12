@@ -5,6 +5,7 @@ import { AuditWriterService } from '../../common/services/audit-writer.service';
 import { logger } from '../../common/logger';
 import { getDb, failedOperations } from '@tinyops/db';
 import { eq, and, sql } from 'drizzle-orm';
+import { FAILED_OPERATION_STATUS } from '@tinyops/shared';
 
 const MAX_RETRIES = 3;
 
@@ -28,7 +29,7 @@ export class OperationsRetryService {
       .where(and(
         eq(failedOperations.id, id),
         eq(failedOperations.orgId, orgId),
-        eq(failedOperations.status, 'open'),
+        eq(failedOperations.status, FAILED_OPERATION_STATUS.OPEN),
         eq(failedOperations.retryable, 'yes'),
         sql`${failedOperations.retryCount} < ${MAX_RETRIES}`,
       ))

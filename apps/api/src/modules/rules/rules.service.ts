@@ -153,41 +153,6 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
     return { ...rule, warnings };
   }
 
-  private serializeRule(parsed: RuleInput): string {
-    const lines = [`name: ${parsed.name}`];
-    if (parsed.schedule_guard) {
-      lines.push(`schedule_guard:`);
-      if (parsed.schedule_guard.during_business_hours !== undefined) {
-        lines.push(`  during_business_hours: ${parsed.schedule_guard.during_business_hours}`);
-      }
-      if (parsed.schedule_guard.exclude_freeze_windows !== undefined) {
-        lines.push(`  exclude_freeze_windows: ${parsed.schedule_guard.exclude_freeze_windows}`);
-      }
-      if (parsed.schedule_guard.days_of_week) {
-        lines.push(`  days_of_week: [${parsed.schedule_guard.days_of_week.join(', ')}]`);
-      }
-    }
-    lines.push(`trigger:`);
-    lines.push(`  type: ${parsed.trigger.type}`);
-    if ('cron' in parsed.trigger) lines.push(`  cron: "${parsed.trigger.cron}"`);
-    if ('event' in parsed.trigger) lines.push(`  event: ${parsed.trigger.event}`);
-    if ('interval' in parsed.trigger) lines.push(`  interval: "${parsed.trigger.interval}"`);
-    if (parsed.condition) {
-      lines.push(`condition:`);
-      lines.push(`  provider: ${parsed.condition.provider}`);
-      lines.push(`  check: ${parsed.condition.check}`);
-      lines.push(`  operator: ${parsed.condition.operator}`);
-      if (parsed.condition.value !== undefined) lines.push(`  value: ${parsed.condition.value}`);
-    }
-    lines.push(`action:`);
-    lines.push(`  provider: ${parsed.action.provider}`);
-    lines.push(`  method: ${parsed.action.method}`);
-    lines.push(`  params:`);
-    for (const [k, v] of Object.entries(parsed.action.params)) {
-      lines.push(`    ${k}: "${v}"`);
-    }
-    return lines.join('\n');
-  }
 
   async update(id: string, orgId: string, yamlSource: string, orgPlan: PlanType, userId?: string) {
     const existing = await this.findByIdAndOrg(id, orgId);
@@ -864,8 +829,8 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
 
       const triggerType = (rule.triggerConfig as { type?: string })?.type;
       if (!triggerType || (triggerType !== 'schedule' && triggerType !== 'poll')) {
-        logger.warn({ ruleId: rule.id, triggerConfig: rule.triggerConfig }, 'Rule has invalid triggerConfig.type — marking as registered (nothing to schedule)');
-        await this.updateSchedulerStatus(rule.id, 'registered');
+        logger.warn({ ruleId: rule.id, triggerConfig: rule.triggerConfig }, 'Rule has invalid triggerConfig.type — marking as not_applicable (nothing to schedule)');
+        await this.updateSchedulerStatus(rule.id, 'not_applicable');
         registered.push(rule.id);
         continue;
       }

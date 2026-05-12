@@ -372,7 +372,7 @@ export class NotificationsService {
           ...updates,
           updatedAt: new Date(),
           updatedBy: options?.actorId ?? userId,
-          updatedVia: options?.source ?? 'authenticated',
+          updatedVia: options?.source ?? NOTIFICATION_UPDATE_SOURCES.AUTHENTICATED,
         })
         .where(eq(notificationPreferences.id, existing[0].id));
     } else {
@@ -387,7 +387,7 @@ export class NotificationsService {
         emailEnabled: updates.emailEnabled ?? defaults.emailEnabled,
         emailFrequency: updates.emailFrequency ?? defaults.emailFrequency,
         updatedBy: options?.actorId ?? userId,
-        updatedVia: options?.source ?? 'authenticated',
+        updatedVia: options?.source ?? NOTIFICATION_UPDATE_SOURCES.AUTHENTICATED,
       });
     }
 
@@ -412,7 +412,7 @@ export class NotificationsService {
       metadata: {
         ...updates,
         category,
-        source: options?.source ?? 'authenticated',
+        source: options?.source ?? NOTIFICATION_UPDATE_SOURCES.AUTHENTICATED,
       },
     }).catch((err) => logger.error({ err, userId, category }, 'Failed to write preference audit event'));
   }
@@ -429,7 +429,7 @@ export class NotificationsService {
 
     const now = new Date();
     const updatedBy = options?.actorId ?? userId;
-    const updatedVia = options?.source ?? 'authenticated';
+    const updatedVia = options?.source ?? NOTIFICATION_UPDATE_SOURCES.AUTHENTICATED;
 
     const values = categories.map((category) => ({
       userId,
@@ -602,7 +602,7 @@ export class NotificationsService {
       return { success: false, message: 'No preference found to undo' };
     }
 
-    if (current.updatedVia === 'authenticated') {
+    if (current.updatedVia === NOTIFICATION_UPDATE_SOURCES.AUTHENTICATED) {
       return { success: false, message: 'Only changes made via unsubscribe link can be undone here' };
     }
 

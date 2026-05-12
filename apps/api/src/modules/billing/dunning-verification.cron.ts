@@ -5,6 +5,7 @@ import { Queue } from 'bullmq';
 import IORedis from 'ioredis';
 import { getDb, organizations } from '@tinyops/db';
 import { eq, and, isNotNull, asc } from 'drizzle-orm';
+import { TIME_MS, DUNNING_SCHEDULE } from '@tinyops/shared';
 import { logger as rootLogger } from '../../common/logger';
 
 const log = rootLogger.child({ service: 'DunningVerificationCron' });
@@ -54,13 +55,9 @@ export class DunningVerificationCron {
         if (!org.paymentFailedAt) continue;
         if (org.plan === 'free') continue;
 
-        const daysSinceFailure = (Date.now() - org.paymentFailedAt.getTime()) / 86400000;
+        const daysSinceFailure = (Date.now() - org.paymentFailedAt.getTime()) / TIME_MS.ONE_DAY;
 
-        const emailTypes = [
-          { type: 'day3', delay: 3 },
-          { type: 'day7', delay: 7 },
-          { type: 'day12', delay: 12 },
-        ];
+        const emailTypes = Object.values(DUNNING_SCHEDULE);
 
         for (const { type, delay } of emailTypes) {
           if (daysSinceFailure < delay) continue;
@@ -82,7 +79,7 @@ export class DunningVerificationCron {
             }
           }
 
-          const remainingDelay = Math.max(0, (delay - daysSinceFailure) * 86400000);
+          const remainingDelay = Math.max(0, (delay - daysSinceFailure) * TIME_MS.ONE_DAY);
           const isOverdue = daysSinceFailure > delay + 0.5;
           try {
             await this.paymentFailureQueue.add(

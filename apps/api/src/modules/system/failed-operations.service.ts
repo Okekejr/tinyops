@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { getDb, failedOperations } from '@tinyops/db';
-import { eq, and, desc, sql, count } from 'drizzle-orm';
+import { eq, and, desc, sql, count, inArray } from 'drizzle-orm';
+import { FAILED_OPERATION_STATUS } from '@tinyops/shared';
 import { logger } from '../../common/logger';
 
 @Injectable()
@@ -58,7 +59,7 @@ export class FailedOperationsService {
       .from(failedOperations)
       .where(and(
         eq(failedOperations.orgId, orgId),
-        eq(failedOperations.status, 'open'),
+        eq(failedOperations.status, FAILED_OPERATION_STATUS.OPEN),
       ))
       .groupBy(failedOperations.category, failedOperations.severity)
       .limit(20);
@@ -70,14 +71,14 @@ export class FailedOperationsService {
     const [updated] = await db
       .update(failedOperations)
       .set({
-        status: resolvedBy === 'dismiss' ? 'dismissed' : 'resolved',
+        status: resolvedBy === 'dismiss' ? FAILED_OPERATION_STATUS.DISMISSED : FAILED_OPERATION_STATUS.RESOLVED,
         resolvedAt: new Date(),
         resolvedBy,
       })
       .where(and(
         eq(failedOperations.id, id),
         eq(failedOperations.orgId, orgId),
-        eq(failedOperations.status, 'open'),
+        eq(failedOperations.status, FAILED_OPERATION_STATUS.OPEN),
       ))
       .returning();
     return updated ?? null;
@@ -115,7 +116,7 @@ export class FailedOperationsService {
       .from(failedOperations)
       .where(and(
         eq(failedOperations.orgId, orgId),
-        eq(failedOperations.status, 'open'),
+        eq(failedOperations.status, FAILED_OPERATION_STATUS.OPEN),
       ));
     return result?.total ?? 0;
   }
@@ -127,7 +128,7 @@ export class FailedOperationsService {
       .from(failedOperations)
       .where(and(
         eq(failedOperations.orgId, orgId),
-        sql`${failedOperations.status} IN ('resolved', 'dismissed')`,
+        inArray(failedOperations.status, [FAILED_OPERATION_STATUS.RESOLVED, FAILED_OPERATION_STATUS.DISMISSED]),
         sql`${failedOperations.resolvedAt} > NOW() - INTERVAL '24 hours'`,
       ))
       .orderBy(desc(failedOperations.resolvedAt))

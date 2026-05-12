@@ -17,6 +17,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { AppException } from '../../common/app-exception';
 import { buildApproval } from '../../test/factories/approval.factory';
 import { buildRule } from '../../test/factories/rule.factory';
+import { APPROVAL_STATUS } from '@tinyops/shared';
 
 let queryResults: unknown[] = [];
 let queryIndex = 0;
@@ -193,7 +194,7 @@ describe('ApprovalsService', () => {
   // ── approve — TOCTOU safety ──
 
   describe('approve — TOCTOU safety', () => {
-    const pendingApproval = buildApproval({ status: 'pending', expiresAt: new Date(Date.now() + 86400000) });
+    const pendingApproval = buildApproval({ status: APPROVAL_STATUS.PENDING, expiresAt: new Date(Date.now() + 86400000) });
     const lockedApproval = buildApproval({ status: 'processing' });
 
     it('atomically transitions pending → processing → approved on success', async () => {
@@ -201,11 +202,11 @@ describe('ApprovalsService', () => {
         [pendingApproval],  // SELECT pre-check
         [lockedApproval],   // UPDATE to processing
         [],                 // INSERT response
-        [buildApproval({ status: 'approved' })], // UPDATE final
+        [buildApproval({ status: APPROVAL_STATUS.APPROVED })], // UPDATE final
       ];
 
       const result = await service.approve('approval-1', 'org-1', 'user-approver');
-      expect(result.status).toBe('approved');
+      expect(result.status).toBe(APPROVAL_STATUS.APPROVED);
     });
 
     it('prevents double-approval via atomic WHERE status=pending', async () => {
@@ -258,7 +259,7 @@ describe('ApprovalsService', () => {
         [pendingApproval],
         [lockedApproval],
         [],  // INSERT response — we verify the insert happened via queryIndex
-        [buildApproval({ status: 'approved' })],
+        [buildApproval({ status: APPROVAL_STATUS.APPROVED })],
       ];
 
       await service.approve('approval-1', 'org-1', 'user-approver', 'LGTM');
@@ -271,11 +272,11 @@ describe('ApprovalsService', () => {
         [pendingApproval],
         [lockedApproval],
         [],  // INSERT response
-        [buildApproval({ status: 'approved_execution_failed' })],
+        [buildApproval({ status: APPROVAL_STATUS.APPROVED_EXECUTION_FAILED })],
       ];
 
       const result = await service.approve('approval-1', 'org-1', 'user-approver');
-      expect(result.status).toBe('approved_execution_failed');
+      expect(result.status).toBe(APPROVAL_STATUS.APPROVED_EXECUTION_FAILED);
     });
 
     it('sends success notification with rule name in title when execution succeeds', async () => {
@@ -283,7 +284,7 @@ describe('ApprovalsService', () => {
         [pendingApproval],
         [lockedApproval],
         [],
-        [buildApproval({ status: 'approved' })],
+        [buildApproval({ status: APPROVAL_STATUS.APPROVED })],
       ];
 
       await service.approve('approval-1', 'org-1', 'user-approver');
@@ -303,7 +304,7 @@ describe('ApprovalsService', () => {
         [pendingApproval],
         [lockedApproval],
         [],
-        [buildApproval({ status: 'approved_execution_failed' })],
+        [buildApproval({ status: APPROVAL_STATUS.APPROVED_EXECUTION_FAILED })],
       ];
 
       await service.approve('approval-1', 'org-1', 'user-approver');
@@ -322,7 +323,7 @@ describe('ApprovalsService', () => {
         [pendingApproval],
         [lockedApproval],
         [],
-        [buildApproval({ status: 'approved' })],
+        [buildApproval({ status: APPROVAL_STATUS.APPROVED })],
       ];
 
       const result = await service.approve('approval-1', 'org-1', 'user-approver');
@@ -335,18 +336,18 @@ describe('ApprovalsService', () => {
   describe('deny — TOCTOU safety', () => {
     it('atomically transitions pending → denied', async () => {
       queryResults = [
-        [buildApproval({ status: 'denied' })],  // UPDATE.returning
+        [buildApproval({ status: APPROVAL_STATUS.DENIED })],  // UPDATE.returning
         [],  // INSERT response
       ];
 
       const result = await service.deny('approval-1', 'org-1', 'user-approver');
-      expect(result.status).toBe('denied');
+      expect(result.status).toBe(APPROVAL_STATUS.DENIED);
     });
 
     it('prevents double-denial via atomic WHERE status=pending', async () => {
       queryResults = [
         [],  // UPDATE returns empty
-        [buildApproval({ status: 'denied' })],  // SELECT fallback to distinguish not-found vs not-pending
+        [buildApproval({ status: APPROVAL_STATUS.DENIED })],  // SELECT fallback to distinguish not-found vs not-pending
       ];
 
       await expect(service.deny('approval-1', 'org-1', 'user-approver'))
@@ -365,7 +366,7 @@ describe('ApprovalsService', () => {
 
     it('records denial response and audit event', async () => {
       queryResults = [
-        [buildApproval({ status: 'denied' })],
+        [buildApproval({ status: APPROVAL_STATUS.DENIED })],
         [],
       ];
 
@@ -378,7 +379,7 @@ describe('ApprovalsService', () => {
 
     it('sends denial notification to requester with severity=danger', async () => {
       queryResults = [
-        [buildApproval({ status: 'denied', ruleSnapshot: { name: 'My Rule' } })],
+        [buildApproval({ status: APPROVAL_STATUS.DENIED, ruleSnapshot: { name: 'My Rule' } })],
         [],
       ];
 
@@ -395,7 +396,7 @@ describe('ApprovalsService', () => {
     it('completes deny flow when notification delivery fails', async () => {
       mockNotificationsService.notify.mockRejectedValueOnce(new Error('email down'));
       queryResults = [
-        [buildApproval({ status: 'denied' })],
+        [buildApproval({ status: APPROVAL_STATUS.DENIED })],
         [],
       ];
 
@@ -409,19 +410,19 @@ describe('ApprovalsService', () => {
   describe('retryExecution', () => {
     it('retries failed execution and transitions to approved', async () => {
       queryResults = [
-        [{ retryCount: 0, status: 'approved_execution_failed', expiresAt: new Date(Date.now() + 86400000) }],
-        [buildApproval({ status: 'approved_execution_failed', retryCount: 0, actionType: 'enable_production_rule' })],
-        [buildApproval({ status: 'approved', retryCount: 1 })],
+        [{ retryCount: 0, status: APPROVAL_STATUS.APPROVED_EXECUTION_FAILED, expiresAt: new Date(Date.now() + 86400000) }],
+        [buildApproval({ status: APPROVAL_STATUS.APPROVED_EXECUTION_FAILED, retryCount: 0, actionType: 'enable_production_rule' })],
+        [buildApproval({ status: APPROVAL_STATUS.APPROVED, retryCount: 1 })],
       ];
 
       const result = await service.retryExecution('approval-1', 'org-1', 'user-actor');
-      expect(result.status).toBe('approved');
+      expect(result.status).toBe(APPROVAL_STATUS.APPROVED);
       expect(mockRulesService.setMode).toHaveBeenCalled();
     });
 
     it('returns 409 CONFLICT when approval is already being retried', async () => {
       queryResults = [
-        [{ retryCount: 0, status: 'retrying', expiresAt: new Date(Date.now() + 86400000) }],
+        [{ retryCount: 0, status: APPROVAL_STATUS.RETRYING, expiresAt: new Date(Date.now() + 86400000) }],
       ];
 
       await expect(service.retryExecution('approval-1', 'org-1', 'user-actor'))
@@ -430,7 +431,7 @@ describe('ApprovalsService', () => {
 
     it('returns 409 CONFLICT when approval is not in retryable state', async () => {
       queryResults = [
-        [{ retryCount: 0, status: 'approved', expiresAt: new Date(Date.now() + 86400000) }],
+        [{ retryCount: 0, status: APPROVAL_STATUS.APPROVED, expiresAt: new Date(Date.now() + 86400000) }],
       ];
 
       await expect(service.retryExecution('approval-1', 'org-1', 'user-actor'))
@@ -439,7 +440,7 @@ describe('ApprovalsService', () => {
 
     it('returns 409 when retryCount >= MAX_RETRIES', async () => {
       queryResults = [
-        [{ retryCount: 3, status: 'approved_execution_failed', expiresAt: new Date(Date.now() + 86400000) }],
+        [{ retryCount: 3, status: APPROVAL_STATUS.APPROVED_EXECUTION_FAILED, expiresAt: new Date(Date.now() + 86400000) }],
       ];
 
       await expect(service.retryExecution('approval-1', 'org-1', 'user-actor'))
@@ -448,7 +449,7 @@ describe('ApprovalsService', () => {
 
     it('returns 409 when approval has expired', async () => {
       queryResults = [
-        [{ retryCount: 0, status: 'approved_execution_failed', expiresAt: new Date(Date.now() - 1000) }],
+        [{ retryCount: 0, status: APPROVAL_STATUS.APPROVED_EXECUTION_FAILED, expiresAt: new Date(Date.now() - 1000) }],
       ];
 
       await expect(service.retryExecution('approval-1', 'org-1', 'user-actor'))
@@ -457,7 +458,7 @@ describe('ApprovalsService', () => {
 
     it('returns 409 when atomic lock fails (concurrent retry)', async () => {
       queryResults = [
-        [{ retryCount: 0, status: 'approved_execution_failed', expiresAt: new Date(Date.now() + 86400000) }],
+        [{ retryCount: 0, status: APPROVAL_STATUS.APPROVED_EXECUTION_FAILED, expiresAt: new Date(Date.now() + 86400000) }],
         [], // atomic UPDATE returns empty — another caller won the lock
       ];
 
@@ -468,8 +469,8 @@ describe('ApprovalsService', () => {
     it('returns 502 SERVICE_UNAVAILABLE with user-friendly error on execution failure', async () => {
       mockRulesService.setMode.mockRejectedValueOnce(new Error('connect ECONNREFUSED 10.0.0.4:443'));
       queryResults = [
-        [{ retryCount: 0, status: 'approved_execution_failed', expiresAt: new Date(Date.now() + 86400000) }],
-        [buildApproval({ status: 'approved_execution_failed', retryCount: 0, actionType: 'enable_production_rule' })],
+        [{ retryCount: 0, status: APPROVAL_STATUS.APPROVED_EXECUTION_FAILED, expiresAt: new Date(Date.now() + 86400000) }],
+        [buildApproval({ status: APPROVAL_STATUS.APPROVED_EXECUTION_FAILED, retryCount: 0, actionType: 'enable_production_rule' })],
       ];
 
       await expect(service.retryExecution('approval-1', 'org-1', 'user-actor'))
@@ -481,9 +482,9 @@ describe('ApprovalsService', () => {
 
     it('sends notification to all approvers on success', async () => {
       queryResults = [
-        [{ retryCount: 0, status: 'approved_execution_failed', expiresAt: new Date(Date.now() + 86400000) }],
-        [buildApproval({ status: 'approved_execution_failed', retryCount: 0, actionType: 'enable_production_rule' })],
-        [buildApproval({ status: 'approved', retryCount: 1 })],
+        [{ retryCount: 0, status: APPROVAL_STATUS.APPROVED_EXECUTION_FAILED, expiresAt: new Date(Date.now() + 86400000) }],
+        [buildApproval({ status: APPROVAL_STATUS.APPROVED_EXECUTION_FAILED, retryCount: 0, actionType: 'enable_production_rule' })],
+        [buildApproval({ status: APPROVAL_STATUS.APPROVED, retryCount: 1 })],
       ];
 
       await service.retryExecution('approval-1', 'org-1', 'user-actor');
@@ -523,10 +524,10 @@ describe('ApprovalsService', () => {
     it('filters by status when provided', async () => {
       queryResults = [
         [{ count: 1 }],
-        [buildApproval({ status: 'pending' })],
+        [buildApproval({ status: APPROVAL_STATUS.PENDING })],
       ];
 
-      const result = await service.listByOrg('org-1', 'pending');
+      const result = await service.listByOrg('org-1', APPROVAL_STATUS.PENDING);
       expect(result.data).toHaveLength(1);
     });
 
@@ -568,7 +569,7 @@ describe('ApprovalsService', () => {
 
   describe('getPendingForRule', () => {
     it('returns pending approval when one exists for rule', async () => {
-      queryResults = [[buildApproval({ status: 'pending' })]];
+      queryResults = [[buildApproval({ status: APPROVAL_STATUS.PENDING })]];
 
       const result = await service.getPendingForRule('rule-1', 'org-1');
       expect(result).not.toBeNull();
@@ -605,7 +606,7 @@ describe('ApprovalsService', () => {
   describe('expirePendingApprovals', () => {
     it('marks expired pending approvals with status=expired and resolvedAt=now', async () => {
       queryResults = [
-        [buildApproval({ status: 'expired' }), buildApproval({ id: 'a2', status: 'expired' })],
+        [buildApproval({ status: APPROVAL_STATUS.EXPIRED }), buildApproval({ id: 'a2', status: APPROVAL_STATUS.EXPIRED })],
       ];
 
       const count = await service.expirePendingApprovals();
@@ -613,7 +614,7 @@ describe('ApprovalsService', () => {
     });
 
     it('returns count of expired records', async () => {
-      queryResults = [[buildApproval({ status: 'expired' })]];
+      queryResults = [[buildApproval({ status: APPROVAL_STATUS.EXPIRED })]];
 
       const count = await service.expirePendingApprovals();
       expect(count).toBe(1);
@@ -627,7 +628,7 @@ describe('ApprovalsService', () => {
     });
 
     it('sends expiry notification to requester with severity info', async () => {
-      queryResults = [[buildApproval({ status: 'expired' })]];
+      queryResults = [[buildApproval({ status: APPROVAL_STATUS.EXPIRED })]];
 
       await service.expirePendingApprovals();
       expect(mockNotificationsService.notify).toHaveBeenCalledWith(
@@ -640,7 +641,7 @@ describe('ApprovalsService', () => {
     });
 
     it('writes audit event with approval.auto_expired action', async () => {
-      queryResults = [[buildApproval({ status: 'expired' })]];
+      queryResults = [[buildApproval({ status: APPROVAL_STATUS.EXPIRED })]];
 
       await service.expirePendingApprovals();
       expect(mockAuditWriter.write).toHaveBeenCalledWith(
@@ -652,7 +653,7 @@ describe('ApprovalsService', () => {
     });
 
     it('sends approver digest notification per org', async () => {
-      queryResults = [[buildApproval({ status: 'expired' })]];
+      queryResults = [[buildApproval({ status: APPROVAL_STATUS.EXPIRED })]];
 
       await service.expirePendingApprovals();
       const calls = mockNotificationsService.notify.mock.calls;
@@ -671,7 +672,7 @@ describe('ApprovalsService', () => {
 
     it('continues sending notifications when one fails', async () => {
       mockNotificationsService.notify.mockRejectedValueOnce(new Error('email down'));
-      queryResults = [[buildApproval({ status: 'expired' })]];
+      queryResults = [[buildApproval({ status: APPROVAL_STATUS.EXPIRED })]];
 
       await expect(service.expirePendingApprovals()).resolves.toBe(1);
     });
@@ -682,7 +683,7 @@ describe('ApprovalsService', () => {
   describe('sendExpiryReminders', () => {
     it('sends reminder notifications to resolved recipients for expiring approvals', async () => {
       const expiring = buildApproval({
-        status: 'pending',
+        status: APPROVAL_STATUS.PENDING,
         expiresAt: new Date(Date.now() + 6 * 60 * 60 * 1000),
       });
       queryResults = [[expiring]];
@@ -710,11 +711,11 @@ describe('ApprovalsService', () => {
   describe('cancelApproval', () => {
     it('atomically transitions pending → cancelled for the requester', async () => {
       queryResults = [
-        [buildApproval({ status: 'cancelled' })],
+        [buildApproval({ status: APPROVAL_STATUS.CANCELLED })],
       ];
 
       const result = await service.cancelApproval('approval-1', 'org-1', 'user-requester');
-      expect(result.status).toBe('cancelled');
+      expect(result.status).toBe(APPROVAL_STATUS.CANCELLED);
       expect(mockAuditWriter.write).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'approval.cancelled' }),
       );
@@ -733,7 +734,7 @@ describe('ApprovalsService', () => {
     it('throws VALIDATION_FAILED when approval is not pending', async () => {
       queryResults = [
         [],
-        [buildApproval({ status: 'approved', requestedBy: 'user-requester' })],
+        [buildApproval({ status: APPROVAL_STATUS.APPROVED, requestedBy: 'user-requester' })],
       ];
 
       await expect(service.cancelApproval('approval-1', 'org-1', 'user-requester'))
@@ -749,7 +750,7 @@ describe('ApprovalsService', () => {
 
     it('notifies approvers that request was withdrawn', async () => {
       queryResults = [
-        [buildApproval({ status: 'cancelled' })],
+        [buildApproval({ status: APPROVAL_STATUS.CANCELLED })],
       ];
 
       await service.cancelApproval('approval-1', 'org-1', 'user-requester');
@@ -767,14 +768,14 @@ describe('ApprovalsService', () => {
   describe('executeApprovedAction (via approve)', () => {
     it('calls RulesService.setMode for enable_production_rule action', async () => {
       const approval = buildApproval({
-        status: 'pending', actionType: 'enable_production_rule',
+        status: APPROVAL_STATUS.PENDING, actionType: 'enable_production_rule',
         expiresAt: new Date(Date.now() + 86400000),
       });
       queryResults = [
         [approval],
         [buildApproval({ status: 'processing' })],
         [],
-        [buildApproval({ status: 'approved' })],
+        [buildApproval({ status: APPROVAL_STATUS.APPROVED })],
       ];
 
       await service.approve('approval-1', 'org-1', 'user-approver');
@@ -785,18 +786,18 @@ describe('ApprovalsService', () => {
     it('propagates error from setMode', async () => {
       mockRulesService.setMode.mockRejectedValueOnce(new Error('setMode failed'));
       const approval = buildApproval({
-        status: 'pending', actionType: 'enable_production_rule',
+        status: APPROVAL_STATUS.PENDING, actionType: 'enable_production_rule',
         expiresAt: new Date(Date.now() + 86400000),
       });
       queryResults = [
         [approval],
         [buildApproval({ status: 'processing' })],
         [],
-        [buildApproval({ status: 'approved_execution_failed' })],
+        [buildApproval({ status: APPROVAL_STATUS.APPROVED_EXECUTION_FAILED })],
       ];
 
       const result = await service.approve('approval-1', 'org-1', 'user-approver');
-      expect(result.status).toBe('approved_execution_failed');
+      expect(result.status).toBe(APPROVAL_STATUS.APPROVED_EXECUTION_FAILED);
     });
   });
 });

@@ -2,6 +2,7 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import { getDb, failedOperations } from '@tinyops/db';
 import { sql } from 'drizzle-orm';
+import { FAILED_OPERATION_STATUS } from '@tinyops/shared';
 import { logger } from '../../common/logger';
 
 const CLEANUP_BATCH_SIZE = 5000;
@@ -21,7 +22,7 @@ export class FailedOperationsCleanupProcessor extends WorkerHost {
         DELETE FROM ${failedOperations}
         WHERE ${failedOperations.id} IN (
           SELECT ${failedOperations.id} FROM ${failedOperations}
-          WHERE ${failedOperations.status} IN ('resolved', 'dismissed')
+          WHERE ${failedOperations.status} IN (${FAILED_OPERATION_STATUS.RESOLVED}, ${FAILED_OPERATION_STATUS.DISMISSED})
           AND ${failedOperations.resolvedAt} < NOW() - INTERVAL '30 days'
           LIMIT ${CLEANUP_BATCH_SIZE}
         )

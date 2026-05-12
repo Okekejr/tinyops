@@ -2,8 +2,8 @@
 
 **Purpose**: Audit baseline — tracks what was audited, what's fixed, what's accepted, and what's deferred
 **Use When**: Running /audit-codebase — read this FIRST to avoid re-reporting known items
-**Last Clean Audit**: 2026-05-11
-**Last Clean Commit**: 61826a68
+**Last Clean Audit**: 2026-05-12
+**Last Clean Commit**: f93ca87a
 
 ---
 
@@ -75,6 +75,12 @@ These are open GitHub issues from audit findings. They will be fixed. Do not cre
 | #388 | Consistency issues: type safety, hardcoded strings, config patterns | Open |
 | #389 | Missing user notifications and observability for critical failures | Open |
 | #390 | Testing gaps for critical business logic paths | Open |
+| #398 | Restored rules not re-registered with scheduler after plan upgrade | Open |
+| #399 | Critical logic errors in billing dunning, account deletion, and deploy-safety | Open |
+| #400 | Unbounded in-memory caches across 5 services (memory leak) | Open |
+| #401 | Input validation gaps: ILIKE injection, unvalidated arrays, markdown injection | Open |
+| #402 | Unbounded queries and performance issues (QR-002 violations) | Open |
+| #403 | Type divergences, hardcoded strings, and missing shared constants | Open |
 
 ---
 
