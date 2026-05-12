@@ -22,6 +22,7 @@ export default tseslint.config(
   {
     files: [
       'src/common/app-config.ts',
+      'src/common/queue-config.ts',
       'src/**/*.test.ts',
       'src/**/*.spec.ts',
       'src/main.ts',
