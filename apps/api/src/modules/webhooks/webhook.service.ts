@@ -1,6 +1,6 @@
 import { Injectable, Inject, forwardRef } from '@nestjs/common';
 import { randomUUID, timingSafeEqual, createHmac } from 'crypto';
-import { RULE_MODES } from '@tinyops/shared';
+import { RULE_MODES, WEBHOOK_DELIVERY_STATUS } from '@tinyops/shared';
 import { Queue } from 'bullmq';
 import { RulesService } from '../rules/rules.service';
 import { WebhookDeliveriesService } from './webhook-deliveries.service';
@@ -64,7 +64,7 @@ export class WebhookService {
     ) {
       await this.deliveriesService.create({
         ...baseDelivery,
-        status: 'rejected',
+        status: WEBHOOK_DELIVERY_STATUS.REJECTED,
         statusCode: 415,
         rejectReason: 'Unsupported content type',
       });
@@ -81,7 +81,7 @@ export class WebhookService {
     if (bodySize > MAX_PAYLOAD_BYTES) {
       await this.deliveriesService.create({
         ...baseDelivery,
-        status: 'rejected',
+        status: WEBHOOK_DELIVERY_STATUS.REJECTED,
         statusCode: 413,
         rejectReason: `Payload too large: ${bodySize} bytes`,
       });
@@ -96,7 +96,7 @@ export class WebhookService {
     if (!rule || !rule.webhookSecret) {
       await this.deliveriesService.create({
         ...baseDelivery,
-        status: 'rejected',
+        status: WEBHOOK_DELIVERY_STATUS.REJECTED,
         statusCode: 401,
         rejectReason: 'Rule not found',
       });
@@ -121,7 +121,7 @@ export class WebhookService {
     ) {
       await this.deliveriesService.create({
         ...baseDelivery,
-        status: 'rejected',
+        status: WEBHOOK_DELIVERY_STATUS.REJECTED,
         statusCode: 401,
         rejectReason: 'Invalid webhook secret',
       });
@@ -144,7 +144,7 @@ export class WebhookService {
       if (!signatureHeader) {
         await this.deliveriesService.create({
           ...baseDelivery,
-          status: 'rejected',
+          status: WEBHOOK_DELIVERY_STATUS.REJECTED,
           statusCode: 401,
           rejectReason: 'Missing signature header (HMAC enabled)',
         });
@@ -170,7 +170,7 @@ export class WebhookService {
       if (!this.safeCompare(`sha256=${expectedSignature}`, signatureValue)) {
         await this.deliveriesService.create({
           ...baseDelivery,
-          status: 'rejected',
+          status: WEBHOOK_DELIVERY_STATUS.REJECTED,
           statusCode: 401,
           rejectReason: 'Invalid HMAC signature',
         });
@@ -185,7 +185,7 @@ export class WebhookService {
     if (!rule.enabled || rule.mode === RULE_MODES.DISABLED) {
       await this.deliveriesService.create({
         ...baseDelivery,
-        status: 'disabled',
+        status: WEBHOOK_DELIVERY_STATUS.DISABLED,
         statusCode: 200,
         rejectReason: 'Rule is currently disabled',
       });
@@ -217,7 +217,7 @@ export class WebhookService {
     }
     const rateCheck = await this.rateLimiter.checkLimit(ruleId, maxPerMinute, rule.orgId);
     if (!rateCheck.allowed) {
-      const status = rateCheck.mode === 'memory-fallback' ? 'throttled_degraded' : 'rate_limited';
+      const status = rateCheck.mode === 'memory-fallback' ? WEBHOOK_DELIVERY_STATUS.THROTTLED_DEGRADED : WEBHOOK_DELIVERY_STATUS.RATE_LIMITED;
       await this.deliveriesService.create({
         ...baseDelivery,
         status,
@@ -249,7 +249,7 @@ export class WebhookService {
     if (existing) {
       await this.deliveriesService.create({
         ...baseDelivery,
-        status: 'duplicate',
+        status: WEBHOOK_DELIVERY_STATUS.DUPLICATE,
         statusCode: 200,
         rejectReason: 'Duplicate delivery',
       });
@@ -263,7 +263,7 @@ export class WebhookService {
     if (!this.rulesQueue) {
       await this.deliveriesService.create({
         ...baseDelivery,
-        status: 'rejected',
+        status: WEBHOOK_DELIVERY_STATUS.REJECTED,
         statusCode: 503,
         rejectReason: 'Queue not available',
       });
@@ -291,7 +291,7 @@ export class WebhookService {
     try {
       const delivery = await this.deliveriesService.create({
         ...baseDelivery,
-        status: 'accepted',
+        status: WEBHOOK_DELIVERY_STATUS.ACCEPTED,
         statusCode: 200,
         rejectReason: null,
       });

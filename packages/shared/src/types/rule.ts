@@ -25,6 +25,7 @@ export interface Rule {
   lastStatus: RuleStatus | null;
   schedulerStatus: SchedulerStatus;
   lastScheduledAt: string | null;
+  schedulerLastVerifiedAt: string | null;
   runCount: number | null;
   shadowSuccessCount: number | null;
   shadowEvaluationCount: number | null;

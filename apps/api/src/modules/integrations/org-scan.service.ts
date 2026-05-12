@@ -119,13 +119,17 @@ export class OrgScanService implements OnModuleDestroy {
 
   private startCleanupInterval(): void {
     this.cleanupIntervalHandle = setInterval(() => {
-      const now = Date.now();
-      for (const [orgId, startedAt] of this.scanStartTimes) {
-        if (now - startedAt > OrgScanService.ZOMBIE_CLEANUP_MS) {
-          this.inProgress.delete(orgId);
-          this.scanStartTimes.delete(orgId);
-          log.error({ orgId, elapsed: now - startedAt }, 'Cleaned up zombie scan entry');
+      try {
+        const now = Date.now();
+        for (const [orgId, startedAt] of this.scanStartTimes) {
+          if (now - startedAt > OrgScanService.ZOMBIE_CLEANUP_MS) {
+            this.inProgress.delete(orgId);
+            this.scanStartTimes.delete(orgId);
+            log.error({ orgId, elapsed: now - startedAt }, 'Cleaned up zombie scan entry');
+          }
         }
+      } catch (err) {
+        log.error({ err: String(err) }, 'Cleanup interval encountered an error');
       }
     }, 60_000);
   }
@@ -360,13 +364,16 @@ export class OrgScanService implements OnModuleDestroy {
         'User-Agent': 'TinyOps/1.0',
       };
 
+      let slotAcquired = false;
       try {
         await waitForSlot();
+        slotAcquired = true;
       } catch {
         partial = true;
         partialReason = `Some repositories could not be scanned in time. ${reposScanned} of ${allRepos.length} completed successfully.`;
         return;
       }
+
       try {
         if (this.cancelledScans.has(orgId)) {
           partial = true;
@@ -486,7 +493,9 @@ export class OrgScanService implements OnModuleDestroy {
         reposScanned++;
         flushProgress();
       } finally {
-        releaseSlot();
+        if (slotAcquired) {
+          releaseSlot();
+        }
       }
     };
 

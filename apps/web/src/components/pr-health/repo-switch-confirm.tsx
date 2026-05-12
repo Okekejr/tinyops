@@ -5,6 +5,7 @@ import { motion, useReducedMotion } from 'framer-motion';
 import { AlertCircle, Check, Loader2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { apiClient } from '@/lib/api-client';
+import { toast } from 'sonner';
 import type { SwitchPhase, SwitchStatusResponse } from '@tinyops/shared';
 
 type UIPhase = 'confirm' | 'running' | 'complete' | 'error';
@@ -72,6 +73,7 @@ export function RepoSwitchConfirm({
   const startTimeRef = useRef(0);
   const lastPhaseChangeRef = useRef({ phase: 'validating' as string, at: Date.now() });
   const pollFailCountRef = useRef(0);
+  const staleCompletionCountRef = useRef(0);
   const shouldReduceMotion = useReducedMotion();
   const onConfirmRef = useRef(onConfirm);
   onConfirmRef.current = onConfirm;
@@ -139,6 +141,14 @@ export function RepoSwitchConfirm({
         updateFromStatus(s);
 
         if (s.status === 'completed') {
+          if (s.targetRepo && s.targetRepo !== newRepo) {
+            staleCompletionCountRef.current++;
+            if (staleCompletionCountRef.current >= 3) {
+              setStalled(true);
+            }
+            timer = setTimeout(poll, 2000);
+            return;
+          }
           if (s.result?.partial) {
             setScanPartial(true);
             setScanPartialReason(s.result.partialReason ?? null);
@@ -212,7 +222,10 @@ export function RepoSwitchConfirm({
     setServerPhase('validating');
 
     try {
-      await apiClient.startPrSwitch(newRepo);
+      const response = await apiClient.startPrSwitch(newRepo);
+      if (response.targetRepo && response.targetRepo !== newRepo) {
+        toast.info(`A switch to ${response.targetRepo.split('/')[1] || response.targetRepo} is already in progress`);
+      }
       pollCleanupRef.current = startPolling();
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Something went wrong. Please try again.';

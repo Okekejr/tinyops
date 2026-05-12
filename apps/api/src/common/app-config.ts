@@ -95,4 +95,18 @@ export const appConfig = {
   get nextAuthSecret(): string | undefined {
     return process.env.NEXTAUTH_SECRET;
   },
+  get port(): number {
+    const raw = process.env.PORT;
+    if (!raw) return 3001;
+    const parsed = parseInt(raw, 10);
+    return Number.isNaN(parsed) ? 3001 : parsed;
+  },
+  get redisUrl(): string | undefined {
+    return process.env.REDIS_URL;
+  },
+  http: Object.freeze({
+    defaultTimeoutMs: 10_000,
+    healthCheckTimeoutMs: 3_000,
+    fileUploadTimeoutMs: 30_000,
+  }),
 };

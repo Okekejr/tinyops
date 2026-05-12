@@ -313,6 +313,11 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
           id: updated.id,
           trigger: updated.triggerConfig as { type: 'schedule' | 'webhook' | 'poll'; cron?: string; interval?: string },
         });
+        const db2 = getDb();
+        await db2.update(rules).set({
+          schedulerStatus: 'registered',
+          schedulerLastVerifiedAt: new Date(),
+        }).where(eq(rules.id, updated.id));
       }
     } catch (error) {
       if (mode !== RULE_MODES.DISABLED) {
@@ -539,7 +544,11 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
 
     try {
       await this.scheduler.registerRule({ id: ruleId, trigger: parsed.trigger });
-      await this.updateSchedulerStatus(ruleId, 'registered');
+      const db = getDb();
+      await db.update(rules).set({
+        schedulerStatus: 'registered',
+        schedulerLastVerifiedAt: new Date(),
+      }).where(eq(rules.id, ruleId));
       return { ...rule, schedulerStatus: 'registered' };
     } catch (error) {
       await this.updateSchedulerStatus(ruleId, 'registration_failed');

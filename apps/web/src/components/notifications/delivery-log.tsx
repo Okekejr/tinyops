@@ -72,24 +72,43 @@ export function DeliveryLog() {
                   key={entry.id}
                   className="flex items-center gap-3 px-3 py-2.5 rounded-lg border border-edge/30 bg-surface-secondary/30"
                 >
-                  <span
-                    className={cn(
-                      'w-2 h-2 rounded-full shrink-0',
-                      entry.status === 'sent' ? 'bg-success' : 'bg-danger',
-                    )}
-                  />
+                  {entry.status === 'sent' ? (
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0 bg-success"
+                      aria-label="Status: sent"
+                    />
+                  ) : (
+                    <Tooltip content={
+                      entry.status === 'partial'
+                        ? 'Delivered to some recipients, but not all.'
+                        : entry.errorMessage ?? 'Delivery failed'
+                    }>
+                      <span
+                        className={cn(
+                          'w-2 h-2 rounded-full shrink-0',
+                          entry.status === 'partial' ? 'bg-warning' : 'bg-danger',
+                        )}
+                        aria-label={`Status: ${entry.status}`}
+                      />
+                    </Tooltip>
+                  )}
                   <span className="text-sm text-content-primary truncate flex-1">
                     {entry.title}
                   </span>
                   <span className={cn(
                     'text-2xs shrink-0',
-                    entry.status === 'sent' ? 'text-content-tertiary' : 'text-danger',
+                    entry.status === 'sent' ? 'text-content-tertiary'
+                      : entry.status === 'partial' ? 'text-warning'
+                      : 'text-danger',
                   )}>
                     {entry.status}
                   </span>
-                  {entry.errorMessage && (
+                  {entry.status !== 'sent' && entry.errorMessage && (
                     <Tooltip content={entry.errorMessage}>
-                      <span className="text-2xs text-danger cursor-help">?</span>
+                      <span className={cn(
+                        'text-2xs cursor-help',
+                        entry.status === 'partial' ? 'text-warning' : 'text-danger',
+                      )}>?</span>
                     </Tooltip>
                   )}
                   <span className="text-2xs text-content-tertiary shrink-0">

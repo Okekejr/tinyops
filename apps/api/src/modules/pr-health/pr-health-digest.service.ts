@@ -1,11 +1,12 @@
 import { Injectable, Inject } from '@nestjs/common';
 import type IORedis from 'ioredis';
-import { getDb, rules, findings, organizations, users, orgMembers, notificationPreferences } from '@tinyops/db';
+import { getDb, rules, findings, organizations, users, orgMembers, notificationPreferences, notificationDeliveryLog } from '@tinyops/db';
 import { eq, and, gt, desc, sql } from 'drizzle-orm';
-import { PR_HEALTH_PACK_ID, SCORE_WEIGHTS } from '@tinyops/shared';
+import { PR_HEALTH_PACK_ID, SCORE_WEIGHTS, FAILED_OP_CATEGORIES, FAILED_OP_OPERATIONS } from '@tinyops/shared';
 import { sendTemplateEmail } from '@tinyops/email';
 import { appConfig } from '../../common/app-config';
 import { NotificationsService } from '../notifications/notifications.service';
+import { FailedOperationsService } from '../system/failed-operations.service';
 import { logger } from '../../common/logger';
 
 const RULE_SEVERITY: Record<string, string> = {
@@ -25,6 +26,7 @@ export class PrHealthDigestService {
   constructor(
     private readonly notificationsService: NotificationsService,
     @Inject('REDIS') private readonly redis: IORedis | null,
+    private readonly failedOpsService: FailedOperationsService,
   ) {}
 
   async sendDigestsForAllOrgs() {
@@ -206,7 +208,6 @@ export class PrHealthDigestService {
       );
 
     const prefsMap = new Map(memberPrefs.map((p) => [p.userId, p]));
-    let sentCount = 0;
 
     const EMAIL_BATCH_SIZE = 10;
     const eligibleMembers = members.filter((member) => {
@@ -215,6 +216,9 @@ export class PrHealthDigestService {
       const emailFrequency = pref?.emailFrequency ?? 'daily_digest';
       return emailEnabled && emailFrequency === 'daily_digest' && member.email;
     });
+
+    const successfulMembers: string[] = [];
+    const failedMembers: Array<{ userId: string; email: string; role: string }> = [];
 
     for (let i = 0; i < eligibleMembers.length; i += EMAIL_BATCH_SIZE) {
       const batch = eligibleMembers.slice(i, i + EMAIL_BATCH_SIZE);
@@ -228,7 +232,7 @@ export class PrHealthDigestService {
             );
           } catch (err) {
             logger.warn({ userId: member.userId, orgId, err: String(err) }, 'Failed to generate unsubscribe token, skipping member');
-            return;
+            throw err;
           }
 
           const unsubscribeUrl = `${appConfig.frontendUrl}/unsubscribe/${unsubscribeToken}`;
@@ -264,9 +268,17 @@ export class PrHealthDigestService {
               roleName: member.role,
             },
           });
-          sentCount++;
         }),
       );
+
+      for (let j = 0; j < results.length; j++) {
+        const result = results[j];
+        if (result.status === 'fulfilled') {
+          successfulMembers.push(batch[j].userId);
+        } else {
+          failedMembers.push({ userId: batch[j].userId, email: batch[j].email ?? '', role: batch[j].role });
+        }
+      }
 
       const failures = results.filter((r) => r.status === 'rejected');
       if (failures.length > 0) {
@@ -274,7 +286,7 @@ export class PrHealthDigestService {
       }
     }
 
-    if (sentCount > 0) {
+    if (successfulMembers.length > 0) {
       await db
         .update(findings)
         .set({ lastAlertedAt: new Date() })
@@ -285,6 +297,55 @@ export class PrHealthDigestService {
             eq(findings.status, 'active'),
           ),
         );
+    }
+
+    if (failedMembers.length > 0) {
+      await this.failedOpsService.record({
+        orgId,
+        category: FAILED_OP_CATEGORIES.EMAIL_NOTIFICATION,
+        operation: FAILED_OP_OPERATIONS.SEND_DIGEST_EMAIL,
+        severity: 'warning',
+        title: `Digest delivery failed for ${failedMembers.length} member(s)`,
+        detail: `Failed to deliver PR health digest to ${failedMembers.length} of ${eligibleMembers.length} members.`,
+        context: { repo, failedMemberIds: failedMembers.map(m => m.userId) },
+        retryable: 'yes',
+      });
+
+      await this.notificationsService.notify({
+        orgId,
+        category: 'pr_health',
+        title: 'Your PR health digest could not be delivered',
+        body: `Your email digest for ${repo} could not be delivered. View your findings in the dashboard.`,
+        actionUrl: '/pr-health',
+        resourceType: 'pr_health_digest',
+        resourceId: `digest-fail-${orgId}-${Date.now()}`,
+        severity: 'warning',
+        recipients: failedMembers.map(m => ({ userId: m.userId, email: m.email, role: m.role })),
+      });
+    }
+
+    const deliveryStatus = failedMembers.length === 0
+      ? 'sent'
+      : successfulMembers.length > 0
+        ? 'partial'
+        : 'failed';
+
+    try {
+      await db.insert(notificationDeliveryLog).values({
+        orgId,
+        triggerType: 'pr_health_digest',
+        category: 'pr_health',
+        title: subject,
+        resourceType: 'pr_health_digest',
+        resourceId: `digest-${orgId}-${Date.now()}`,
+        status: deliveryStatus,
+        errorMessage: failedMembers.length > 0
+          ? `${failedMembers.length} of ${eligibleMembers.length} emails failed`
+          : null,
+        recipientCount: successfulMembers.length,
+      });
+    } catch (err) {
+      logger.error({ orgId, err: String(err) }, 'Failed to write delivery log');
     }
   }
 }

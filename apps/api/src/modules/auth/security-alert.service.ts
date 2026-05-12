@@ -1,10 +1,12 @@
 import { Injectable, Inject } from '@nestjs/common';
 import type IORedis from 'ioredis';
 import { getDb, organizations, orgMembers, users } from '@tinyops/db';
-import { eq, and } from 'drizzle-orm';
-import { sendTemplateEmail } from '@tinyops/email';
+import { eq } from 'drizzle-orm';
 import { logger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
+import { NotificationsService } from '../notifications/notifications.service';
+import { FailedOperationsService } from '../system/failed-operations.service';
+import { FAILED_OP_CATEGORIES, FAILED_OP_OPERATIONS } from '@tinyops/shared';
 
 const alertLogger = logger.child({ module: 'security-alert' });
 
@@ -27,7 +29,11 @@ export class SecurityAlertService {
   private fallbackCounts = new Map<string, { count: number; windowStart: number; alerted: boolean }>();
   private lastAlertSent = new Map<string, number>();
 
-  constructor(@Inject('REDIS') private readonly redis: IORedis | null) {}
+  constructor(
+    @Inject('REDIS') private readonly redis: IORedis | null,
+    private readonly notificationsService: NotificationsService,
+    private readonly failedOpsService: FailedOperationsService,
+  ) {}
 
   async onTokenRejected(orgId: string, metadata: Record<string, unknown>): Promise<void> {
     if (orgId === 'system') return;
@@ -39,12 +45,14 @@ export class SecurityAlertService {
       const count = await this.incrementCounter(orgId);
 
       if (count >= config.tokenRejectionThreshold && !this.isInCooldown(orgId, config.alertCooldownHours)) {
-        this.markAlerted(orgId);
-        await this.sendSecurityAlert(orgId, config.notifyRoles, {
+        const delivered = await this.sendSecurityAlert(orgId, config.notifyRoles, {
           eventSummary: 'failed authentication attempts',
           count,
           metadata,
         });
+        if (delivered) {
+          this.markAlerted(orgId);
+        }
       }
     } catch (error) {
       alertLogger.error({ err: error, orgId }, 'Failed to process security alert');
@@ -113,49 +121,82 @@ export class SecurityAlertService {
     orgId: string,
     notifyRoles: ('owner' | 'admin')[],
     data: { eventSummary: string; count: number; metadata: Record<string, unknown> },
-  ): Promise<void> {
-    try {
-      const db = getDb();
-      const [org] = await db.select({ name: organizations.name })
-        .from(organizations).where(eq(organizations.id, orgId)).limit(1);
-      if (!org) return;
+  ): Promise<boolean> {
+    const db = getDb();
+    const [org] = await db.select({ name: organizations.name })
+      .from(organizations).where(eq(organizations.id, orgId)).limit(1);
+    if (!org) return false;
 
-      const members = await db.select({ email: users.email, role: orgMembers.role })
-        .from(orgMembers)
-        .innerJoin(users, eq(users.id, orgMembers.userId))
-        .where(eq(orgMembers.orgId, orgId))
-        .limit(200);
+    const members = await db.select({ userId: orgMembers.userId, email: users.email, role: orgMembers.role })
+      .from(orgMembers)
+      .innerJoin(users, eq(users.id, orgMembers.userId))
+      .where(eq(orgMembers.orgId, orgId))
+      .limit(200);
 
-      const recipients = members.filter(m => notifyRoles.includes(m.role as 'owner' | 'admin'));
+    const recipients = members
+      .filter(m => notifyRoles.includes(m.role as 'owner' | 'admin') && m.email)
+      .map(m => ({ userId: m.userId, email: m.email!, role: m.role }));
 
-      const appUrl = appConfig.frontendUrl;
-      const now = new Date();
-      const windowStart = new Date(now.getTime() - 3600_000);
+    if (recipients.length === 0) return false;
 
-      const emailPromises = recipients
-        .filter(r => r.email)
-        .map(recipient => sendTemplateEmail({
-          to: recipient.email,
-          subject: `Security alert: ${data.eventSummary} on ${org.name}`,
-          templateId: 'security-alert',
-          data: {
-            orgName: org.name,
-            eventSummary: data.eventSummary,
-            eventCount: data.count,
-            timeWindow: 'in the last hour',
-            ip: data.metadata.ip ? String(data.metadata.ip) : null,
-            auditLogUrl: `${appUrl}/audit-log?resourceType=auth&from=${windowStart.toISOString()}&to=${now.toISOString()}`,
-            sessionsUrl: `${appUrl}/settings?tab=security`,
-            appUrl,
-          },
-        }).catch(err =>
-          alertLogger.error({ err, email: recipient.email }, 'Failed to send security alert')
-        ));
-      await Promise.all(emailPromises);
+    const appUrl = appConfig.frontendUrl;
+    const now = new Date();
+    const windowStart = new Date(now.getTime() - 3600_000);
 
-      alertLogger.info({ orgId, recipientCount: recipients.length, count: data.count }, 'Security alert sent');
-    } catch (error) {
-      alertLogger.error({ err: error, orgId }, 'Failed to send security alert email');
+    const result = await this.notificationsService.notify({
+      orgId,
+      category: 'security',
+      title: `Security alert: ${data.eventSummary}`,
+      body: `${data.count} ${data.eventSummary} detected on ${org.name} in the last hour.`,
+      actionUrl: `/audit-log?resourceType=auth&from=${windowStart.toISOString()}&to=${now.toISOString()}`,
+      resourceType: 'security_alert',
+      resourceId: `sa-${orgId}-${Date.now()}`,
+      severity: 'danger',
+      recipients,
+      emailTemplateId: 'security-alert',
+      emailSubject: `Security alert: ${data.eventSummary} on ${org.name}`,
+      emailData: {
+        orgName: org.name,
+        eventSummary: data.eventSummary,
+        eventCount: data.count,
+        timeWindow: 'in the last hour',
+        ip: data.metadata.ip ? String(data.metadata.ip) : null,
+        auditLogUrl: `${appUrl}/audit-log?resourceType=auth&from=${windowStart.toISOString()}&to=${now.toISOString()}`,
+        sessionsUrl: `${appUrl}/settings?tab=security`,
+        appUrl,
+      },
+      suppressionKey: `security-alert-${orgId}`,
+      suppressionWindowMs: 4 * 3600_000,
+    });
+
+    if (result.sent === 0 && result.failed > 0) {
+      await this.failedOpsService.record({
+        orgId,
+        category: FAILED_OP_CATEGORIES.SECURITY_ALERT,
+        operation: FAILED_OP_OPERATIONS.SEND_SECURITY_ALERT,
+        severity: 'critical',
+        title: `Security alert delivery failed: ${data.eventSummary}`,
+        detail: `All ${result.failed} email(s) failed to deliver. Alert is visible in the notification center.`,
+        context: { eventSummary: data.eventSummary, count: data.count, metadata: data.metadata },
+        retryable: 'yes',
+      });
+
+      await this.notificationsService.notify({
+        orgId,
+        category: 'system_alerts',
+        title: 'Security alert email could not be delivered',
+        body: `A security alert ("${data.eventSummary}") was detected but email delivery to your team failed. The alert is in your notification center, but team members may not see it unless they log in.`,
+        actionUrl: `/audit-log?resourceType=auth&from=${windowStart.toISOString()}&to=${now.toISOString()}`,
+        resourceType: 'security_alert',
+        resourceId: `sa-delivery-fail-${orgId}-${Date.now()}`,
+        severity: 'danger',
+        recipients,
+      });
+
+      return false;
     }
+
+    alertLogger.info({ orgId, sent: result.sent, failed: result.failed }, 'Security alert dispatched');
+    return true;
   }
 }

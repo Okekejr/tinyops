@@ -1,4 +1,5 @@
 import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult, ValidateCredentialsResult } from '@tinyops/shared';
+import { appConfig } from '../../common/app-config';
 
 export type ProviderContext = { repo?: string; channel?: string; prNumber?: number; sha?: string; state?: 'open' | 'merged' };
 
@@ -23,7 +24,7 @@ export abstract class BaseProvider {
   ): Promise<ActionResult>;
   abstract validateCredentials(credentials: IntegrationCredentials): Promise<ValidateCredentialsResult>;
 
-  protected async httpGet(url: string, headers: Record<string, string> = {}, timeoutMs = 10_000): Promise<unknown> {
+  protected async httpGet(url: string, headers: Record<string, string> = {}, timeoutMs = appConfig.http.defaultTimeoutMs): Promise<unknown> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -39,7 +40,7 @@ export abstract class BaseProvider {
     url: string,
     body: unknown,
     headers: Record<string, string> = {},
-    timeoutMs = 10_000,
+    timeoutMs = appConfig.http.defaultTimeoutMs,
   ): Promise<unknown> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
