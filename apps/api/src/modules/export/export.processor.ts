@@ -34,6 +34,7 @@ const BATCH_SIZE = 1000;
 const EXPORT_BATCH_SIZE = 10_000;
 const EXPORT_TEAM_LIMIT = 10_000;
 const EXPORT_INTEGRATIONS_LIMIT = 1_000;
+const EXPORT_RESPONSES_LIMIT = 10_000;
 
 interface TruncationInfo {
   section: string;
@@ -528,14 +529,31 @@ export class ExportProcessor extends WorkerHost {
 
     const approvalIds = allApprovals.map((a) => a.id);
     const allResponses: typeof approvalResponses.$inferSelect[] = [];
+    let responseTruncated = false;
 
     for (let i = 0; i < approvalIds.length; i += 1000) {
+      if (allResponses.length >= EXPORT_RESPONSES_LIMIT) {
+        responseTruncated = true;
+        break;
+      }
       const batchIds = approvalIds.slice(i, i + 1000);
+      const remaining = EXPORT_RESPONSES_LIMIT - allResponses.length;
       const responseBatch = await db
         .select()
         .from(approvalResponses)
-        .where(inArray(approvalResponses.approvalId, batchIds));
+        .where(inArray(approvalResponses.approvalId, batchIds))
+        .orderBy(approvalResponses.createdAt)
+        .limit(remaining);
       allResponses.push(...responseBatch);
+    }
+
+    let effectiveTruncation = truncation;
+    if (responseTruncated) {
+      effectiveTruncation = {
+        section: 'approval_responses',
+        exported: allResponses.length,
+        total: allResponses.length,
+      };
     }
 
     return {
@@ -544,7 +562,7 @@ export class ExportProcessor extends WorkerHost {
         { name: 'approvals/responses.json', content: JSON.stringify(allResponses, null, 2) },
       ],
       count: allApprovals.length,
-      truncation,
+      truncation: effectiveTruncation,
     };
   }
 

@@ -1,9 +1,12 @@
 'use client';
 
+import { useState, useEffect } from 'react';
 import { usePoll } from '@/hooks/use-poll';
 import { apiClient } from '@/lib/api-client';
 import { Skeleton } from '@/components/ui/skeleton';
+import { TimeoutSkeleton } from '@/components/ui/timeout-skeleton';
 import { useSystemHealth } from '@/contexts/system-health-context';
+import { formatRelativeTime } from '@/lib/format-relative-time';
 import type { WebhookHealthStats } from '@tinyops/shared';
 
 interface KpiProps {
@@ -27,16 +30,29 @@ export function WebhookHealthWidget() {
     60_000,
   );
   const { data: healthData } = useSystemHealth();
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
+
+  useEffect(() => {
+    if (stats) setLastUpdatedAt(new Date());
+  }, [stats]);
 
   if (loading && !stats) {
     return (
       <div className="rounded-xl border border-edge bg-surface-secondary p-5">
         <p className="text-xs font-medium text-content-primary mb-3">Webhook Health</p>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-16 rounded-lg" />
-          ))}
-        </div>
+        <TimeoutSkeleton
+          timeoutMs={8000}
+          messages={[
+            'Loading webhook stats for the last 7 days...',
+            'Almost there. Large delivery volumes take a moment.',
+          ]}
+        >
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <Skeleton key={i} className="h-16 rounded-lg" />
+            ))}
+          </div>
+        </TimeoutSkeleton>
       </div>
     );
   }
@@ -62,7 +78,12 @@ export function WebhookHealthWidget() {
     <div className="rounded-xl border border-edge bg-surface-secondary p-5">
       <div className="flex items-center justify-between mb-3">
         <p className="text-xs font-medium text-content-primary">Webhook Health</p>
-        <span className="text-2xs text-content-tertiary">Last 7 days</span>
+        {lastUpdatedAt && (
+          <div className="flex items-center gap-1.5 text-2xs text-content-tertiary">
+            <span className="h-1.5 w-1.5 rounded-full bg-success motion-safe:animate-pulse" />
+            <span>Updated {formatRelativeTime(lastUpdatedAt)}</span>
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3">

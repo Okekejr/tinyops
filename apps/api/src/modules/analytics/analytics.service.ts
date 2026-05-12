@@ -10,26 +10,9 @@ import { withQueryTimeout } from '../../common/db-utils';
 import { logger } from '../../common/logger';
 
 const MINUTES_SAVED_PER_EXECUTION = 5;
-const RULE_BATCH_SIZE = 200;
-const POLICY_LIMIT = 200;
 const REPO_RULES_LIMIT = 1000;
 const ANALYTICS_TIMEOUT_MS = 15_000;
-
-async function queryInBatches<T>(
-  ruleIds: string[],
-  queryFn: (batchIds: string[]) => Promise<T[]>,
-): Promise<T[]> {
-  if (ruleIds.length === 0) return [];
-  if (ruleIds.length <= RULE_BATCH_SIZE) return queryFn(ruleIds);
-
-  const results: T[] = [];
-  for (let i = 0; i < ruleIds.length; i += RULE_BATCH_SIZE) {
-    const batch = ruleIds.slice(i, i + RULE_BATCH_SIZE);
-    const batchResults = await queryFn(batch);
-    results.push(...batchResults);
-  }
-  return results;
-}
+const SAFE_INARRAY_LIMIT = 10_000;
 
 interface PeriodStats {
   total: number;
@@ -220,78 +203,94 @@ export class AnalyticsService {
         isActive: policies.isActive,
       })
       .from(policies)
-      .where(eq(policies.orgId, orgId))
-      .limit(POLICY_LIMIT);
-
-    if (orgPolicies.length === POLICY_LIMIT) {
-      logger.warn({ orgId, count: POLICY_LIMIT }, 'Policies query hit limit — protection score may be based on partial data');
-    }
+      .where(eq(policies.orgId, orgId));
 
     let degraded = false;
-    const [allRecentFailures, allLastExecutions, allDailyTrend, allTodayExecs] = allRuleIds.length > 0
-      ? await withQueryTimeout(
+
+    const queryRuleStats = (ruleIds: string[]) => Promise.all([
+      db.select({
+        ruleId: executions.ruleId,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(executions)
+      .where(and(
+        eq(executions.orgId, orgId),
+        eq(executions.status, 'failure'),
+        gte(executions.startedAt, sql`${now24hAgo}::timestamptz`),
+        inArray(executions.ruleId, ruleIds),
+      ))
+      .groupBy(executions.ruleId),
+
+      db.selectDistinctOn([executions.ruleId], {
+        ruleId: executions.ruleId,
+        startedAt: executions.startedAt,
+        status: executions.status,
+      })
+      .from(executions)
+      .where(and(
+        eq(executions.orgId, orgId),
+        inArray(executions.ruleId, ruleIds),
+      ))
+      .orderBy(executions.ruleId, desc(executions.startedAt)),
+
+      db.select({
+        ruleId: executions.ruleId,
+        date: sql<string>`date_trunc('day', ${executions.startedAt})::date::text`,
+        total: sql<number>`count(*)::int`,
+        success: sql<number>`count(*) filter (where ${executions.status} = 'success')::int`,
+      })
+      .from(executions)
+      .where(and(
+        eq(executions.orgId, orgId),
+        gte(executions.startedAt, sql`${now7dAgo}::timestamptz`),
+        inArray(executions.ruleId, ruleIds),
+      ))
+      .groupBy(executions.ruleId, sql`2`)
+      .orderBy(sql`2`),
+
+      db.select({
+        ruleId: executions.ruleId,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(executions)
+      .where(and(
+        eq(executions.orgId, orgId),
+        gte(executions.startedAt, sql`${nowTodayStart}::timestamptz`),
+        inArray(executions.ruleId, ruleIds),
+      ))
+      .groupBy(executions.ruleId),
+    ]);
+
+    let allRecentFailures: Awaited<ReturnType<typeof queryRuleStats>>[0] = [];
+    let allLastExecutions: Awaited<ReturnType<typeof queryRuleStats>>[1] = [];
+    let allDailyTrend: Awaited<ReturnType<typeof queryRuleStats>>[2] = [];
+    let allTodayExecs: Awaited<ReturnType<typeof queryRuleStats>>[3] = [];
+
+    if (allRuleIds.length > 0) {
+      if (allRuleIds.length > SAFE_INARRAY_LIMIT) {
+        logger.warn({ orgId, ruleCount: allRuleIds.length }, 'Rule count exceeds safe inArray limit — using chunked parallel queries');
+        const chunks: string[][] = [];
+        for (let i = 0; i < allRuleIds.length; i += 5000) {
+          chunks.push(allRuleIds.slice(i, i + 5000));
+        }
+        const chunkResults = await withQueryTimeout(
           ANALYTICS_TIMEOUT_MS,
-          () => Promise.all([
-            queryInBatches(allRuleIds, (batchIds) =>
-              db.select({
-                ruleId: executions.ruleId,
-                count: sql<number>`count(*)::int`,
-              })
-              .from(executions)
-              .where(and(
-                eq(executions.orgId, orgId),
-                eq(executions.status, 'failure'),
-                gte(executions.startedAt, sql`${now24hAgo}::timestamptz`),
-                inArray(executions.ruleId, batchIds),
-              ))
-              .groupBy(executions.ruleId),
-            ),
-            queryInBatches(allRuleIds, (batchIds) =>
-              db.selectDistinctOn([executions.ruleId], {
-                ruleId: executions.ruleId,
-                startedAt: executions.startedAt,
-                status: executions.status,
-              })
-              .from(executions)
-              .where(and(
-                eq(executions.orgId, orgId),
-                inArray(executions.ruleId, batchIds),
-              ))
-              .orderBy(executions.ruleId, desc(executions.startedAt)),
-            ),
-            queryInBatches(allRuleIds, (batchIds) =>
-              db.select({
-                ruleId: executions.ruleId,
-                date: sql<string>`date_trunc('day', ${executions.startedAt})::date::text`,
-                total: sql<number>`count(*)::int`,
-                success: sql<number>`count(*) filter (where ${executions.status} = 'success')::int`,
-              })
-              .from(executions)
-              .where(and(
-                eq(executions.orgId, orgId),
-                gte(executions.startedAt, sql`${now7dAgo}::timestamptz`),
-                inArray(executions.ruleId, batchIds),
-              ))
-              .groupBy(executions.ruleId, sql`2`)
-              .orderBy(sql`2`),
-            ),
-            queryInBatches(allRuleIds, (batchIds) =>
-              db.select({
-                ruleId: executions.ruleId,
-                count: sql<number>`count(*)::int`,
-              })
-              .from(executions)
-              .where(and(
-                eq(executions.orgId, orgId),
-                gte(executions.startedAt, sql`${nowTodayStart}::timestamptz`),
-                inArray(executions.ruleId, batchIds),
-              ))
-              .groupBy(executions.ruleId),
-            ),
-          ]),
-          () => { degraded = true; return [[], [], [], []] as [never[], never[], never[], never[]]; },
-        )
-      : [[], [], [], []];
+          () => Promise.all(chunks.map((chunkIds) => queryRuleStats(chunkIds))),
+          () => { degraded = true; return chunks.map(() => [[], [], [], []] as Awaited<ReturnType<typeof queryRuleStats>>); },
+        );
+        allRecentFailures = chunkResults.flatMap((c) => c[0]);
+        allLastExecutions = chunkResults.flatMap((c) => c[1]);
+        allDailyTrend = chunkResults.flatMap((c) => c[2]);
+        allTodayExecs = chunkResults.flatMap((c) => c[3]);
+      } else {
+        const results = await withQueryTimeout(
+          ANALYTICS_TIMEOUT_MS,
+          () => queryRuleStats(allRuleIds),
+          () => { degraded = true; return [[], [], [], []] as Awaited<ReturnType<typeof queryRuleStats>>; },
+        );
+        [allRecentFailures, allLastExecutions, allDailyTrend, allTodayExecs] = results;
+      }
+    }
 
     const todayExecsByRule = new Map(
       allTodayExecs.map((e) => [e.ruleId, e.count]),

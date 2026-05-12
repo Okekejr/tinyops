@@ -2,8 +2,8 @@
 
 **Purpose**: Audit baseline — tracks what was audited, what's fixed, what's accepted, and what's deferred
 **Use When**: Running /audit-codebase — read this FIRST to avoid re-reporting known items
-**Last Clean Audit**: 2026-05-08
-**Last Clean Commit**: 11752e1b
+**Last Clean Audit**: 2026-05-11
+**Last Clean Commit**: 61826a68
 
 ---
 
@@ -68,6 +68,13 @@ These are open GitHub issues from audit findings. They will be fixed. Do not cre
 | #369 | Missing test coverage for critical backend services and workers | Open |
 | #370 | Cross-module consistency issues and dead code | Open |
 | #371 | Remaining functional bugs and gaps found in deep audit | Open |
+| #384 | Session cleanup, billing transactions, and fire-and-forget logging violations | Open |
+| #385 | Async race conditions and resource leaks in rules, pr-health, integrations | Open |
+| #386 | Validation gaps and security findings across auth, rules, notifications | Open |
+| #387 | Unbounded queries and performance issues in analytics, webhooks, pr-health | Open |
+| #388 | Consistency issues: type safety, hardcoded strings, config patterns | Open |
+| #389 | Missing user notifications and observability for critical failures | Open |
+| #390 | Testing gaps for critical business logic paths | Open |
 
 ---
 

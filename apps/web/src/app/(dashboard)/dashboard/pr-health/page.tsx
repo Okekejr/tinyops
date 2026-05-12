@@ -30,6 +30,7 @@ import { usePoll } from '@/hooks/use-poll';
 import { useRepoContext } from '@/contexts/repo-context';
 import { ScopeBadge } from '@/components/dashboard/scope-badge';
 import { Skeleton } from '@/components/ui/skeleton';
+import { BoundedCount } from '@/components/ui/bounded-count';
 import { cn } from '@/lib/utils';
 import type { PackStatus, HealthScore, Finding } from '@/lib/pr-health';
 import type { PackAnalytics } from '@tinyops/shared';
@@ -61,6 +62,8 @@ export default function PrHealthPage() {
   const [findingsOffset, setFindingsOffset] = useState(0);
   const [snoozedTotal, setSnoozedTotal] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [exactCount, setExactCount] = useState<number | null>(null);
+  const [loadingExactCount, setLoadingExactCount] = useState(false);
   const [showSnoozed, setShowSnoozed] = useState(() => {
     if (typeof window !== 'undefined') return localStorage.getItem('tinyops-show-snoozed') === 'true';
     return false;
@@ -542,8 +545,28 @@ export default function PrHealthPage() {
           </h2>
           <span className="text-xs text-content-tertiary">
             {findingsTotal > findings.length
-              ? `Showing ${findings.length} of ${findingsTotal}`
-              : `${findingsTotal} total`}
+              ? <>Showing {findings.length} of <BoundedCount count={findingsTotal} limit={500} noun="findings" /></>
+              : <><BoundedCount count={findingsTotal} limit={500} noun="findings" /> total</>}
+            {findingsTotal >= 500 && !exactCount && (
+              <button
+                className="text-2xs text-accent hover:text-accent-muted transition-colors ml-1"
+                disabled={loadingExactCount}
+                onClick={async () => {
+                  setLoadingExactCount(true);
+                  try {
+                    const res = await apiClient.getPrHealthFindingsCount(packStatus!.repo!);
+                    setExactCount(res.count);
+                  } finally {
+                    setLoadingExactCount(false);
+                  }
+                }}
+              >
+                {loadingExactCount ? 'Counting...' : 'Load exact count'}
+              </button>
+            )}
+            {exactCount !== null && (
+              <span className="text-xs text-content-tertiary ml-1">({exactCount.toLocaleString()} total)</span>
+            )}
           </span>
         </div>
 
@@ -597,7 +620,11 @@ export default function PrHealthPage() {
                     }
                   }}
                 >
-                  {loadingMore ? 'Loading...' : `Show more (${findingsTotal - findings.length} remaining)`}
+                  {loadingMore
+                    ? 'Loading...'
+                    : findingsTotal >= 500
+                      ? 'Show more'
+                      : `Show more (${findingsTotal - findings.length} remaining)`}
                 </Button>
               </div>
             )}

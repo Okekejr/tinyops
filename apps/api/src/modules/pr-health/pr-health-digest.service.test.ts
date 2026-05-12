@@ -574,7 +574,6 @@ describe('PrHealthDigestService', () => {
         findings500,                                       // active findings (500 = overflow)
         [],                                                // resolved recently
         [{ id: 'org-1', ownerId: 'u1', name: 'Org' }],   // org
-        [{ count: 732 }],                                  // COUNT(*) for overflow
         [{ userId: 'u1', email: 'u@t.com', name: 'User', role: 'owner' }],  // members
         [],                                                // prefs
         [],                                                // lastAlertedAt update
@@ -583,12 +582,12 @@ describe('PrHealthDigestService', () => {
       await service.sendDigestForOrg('org-1', 'owner/repo');
       expect(mockSendTemplateEmail).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({ overflowCount: expect.any(Number) }),
+          data: expect.objectContaining({ overflowText: '500+ total issues need attention' }),
         }),
       );
     });
 
-    it('does not issue COUNT query when findings < 500', async () => {
+    it('uses exact overflow count when findings < 500', async () => {
       const finding = buildFinding({ lastAlertedAt: null });
       queryResults = [
         [finding],
