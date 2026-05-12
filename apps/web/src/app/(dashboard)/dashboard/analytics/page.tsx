@@ -31,9 +31,11 @@ export default function AnalyticsPage() {
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [justRefreshed, setJustRefreshed] = useState(false);
+  const [showProgress, setShowProgress] = useState(false);
   const dataRef = useRef<DashboardAnalytics | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const pulseTimeoutRef = useRef<ReturnType<typeof setTimeout>>();
+  const progressTimerRef = useRef<ReturnType<typeof setTimeout>>();
 
   const fetchData = useCallback((isInitial: boolean) => {
     abortRef.current?.abort();
@@ -80,6 +82,16 @@ export default function AnalyticsPage() {
     const interval = setInterval(() => fetchData(false), 60_000);
     return () => clearInterval(interval);
   }, [fetchData]);
+
+  useEffect(() => {
+    if (updating) {
+      progressTimerRef.current = setTimeout(() => setShowProgress(true), 800);
+    } else {
+      clearTimeout(progressTimerRef.current);
+      setShowProgress(false);
+    }
+    return () => clearTimeout(progressTimerRef.current);
+  }, [updating]);
 
   useEffect(() => {
     return () => {
@@ -133,13 +145,21 @@ export default function AnalyticsPage() {
         </div>
       </div>
 
-      <div className={cn('transition-opacity duration-200', updating && 'opacity-60')} aria-busy={initialLoading || updating}>
-        {updating && (
+      <div className={cn('transition-opacity duration-200', updating && showProgress && 'opacity-60')} aria-busy={initialLoading || updating}>
+        {data?.degraded && (
+          <div className="flex items-center gap-2 rounded-lg border border-warning/20 bg-warning/5 px-3 py-2 mb-3">
+            <AlertTriangle className="h-3.5 w-3.5 text-warning shrink-0" />
+            <p className="text-xs text-content-secondary">
+              Some metrics are approximate due to high data volume. Full calculation completes shortly.
+            </p>
+          </div>
+        )}
+        {updating && showProgress && (
           <>
             <div className="h-0.5 w-full bg-surface-tertiary overflow-hidden rounded-full mb-2">
               <div className="h-full w-1/3 bg-accent rounded-full animate-progress-slide" />
             </div>
-            <p className="text-xs text-content-tertiary mb-3">Updating to {period}...</p>
+            <p className="text-xs text-content-tertiary mb-3">Loading analytics...</p>
           </>
         )}
 

@@ -461,6 +461,8 @@ export const apiClient = {
     if (opts?.offset != null) params.set('offset', String(opts.offset));
     return request<{ data: Finding[]; total: number }>(`/api/pr-health/findings?${params}`);
   },
+  getPrHealthFindingsCount: (repo: string) =>
+    request<{ count: number }>(`/api/pr-health/findings/count?repo=${encodeURIComponent(repo)}`),
   snoozeFinding: (id: string, days: number) =>
     request<{ success: boolean }>(`/api/pr-health/findings/${id}/snooze`, { method: 'POST', body: JSON.stringify({ days }) }),
   dismissFinding: (id: string) =>

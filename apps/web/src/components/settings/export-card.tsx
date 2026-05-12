@@ -343,14 +343,22 @@ export function ExportCard({ initialExportId, userRole = 'owner' }: ExportCardPr
                     <div className="flex items-start gap-2">
                       <AlertTriangle className="h-3.5 w-3.5 text-warning shrink-0 mt-0.5" />
                       <div>
-                        <p className="text-xs font-medium text-content-primary mb-1">Some sections were truncated</p>
+                        <p className="text-xs font-medium text-content-primary mb-1">Export includes up to 10,000 records per section, starting from most recent</p>
                         <ul className="text-2xs text-content-secondary space-y-0.5">
                           {state.truncations.map((t) => (
                             <li key={t.section}>
-                              {t.section}: {t.exported.toLocaleString()} of {t.total.toLocaleString()} records exported
+                              {t.section.replace(/_/g, ' ')}: {t.exported.toLocaleString()} records exported
+                              {t.total > t.exported && <> of {t.total.toLocaleString()} total</>}
                             </li>
                           ))}
                         </ul>
+                        <p className="text-2xs text-content-tertiary mt-1.5">
+                          Need the complete dataset?{' '}
+                          <a href="mailto:support@tinyops.cc?subject=Full%20data%20export%20request" className="text-accent hover:text-accent-muted transition-colors">
+                            Contact support
+                          </a>
+                          {' '}for a compliance-grade full extraction.
+                        </p>
                       </div>
                     </div>
                   </div>
