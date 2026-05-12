@@ -14,7 +14,7 @@ import { AppException } from '../../common/app-exception';
 import { ParseUuidOr404Pipe } from '../../common/pipes/parse-uuid-or-404.pipe';
 import { snoozeFindingSchema, updateThresholdSchema } from '@tinyops/shared';
 import { validate } from '../../common/validate';
-import { getDb, findings } from '@tinyops/db';
+import { getDb, findings, notificationDeliveryLog } from '@tinyops/db';
 import { eq, and, desc } from 'drizzle-orm';
 
 const repoSchema = z.object({ newRepo: z.string().min(1).regex(/^[\w.-]+\/[\w.-]+$/) });
@@ -191,6 +191,16 @@ export class PrHealthController {
       .orderBy(desc(findings.lastAlertedAt))
       .limit(1);
 
+    const [lastDelivery] = await db
+      .select({ status: notificationDeliveryLog.status })
+      .from(notificationDeliveryLog)
+      .where(and(
+        eq(notificationDeliveryLog.orgId, req.user.orgId),
+        eq(notificationDeliveryLog.triggerType, 'pr_health_digest'),
+      ))
+      .orderBy(desc(notificationDeliveryLog.createdAt))
+      .limit(1);
+
     let membersLimitHit = false;
     if (this.redis) {
       const flag = await this.redis.get(`digest-members-overflow:${req.user.orgId}`);
@@ -199,6 +209,7 @@ export class PrHealthController {
 
     return {
       lastDigestSentAt: latest?.lastAlertedAt?.toISOString() ?? null,
+      lastDeliveryStatus: lastDelivery?.status ?? null,
       membersLimitHit,
     };
   }

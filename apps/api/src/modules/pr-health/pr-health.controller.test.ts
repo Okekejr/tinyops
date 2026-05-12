@@ -34,6 +34,7 @@ vi.mock('@tinyops/db', () => {
       delete: createChain,
     }),
     findings: { lastAlertedAt: 'lastAlertedAt', orgId: 'orgId', status: 'status' },
+    notificationDeliveryLog: { orgId: 'orgId', triggerType: 'triggerType', status: 'status', createdAt: 'createdAt' },
   };
 });
 
@@ -182,12 +183,13 @@ describe('PrHealthController — role guards', () => {
     });
 
     it('returns null lastDigestSentAt when no active findings', async () => {
-      queryResults = [[]]; // no findings
+      queryResults = [[], []]; // no findings, no delivery log
 
       const result = await controller.getDigestStatus(makeReq());
 
       expect(result).toEqual({
         lastDigestSentAt: null,
+        lastDeliveryStatus: null,
         membersLimitHit: false,
       });
     });

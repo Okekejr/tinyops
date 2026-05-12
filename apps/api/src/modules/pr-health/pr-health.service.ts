@@ -125,9 +125,10 @@ export class PrHealthService implements OnModuleDestroy {
 
   // ── Switch-repo: fire-and-forget ───────────────────────────────────
 
-  async startSwitch(orgId: string, newRepo: string, plan: PlanType, actorId: string): Promise<{ switchId: string; status: 'running' }> {
+  async startSwitch(orgId: string, newRepo: string, plan: PlanType, actorId: string): Promise<{ switchId: string; status: 'running'; targetRepo?: string }> {
     if (this.switchInProgress.has(orgId)) {
-      return { switchId: orgId, status: 'running' };
+      const current = await this.switchState.get(orgId);
+      return { switchId: orgId, status: 'running', targetRepo: current?.targetRepo };
     }
 
     await this.enforceSwitchCooldown(orgId, newRepo);
@@ -741,28 +742,46 @@ export class PrHealthService implements OnModuleDestroy {
       return { recovered: false, reason: 'no_target_repo' };
     }
 
-    await db.update(organizations).set({
-      prHealthRecoveryAttempts: org.prHealthRecoveryAttempts + 1,
-    }).where(eq(organizations.id, orgId));
-
     try {
       await this.activatePack(orgId, targetRepo, org.plan as PlanType);
+
+      try {
+        await db.update(organizations).set({
+          prHealthRecoveryAttempts: sql`${organizations.prHealthRecoveryAttempts} + 1`,
+          prHealthLastRecoveryAt: new Date(),
+        }).where(eq(organizations.id, orgId));
+      } catch (dbErr) {
+        logger.error({ orgId, err: String(dbErr) }, 'Failed to increment recovery counter after success');
+      }
+
       logger.info({ orgId, targetRepo }, 'Auto-recovery succeeded — monitoring restored');
-
       this.eventEmitter.emit('system.recovered', { orgId });
-
       return { recovered: true };
     } catch (err) {
+      let actualCount = org.prHealthRecoveryAttempts + 1;
+      try {
+        await db.update(organizations).set({
+          prHealthRecoveryAttempts: sql`${organizations.prHealthRecoveryAttempts} + 1`,
+          prHealthLastRecoveryAt: new Date(),
+        }).where(eq(organizations.id, orgId));
+
+        const [updated] = await db.select({ attempts: organizations.prHealthRecoveryAttempts })
+          .from(organizations).where(eq(organizations.id, orgId)).limit(1);
+        actualCount = updated?.attempts ?? actualCount;
+      } catch (dbErr) {
+        logger.error({ orgId, err: String(dbErr) }, 'Failed to increment recovery counter after failure');
+      }
+
       logger.warn(
-        { orgId, targetRepo, err: String(err), attempt: org.prHealthRecoveryAttempts + 1 },
+        { orgId, targetRepo, err: String(err), attempt: actualCount },
         'Auto-recovery attempt failed',
       );
 
-      if (org.prHealthRecoveryAttempts + 1 >= PrHealthService.MAX_RECOVERY_ATTEMPTS) {
+      if (actualCount >= PrHealthService.MAX_RECOVERY_ATTEMPTS) {
         this.eventEmitter.emit('system.degraded', {
           orgId,
           type: 'pr-health-recovery-exhausted',
-          message: `Auto-recovery exhausted after ${PrHealthService.MAX_RECOVERY_ATTEMPTS} attempts. Manual intervention required for repo ${targetRepo}.`,
+          message: `Auto-recovery exhausted after ${actualCount} attempts. Manual intervention required for repo ${targetRepo}.`,
         });
       }
 
@@ -782,6 +801,7 @@ export class PrHealthService implements OnModuleDestroy {
         degradedReason: organizations.prHealthDegradedReason,
         targetRepo: organizations.prHealthDegradedTargetRepo,
         recoveryAttempts: organizations.prHealthRecoveryAttempts,
+        lastRecoveryAt: organizations.prHealthLastRecoveryAt,
       })
       .from(organizations)
       .where(isNotNull(organizations.prHealthDegradedAt))
@@ -828,6 +848,7 @@ export class PrHealthService implements OnModuleDestroy {
         prHealthDegradedAt: organizations.prHealthDegradedAt,
         prHealthDegradedReason: organizations.prHealthDegradedReason,
         prHealthRecoveryAttempts: organizations.prHealthRecoveryAttempts,
+        prHealthLastRecoveryAt: organizations.prHealthLastRecoveryAt,
       })
         .from(organizations)
         .where(eq(organizations.id, orgId)),
@@ -854,6 +875,7 @@ export class PrHealthService implements OnModuleDestroy {
       degradedAt: org?.prHealthDegradedAt ?? null,
       degradedReason: org?.prHealthDegradedReason ?? null,
       recoveryAttempts: org?.prHealthRecoveryAttempts ?? 0,
+      lastRecoveryAt: org?.prHealthLastRecoveryAt ?? null,
     };
   }
 

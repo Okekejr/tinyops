@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { StatusPulse } from '@/components/ui/status-pulse';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Tooltip } from '@/components/ui/tooltip';
 import { formatRelative } from '@/lib/format-time';
 import { toast } from 'sonner';
 import type { FailedOperation } from '@tinyops/shared';
@@ -14,6 +15,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   email_notification: 'Email Delivery Issues',
   execution_notification: 'Notification Failed',
   recovery: 'Recovery Blocked',
+  security_alert: 'Security Alert Delivery Failed',
 };
 
 const CATEGORY_DESCRIPTIONS: Record<string, string> = {
@@ -22,6 +24,7 @@ const CATEGORY_DESCRIPTIONS: Record<string, string> = {
   email_notification: 'Alert emails failed to deliver to recipients.',
   execution_notification: 'Execution limit notification could not be sent.',
   recovery: 'Auto-recovery failed. Manual action may be required.',
+  security_alert: 'A security alert email could not reach recipients. The alert is still in your notification center.',
 };
 
 interface GroupedOps {
@@ -93,14 +96,16 @@ export function OperationGroupCard({ group, onRetry, onDismiss }: Props) {
 
       <div className="mt-3 flex items-center gap-2 ml-5">
         {hasRetryable && (
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={handleRetryAll}
-            loading={retrying}
-          >
-            Retry All
-          </Button>
+          <Tooltip content="Retry all failed operations in this group">
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={handleRetryAll}
+              loading={retrying}
+            >
+              Retry All
+            </Button>
+          </Tooltip>
         )}
         {!confirmDismiss ? (
           <Button

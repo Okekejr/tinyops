@@ -4,6 +4,7 @@ export const FAILED_OP_CATEGORIES = {
   EMAIL_NOTIFICATION: 'email_notification',
   EXECUTION_NOTIFICATION: 'execution_notification',
   RECOVERY: 'recovery',
+  SECURITY_ALERT: 'security_alert',
 } as const;
 
 export const FAILED_OP_OPERATIONS = {
@@ -13,6 +14,8 @@ export const FAILED_OP_OPERATIONS = {
   SEND_ALERT_EMAIL: 'send_alert_email',
   LIMIT_REACHED: 'limit_reached',
   AUTO_RECOVERY: 'auto_recovery',
+  SEND_SECURITY_ALERT: 'send_security_alert',
+  SEND_DIGEST_EMAIL: 'send_digest_email',
 } as const;
 
 export type FailedOpCategory = typeof FAILED_OP_CATEGORIES[keyof typeof FAILED_OP_CATEGORIES];

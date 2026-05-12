@@ -17,6 +17,7 @@ export interface PackStatus {
   degradedAt: string | null;
   degradedReason: string | null;
   recoveryAttempts: number;
+  lastRecoveryAt: string | null;
 }
 
 export type ScoreLabel = 'Good' | 'Fair' | 'Poor';
