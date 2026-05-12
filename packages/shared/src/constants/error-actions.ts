@@ -27,4 +27,5 @@ export const ERROR_ACTION_MAP: Record<ErrorCode, ErrorAction> = {
   ORG_MEMBERSHIP_REVOKED: 'force_logout',
   ACCOUNT_PENDING_DELETION: 'show_message',
   ORG_PENDING_DELETION: 'show_message',
+  CONFIG_VALIDATION_FAILED: 'show_inline',
 };

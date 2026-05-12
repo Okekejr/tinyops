@@ -70,12 +70,16 @@ vi.mock('drizzle-orm', () => ({
   sql: Object.assign((s: TemplateStringsArray, ..._v: unknown[]) => ({ strings: s, count: 0 }), { raw: (s: string) => s }),
 }));
 
-vi.mock('@tinyops/shared', () => ({
-  PR_HEALTH_PACK_ID: 'pr-health-pack',
-  SCORE_WEIGHTS: { stale_pr: 3, oversized_pr: 2, missing_tests: 2 },
-  FAILED_OP_CATEGORIES: { EMAIL_NOTIFICATION: 'email_notification', SECURITY_ALERT: 'security_alert' },
-  FAILED_OP_OPERATIONS: { SEND_DIGEST_EMAIL: 'send_digest_email', SEND_SECURITY_ALERT: 'send_security_alert' },
-}));
+vi.mock('@tinyops/shared', async () => {
+  const actual = await vi.importActual('@tinyops/shared');
+  return {
+    ...actual,
+    PR_HEALTH_PACK_ID: 'pr-health-pack',
+    SCORE_WEIGHTS: { stale_pr: 3, oversized_pr: 2, missing_tests: 2 },
+    FAILED_OP_CATEGORIES: { EMAIL_NOTIFICATION: 'email_notification', SECURITY_ALERT: 'security_alert' },
+    FAILED_OP_OPERATIONS: { SEND_DIGEST_EMAIL: 'send_digest_email', SEND_SECURITY_ALERT: 'send_security_alert' },
+  };
+});
 
 const mockSendTemplateEmail = vi.fn();
 vi.mock('@tinyops/email', () => ({
@@ -121,9 +125,9 @@ describe('PrHealthDigestService', () => {
   describe('sendDigestsForAllOrgs', () => {
     it('paginates through rules with PAGE_SIZE=500 to discover orgs', async () => {
       const batch1 = Array.from({ length: 500 }, (_, i) => ({
-        orgId: `org-${i % 3}`, conditionConfig: { repo: 'owner/repo' },
+        id: `rule-${i}`, orgId: `org-${i % 3}`, conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gt', repo: 'owner/repo' },
       }));
-      const batch2 = [{ orgId: 'org-4', conditionConfig: { repo: 'owner/repo4' } }];
+      const batch2 = [{ id: 'rule-500', orgId: 'org-4', conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gt', repo: 'owner/repo4' } }];
 
       queryResults = [
         batch1,  // page 1 (full page → continues)
@@ -148,9 +152,9 @@ describe('PrHealthDigestService', () => {
     it('continues processing when individual org fails', async () => {
       queryResults = [
         [
-          { orgId: 'org-1', conditionConfig: { repo: 'o/r1' } },
-          { orgId: 'org-2', conditionConfig: { repo: 'o/r2' } },
-          { orgId: 'org-3', conditionConfig: { repo: 'o/r3' } },
+          { id: 'r1', orgId: 'org-1', conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gt', repo: 'o/r1' } },
+          { id: 'r2', orgId: 'org-2', conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gt', repo: 'o/r2' } },
+          { id: 'r3', orgId: 'org-3', conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gt', repo: 'o/r3' } },
         ],
         // sendDigestForOrg for org-1
         new Error('DB error'),

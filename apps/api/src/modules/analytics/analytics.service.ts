@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { getDb, executions, rules, policies, policyWebhookDeliveries } from '@tinyops/db';
 import { eq, and, gte, lt, sql, desc, isNotNull, inArray } from 'drizzle-orm';
 import type { AnalyticsPeriod, DashboardAnalytics, DashboardSummary, ExecutionOverview, HeartbeatResponse, PackAnalytics, TrendPoint, ZoneTrend } from '@tinyops/shared';
-import { PACK_REGISTRY, type PackCategory } from '@tinyops/shared';
+import { PACK_REGISTRY, type PackCategory, parseActionResult } from '@tinyops/shared';
 import { calculateProtectionScore } from './protection-score';
 import { BillingService } from '../billing/billing.service';
 import { IntegrationsService } from '../integrations/integrations.service';
@@ -499,9 +499,7 @@ export class AnalyticsService {
       ruleId: e.ruleId,
       ruleName: ruleNameMap.get(e.ruleId) ?? 'Unknown rule',
       status: e.status as PackAnalytics['recentEvents'][0]['status'],
-      detail: typeof e.actionResult === 'object' && e.actionResult !== null && 'summary' in e.actionResult
-        ? String((e.actionResult as Record<string, unknown>).summary)
-        : `${e.status}`,
+      detail: parseActionResult(e.actionResult)?.summary ?? `${e.status}`,
       triggeredAt: e.startedAt?.toISOString() ?? new Date().toISOString(),
       durationMs: e.durationMs ?? 0,
     }));

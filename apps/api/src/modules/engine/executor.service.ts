@@ -12,7 +12,7 @@ import { SuppressionService } from '../notifications/suppression.service';
 import { appConfig } from '../../common/app-config';
 import { FailedOperationsService } from '../system/failed-operations.service';
 import type { ActionResult, ScheduleGuard, IntegrationBridge } from '@tinyops/shared';
-import { PLAN_LIMITS, RULE_MODES, EXECUTION_MODES, type PlanType, FAILED_OP_CATEGORIES, FAILED_OP_OPERATIONS } from '@tinyops/shared';
+import { PLAN_LIMITS, RULE_MODES, EXECUTION_MODES, type PlanType, FAILED_OP_CATEGORIES, FAILED_OP_OPERATIONS, parseConditionConfig, parseActionConfig, SKIP_REASONS } from '@tinyops/shared';
 import { getDb, rules, organizations } from '@tinyops/db';
 import { eq, sql, and, asc, inArray } from 'drizzle-orm';
 import { ProviderCheckUnavailableError } from '../integrations/errors';
@@ -106,32 +106,43 @@ export class ExecutorService {
       await this.executionGuardService.execute(async () => {
         let conditionData: unknown = triggerData;
 
-        if (actualRule.conditionConfig && actualRule.triggerType !== 'webhook') {
-          const provider = (actualRule.conditionConfig as { provider: string }).provider;
-          const check = (actualRule.conditionConfig as { check: string }).check;
-          const repo = (actualRule.conditionConfig as { repo?: string }).repo;
-          const channel = (actualRule.conditionConfig as { channel?: string }).channel;
-          if (this.integrationBridge) {
-            try {
-              conditionData = await this.integrationBridge.fetchData(actualRule.orgId, provider, check, { repo, channel });
-              outerConditionData = conditionData;
-            } catch (err) {
-              if (err instanceof ProviderCheckUnavailableError) {
-                log.warn({ check, provider, ruleId: actualRule.id }, 'Skipping unavailable check in rule evaluation');
-                await this.executionsService.complete(execution.id, 'skipped', {
-                  conditionResult: false,
-                  conditionData: { skipped: true, reason: 'Check not yet available' },
-                });
-                return;
+        if (actualRule.conditionConfig) {
+          const parsedCond = parseConditionConfig(actualRule.conditionConfig, {
+            ruleId: actualRule.id,
+            ruleName: actualRule.name,
+            orgId: actualRule.orgId,
+          });
+          if (!parsedCond.success) {
+            log.warn({ msg: 'Rule skipped: invalid conditionConfig', ...parsedCond.failure });
+            await this.executionsService.complete(execution.id, 'skipped', {
+              conditionResult: false,
+              conditionData: { skipped: true, reason: SKIP_REASONS.INVALID_CONDITION_CONFIG },
+            });
+            return;
+          }
+
+          if (actualRule.triggerType !== 'webhook') {
+            const { provider, check, repo, channel } = parsedCond.data;
+            if (this.integrationBridge) {
+              try {
+                conditionData = await this.integrationBridge.fetchData(actualRule.orgId, provider, check, { repo, channel });
+                outerConditionData = conditionData;
+              } catch (err) {
+                if (err instanceof ProviderCheckUnavailableError) {
+                  log.warn({ check, provider, ruleId: actualRule.id }, 'Skipping unavailable check in rule evaluation');
+                  await this.executionsService.complete(execution.id, 'skipped', {
+                    conditionResult: false,
+                    conditionData: { skipped: true, reason: 'Check not yet available' },
+                  });
+                  return;
+                }
+                throw err;
               }
-              throw err;
             }
           }
-        }
 
-        if (actualRule.conditionConfig) {
           const condResult = this.conditionService.evaluate(
-            actualRule.conditionConfig as unknown as Parameters<ConditionService['evaluate']>[0],
+            parsedCond.data,
             conditionData,
           );
           if (!condResult.passed) {
@@ -175,16 +186,28 @@ export class ExecutorService {
           }
         }
 
-        if (actualRule.mode === RULE_MODES.SHADOW) {
-          const shadowProvider = (actualRule.actionConfig as { provider: string }).provider;
-          const shadowMethod = (actualRule.actionConfig as { method: string }).method;
+        const actionParseResult = parseActionConfig(actualRule.actionConfig, {
+          ruleId: actualRule.id,
+          ruleName: actualRule.name,
+          orgId: actualRule.orgId,
+        });
+        if (!actionParseResult.success) {
+          log.warn({ msg: 'Rule skipped: invalid actionConfig', ...actionParseResult.failure });
+          await this.executionsService.complete(execution.id, 'skipped', {
+            conditionResult: true,
+            conditionData,
+            actionResult: { skipped: true, reason: SKIP_REASONS.INVALID_ACTION_CONFIG },
+          });
+          return;
+        }
 
+        if (actualRule.mode === RULE_MODES.SHADOW) {
           await this.executionsService.complete(execution.id, 'success', {
             conditionResult: true,
             conditionData: conditionData,
             actionResult: {
               shadow: true,
-              wouldExecute: { provider: shadowProvider, method: shadowMethod },
+              wouldExecute: { provider: actionParseResult.data.provider, method: actionParseResult.data.method },
             },
           });
 
@@ -199,10 +222,7 @@ export class ExecutorService {
           return;
         }
 
-        const actionProvider = (actualRule.actionConfig as { provider: string }).provider;
-        const actionMethod = (actualRule.actionConfig as { method: string }).method;
-        const actionParams = (actualRule.actionConfig as { params: Record<string, unknown> }).params;
-        const actionRepo = (actualRule.actionConfig as { repo?: string }).repo;
+        const { provider: actionProvider, method: actionMethod, params: actionParams, repo: actionRepo } = actionParseResult.data;
 
         const templateContext: TemplateContext = {
           condition: { result: conditionData },
@@ -267,8 +287,8 @@ export class ExecutorService {
   }
 
   private async checkOpenPrsGracePeriod(rule: StoredRule): Promise<boolean> {
-    const condConfig = rule.conditionConfig as { check?: string } | null;
-    if (condConfig?.check !== 'repo.open_prs') return false;
+    const condResult = parseConditionConfig(rule.conditionConfig, { ruleId: rule.id });
+    if (!condResult.success || condResult.data.check !== 'repo.open_prs') return false;
 
     if (rule.createdAt && new Date(rule.createdAt) >= ExecutorService.OPEN_PRS_FIX_DEPLOYED_AT) {
       return false;
