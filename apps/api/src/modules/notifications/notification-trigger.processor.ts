@@ -592,7 +592,7 @@ export class NotificationTriggerProcessor extends WorkerHost {
         payload.conditionData,
       );
 
-      const suppressed = await this.suppressionService.isSuppressed(
+      const { suppressed } = await this.suppressionService.isSuppressed(
         payload.orgId,
         'rule-success',
         payload.ruleId,

@@ -1,3 +1,4 @@
+import { parseConditionConfig, parseActionConfig } from '@tinyops/shared';
 import type { ScoreFactor, ScoreFactorId, ScoreImprovement, ScoreLabel, ScoreMeta } from '@tinyops/shared';
 
 export const KNOWN_POLICY_TYPES = ['pr', 'deploy', 'org'] as const;
@@ -66,10 +67,10 @@ export function calculateProtectionScore(
 
   const protectedRepos = new Set<string>();
   for (const rule of allPackRules) {
-    const cc = rule.conditionConfig as Record<string, unknown> | null;
-    const ac = rule.actionConfig as Record<string, unknown>;
-    if (cc && typeof cc.repo === 'string' && cc.repo) protectedRepos.add(cc.repo);
-    if (typeof ac.repo === 'string' && ac.repo) protectedRepos.add(ac.repo);
+    const ccResult = parseConditionConfig(rule.conditionConfig, { ruleId: rule.id });
+    const acResult = parseActionConfig(rule.actionConfig, { ruleId: rule.id });
+    if (ccResult.success && ccResult.data.repo) protectedRepos.add(ccResult.data.repo);
+    if (acResult.success && acResult.data.repo) protectedRepos.add(acResult.data.repo);
   }
   for (const policy of orgPolicies) {
     const repos = policy.repos as string[] | null;

@@ -25,6 +25,7 @@ import { eq, and, desc } from 'drizzle-orm';
 import { NotificationsService } from './notifications.service';
 import { NotificationTriggerProcessor } from './notification-trigger.processor';
 import { ProcessorHeartbeatService } from './processor-heartbeat.service';
+import { SuppressionService } from './suppression.service';
 import { appConfig } from '../../common/app-config';
 import { validate } from '../../common/validate';
 import { userNotificationPreferenceSchema, quietHoursSchema, markReadSchema, limitOffsetSchema, NOTIFICATION_UPDATE_SOURCES } from '@tinyops/shared';
@@ -37,6 +38,7 @@ export class NotificationsController implements OnModuleInit, OnModuleDestroy {
     private readonly notificationsService: NotificationsService,
     private readonly triggerProcessor: NotificationTriggerProcessor,
     private readonly heartbeatService: ProcessorHeartbeatService,
+    private readonly suppressionService: SuppressionService,
     @Inject('REDIS') private readonly redis: IORedis | null,
   ) {}
 
@@ -347,6 +349,11 @@ export class NotificationsController implements OnModuleInit, OnModuleDestroy {
     const { orgId, userId } = req.user;
     await this.triggerProcessor.processTestTrigger(orgId, userId, body.category);
     return { sent: true };
+  }
+
+  @Get('suppression-health')
+  getSuppressionHealth() {
+    return this.suppressionService.getHealthStatus();
   }
 
   @Get('processor-health')

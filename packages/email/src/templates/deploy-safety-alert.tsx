@@ -18,6 +18,7 @@ export interface DeploySafetyAlertProps {
   deployedAt: string;
   appUrl: string;
   unsubscribeUrl?: string | null;
+  isResend?: boolean;
 }
 
 export function DeploySafetyAlert({
@@ -30,12 +31,14 @@ export function DeploySafetyAlert({
   deployedAt,
   appUrl,
   unsubscribeUrl,
+  isResend,
 }: DeploySafetyAlertProps) {
   return (
     <Layout
       preview={`Risky deployment detected: ${serviceName}`}
       unsubscribeUrl={unsubscribeUrl}
       category="Deploy Safety"
+      isResend={isResend}
     >
       <StatusIndicator status={severity} label={severity === 'danger' ? 'High risk deploy' : 'Deploy warning'} />
       <Text style={text.h1}>Deployment needs attention</Text>

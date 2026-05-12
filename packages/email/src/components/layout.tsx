@@ -28,6 +28,7 @@ interface LayoutProps {
   orgName?: string;
   roleName?: string;
   frequencyOptions?: FrequencyOptions | null;
+  isResend?: boolean;
 }
 
 export function Layout({
@@ -38,6 +39,7 @@ export function Layout({
   orgName,
   roleName,
   frequencyOptions,
+  isResend,
 }: LayoutProps) {
   return (
     <Html lang="en" dir="ltr">
@@ -67,6 +69,14 @@ export function Layout({
           </Section>
 
           <Section style={content}>{children}</Section>
+
+          {isResend && (
+            <Section style={content}>
+              <Text style={resendNote}>
+                This alert was re-sent to ensure delivery during a brief system recovery period.
+              </Text>
+            </Section>
+          )}
 
           <Hr style={hrStyle} />
           <Section style={footer}>
@@ -205,4 +215,11 @@ const footerLegal: React.CSSProperties = {
   color: colors.textMuted,
   textAlign: 'center' as const,
   margin: '16px 0 0 0',
+};
+
+const resendNote: React.CSSProperties = {
+  fontSize: '12px',
+  color: colors.textMuted,
+  fontStyle: 'italic',
+  margin: '12px 0 0 0',
 };

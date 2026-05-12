@@ -11,6 +11,7 @@ export interface IntegrationRestoredProps {
   restoredAt: string;
   appUrl: string;
   unsubscribeUrl?: string | null;
+  isResend?: boolean;
 }
 
 export function IntegrationRestored({
@@ -18,12 +19,14 @@ export function IntegrationRestored({
   restoredAt,
   appUrl,
   unsubscribeUrl,
+  isResend,
 }: IntegrationRestoredProps) {
   return (
     <Layout
       preview={`${providerName} connection restored.`}
       unsubscribeUrl={unsubscribeUrl}
       category="integration issues"
+      isResend={isResend}
     >
       <StatusIndicator status="success" label="Connection restored" />
       <Text style={text.h1}>{providerName} is back online</Text>
