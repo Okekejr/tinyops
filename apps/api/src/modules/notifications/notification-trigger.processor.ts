@@ -10,6 +10,7 @@ import { appConfig } from '../../common/app-config';
 import { getDb, executions, rules, notificationDeliveryLog } from '@tinyops/db';
 import { eq, and, gte, sql } from 'drizzle-orm';
 import { AppException } from '../../common/app-exception';
+import { NOTIFICATION_CATEGORIES } from '@tinyops/shared';
 
 interface RuleFailureTrigger {
   type: 'rule_failure';
@@ -642,11 +643,7 @@ export class NotificationTriggerProcessor extends WorkerHost {
   }
 
   async processTestTrigger(orgId: string, userId: string, category: string): Promise<void> {
-    const validCategories = [
-      'rule_alerts', 'system_alerts', 'policy_violations', 'cost_guard',
-      'deploy_safety', 'integration_issues', 'billing', 'approvals',
-      'pr_health', 'team_updates', 'security',
-    ];
+    const validCategories: readonly string[] = Object.values(NOTIFICATION_CATEGORIES);
 
     if (!validCategories.includes(category)) {
       throw new AppException({

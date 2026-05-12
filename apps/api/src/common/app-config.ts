@@ -104,6 +104,15 @@ export const appConfig = {
   get redisUrl(): string | undefined {
     return process.env.REDIS_URL;
   },
+  get resendApiKey(): string | undefined {
+    return process.env.RESEND_API_KEY;
+  },
+  get emailApiKey(): string | undefined {
+    return process.env.EMAIL_API_KEY;
+  },
+  get encryptionKey(): string | undefined {
+    return process.env.ENCRYPTION_KEY;
+  },
   get containerMemoryLimitMb(): number {
     const raw = process.env.RAILWAY_MEMORY_LIMIT_MB;
     if (!raw) return 512;

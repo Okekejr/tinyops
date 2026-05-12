@@ -23,7 +23,7 @@ import { AuditWriterService } from '../../common/services/audit-writer.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RecipientResolver } from '../notifications/recipient-resolver';
 import { appConfig } from '../../common/app-config';
-import { SYSTEM_USER_ID } from '@tinyops/shared';
+import { SYSTEM_USER_ID, APPROVAL_STATUS } from '@tinyops/shared';
 
 const APPROVAL_EXPIRY_HOURS = 72;
 
@@ -169,7 +169,7 @@ export class ApprovalsService {
       .where(and(
         eq(approvals.id, approvalId),
         eq(approvals.orgId, orgId),
-        eq(approvals.status, 'pending'),
+        eq(approvals.status, APPROVAL_STATUS.PENDING),
       ))
       .returning();
 
@@ -183,7 +183,7 @@ export class ApprovalsService {
     });
 
     let executedAt: Date | null = null;
-    let finalStatus = 'approved';
+    let finalStatus: string = APPROVAL_STATUS.APPROVED;
     let executionError: string | undefined;
 
     try {
@@ -194,7 +194,7 @@ export class ApprovalsService {
         executedAt = new Date();
       }
     } catch (err) {
-      finalStatus = 'approved_execution_failed';
+      finalStatus = APPROVAL_STATUS.APPROVED_EXECUTION_FAILED;
       log.error(
         { err, approvalId, orgId: existing.orgId, ruleId: existing.ruleId, actionType: existing.actionType },
         'Approval execution failed',
@@ -226,7 +226,7 @@ export class ApprovalsService {
     });
 
     const ruleName = existing.ruleSnapshot?.name ?? 'a rule';
-    if (finalStatus === 'approved_execution_failed') {
+    if (finalStatus === APPROVAL_STATUS.APPROVED_EXECUTION_FAILED) {
       this.notificationsService.notify({
         orgId: existing.orgId,
         category: 'approvals',
@@ -249,7 +249,7 @@ export class ApprovalsService {
           appUrl: appConfig.frontendUrl,
         },
       }).catch((error) => log.error({ error: String(error) }, 'Failed to send execution failure notification'));
-    } else if (finalStatus === 'approved') {
+    } else if (finalStatus === APPROVAL_STATUS.APPROVED) {
       this.notificationsService.notify({
         orgId: existing.orgId,
         category: 'approvals',
@@ -286,14 +286,14 @@ export class ApprovalsService {
     const [locked] = await db
       .update(approvals)
       .set({
-        status: 'denied',
+        status: APPROVAL_STATUS.DENIED,
         resolvedAt: new Date(),
         resolvedBy: responderId,
       })
       .where(and(
         eq(approvals.id, approvalId),
         eq(approvals.orgId, orgId),
-        eq(approvals.status, 'pending'),
+        eq(approvals.status, APPROVAL_STATUS.PENDING),
       ))
       .returning();
 
@@ -372,7 +372,7 @@ export class ApprovalsService {
       });
     }
 
-    if (existing.status === 'retrying') {
+    if (existing.status === APPROVAL_STATUS.RETRYING) {
       throw new AppException({
         code: 'CONFLICT',
         message: 'A retry is already in progress',
@@ -380,7 +380,7 @@ export class ApprovalsService {
       });
     }
 
-    if (existing.status !== 'approved_execution_failed') {
+    if (existing.status !== APPROVAL_STATUS.APPROVED_EXECUTION_FAILED) {
       throw new AppException({
         code: 'CONFLICT',
         message: 'Approval is not in a retryable state',
@@ -408,12 +408,12 @@ export class ApprovalsService {
     // Atomic lock — only one concurrent caller wins.
     const [claimed] = await db
       .update(approvals)
-      .set({ status: 'retrying', lastRetryAt: new Date() })
+      .set({ status: APPROVAL_STATUS.RETRYING, lastRetryAt: new Date() })
       .where(
         and(
           eq(approvals.id, approvalId),
           eq(approvals.orgId, orgId),
-          eq(approvals.status, 'approved_execution_failed'),
+          eq(approvals.status, APPROVAL_STATUS.APPROVED_EXECUTION_FAILED),
           sql`${approvals.retryCount} < ${ApprovalsService.MAX_RETRIES}`,
         ),
       )
@@ -435,19 +435,19 @@ export class ApprovalsService {
       const [updated] = await db
         .update(approvals)
         .set({
-          status: 'approved',
+          status: APPROVAL_STATUS.APPROVED,
           executedAt: new Date(),
           retryCount: claimed.retryCount + 1,
           lastError: null,
         })
-        .where(and(eq(approvals.id, approvalId), eq(approvals.status, 'retrying')))
+        .where(and(eq(approvals.id, approvalId), eq(approvals.status, APPROVAL_STATUS.RETRYING)))
         .returning();
 
       if (!updated) {
         log.warn({ approvalId }, 'Retry succeeded but row was already recovered by stale cron');
         const [corrected] = await db
           .update(approvals)
-          .set({ status: 'approved', executedAt: new Date(), retryCount: claimed.retryCount + 1, lastError: null })
+          .set({ status: APPROVAL_STATUS.APPROVED, executedAt: new Date(), retryCount: claimed.retryCount + 1, lastError: null })
           .where(and(eq(approvals.id, approvalId), eq(approvals.retryCount, claimed.retryCount)))
           .returning();
         if (!corrected) {
@@ -505,11 +505,11 @@ export class ApprovalsService {
         await db
           .update(approvals)
           .set({
-            status: 'approved_execution_failed',
+            status: APPROVAL_STATUS.APPROVED_EXECUTION_FAILED,
             retryCount: claimed.retryCount + 1,
             lastError: userFriendlyError,
           })
-          .where(and(eq(approvals.id, approvalId), eq(approvals.status, 'retrying')));
+          .where(and(eq(approvals.id, approvalId), eq(approvals.status, APPROVAL_STATUS.RETRYING)));
       } catch (dbError) {
         log.error({ dbError: String(dbError), originalError: rawError, approvalId }, 'Failed to write retry failure state');
       }
@@ -604,7 +604,7 @@ export class ApprovalsService {
         and(
           eq(approvals.ruleId, ruleId),
           eq(approvals.orgId, orgId),
-          eq(approvals.status, 'pending'),
+          eq(approvals.status, APPROVAL_STATUS.PENDING),
           sql`${approvals.expiresAt} > now()`,
         ),
       )
@@ -620,7 +620,7 @@ export class ApprovalsService {
       .where(
         and(
           eq(approvals.orgId, orgId),
-          eq(approvals.status, 'pending'),
+          eq(approvals.status, APPROVAL_STATUS.PENDING),
           sql`${approvals.expiresAt} > now()`,
         ),
       );
@@ -632,10 +632,10 @@ export class ApprovalsService {
     const db = getDb();
     const expired = await db
       .update(approvals)
-      .set({ status: 'expired', resolvedAt: new Date() })
+      .set({ status: APPROVAL_STATUS.EXPIRED, resolvedAt: new Date() })
       .where(
         and(
-          eq(approvals.status, 'pending'),
+          eq(approvals.status, APPROVAL_STATUS.PENDING),
           lt(approvals.expiresAt, new Date()),
         ),
       )
@@ -735,7 +735,7 @@ export class ApprovalsService {
       .from(approvals)
       .where(
         and(
-          eq(approvals.status, 'pending'),
+          eq(approvals.status, APPROVAL_STATUS.PENDING),
           gt(approvals.expiresAt, now),
           lt(approvals.expiresAt, twelveHoursFromNow),
         ),
@@ -807,7 +807,7 @@ export class ApprovalsService {
     const [cancelled] = await db
       .update(approvals)
       .set({
-        status: 'cancelled',
+        status: APPROVAL_STATUS.CANCELLED,
         resolvedAt: new Date(),
         resolvedBy: userId,
       })
@@ -815,7 +815,7 @@ export class ApprovalsService {
         and(
           eq(approvals.id, approvalId),
           eq(approvals.orgId, orgId),
-          eq(approvals.status, 'pending'),
+          eq(approvals.status, APPROVAL_STATUS.PENDING),
           eq(approvals.requestedBy, userId),
         ),
       )
@@ -865,7 +865,7 @@ export class ApprovalsService {
   }> {
     const db = getDb();
     const [approval] = await db.select().from(approvals)
-      .where(and(eq(approvals.id, approvalId), eq(approvals.orgId, orgId), eq(approvals.status, 'pending')))
+      .where(and(eq(approvals.id, approvalId), eq(approvals.orgId, orgId), eq(approvals.status, APPROVAL_STATUS.PENDING)))
       .limit(1);
 
     if (!approval) {
@@ -935,13 +935,13 @@ export class ApprovalsService {
     const recovered = await db
       .update(approvals)
       .set({
-        status: 'approved_execution_failed',
+        status: APPROVAL_STATUS.APPROVED_EXECUTION_FAILED,
         retryCount: sql`${approvals.retryCount} + 1`,
         lastError: 'The retry timed out. You can try again.',
       })
       .where(
         and(
-          eq(approvals.status, 'retrying'),
+          eq(approvals.status, APPROVAL_STATUS.RETRYING),
           lt(approvals.lastRetryAt, staleThreshold),
         ),
       )
@@ -963,7 +963,7 @@ export class ApprovalsService {
         and(
           eq(approvals.ruleId, ruleId),
           eq(approvals.orgId, orgId),
-          sql`${approvals.status} IN ('approved_execution_failed', 'retrying')`,
+          sql`${approvals.status} IN (${APPROVAL_STATUS.APPROVED_EXECUTION_FAILED}, ${APPROVAL_STATUS.RETRYING})`,
         ),
       )
       .orderBy(desc(approvals.createdAt))

@@ -5,7 +5,7 @@ import Stripe from 'stripe';
 import { getDb, organizations, rules, executions, integrations, users, orgMembers, billingEvents } from '@tinyops/db';
 import { eq, sql, and, desc, gte, isNull, isNotNull, inArray, lt } from 'drizzle-orm';
 import * as crypto from 'crypto';
-import { PLAN_LIMITS, PLAN_PRICING, RULE_MODES, getPlanPrice, type PlanType } from '@tinyops/shared';
+import { PLAN_LIMITS, PLAN_PRICING, RULE_MODES, getPlanPrice, TIME_MS, DUNNING_SCHEDULE, type PlanType } from '@tinyops/shared';
 import { Queue } from 'bullmq';
 import { LAST_PROCESSED_KEY_PREFIX } from './billing.constants';
 import { logger as rootLogger } from '../../common/logger';
@@ -610,17 +610,17 @@ export class BillingService implements OnModuleInit {
         await this.paymentFailureQueue.add(
           'day3',
           { orgId: org.id, emailType: 'day3' },
-          { delay: 3 * 86400000, removeOnComplete: { count: 10 }, removeOnFail: { count: 5 }, jobId: `${org.id}-day3` },
+          { delay: DUNNING_SCHEDULE.DAY_3.delay * TIME_MS.ONE_DAY, removeOnComplete: { count: 10 }, removeOnFail: { count: 5 }, jobId: `${org.id}-day3` },
         );
         await this.paymentFailureQueue.add(
           'day7',
           { orgId: org.id, emailType: 'day7' },
-          { delay: 7 * 86400000, removeOnComplete: { count: 10 }, removeOnFail: { count: 5 }, jobId: `${org.id}-day7` },
+          { delay: DUNNING_SCHEDULE.DAY_7.delay * TIME_MS.ONE_DAY, removeOnComplete: { count: 10 }, removeOnFail: { count: 5 }, jobId: `${org.id}-day7` },
         );
         await this.paymentFailureQueue.add(
           'day12',
           { orgId: org.id, emailType: 'day12' },
-          { delay: 12 * 86400000, removeOnComplete: { count: 10 }, removeOnFail: { count: 5 }, jobId: `${org.id}-day12` },
+          { delay: DUNNING_SCHEDULE.DAY_12.delay * TIME_MS.ONE_DAY, removeOnComplete: { count: 10 }, removeOnFail: { count: 5 }, jobId: `${org.id}-day12` },
         );
       } catch (error) {
         log.error({ error: String(error), orgId: org.id }, 'Failed to schedule billing reminder emails — dunning verification cron will catch this');
@@ -825,7 +825,7 @@ export class BillingService implements OnModuleInit {
         firstName: owner.name ?? 'there',
         planName,
         amount: `$${getPlanPrice(org.plan)}`,
-        retryDate: new Date(Date.now() + 3 * 86400000).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
+        retryDate: new Date(Date.now() + DUNNING_SCHEDULE.DAY_3.delay * TIME_MS.ONE_DAY).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
         appUrl: appConfig.frontendUrl,
       },
     });

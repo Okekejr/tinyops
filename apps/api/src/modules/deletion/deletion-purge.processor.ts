@@ -130,12 +130,12 @@ export class DeletionPurgeProcessor extends WorkerHost {
       await tx.delete(failedAuditEvents).where(eq(failedAuditEvents.orgId, org.id));
 
       await tx.update(deletionRequests).set({
-        status: 'completed',
+        status: DELETION_REQUEST_STATUS.COMPLETED,
         completedAt: new Date(),
       }).where(and(
         eq(deletionRequests.entityId, org.id),
         eq(deletionRequests.entityType, 'organization'),
-        eq(deletionRequests.status, 'pending'),
+        eq(deletionRequests.status, DELETION_REQUEST_STATUS.PENDING),
       ));
 
       await tx.delete(organizations).where(eq(organizations.id, org.id));

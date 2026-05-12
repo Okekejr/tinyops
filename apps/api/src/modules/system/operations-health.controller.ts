@@ -5,6 +5,7 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
 import { Audit } from '../../common/interceptors/audit.interceptor';
+import { FAILED_OPERATION_STATUS } from '@tinyops/shared';
 import { FailedOperationsService } from './failed-operations.service';
 import { OperationsRetryService } from './operations-retry.service';
 import { IntegrationsService } from '../integrations/integrations.service';
@@ -48,7 +49,7 @@ export class OperationsHealthController {
   @Get('detail')
   async getDetail(@Req() req: AuthenticatedRequest) {
     const orgId = req.user.orgId;
-    const open = await this.failedOps.listByOrg(orgId, { status: 'open', limit: 50 });
+    const open = await this.failedOps.listByOrg(orgId, { status: FAILED_OPERATION_STATUS.OPEN, limit: 50 });
     const recentResolved = await this.failedOps.getRecentResolved(orgId, 10);
     return { open, recentResolved };
   }

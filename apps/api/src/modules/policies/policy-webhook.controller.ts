@@ -19,6 +19,7 @@ import { PolicyWebhookService } from './policy-webhook.service';
 import { PolicyEvaluationQueueService } from './policy-evaluation-queue.service';
 import { getDb, organizations } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
+import { WEBHOOK_DELIVERY_STATUS } from '@tinyops/shared';
 import { logger as rootLogger } from '../../common/logger';
 import { AppException } from '../../common/app-exception';
 import { Public } from '../auth/decorators/public.decorator';
@@ -53,7 +54,7 @@ export class PolicyWebhookController {
     if (bodySize > MAX_PAYLOAD_BYTES) {
       await this.webhookService.logDelivery({
         orgId,
-        status: 'rejected',
+        status: WEBHOOK_DELIVERY_STATUS.REJECTED,
         statusCode: 413,
         rejectReason: 'payload_too_large',
         requestBodySize: bodySize,
@@ -70,7 +71,7 @@ export class PolicyWebhookController {
     if (!contentType.includes('application/json')) {
       await this.webhookService.logDelivery({
         orgId,
-        status: 'rejected',
+        status: WEBHOOK_DELIVERY_STATUS.REJECTED,
         statusCode: 415,
         rejectReason: 'unsupported_content_type',
         requestBodySize: bodySize,
@@ -105,7 +106,7 @@ export class PolicyWebhookController {
 
     const rateCheck = await this.webhookService.checkRateLimit(orgId);
     if (!rateCheck.allowed) {
-      const status = rateCheck.mode === 'memory-fallback' ? 'throttled_degraded' : 'rate_limited';
+      const status = rateCheck.mode === 'memory-fallback' ? WEBHOOK_DELIVERY_STATUS.THROTTLED_DEGRADED : WEBHOOK_DELIVERY_STATUS.RATE_LIMITED;
       await this.webhookService.logDelivery({
         orgId,
         status,
@@ -139,7 +140,7 @@ export class PolicyWebhookController {
     } catch {
       await this.webhookService.logDelivery({
         orgId,
-        status: 'rejected',
+        status: WEBHOOK_DELIVERY_STATUS.REJECTED,
         statusCode: 500,
         event,
         deliveryId,
@@ -160,7 +161,7 @@ export class PolicyWebhookController {
       if (!signature) {
         await this.webhookService.logDelivery({
           orgId,
-          status: 'rejected',
+          status: WEBHOOK_DELIVERY_STATUS.REJECTED,
           statusCode: 401,
           event,
           deliveryId,
@@ -185,7 +186,7 @@ export class PolicyWebhookController {
       if (!verified) {
         await this.webhookService.logDelivery({
           orgId,
-          status: 'rejected',
+          status: WEBHOOK_DELIVERY_STATUS.REJECTED,
           statusCode: 401,
           event,
           deliveryId,
@@ -206,7 +207,7 @@ export class PolicyWebhookController {
     } else if (org.policySignatureEnforcedAt) {
       await this.webhookService.logDelivery({
         orgId,
-        status: 'rejected',
+        status: WEBHOOK_DELIVERY_STATUS.REJECTED,
         statusCode: 401,
         event,
         deliveryId,
@@ -231,7 +232,7 @@ export class PolicyWebhookController {
       if (isDup) {
         await this.webhookService.logDelivery({
           orgId,
-          status: 'duplicate',
+          status: WEBHOOK_DELIVERY_STATUS.DUPLICATE,
           statusCode: 200,
           event,
           deliveryId,
@@ -247,7 +248,7 @@ export class PolicyWebhookController {
     if (event === 'ping') {
       await this.webhookService.logDelivery({
         orgId,
-        status: 'accepted',
+        status: WEBHOOK_DELIVERY_STATUS.ACCEPTED,
         statusCode: 200,
         event: 'ping',
         deliveryId,
@@ -295,7 +296,7 @@ export class PolicyWebhookController {
 
     const deliveryRow = await this.webhookService.logDelivery({
       orgId,
-      status: 'accepted',
+      status: WEBHOOK_DELIVERY_STATUS.ACCEPTED,
       statusCode: 200,
       event,
       action,

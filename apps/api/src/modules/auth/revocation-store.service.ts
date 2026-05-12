@@ -134,14 +134,6 @@ export class RevocationStoreService {
     }
   }
 
-  private async deleteRedis(key: string): Promise<void> {
-    if (!this.redis) return;
-    try {
-      await this.redis.del(key);
-    } catch {
-      revocationLogger.warn('Redis DEL failed for key %s', key);
-    }
-  }
 
   private getFromMemory<T>(cache: Map<string, CacheEntry<T>>, key: string): T | undefined {
     const entry = cache.get(key);

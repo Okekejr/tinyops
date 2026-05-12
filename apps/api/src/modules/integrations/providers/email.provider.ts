@@ -54,7 +54,7 @@ export class EmailProvider extends BaseProvider {
   }
 
   async validateCredentials(_creds: IntegrationCredentials): Promise<ValidateCredentialsResult> {
-    const apiKey = process.env.RESEND_API_KEY ?? process.env.EMAIL_API_KEY;
+    const apiKey = appConfig.resendApiKey ?? appConfig.emailApiKey;
     return { valid: !!apiKey, enriched: _creds };
   }
 }

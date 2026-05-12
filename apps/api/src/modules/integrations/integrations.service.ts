@@ -5,7 +5,7 @@ import { logger } from '../../common/logger';
 const log = logger.child({ service: 'IntegrationsService' });
 import { getDb, integrations, rules, organizations, integrationHealthTransitions } from '@tinyops/db';
 import { eq, and, or, sql, inArray, gte, desc } from 'drizzle-orm';
-import { PLAN_LIMITS, RULE_MODES, type Provider, type PlanType, type IntegrationBridge } from '@tinyops/shared';
+import { PLAN_LIMITS, RULE_MODES, TIME_MS, type Provider, type PlanType, type IntegrationBridge } from '@tinyops/shared';
 import { encryptCredentials, decryptCredentials } from './credential-encryption';
 import { BaseProvider, type ProviderContext } from './base.provider';
 import { GitHubProvider } from './providers/github.provider';
@@ -21,6 +21,11 @@ import { BoundedMap } from '../../common/bounded-map';
 import { CACHE_NAMES } from '../../common/cache-names';
 
 const HEALTH_CACHE_TTL_MS = 10 * 60 * 1000;
+
+const PROVIDER_VERIFY_URLS: Record<string, string> = {
+  github: 'https://api.github.com/user',
+  vercel: 'https://api.vercel.com/v2/user',
+};
 
 @Injectable()
 export class IntegrationsService implements IntegrationBridge {
@@ -571,12 +576,7 @@ export class IntegrationsService implements IntegrationBridge {
 
     const creds = decryptCredentials(integration.credentials as string);
 
-    const verifyUrls: Record<string, string> = {
-      github: 'https://api.github.com/user',
-      vercel: 'https://api.vercel.com/v2/user',
-    };
-
-    const verifyUrl = verifyUrls[providerName];
+    const verifyUrl = PROVIDER_VERIFY_URLS[providerName];
     if (verifyUrl) {
       const token = creds.token as string;
       const controller = new AbortController();
@@ -686,7 +686,7 @@ export class IntegrationsService implements IntegrationBridge {
       }),
     );
 
-    const thirtyDaysAgo = new Date(Date.now() - 30 * 86400000);
+    const thirtyDaysAgo = new Date(Date.now() - 30 * TIME_MS.ONE_DAY);
     const recentIncidents = await db
       .select({
         provider: integrationHealthTransitions.provider,

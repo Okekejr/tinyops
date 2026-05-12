@@ -1,10 +1,5 @@
-export type WebhookDeliveryStatus =
-  | 'accepted'
-  | 'rejected'
-  | 'rate_limited'
-  | 'throttled_degraded'
-  | 'disabled'
-  | 'duplicate';
+import type { WebhookDeliveryStatus } from '../constants/webhook-delivery-status';
+export type { WebhookDeliveryStatus };
 
 export interface WebhookHealthStats {
   total: number;

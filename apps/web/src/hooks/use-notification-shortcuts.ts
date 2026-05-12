@@ -4,20 +4,7 @@ import { useEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import type { GroupedNotification } from '@/lib/group-notifications';
 import { toast } from 'sonner';
-
-const CATEGORY_LABELS: Record<string, string> = {
-  approvals: 'Approvals',
-  rule_alerts: 'Rule Alerts',
-  pr_health: 'PR Health',
-  billing: 'Billing',
-  team_updates: 'Team',
-  security: 'Security',
-  deploy_safety: 'Deploy Safety',
-  integration_issues: 'Integrations',
-  policy_violations: 'Policies',
-  cost_guard: 'Cost Guard',
-  system_alerts: 'System Alerts',
-};
+import { CATEGORY_LABELS } from '@tinyops/shared';
 
 export function useNotificationShortcuts({
   groups,

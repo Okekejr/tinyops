@@ -17,6 +17,7 @@ import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import { DeliveryLog } from '@/components/notifications/delivery-log';
 import { DeliveryConfidence } from '@/components/notifications/delivery-confidence';
 import { NotificationAuditTrail } from '@/components/notifications/notification-audit-trail';
+import { CATEGORY_LABELS } from '@tinyops/shared';
 
 interface Preference {
   category: string;
@@ -27,19 +28,6 @@ interface Preference {
   updatedVia: string | null;
 }
 
-const CATEGORY_LABELS: Record<string, string> = {
-  security: 'Security alerts',
-  billing: 'Payment issues',
-  approvals: 'Approval requests',
-  pr_health: 'PR Health digest',
-  rule_alerts: 'Rule failure alerts',
-  cost_guard: 'Cost Guard alerts',
-  deploy_safety: 'Deploy Safety',
-  integration_issues: 'Integration issues',
-  policy_violations: 'Policy violations',
-  team_updates: 'Team updates',
-  system_alerts: 'System alerts',
-};
 
 const FREQUENCY_OPTIONS = [
   { value: 'immediate', label: 'Immediate' },

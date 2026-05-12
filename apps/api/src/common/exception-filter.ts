@@ -23,6 +23,7 @@ const STATUS_TO_CODE: Record<number, ErrorCode> = {
   409: 'CONFLICT',
   410: 'GONE',
   429: 'RATE_LIMITED',
+  503: 'SERVICE_UNAVAILABLE',
 };
 
 const NON_RECOVERABLE_CODES: Set<ErrorCode> = new Set([

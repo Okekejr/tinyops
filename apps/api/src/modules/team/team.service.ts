@@ -21,7 +21,7 @@ import {
 } from '@tinyops/db';
 import { eq, and, desc, asc, sql, gt, count } from 'drizzle-orm';
 import { randomBytes, createHash } from 'crypto';
-import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
+import { PLAN_LIMITS, TIME_MS, type PlanType } from '@tinyops/shared';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { BillingService } from '../billing/billing.service';
@@ -921,7 +921,7 @@ export class TeamService {
 
   async getAuditHealth(orgId: string) {
     const db = getDb();
-    const thirtyDaysAgo = new Date(Date.now() - 30 * 86400000).toISOString();
+    const thirtyDaysAgo = new Date(Date.now() - 30 * TIME_MS.ONE_DAY).toISOString();
 
     const [{ totalEvents }] = await db
       .select({ totalEvents: sql<number>`count(*)::int` })

@@ -7,6 +7,7 @@ import { motion } from 'framer-motion';
 import { Toaster, toast } from 'sonner';
 import { Logo } from '@/components/brand/logo';
 import { env } from '@/env';
+import { CATEGORY_LABELS } from '@tinyops/shared';
 
 const API_URL = env.NEXT_PUBLIC_API_URL;
 
@@ -17,19 +18,6 @@ interface Preference {
   mandatory: boolean;
 }
 
-const CATEGORY_LABELS: Record<string, string> = {
-  security: 'Security alerts',
-  billing: 'Payment issues',
-  approvals: 'Approval requests',
-  pr_health: 'PR Health digest',
-  rule_alerts: 'Rule failure alerts',
-  cost_guard: 'Cost Guard alerts',
-  deploy_safety: 'Deploy Safety',
-  integration_issues: 'Integration issues',
-  policy_violations: 'Policy violations',
-  team_updates: 'Team updates',
-  system_alerts: 'System alerts',
-};
 
 function UnsubscribePageInner() {
   const { token } = useParams<{ token: string }>();
