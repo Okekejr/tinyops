@@ -7,6 +7,7 @@ import { appConfig } from '../../common/app-config';
 import { RecipientResolver } from './recipient-resolver';
 import { FailedOperationsService } from '../system/failed-operations.service';
 import { FAILED_OP_CATEGORIES, FAILED_OP_OPERATIONS } from '@tinyops/shared';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
 const TITLE_MAP: Record<string, string> = {
   'pr-health-rollback-failed': 'PR Health monitoring broken',
@@ -30,7 +31,7 @@ const RECOVERY_BODY_MAP: Record<string, string> = {
 @Injectable()
 export class SystemAlertListener {
   constructor(
-    @InjectQueue('notification-triggers') private readonly triggerQueue: Queue,
+    @InjectQueue(QUEUE_NAMES.NOTIFICATION_TRIGGERS) private readonly triggerQueue: Queue,
     private readonly recipientResolver: RecipientResolver,
     private readonly failedOperationsService: FailedOperationsService,
   ) {}

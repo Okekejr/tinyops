@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
 import { EventEmitterModule } from '@nestjs/event-emitter';
+import { QUEUE_NAMES } from '../../common/queue-config';
 import { PrHealthController } from './pr-health.controller';
 import { PrHealthService } from './pr-health.service';
 import { PrHealthDigestService } from './pr-health-digest.service';
@@ -21,9 +22,9 @@ import { NotificationsModule } from '../notifications/notifications.module';
     NotificationsModule,
     EventEmitterModule,
     BullModule.registerQueue(
-      { name: 'pr-health-recovery' },
-      { name: 'pr-health-digest' },
-      { name: 'notification-triggers' },
+      { name: QUEUE_NAMES.PR_HEALTH_RECOVERY },
+      { name: QUEUE_NAMES.PR_HEALTH_DIGEST },
+      { name: QUEUE_NAMES.NOTIFICATION_TRIGGERS },
     ),
   ],
   controllers: [PrHealthController],

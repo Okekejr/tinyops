@@ -17,17 +17,13 @@ import { ProcessorHeartbeatService } from './processor-heartbeat.service';
 import { DEFAULT_PREFERENCES, DIGEST_CATEGORIES, CATEGORY_LABELS } from './constants';
 import { logger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
+import { QUEUE_NAMES, BATCH_SIZES, TIMEOUTS } from '../../common/queue-config';
+import { checkTimeoutWarning } from '../../common/timeout-warning';
 
-const MAX_ITEMS_PER_CATEGORY = 20;
-const MAX_DIGEST_NOTIFICATIONS = 200;
-const MEMBER_BATCH_SIZE = 200;
-const ORG_BATCH_SIZE = 100;
-const JOB_TIMEOUT_MS = 240_000;
-
-@Processor('digest', {
+@Processor(QUEUE_NAMES.DIGEST, {
   concurrency: 1,
-  lockDuration: 300_000,
-  stalledInterval: 60_000,
+  lockDuration: TIMEOUTS.DIGEST_LOCK_DURATION_MS,
+  stalledInterval: TIMEOUTS.DIGEST_STALLED_INTERVAL_MS,
 })
 export class DigestProcessor extends WorkerHost {
   constructor(
@@ -49,7 +45,7 @@ export class DigestProcessor extends WorkerHost {
     let cursor = await this.redis?.get('digest:cursor') ?? null;
 
     while (true) {
-      if (Date.now() - startTime > JOB_TIMEOUT_MS) {
+      if (Date.now() - startTime > TIMEOUTS.DIGEST_JOB_MS) {
         logger.warn({ orgsProcessed, cursor }, 'Digest job approaching timeout — stopping');
         break;
       }
@@ -68,12 +64,12 @@ export class DigestProcessor extends WorkerHost {
 
       const orgs = await filtered
         .orderBy(asc(organizations.id))
-        .limit(ORG_BATCH_SIZE);
+        .limit(BATCH_SIZES.DIGEST_ORG_BATCH);
 
       if (orgs.length === 0) break;
 
       for (const org of orgs) {
-        if (Date.now() - startTime > JOB_TIMEOUT_MS) break;
+        if (Date.now() - startTime > TIMEOUTS.DIGEST_JOB_MS) break;
 
         try {
           const sent = await this.processOrg(org);
@@ -90,14 +86,15 @@ export class DigestProcessor extends WorkerHost {
       cursor = orgs[orgs.length - 1].id;
       await this.redis?.set('digest:cursor', cursor);
 
-      if (orgs.length < ORG_BATCH_SIZE) break;
+      if (orgs.length < BATCH_SIZES.DIGEST_ORG_BATCH) break;
     }
 
     await this.redis?.del('digest:cursor');
 
     const durationMs = Date.now() - startTime;
+    checkTimeoutWarning('digest-processor', durationMs, TIMEOUTS.DIGEST_JOB_MS, { orgsProcessed });
     logger.info({ orgsProcessed, digestsSent, durationMs }, 'Digest run completed');
-    await this.heartbeat.beat('digest');
+    await this.heartbeat.beat(QUEUE_NAMES.DIGEST);
     return { orgsProcessed, digestsSent, durationMs };
   }
 
@@ -123,7 +120,7 @@ export class DigestProcessor extends WorkerHost {
         .innerJoin(users, eq(users.id, orgMembers.userId))
         .where(and(...conditions))
         .orderBy(asc(orgMembers.userId))
-        .limit(MEMBER_BATCH_SIZE);
+        .limit(BATCH_SIZES.DIGEST_MEMBER_BATCH);
 
       for (const member of batch) {
         try {
@@ -137,7 +134,7 @@ export class DigestProcessor extends WorkerHost {
         }
       }
 
-      if (batch.length < MEMBER_BATCH_SIZE) break;
+      if (batch.length < BATCH_SIZES.DIGEST_MEMBER_BATCH) break;
       memberCursor = batch[batch.length - 1].userId;
     }
     return sent;
@@ -169,7 +166,7 @@ export class DigestProcessor extends WorkerHost {
       .from(notifications)
       .where(pendingConditions)
       .orderBy(desc(notifications.createdAt))
-      .limit(MAX_DIGEST_NOTIFICATIONS);
+      .limit(BATCH_SIZES.MAX_DIGEST_NOTIFICATIONS);
 
     const [{ totalPending }] = await db
       .select({ totalPending: sql<number>`count(*)::int` })
@@ -233,7 +230,7 @@ export class DigestProcessor extends WorkerHost {
       const catItems = digestEligible.filter((i) => i.category === cat);
       if (catItems.length === 0) continue;
 
-      const displayItems = catItems.slice(0, MAX_ITEMS_PER_CATEGORY);
+      const displayItems = catItems.slice(0, BATCH_SIZES.MAX_ITEMS_PER_CATEGORY);
       const overflow = catItems.length - displayItems.length;
 
       sections.push({
@@ -253,8 +250,8 @@ export class DigestProcessor extends WorkerHost {
     const now = new Date();
     const frontendUrl = appConfig.frontendUrl;
 
-    const overflowCount = totalPending > MAX_DIGEST_NOTIFICATIONS
-      ? totalPending - MAX_DIGEST_NOTIFICATIONS
+    const overflowCount = totalPending > BATCH_SIZES.MAX_DIGEST_NOTIFICATIONS
+      ? totalPending - BATCH_SIZES.MAX_DIGEST_NOTIFICATIONS
       : 0;
 
     await this.emailQueue.queueEmail({

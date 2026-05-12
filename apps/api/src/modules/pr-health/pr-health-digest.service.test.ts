@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { buildFinding } from '../../test/factories/finding.factory';
+import { BATCH_SIZES } from '../../common/queue-config';
 
 let queryResults: unknown[] = [];
 let queryIndex = 0;
@@ -120,7 +121,7 @@ describe('PrHealthDigestService', () => {
 
   describe('sendDigestsForAllOrgs', () => {
     it('paginates through rules with PAGE_SIZE=500 to discover orgs', async () => {
-      const batch1 = Array.from({ length: 500 }, (_, i) => ({
+      const batch1 = Array.from({ length: BATCH_SIZES.RULES_PAGE }, (_, i) => ({
         orgId: `org-${i % 3}`, conditionConfig: { repo: 'owner/repo' },
       }));
       const batch2 = [{ orgId: 'org-4', conditionConfig: { repo: 'owner/repo4' } }];
@@ -517,7 +518,7 @@ describe('PrHealthDigestService', () => {
   describe('sendDigestForOrg — 500-member cap', () => {
     it('logs overflow and stores Redis flag when members hit MEMBERS_LIMIT=500', async () => {
       const finding = buildFinding({ lastAlertedAt: null });
-      const members500 = Array.from({ length: 500 }, (_, i) => ({
+      const members500 = Array.from({ length: BATCH_SIZES.MEMBERS_LIMIT }, (_, i) => ({
         userId: `u-${i}`, email: `u${i}@t.com`, name: `User ${i}`, role: 'member',
       }));
 
@@ -536,7 +537,7 @@ describe('PrHealthDigestService', () => {
       );
     });
 
-    it('does NOT set overflow flag when members < 500', async () => {
+    it(`does NOT set overflow flag when members < MEMBERS_LIMIT`, async () => {
       const finding = buildFinding({ lastAlertedAt: null });
       queryResults = [
         [finding],
@@ -554,7 +555,7 @@ describe('PrHealthDigestService', () => {
     it('continues sending even when Redis overflow flag write fails', async () => {
       mockRedis.set.mockRejectedValueOnce(new Error('Redis down'));
       const finding = buildFinding({ lastAlertedAt: null });
-      const members500 = Array.from({ length: 500 }, (_, i) => ({
+      const members500 = Array.from({ length: BATCH_SIZES.MEMBERS_LIMIT }, (_, i) => ({
         userId: `u-${i}`, email: `u${i}@t.com`, name: `User ${i}`, role: 'member',
       }));
 
@@ -574,7 +575,7 @@ describe('PrHealthDigestService', () => {
 
   describe('sendDigestForOrg — 500-findings cap', () => {
     it('logs warning when findings hit FINDINGS_LIMIT=500', async () => {
-      const findings500 = Array.from({ length: 500 }, (_, i) =>
+      const findings500 = Array.from({ length: BATCH_SIZES.FINDINGS_LIMIT }, (_, i) =>
         buildFinding({ id: `f-${i}`, prNumber: i, lastAlertedAt: null }),
       );
 
@@ -590,12 +591,12 @@ describe('PrHealthDigestService', () => {
       await service.sendDigestForOrg('org-1', 'owner/repo');
       expect(mockSendTemplateEmail).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({ overflowText: '500+ total issues need attention' }),
+          data: expect.objectContaining({ overflowText: `${BATCH_SIZES.FINDINGS_LIMIT}+ total issues need attention` }),
         }),
       );
     });
 
-    it('uses exact overflow count when findings < 500', async () => {
+    it(`uses exact overflow count when findings < FINDINGS_LIMIT`, async () => {
       const finding = buildFinding({ lastAlertedAt: null });
       queryResults = [
         [finding],

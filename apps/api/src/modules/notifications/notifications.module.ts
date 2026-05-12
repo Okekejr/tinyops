@@ -20,16 +20,17 @@ import { InvitationReminderProcessor } from './invitation-reminder.processor';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
 import { ProcessorHeartbeatService } from './processor-heartbeat.service';
 import { SystemEventListener } from './system-event.listener';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
 @Module({
   imports: [
     BullModule.registerQueue(
-      { name: 'email-delivery' },
-      { name: 'digest' },
-      { name: 'notification-triggers' },
-      { name: 'payment-failure-emails' },
-      { name: 'usage-limit' },
-      { name: 'invitation-reminders' },
+      { name: QUEUE_NAMES.EMAIL_DELIVERY },
+      { name: QUEUE_NAMES.DIGEST },
+      { name: QUEUE_NAMES.NOTIFICATION_TRIGGERS },
+      { name: QUEUE_NAMES.PAYMENT_FAILURE_EMAILS },
+      { name: QUEUE_NAMES.USAGE_LIMIT },
+      { name: QUEUE_NAMES.INVITATION_REMINDERS },
     ),
   ],
   controllers: [NotificationsController, UnsubscribeController],

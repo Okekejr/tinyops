@@ -14,6 +14,7 @@ import { PoliciesService } from './policies.service';
 import { EnforcementGapTracker } from './enforcement-gap-tracker';
 import { logger as rootLogger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
 const log = rootLogger.child({ service: 'EnforcementService' });
 
@@ -71,7 +72,7 @@ export class EnforcementService {
     private readonly conditionService: ConditionService,
     private readonly integrationsService: IntegrationsService,
     private readonly policiesService: PoliciesService,
-    @InjectQueue('notification-triggers') private readonly triggerQueue: Queue,
+    @InjectQueue(QUEUE_NAMES.NOTIFICATION_TRIGGERS) private readonly triggerQueue: Queue,
     private readonly eventEmitter: EventEmitter2,
     private readonly gapTracker: EnforcementGapTracker,
   ) {}

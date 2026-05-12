@@ -15,6 +15,7 @@ import { RecipientResolver } from '../notifications/recipient-resolver';
 import { SystemEventListener } from '../notifications/system-event.listener';
 import { RulesService } from '../rules/rules.service';
 import { appConfig } from '../../common/app-config';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
 const log = rootLogger.child({ service: 'BillingService' });
 
@@ -68,7 +69,7 @@ export function isStripeConfigured(): boolean {
 export class BillingService implements OnModuleInit {
   constructor(
     @Inject('REDIS') private readonly redis: IORedis | null,
-    @InjectQueue('payment-failure-emails') private readonly paymentFailureQueue: Queue,
+    @InjectQueue(QUEUE_NAMES.PAYMENT_FAILURE_EMAILS) private readonly paymentFailureQueue: Queue,
     private readonly notificationsService: NotificationsService,
     private readonly recipientResolver: RecipientResolver,
     private readonly systemEventListener: SystemEventListener,

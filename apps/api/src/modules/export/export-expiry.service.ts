@@ -5,6 +5,7 @@ import { eq, and, lt, inArray, sql } from 'drizzle-orm';
 import { EXPORT_STATUS } from '@tinyops/shared';
 import { StorageService } from '../../common/services/storage.service';
 import { logger as rootLogger } from '../../common/logger';
+import { CRON_PATTERNS } from '../../common/queue-config';
 
 const log = rootLogger.child({ service: 'ExportExpiryService' });
 
@@ -12,7 +13,7 @@ const log = rootLogger.child({ service: 'ExportExpiryService' });
 export class ExportExpiryService {
   constructor(private readonly storage: StorageService) {}
 
-  @Cron('0 * * * *')
+  @Cron(CRON_PATTERNS.EXPORT_EXPIRY)
   async handleExportExpiry() {
     const db = getDb();
 

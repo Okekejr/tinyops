@@ -23,6 +23,7 @@ import { AppException } from '../../common/app-exception';
 import { logger as rootLogger } from '../../common/logger';
 import { BoundedMap } from '../../common/bounded-map';
 import { CACHE_NAMES } from '../../common/cache-names';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
 const log = rootLogger.child({ service: 'ExportService' });
 
@@ -61,7 +62,7 @@ const AVG_ROW_BYTES: Record<ValidInclude, number> = {
 @Injectable()
 export class ExportService {
   constructor(
-    @InjectQueue('data-export') private readonly exportQueue: Queue,
+    @InjectQueue(QUEUE_NAMES.DATA_EXPORT) private readonly exportQueue: Queue,
     private readonly storage: StorageService,
     private readonly notificationsService: NotificationsService,
   ) {}

@@ -2,11 +2,12 @@ import { Injectable, OnModuleInit } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { logger } from '../../common/logger';
+import { QUEUE_NAMES, CRON_PATTERNS, JOB_RETENTION } from '../../common/queue-config';
 
 @Injectable()
 export class InvitationReminderScheduler implements OnModuleInit {
   constructor(
-    @InjectQueue('invitation-reminders') private readonly queue: Queue,
+    @InjectQueue(QUEUE_NAMES.INVITATION_REMINDERS) private readonly queue: Queue,
   ) {}
 
   async onModuleInit() {
@@ -21,9 +22,9 @@ export class InvitationReminderScheduler implements OnModuleInit {
       'check-expiring-invitations',
       {},
       {
-        repeat: { pattern: '0 10 * * *' },
-        removeOnComplete: { count: 7 },
-        removeOnFail: { count: 14 },
+        repeat: { pattern: CRON_PATTERNS.INVITATION_REMINDERS },
+        removeOnComplete: { count: JOB_RETENTION.SHORT_COMPLETE },
+        removeOnFail: { count: JOB_RETENTION.SHORT_FAIL },
       },
     );
 

@@ -10,6 +10,7 @@ import { SchedulerService } from './modules/scheduler/scheduler.service';
 import { WebhookService } from './modules/webhooks/webhook.service';
 import { logger } from './common/logger';
 import { appConfig } from './common/app-config';
+import { QUEUE_NAMES } from './common/queue-config';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
@@ -44,7 +45,7 @@ async function bootstrap() {
   if (appConfig.redisUrl) {
     try {
       const redis = new IORedis(appConfig.redisUrl, { maxRetriesPerRequest: null });
-      const rulesQueue = new Queue('rules', { connection: redis });
+      const rulesQueue = new Queue(QUEUE_NAMES.RULES, { connection: redis });
       const scheduler = app.get(SchedulerService);
       scheduler.setQueue(rulesQueue);
       const webhookService = app.get(WebhookService);

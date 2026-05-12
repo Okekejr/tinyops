@@ -8,6 +8,8 @@ import { appConfig } from '../../common/app-config';
 import { NotificationsService } from '../notifications/notifications.service';
 import { FailedOperationsService } from '../system/failed-operations.service';
 import { logger } from '../../common/logger';
+import { BATCH_SIZES, TIMEOUTS, DURATIONS } from '../../common/queue-config';
+import { checkTimeoutWarning } from '../../common/timeout-warning';
 
 const RULE_SEVERITY: Record<string, string> = {
   stale_pr: 'danger',
@@ -32,11 +34,11 @@ export class PrHealthDigestService {
   async sendDigestsForAllOrgs() {
     const startTime = Date.now();
     const db = getDb();
-    const PAGE_SIZE = 500;
+    const PAGE_SIZE = BATCH_SIZES.RULES_PAGE;
     let offset = 0;
 
     const orgRepoMap = new Map<string, string>();
-    const MAX_ITERATIONS = 200;
+    const MAX_ITERATIONS = BATCH_SIZES.MAX_ITERATIONS;
     let iterations = 0;
 
     while (true) {
@@ -68,13 +70,14 @@ export class PrHealthDigestService {
     const failed: string[] = [];
 
     for (const orgId of orgRepoMap.keys()) {
-      await this.redis?.set(`digest:processing:${orgId}`, Date.now().toString(), 'PX', 600_000);
+      await this.redis?.set(`digest:processing:${orgId}`, Date.now().toString(), 'PX', TIMEOUTS.DIGEST_PROCESSING_TTL_MS);
     }
 
-    const ORG_DIGEST_TIMEOUT_MS = 60_000;
+    const ORG_DIGEST_TIMEOUT_MS = TIMEOUTS.DIGEST_PER_ORG_MS;
 
     for (const [orgId, repo] of orgRepoMap) {
       let timer: ReturnType<typeof setTimeout> | null = null;
+      const orgStart = Date.now();
       try {
         await Promise.race([
           this.sendDigestForOrg(orgId, repo),
@@ -83,6 +86,7 @@ export class PrHealthDigestService {
           }),
         ]);
         processed.push(orgId);
+        checkTimeoutWarning('pr-health-digest-org', Date.now() - orgStart, ORG_DIGEST_TIMEOUT_MS, { orgId });
         await this.redis?.del(`digest:processing:${orgId}`);
       } catch (err) {
         const isTimeout = err instanceof Error && err.message === 'Digest timeout';
@@ -104,7 +108,7 @@ export class PrHealthDigestService {
       'PR Health digest run completed',
     );
 
-    if (durationMs > 600_000) {
+    if (durationMs > TIMEOUTS.DIGEST_RUN_WARNING_MS) {
       logger.warn({ durationMs, processed: processed.length, failed: failed.length }, 'PR Health digest job took >10 minutes');
     }
 
@@ -114,7 +118,7 @@ export class PrHealthDigestService {
   async sendDigestForOrg(orgId: string, repo: string) {
     const db = getDb();
 
-    const FINDINGS_LIMIT = 500;
+    const FINDINGS_LIMIT = BATCH_SIZES.FINDINGS_LIMIT;
     const activeFindings = await db
       .select()
       .from(findings)
@@ -128,11 +132,11 @@ export class PrHealthDigestService {
     }
 
     const recentlyAlerted = activeFindings.length > 0 && activeFindings.every(
-      (f) => f.lastAlertedAt && new Date(f.lastAlertedAt).getTime() > Date.now() - 20 * 60 * 60 * 1000,
+      (f) => f.lastAlertedAt && new Date(f.lastAlertedAt).getTime() > Date.now() - TIMEOUTS.DIGEST_RECENT_ALERT_MS,
     );
     if (recentlyAlerted) return;
 
-    const oneDayAgo = new Date(Date.now() - 86400000);
+    const oneDayAgo = new Date(Date.now() - DURATIONS.ONE_DAY_MS);
     const resolvedRecently = await db
       .select()
       .from(findings)
@@ -199,7 +203,7 @@ export class PrHealthDigestService {
       issues: items.map(mapIssue),
     }));
 
-    const MEMBERS_LIMIT = 500;
+    const MEMBERS_LIMIT = BATCH_SIZES.MEMBERS_LIMIT;
     const members = await db
       .select({ userId: orgMembers.userId, email: users.email, name: users.name, role: orgMembers.role })
       .from(orgMembers)
@@ -212,7 +216,7 @@ export class PrHealthDigestService {
     if (members.length === MEMBERS_LIMIT) {
       if (this.redis) {
         try {
-          await this.redis.set(`digest-members-overflow:${orgId}`, 'true', 'EX', 86400);
+          await this.redis.set(`digest-members-overflow:${orgId}`, 'true', 'EX', DURATIONS.ONE_DAY_SECONDS);
         } catch (err) {
           logger.warn({ orgId, err: String(err) }, 'Failed to store digest overflow flag in Redis');
         }
@@ -236,7 +240,7 @@ export class PrHealthDigestService {
 
     const prefsMap = new Map(memberPrefs.map((p) => [p.userId, p]));
 
-    const EMAIL_BATCH_SIZE = 10;
+    const EMAIL_BATCH_SIZE = BATCH_SIZES.EMAIL_BATCH;
     const eligibleMembers = members.filter((member) => {
       const pref = prefsMap.get(member.userId);
       const emailEnabled = pref?.emailEnabled ?? true;
