@@ -79,14 +79,30 @@ export class NotificationsService {
     } = params;
 
     if (suppressionKey) {
-      const suppressed = await this.suppression.isSuppressed(
+      const suppressionResult = await this.suppression.isSuppressed(
         orgId,
         category,
         suppressionKey,
         suppressionWindowMs,
       );
-      if (suppressed) {
-        logger.info({ category, suppressionKey }, 'Notification suppressed');
+      if (suppressionResult.suppressed) {
+        if (suppressionResult.reason === 'rate-capped') {
+          logger.error(
+            { orgId, category, suppressionKey },
+            'Notification rate-capped — exceeded max resends in degraded mode',
+          );
+        }
+        void this.auditWriter.write({
+          orgId,
+          actorId: 'system',
+          action: suppressionResult.reason === 'rate-capped'
+            ? 'notification.rate_capped'
+            : 'notification.suppressed_duplicate',
+          resourceType: 'notification',
+          resourceId: suppressionKey,
+          resourceName: category,
+          metadata: { reason: suppressionResult.reason, category },
+        }).catch((err) => logger.debug({ err }, 'Audit write failed (best-effort)'));
         return { sent: 0, failed: 0, failedRecipients: [] };
       }
     }
@@ -177,6 +193,18 @@ export class NotificationsService {
         { category, sent, failed, total: recipients.length },
         'Notification batch completed with partial failures',
       );
+    }
+
+    if (sent > 0 && suppressionKey) {
+      void this.auditWriter.write({
+        orgId,
+        actorId: 'system',
+        action: 'notification.delivered',
+        resourceType: 'notification',
+        resourceId: suppressionKey,
+        resourceName: category,
+        metadata: { sent, failed, category, suppressionKey },
+      }).catch((err) => logger.debug({ err }, 'Audit write failed (best-effort)'));
     }
 
     return { sent, failed, failedRecipients };
@@ -276,11 +304,13 @@ export class NotificationsService {
       };
     }
 
+    const isResend = this.suppression.getHealthStatus().status === 'degraded';
+
     await this.emailQueue.queueEmail({
       to: recipient.email,
       subject: emailSubject,
       templateId: emailTemplateId,
-      data: { ...(emailData ?? {}), unsubscribeUrl, frequencyOptions },
+      data: { ...(emailData ?? {}), unsubscribeUrl, frequencyOptions, isResend },
       notificationId,
       unsubscribeUrl,
     }, effectiveDelay != null ? { delay: effectiveDelay } : undefined);

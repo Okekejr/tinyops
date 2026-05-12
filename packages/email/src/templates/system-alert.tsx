@@ -13,6 +13,7 @@ export interface SystemAlertProps {
   severity?: 'danger' | 'warning' | 'success';
   alertType?: string;
   unsubscribeUrl?: string | null;
+  isResend?: boolean;
 }
 
 function getCtaDetails(appUrl: string, actionUrl?: string, alertType?: string) {
@@ -41,6 +42,7 @@ export function SystemAlert({
   severity = 'danger',
   alertType,
   unsubscribeUrl,
+  isResend,
 }: SystemAlertProps) {
   const { href: ctaHref, label: ctaLabel } = getCtaDetails(appUrl, actionUrl, alertType);
   const isRecovery = severity === 'success';
@@ -52,6 +54,7 @@ export function SystemAlert({
       preview={title}
       unsubscribeUrl={unsubscribeUrl}
       category="system alerts"
+      isResend={isResend}
     >
       <StatusIndicator status={isRecovery ? 'success' : severity} label="System alert" />
       <Text style={text.h1}>{title}</Text>

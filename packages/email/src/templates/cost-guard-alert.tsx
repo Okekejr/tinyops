@@ -17,6 +17,7 @@ export interface CostGuardAlertProps {
   topServices: string[];
   appUrl: string;
   unsubscribeUrl?: string | null;
+  isResend?: boolean;
 }
 
 export function CostGuardAlert({
@@ -28,12 +29,14 @@ export function CostGuardAlert({
   topServices,
   appUrl,
   unsubscribeUrl,
+  isResend,
 }: CostGuardAlertProps) {
   return (
     <Layout
       preview={`${budgetName} at ${percentage}% of budget.`}
       unsubscribeUrl={unsubscribeUrl}
       category="Cost Guard alerts"
+      isResend={isResend}
     >
       <StatusIndicator
         status={severity}

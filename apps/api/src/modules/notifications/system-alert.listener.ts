@@ -14,18 +14,20 @@ const TITLE_MAP: Record<string, string> = {
   'pr-health-recovery-exhausted': 'PR Health auto-recovery failed — manual action required',
   'webhook-rate-limiter-degraded': 'Webhook rate limiting using backup method',
   'policy-rate-limiter-degraded': 'Policy rate limiting temporarily adjusted (no action needed)',
-  'notification-suppression': 'Notification delivery degraded',
+  'notification-suppression': 'Notification delivery running in degraded mode',
   'policy-enforcement-degraded': 'Policy enforcement partially degraded',
 };
 
 const RECOVERY_TITLE_MAP: Record<string, string> = {
   'webhook-rate-limiter-recovered': 'Webhook rate limiting fully restored',
   'policy-rate-limiter-recovered': 'Policy webhook rate limiting fully restored',
+  'notification-suppression-recovered': 'Notification delivery fully restored',
 };
 
 const RECOVERY_BODY_MAP: Record<string, string> = {
   'webhook-rate-limiter-recovered': 'Rate limiting is back to full operation. All your webhook integrations are processing normally.',
   'policy-rate-limiter-recovered': 'Policy webhook rate limiting is back to full operation. All policy checks are processing normally.',
+  'notification-suppression-recovered': 'Notification deduplication is operating normally. All notifications are being delivered and deduplicated correctly.',
 };
 
 @Injectable()

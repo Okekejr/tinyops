@@ -76,7 +76,7 @@ vi.mock('@tinyops/db', () => {
 });
 
 describe('NotificationsService', () => {
-  let mockSuppression: { isSuppressed: ReturnType<typeof vi.fn> };
+  let mockSuppression: { isSuppressed: ReturnType<typeof vi.fn>; getHealthStatus: ReturnType<typeof vi.fn> };
   let mockEmailQueue: { queueEmail: ReturnType<typeof vi.fn> };
   let service: NotificationsService;
 
@@ -86,7 +86,7 @@ describe('NotificationsService', () => {
     queryIndex = 0;
     insertedValues = [];
     updatedSets = [];
-    mockSuppression = { isSuppressed: vi.fn().mockResolvedValue(false) };
+    mockSuppression = { isSuppressed: vi.fn().mockResolvedValue({ suppressed: false, reason: 'none' }), getHealthStatus: vi.fn().mockReturnValue({ status: 'healthy', cacheStats: { size: 0, fillRatio: 0 } }) };
     mockEmailQueue = { queueEmail: vi.fn().mockResolvedValue(true) };
     const mockAuditWriter = { write: vi.fn().mockResolvedValue(undefined) };
     service = new NotificationsService(
@@ -135,7 +135,7 @@ describe('NotificationsService', () => {
     });
 
     it('skips notification when suppressed', async () => {
-      mockSuppression.isSuppressed.mockResolvedValue(true);
+      mockSuppression.isSuppressed.mockResolvedValue({ suppressed: true, reason: 'duplicate' });
 
       await service.notify({ ...baseParams, suppressionKey: 'key' });
 

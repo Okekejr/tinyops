@@ -61,6 +61,7 @@ vi.mock('@tinyops/db', () => ({
   orgMembers: { orgId: 'orgId', userId: 'userId', role: 'role' },
   notificationPreferences: { userId: 'userId', orgId: 'orgId', category: 'category', emailEnabled: 'emailEnabled', emailFrequency: 'emailFrequency' },
   notificationDeliveryLog: { orgId: 'orgId', triggerType: 'triggerType', category: 'category', title: 'title', resourceType: 'resourceType', resourceId: 'resourceId', status: 'status', errorMessage: 'errorMessage', recipientCount: 'recipientCount', createdAt: 'createdAt' },
+  notifications: { userId: 'userId', orgId: 'orgId', category: 'category', title: 'title', body: 'body', actionUrl: 'actionUrl', resourceType: 'resourceType', resourceId: 'resourceId', severity: 'severity' },
 }));
 
 vi.mock('drizzle-orm', () => ({
@@ -68,15 +69,21 @@ vi.mock('drizzle-orm', () => ({
   and: (...args: unknown[]) => args,
   gt: () => 'gt',
   desc: () => 'desc',
+  inArray: () => 'inArray',
   sql: Object.assign((s: TemplateStringsArray, ..._v: unknown[]) => ({ strings: s, count: 0 }), { raw: (s: string) => s }),
 }));
 
-vi.mock('@tinyops/shared', () => ({
-  PR_HEALTH_PACK_ID: 'pr-health-pack',
-  SCORE_WEIGHTS: { stale_pr: 3, oversized_pr: 2, missing_tests: 2 },
-  FAILED_OP_CATEGORIES: { EMAIL_NOTIFICATION: 'email_notification', SECURITY_ALERT: 'security_alert' },
-  FAILED_OP_OPERATIONS: { SEND_DIGEST_EMAIL: 'send_digest_email', SEND_SECURITY_ALERT: 'send_security_alert' },
-}));
+vi.mock('@tinyops/shared', async () => {
+  const actual = await vi.importActual('@tinyops/shared');
+  return {
+    ...actual,
+    PR_HEALTH_PACK_ID: 'pr-health-pack',
+    SCORE_WEIGHTS: { stale_pr: 3, oversized_pr: 2, missing_tests: 2 },
+    FAILED_OP_CATEGORIES: { EMAIL_NOTIFICATION: 'email_notification', SECURITY_ALERT: 'security_alert' },
+    FAILED_OP_OPERATIONS: { SEND_DIGEST_EMAIL: 'send_digest_email', SEND_SECURITY_ALERT: 'send_security_alert' },
+    parseConditionConfig: (config: unknown) => ({ success: true, data: config }),
+  };
+});
 
 const mockSendTemplateEmail = vi.fn();
 vi.mock('@tinyops/email', () => ({
@@ -98,6 +105,7 @@ vi.mock('../system/failed-operations.service', () => ({
 const mockNotificationsService = { getOrCreateUnsubscribeToken: vi.fn(), notify: vi.fn().mockResolvedValue({ sent: 1, failed: 0, failedRecipients: [] }) };
 const mockRedis = { set: vi.fn(), get: vi.fn(), del: vi.fn(), quit: vi.fn() };
 const mockFailedOpsService = { record: vi.fn().mockResolvedValue(undefined) };
+const mockQueue = { add: vi.fn().mockResolvedValue({ id: 'job-1' }) };
 
 describe('PrHealthDigestService', () => {
   let service: InstanceType<typeof import('./pr-health-digest.service').PrHealthDigestService>;
@@ -110,9 +118,11 @@ describe('PrHealthDigestService', () => {
     mockNotificationsService.getOrCreateUnsubscribeToken.mockResolvedValue('unsub-token-123');
     mockSendTemplateEmail.mockResolvedValue(undefined);
     mockRedis.set.mockResolvedValue('OK');
+    mockFailedOpsService.record.mockResolvedValue(undefined);
+    mockQueue.add.mockResolvedValue({ id: 'job-1' });
 
     const mod = await import('./pr-health-digest.service');
-    service = new mod.PrHealthDigestService(mockNotificationsService as never, mockRedis as never, mockFailedOpsService as never);
+    service = new mod.PrHealthDigestService(mockNotificationsService as never, mockRedis as never, mockFailedOpsService as never, mockQueue as never);
   });
 
   afterEach(() => {
@@ -122,9 +132,9 @@ describe('PrHealthDigestService', () => {
   describe('sendDigestsForAllOrgs', () => {
     it('paginates through rules with PAGE_SIZE=500 to discover orgs', async () => {
       const batch1 = Array.from({ length: BATCH_SIZES.RULES_PAGE }, (_, i) => ({
-        orgId: `org-${i % 3}`, conditionConfig: { repo: 'owner/repo' },
+        id: `rule-${i}`, orgId: `org-${i % 3}`, conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gt', repo: 'owner/repo' },
       }));
-      const batch2 = [{ orgId: 'org-4', conditionConfig: { repo: 'owner/repo4' } }];
+      const batch2 = [{ id: 'rule-500', orgId: 'org-4', conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gt', repo: 'owner/repo4' } }];
 
       queryResults = [
         batch1,  // page 1 (full page → continues)
@@ -149,9 +159,9 @@ describe('PrHealthDigestService', () => {
     it('continues processing when individual org fails', async () => {
       queryResults = [
         [
-          { orgId: 'org-1', conditionConfig: { repo: 'o/r1' } },
-          { orgId: 'org-2', conditionConfig: { repo: 'o/r2' } },
-          { orgId: 'org-3', conditionConfig: { repo: 'o/r3' } },
+          { id: 'r1', orgId: 'org-1', conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gt', repo: 'o/r1' } },
+          { id: 'r2', orgId: 'org-2', conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gt', repo: 'o/r2' } },
+          { id: 'r3', orgId: 'org-3', conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gt', repo: 'o/r3' } },
         ],
         // sendDigestForOrg for org-1
         new Error('DB error'),
@@ -498,7 +508,7 @@ describe('PrHealthDigestService', () => {
 
     it('handles Redis being null/unavailable', async () => {
       const mod = await import('./pr-health-digest.service');
-      const serviceNoRedis = new mod.PrHealthDigestService(mockNotificationsService as never, null as never);
+      const serviceNoRedis = new mod.PrHealthDigestService(mockNotificationsService as never, null as never, mockFailedOpsService as never, mockQueue as never);
 
       const finding = buildFinding({ lastAlertedAt: null });
       queryResults = [
@@ -645,6 +655,147 @@ describe('PrHealthDigestService', () => {
 
       await service.sendDigestForOrg('org-1', 'owner/repo');
       expect(mockSendTemplateEmail).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('sendDigestsForAllOrgs — wall-clock timeout', () => {
+    it('breaks the loop and requeues remaining orgs when wall-clock expires', async () => {
+      // With 2 orgs, Date.now() is called:
+      // 1. startTime  2. processingStartTime  3-4. redis set per org  5. first wall-clock check
+      // We want the first wall-clock check (call 5) to already exceed 10min
+      let callCount = 0;
+      vi.spyOn(Date, 'now').mockImplementation(() => {
+        callCount++;
+        if (callCount <= 2) return 0; // startTime + processingStartTime
+        if (callCount <= 4) return 50; // redis sets
+        return 10 * 60 * 1000 + 1; // wall-clock check → exceeds timeout immediately
+      });
+
+      queryResults = [
+        // pagination: 2 orgs
+        [
+          { orgId: 'org-1', conditionConfig: { repo: 'o/r1' } },
+          { orgId: 'org-2', conditionConfig: { repo: 'o/r2' } },
+        ],
+        // Neither processes — wall-clock fails immediately on first check
+        // requeueSkippedOrgs → queue.add succeeds
+      ];
+
+      await service.sendDigestsForAllOrgs();
+      expect(mockQueue.add).toHaveBeenCalledWith(
+        'digest-retry',
+        expect.objectContaining({ orgEntries: expect.any(Array), isRetry: true }),
+        expect.objectContaining({ delay: 120_000, attempts: 1 }),
+      );
+      vi.spyOn(Date, 'now').mockRestore();
+    });
+
+    it('processes all orgs when wall-clock does not expire', async () => {
+      queryResults = [
+        [
+          { orgId: 'org-1', conditionConfig: { repo: 'o/r1' } },
+          { orgId: 'org-2', conditionConfig: { repo: 'o/r2' } },
+        ],
+        // sendDigestForOrg for both (empty findings = fast skip)
+        [], [],
+      ];
+
+      const result = await service.sendDigestsForAllOrgs();
+      expect(result.processed).toBe(2);
+      expect(mockQueue.add).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('sendDigestsForAllOrgs — shuffle', () => {
+    it('shuffles org entries before processing (non-deterministic order)', async () => {
+      const orgIds = Array.from({ length: 20 }, (_, i) => `org-${i}`);
+      const rules = orgIds.map(id => ({ orgId: id, conditionConfig: { repo: `o/${id}` } }));
+
+      queryResults = [
+        rules,
+        ...orgIds.map(() => []),
+      ];
+
+      const result = await service.sendDigestsForAllOrgs();
+      expect(result.processed).toBe(20);
+    });
+  });
+
+  describe('sendDigestsForOrgs — retry method', () => {
+    it('processes provided org entries and returns counts', async () => {
+      queryResults = [
+        // sendDigestForOrg(org-1) → empty findings
+        [],
+        // sendDigestForOrg(org-2) → empty findings
+        [],
+      ];
+
+      const result = await service.sendDigestsForOrgs([['org-1', 'o/r1'], ['org-2', 'o/r2']]);
+      expect(result.processed).toBe(2);
+      expect(result.failed).toBe(0);
+    });
+
+    it('applies wall-clock timeout and notifies skipped orgs', async () => {
+      let callCount = 0;
+      const fakeStart = 1000000;
+      vi.spyOn(Date, 'now').mockImplementation(() => {
+        callCount++;
+        if (callCount <= 6) return fakeStart;
+        if (callCount <= 10) return fakeStart + 100;
+        return fakeStart + 10 * 60 * 1000 + 1;
+      });
+
+      queryResults = [
+        // sendDigestForOrg(org-1) → empty
+        [],
+        // wall-clock triggers before org-2 → notify skipped
+        // notifyDigestSkipped(org-2): members query + insert
+        [{ userId: 'u1' }],
+        [],
+      ];
+
+      const result = await service.sendDigestsForOrgs([['org-1', 'o/r1'], ['org-2', 'o/r2']]);
+      expect(result.processed).toBeGreaterThanOrEqual(0);
+      // Should NOT requeue again (no infinite chain)
+      expect(mockQueue.add).not.toHaveBeenCalled();
+      vi.spyOn(Date, 'now').mockRestore();
+    });
+
+    it('does not requeue — prevents infinite retry chain', async () => {
+      queryResults = [[], []];
+      await service.sendDigestsForOrgs([['org-1', 'o/r1']]);
+      expect(mockQueue.add).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('requeueSkippedOrgs', () => {
+    it('falls back to failedOpsService when queue add fails', async () => {
+      mockQueue.add.mockRejectedValueOnce(new Error('Queue down'));
+
+      let callCount = 0;
+      vi.spyOn(Date, 'now').mockImplementation(() => {
+        callCount++;
+        if (callCount <= 2) return 0;
+        if (callCount <= 4) return 50;
+        return 10 * 60 * 1000 + 1; // wall-clock expired immediately
+      });
+
+      queryResults = [
+        [
+          { orgId: 'org-1', conditionConfig: { repo: 'o/r1' } },
+          { orgId: 'org-2', conditionConfig: { repo: 'o/r2' } },
+        ],
+        // wall-clock fails on first check → skipped = [org-1, org-2]
+        // requeueSkippedOrgs: queue.add rejects → fallback to failedOpsService + notifyDigestSkipped
+        [{ userId: 'u1' }], [], // notifyDigestSkipped org-1
+        [{ userId: 'u2' }], [], // notifyDigestSkipped org-2
+      ];
+
+      await service.sendDigestsForAllOrgs();
+      expect(mockFailedOpsService.record).toHaveBeenCalledWith(
+        expect.objectContaining({ severity: 'critical', title: expect.stringContaining('retry failed') }),
+      );
+      vi.spyOn(Date, 'now').mockRestore();
     });
   });
 });

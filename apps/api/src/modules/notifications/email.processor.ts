@@ -5,12 +5,20 @@ import type IORedis from 'ioredis';
 import { getDb, notifications, users } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
 import { logger } from '../../common/logger';
+import { BoundedMap } from '../../common/bounded-map';
 import type { EmailJobData } from './email-queue.service';
 import { ProcessorHeartbeatService } from './processor-heartbeat.service';
 import { QUEUE_NAMES } from '../../common/queue-config';
 
 @Processor(QUEUE_NAMES.EMAIL_DELIVERY, { concurrency: 3 })
 export class EmailProcessor extends WorkerHost {
+  private readonly recentSends = new BoundedMap<string, number>({
+    maxSize: 2_000,
+    ttlMs: 300_000,
+    mode: 'count',
+    name: 'email-dedup',
+  });
+
   constructor(
     @Inject('REDIS') private readonly redis: IORedis | null,
     private readonly heartbeat: ProcessorHeartbeatService,
@@ -45,6 +53,12 @@ export class EmailProcessor extends WorkerHost {
         logger.info({ notificationId, to }, 'Skipping email — already read in-app');
         return;
       }
+    }
+
+    const dedupKey = `${to}:${templateId}:${notificationId ?? ''}`;
+    if (this.recentSends.has(dedupKey)) {
+      logger.warn({ dedupKey, jobId: job.id }, 'Email dedup: skipping duplicate send within 5-minute window');
+      return;
     }
 
     if (this.redis) {
@@ -84,6 +98,7 @@ export class EmailProcessor extends WorkerHost {
           .where(eq(notifications.id, notificationId));
       }
 
+      this.recentSends.set(dedupKey, Date.now());
       logger.info({ templateId, to, messageId: result.id }, 'Email sent');
       await this.heartbeat.beat(QUEUE_NAMES.EMAIL_DELIVERY);
     } catch (error) {

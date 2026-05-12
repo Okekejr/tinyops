@@ -256,7 +256,7 @@ export class UnsubscribeController {
     options?: { token?: string; previousFrequency?: string },
   ): Promise<void> {
     const suppressionKey = `pref-change-alert:${orgId}:${userId}`;
-    const suppressed = await this.suppressionService.isSuppressed(
+    const { suppressed } = await this.suppressionService.isSuppressed(
       orgId,
       'preference_change',
       suppressionKey,

@@ -29,7 +29,8 @@ import { WebhookService } from '../webhooks/webhook.service';
 import { WebhookRateLimiter } from '../webhooks/webhook-rate-limiter';
 import { z } from 'zod';
 import type { PlanType, ConditionConfig, RuleMode, RuleResponse } from '@tinyops/shared';
-import { paginationSchema, limitOffsetSchema, prioritizeRulesSchema } from '@tinyops/shared';
+import { paginationSchema, limitOffsetSchema, prioritizeRulesSchema, parseConditionConfig, parseActionConfig, WARNING_REASONS } from '@tinyops/shared';
+import type { ValidationWarning } from '@tinyops/shared';
 import { validate } from '../../common/validate';
 import { ruleBodySchema, hmacToggleSchema, webhookRateLimitSchema } from './dto/rule-body.dto';
 
@@ -92,7 +93,44 @@ export class RulesController {
       p,
       ps,
     );
-    return { ...result, data: result.data.map(toRuleResponse) };
+
+    const warnings: ValidationWarning[] = [];
+    const degradedRuleIds: string[] = [];
+    for (const rule of result.data) {
+      const cc = parseConditionConfig(rule.conditionConfig, { ruleId: rule.id, ruleName: rule.name });
+      const ac = parseActionConfig(rule.actionConfig, { ruleId: rule.id, ruleName: rule.name });
+      if (!cc.success) {
+        degradedRuleIds.push(rule.id);
+        warnings.push({
+          ruleId: rule.id,
+          ruleName: rule.name,
+          field: 'conditionConfig',
+          reason: WARNING_REASONS.INVALID_CONFIG,
+          detail: cc.failure.zodErrors.map(e => e.message).join('; '),
+          lastSuccessful: null,
+        });
+      }
+      if (!ac.success) {
+        if (!degradedRuleIds.includes(rule.id)) degradedRuleIds.push(rule.id);
+        warnings.push({
+          ruleId: rule.id,
+          ruleName: rule.name,
+          field: 'actionConfig',
+          reason: WARNING_REASONS.INVALID_CONFIG,
+          detail: ac.failure.zodErrors.map(e => e.message).join('; '),
+          lastSuccessful: null,
+        });
+      }
+    }
+
+    if (degradedRuleIds.length > 0) {
+      const lastSuccessMap = await this.executionsService.getLastSuccessfulByRuleIds(degradedRuleIds);
+      for (const warning of warnings) {
+        warning.lastSuccessful = lastSuccessMap.get(warning.ruleId)?.toISOString() ?? null;
+      }
+    }
+
+    return { ...result, data: result.data.map(toRuleResponse), warnings };
   }
 
   @Get(':id/confidence')
@@ -431,8 +469,19 @@ export class RulesController {
     }
 
     const org = await this.organizationsService.findWithOwner(req.user.orgId);
-    const conditionConfig = rule.conditionConfig as Record<string, unknown> | null;
-    const actionConfig = rule.actionConfig as { provider: string; method: string; params: Record<string, unknown> };
+    const conditionResult = parseConditionConfig(rule.conditionConfig, { ruleId: rule.id, ruleName: rule.name });
+    const actionResult_ = parseActionConfig(rule.actionConfig, { ruleId: rule.id, ruleName: rule.name });
+
+    if (actionResult_.success === false) {
+      return {
+        message: 'Rule has invalid action configuration',
+        steps: [],
+        success: false,
+        configWarning: { field: 'actionConfig', detail: actionResult_.failure.zodErrors.map(e => e.message).join('; ') },
+      };
+    }
+    const actionConfig = actionResult_.data;
+
     const steps: {
       type: string;
       label: string;
@@ -444,17 +493,16 @@ export class RulesController {
 
     try {
       let conditionData: unknown = null;
-      if (conditionConfig) {
-        const cc = conditionConfig as Record<string, unknown>;
-        if (typeof cc.provider !== 'string' || !cc.provider) {
-          return { message: 'Rule has invalid condition: missing provider', steps: [], success: false };
+      if (rule.conditionConfig) {
+        if (!conditionResult.success) {
+          return {
+            message: 'Rule has invalid condition configuration',
+            steps: [],
+            success: false,
+            configWarning: { field: 'conditionConfig', detail: conditionResult.failure.zodErrors.map(e => e.message).join('; ') },
+          };
         }
-        if (typeof cc.check !== 'string' || !cc.check) {
-          return { message: 'Rule has invalid condition: missing check', steps: [], success: false };
-        }
-        const provider = cc.provider;
-        const check = cc.check;
-        const repo = typeof cc.repo === 'string' ? cc.repo : undefined;
+        const { provider, check, repo } = conditionResult.data;
         steps.push({ type: 'condition_fetch', label: `Fetching ${provider}.${check}`, status: 'info' });
         try {
           conditionData = await this.integrationsService.fetchData(req.user.orgId, provider, check, { repo });
@@ -464,11 +512,11 @@ export class RulesController {
           return { message: 'Test failed at condition check', steps, success: false };
         }
 
-        const result = this.conditionService.evaluate(conditionConfig as unknown as ConditionConfig, conditionData);
+        const result = this.conditionService.evaluate(conditionResult.data, conditionData);
         const conditionDetail = {
           check,
-          operator: typeof cc.operator === 'string' ? cc.operator : 'eq',
-          expectedValue: conditionConfig.value,
+          operator: conditionResult.data.operator,
+          expectedValue: conditionResult.data.value,
           actualValue: result.actualValue,
           passed: result.passed,
         };
@@ -495,13 +543,12 @@ export class RulesController {
       );
       steps.push({ type: 'action', label: `Calling ${actionConfig.provider}.${actionConfig.method}`, status: 'info' });
 
-      const actionRepo = (actionConfig as { repo?: string }).repo;
       const actionResult = await this.integrationsService.executeAction(
         req.user.orgId,
         actionConfig.provider,
         actionConfig.method,
         resolvedParams,
-        { repo: actionRepo },
+        { repo: actionConfig.repo },
       );
 
       const resultData = actionResult as { success?: boolean; data?: unknown };

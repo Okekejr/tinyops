@@ -1,5 +1,5 @@
 import { getSession } from 'next-auth/react';
-import type { Rule, RuleResponse, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, DashboardSummary, PackAnalytics, HeartbeatResponse, AnalyticsPeriod, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate, PolicySummary, DryRunResult, BulkAction, BulkActionResult, AuditEvent, TeamMember, OrgScanResult, ScanStatusResponse, SwitchStatusResponse, PrScanStatusResponse, ErrorCode, PolicyWebhookStatus, PolicyWebhookDelivery, PolicyWebhookDeliveryStats, Finding } from '@tinyops/shared';
+import type { Rule, RuleResponse, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, DashboardSummary, PackAnalytics, HeartbeatResponse, AnalyticsPeriod, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate, PolicySummary, DryRunResult, BulkAction, BulkActionResult, AuditEvent, TeamMember, OrgScanResult, ScanStatusResponse, SwitchStatusResponse, PrScanStatusResponse, ErrorCode, PolicyWebhookStatus, PolicyWebhookDelivery, PolicyWebhookDeliveryStats, Finding, ValidationWarning } from '@tinyops/shared';
 import { env } from '@/env';
 
 const API_URL = env.NEXT_PUBLIC_API_URL;
@@ -234,7 +234,7 @@ export const apiClient = {
   adminInvalidateUserSessions: (userId: string) =>
     request<{ success: boolean; revokedCount: number }>(`/api/auth/admin/invalidate-sessions/${userId}`, { method: 'POST' }),
 
-  getRules: () => request<{ data: RuleResponse[]; total: number }>('/api/rules'),
+  getRules: () => request<{ data: RuleResponse[]; total: number; warnings?: ValidationWarning[] }>('/api/rules'),
   getRuleEvaluations: (ruleId: string, limit?: number, before?: string) => {
     const params = new URLSearchParams();
     if (limit) params.set('limit', String(limit));
@@ -601,7 +601,7 @@ export const apiClient = {
     if (opts?.search) params.set('search', opts.search);
     if (opts?.repo) params.set('repo', opts.repo);
     const qs = params.toString();
-    return request<PaginatedResponse<Policy>>(`/api/policies${qs ? `?${qs}` : ''}`);
+    return request<PaginatedResponse<Policy> & { warnings?: ValidationWarning[] }>(`/api/policies${qs ? `?${qs}` : ''}`);
   },
   getPolicySummary: () =>
     request<PolicySummary>('/api/policies/summary'),
@@ -1258,7 +1258,11 @@ export const apiClient = {
       github: { rateRemaining: number; status: string };
       infrastructure: { redis: string; database: string; rateLimiter: string };
       processorHealth: Record<string, { status: string; lastBeatAt: string | null }>;
+      suppression?: { status: 'healthy' | 'degraded'; cacheStats: { size: number; fillRatio: number } };
     }>('/api/system/health/combined'),
+
+  getSuppressionHealth: () =>
+    request<{ status: 'healthy' | 'degraded'; cacheStats: { size: number; fillRatio: number } }>('/api/notifications/suppression-health'),
 
   getDeliveryStats: () =>
     request<{ attemptedCount: number; sentCount: number; sendRate: number | null; period: string }>('/api/notifications/delivery-stats'),

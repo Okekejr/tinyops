@@ -17,6 +17,7 @@ describe('ErrorCode', () => {
     expect(ErrorCode.WEBHOOK_SIGNATURE_MISSING).toBe('WEBHOOK_SIGNATURE_MISSING');
     expect(ErrorCode.WEBHOOK_SIGNATURE_INVALID).toBe('WEBHOOK_SIGNATURE_INVALID');
     expect(ErrorCode.ORG_MEMBERSHIP_REVOKED).toBe('ORG_MEMBERSHIP_REVOKED');
+    expect(ErrorCode.CONFIG_VALIDATION_FAILED).toBe('CONFIG_VALIDATION_FAILED');
   });
 
   it('has unique values with no duplicates', () => {
@@ -24,7 +25,7 @@ describe('ErrorCode', () => {
     expect(new Set(values).size).toBe(values.length);
   });
 
-  it('contains exactly 16 codes', () => {
-    expect(Object.keys(ErrorCode)).toHaveLength(16);
+  it('contains exactly 17 codes', () => {
+    expect(Object.keys(ErrorCode)).toHaveLength(17);
   });
 });

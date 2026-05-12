@@ -207,6 +207,23 @@ export class ExecutionsService {
       .limit(cappedLimit);
   }
 
+  async getLastSuccessfulByRuleIds(ruleIds: string[]): Promise<Map<string, Date>> {
+    if (ruleIds.length === 0) return new Map();
+    const db = getDb();
+    const result = await db.execute(sql`
+      SELECT DISTINCT ON (rule_id) rule_id, started_at
+      FROM executions
+      WHERE rule_id = ANY(${ruleIds}) AND status = 'success'
+      ORDER BY rule_id, started_at DESC
+    `);
+    const rows = (result as unknown as { rows: Array<{ rule_id: string; started_at: string }> }).rows;
+    const map = new Map<string, Date>();
+    for (const row of rows) {
+      map.set(row.rule_id, new Date(row.started_at));
+    }
+    return map;
+  }
+
   private async getStartedAt(id: string): Promise<Date | null> {
     const db = getDb();
     const [row] = await db

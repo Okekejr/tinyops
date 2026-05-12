@@ -16,6 +16,7 @@ export interface PolicyViolationProps {
   violationMessage: string;
   appUrl: string;
   unsubscribeUrl?: string | null;
+  isResend?: boolean;
 }
 
 export function PolicyViolation({
@@ -27,12 +28,14 @@ export function PolicyViolation({
   violationMessage,
   appUrl,
   unsubscribeUrl,
+  isResend,
 }: PolicyViolationProps) {
   return (
     <Layout
       preview={`Policy violation: ${policyName} on ${repoName}`}
       unsubscribeUrl={unsubscribeUrl}
       category="policy violations"
+      isResend={isResend}
     >
       <StatusIndicator status={severity} label="Policy violation" />
       <Text style={text.h1}>Policy check failed</Text>
