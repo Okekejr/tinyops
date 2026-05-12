@@ -21,6 +21,7 @@ import { BillingActivityLog } from '@/components/billing/billing-activity-log';
 import { RuleRestorationCard } from '@/components/billing/rule-restoration-card';
 import { RecoveryTimeline } from '@/components/billing/recovery-timeline';
 import { RuleStateDiff } from '@/components/billing/rule-state-diff';
+import { PaymentRecoveryPanel } from '@/components/billing/payment-recovery-panel';
 import type { PlanType } from '@tinyops/shared';
 
 export function UsageMeter({ label, used, limit }: { label: string; used: number; limit: number | string }) {
@@ -109,6 +110,7 @@ export function BillingTab() {
 
   return (
     <div className="space-y-8">
+      <PaymentRecoveryPanel />
       <RecoveryConfirmation />
       {billingStatus.recoveryTimeline && <RecoveryTimeline timeline={billingStatus.recoveryTimeline} />}
       {billingStatus.rulesRestored && billingStatus.rulesRestored.restoredCount > 0 && (

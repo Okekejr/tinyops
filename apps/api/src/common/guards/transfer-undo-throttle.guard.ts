@@ -11,6 +11,7 @@ import type { Request } from 'express';
 import { createHash } from 'crypto';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { AppException } from '../app-exception';
+import { ErrorCode } from '@tinyops/shared';
 import { logger } from '../logger';
 
 const TIER_1_MAX = 10;
@@ -76,12 +77,11 @@ export class TransferUndoThrottleGuard implements CanActivate, OnModuleDestroy {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request>();
-    const response = context.switchToHttp().getResponse();
     const ip = request.ip ?? request.socket.remoteAddress ?? 'unknown';
 
     const token = request.body?.token;
     if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) {
-      return this.handleInvalidToken(ip, response);
+      return this.handleInvalidToken(ip);
     }
 
     const tokenHash = createHash('sha256').update(token).digest('hex').slice(0, 16);
@@ -89,12 +89,12 @@ export class TransferUndoThrottleGuard implements CanActivate, OnModuleDestroy {
     const globalKey = `throttle:transfer-undo:global:${tokenHash}`;
 
     if (this.redis) {
-      return this.checkRedis(perIpKey, globalKey, tokenHash, token, ip, response);
+      return this.checkRedis(perIpKey, globalKey, tokenHash, token, ip);
     }
-    return this.checkFallback(perIpKey, globalKey, tokenHash, token, ip, response);
+    return this.checkFallback(perIpKey, globalKey, tokenHash, token, ip);
   }
 
-  private async handleInvalidToken(ip: string, response: any): Promise<boolean> {
+  private async handleInvalidToken(ip: string): Promise<boolean> {
     const key = `throttle:transfer-undo:invalid:${ip}`;
 
     if (this.redis) {
@@ -102,12 +102,12 @@ export class TransferUndoThrottleGuard implements CanActivate, OnModuleDestroy {
         const count = await this.redis.eval(INCR_SCRIPT, 1, key, String(INVALID_TOKEN_WINDOW_S)) as number;
         if (count > INVALID_TOKEN_MAX) {
           const ttl = await this.redis.ttl(key);
-          response.setHeader('Retry-After', String(Math.max(ttl, 1)));
+          const retryAfter = Math.max(ttl, 1);
           throw new AppException({
-            code: 'RATE_LIMITED',
+            code: ErrorCode.RATE_LIMITED,
             message: 'Too many attempts. Please wait before trying again.',
             status: HttpStatus.TOO_MANY_REQUESTS,
-            details: { retryAfterMs: Math.max(ttl, 1) * 1000 },
+            details: { retryAfter, retryAfterMs: retryAfter * 1000, retryAt: new Date(Date.now() + retryAfter * 1000).toISOString() },
             recoverable: true,
             recoveryHint: 'Try again shortly.',
           });
@@ -126,18 +126,17 @@ export class TransferUndoThrottleGuard implements CanActivate, OnModuleDestroy {
     tokenHash: string,
     token: string,
     ip: string,
-    response: any,
   ): Promise<boolean> {
     try {
       const perIpCount = await this.redis!.eval(INCR_SCRIPT, 1, perIpKey, String(WINDOW_S)) as number;
       const globalCount = await this.redis!.eval(INCR_SCRIPT, 1, globalKey, String(WINDOW_S)) as number;
 
       const count = Math.max(perIpCount, globalCount);
-      return this.enforce(count, tokenHash, token, ip, response, 'redis');
+      return this.enforce(count, tokenHash, token, ip, 'redis');
     } catch (err) {
       if (err instanceof AppException) throw err;
       log.warn({ err, ip, tokenHash }, 'Redis failed, using fallback');
-      return this.checkFallback(perIpKey, globalKey, tokenHash, token, ip, response);
+      return this.checkFallback(perIpKey, globalKey, tokenHash, token, ip);
     }
   }
 
@@ -147,7 +146,6 @@ export class TransferUndoThrottleGuard implements CanActivate, OnModuleDestroy {
     tokenHash: string,
     token: string,
     ip: string,
-    response: any,
   ): boolean {
     const now = Date.now();
 
@@ -174,7 +172,7 @@ export class TransferUndoThrottleGuard implements CanActivate, OnModuleDestroy {
     const globalCount = this.fallbackHits.get(globalKey)!.count;
     const count = Math.max(perIpCount, globalCount);
 
-    return this.enforce(count, tokenHash, token, ip, response, 'fallback');
+    return this.enforce(count, tokenHash, token, ip, 'fallback');
   }
 
   private enforce(
@@ -182,7 +180,6 @@ export class TransferUndoThrottleGuard implements CanActivate, OnModuleDestroy {
     tokenHash: string,
     token: string,
     ip: string,
-    response: any,
     mode: 'redis' | 'fallback',
   ): boolean {
     const threshold = mode === 'fallback' ? FALLBACK_TIER_1_MAX : TIER_1_MAX;
@@ -196,21 +193,17 @@ export class TransferUndoThrottleGuard implements CanActivate, OnModuleDestroy {
 
     log.info({ tokenHash, ip, tier, count, mode }, 'Transfer-undo rate limit enforced');
 
-    response.setHeader('Retry-After', String(cooldownS));
-    response.setHeader('X-RateLimit-Limit', String(threshold));
-    response.setHeader('X-RateLimit-Remaining', '0');
-    response.setHeader('X-RateLimit-Reset', String(Math.ceil(Date.now() / 1000) + cooldownS));
-
     this.onBlocked(tokenHash, token, ip, count, tier, cooldownMs);
 
     throw new AppException({
-      code: 'RATE_LIMITED',
+      code: ErrorCode.RATE_LIMITED,
       message: 'Too many attempts. Please wait before trying again.',
       status: HttpStatus.TOO_MANY_REQUESTS,
       details: {
-        retryAfterMs: cooldownMs,
+        retryAfter: cooldownS,
+        retryAfterMs: cooldownS * 1000,
+        retryAt: lockoutEndIso,
         tier,
-        windowPausedUntil: tier >= 3 ? lockoutEndIso : undefined,
       },
       recoverable: true,
       recoveryHint: `Try again in ${cooldownS} seconds.`,

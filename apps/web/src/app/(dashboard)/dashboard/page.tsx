@@ -38,6 +38,7 @@ import { ProtectionPulse } from '@/components/dashboard/protection-pulse';
 import { ProtectionReport } from '@/components/dashboard/protection-report';
 import { FeedbackLink } from '@/components/dashboard/feedback-link';
 import { AnnouncementBanner } from '@/components/dashboard/announcement-banner';
+import { IntegrationHealthWidget } from '@/components/dashboard/integration-health-widget';
 import { OpsHealthStrip } from '@/components/dashboard/ops-health-strip';
 import { SystemDegradationBanner } from '@/components/dashboard/system-degradation-banner';
 import { CriticalAlertCard } from '@/components/dashboard/critical-alert-card';
@@ -424,6 +425,13 @@ export default function DashboardPage() {
             <div className="col-span-full">
               <WidgetErrorBoundary>
                 <WebhookHealthWidget />
+              </WidgetErrorBoundary>
+            </div>
+
+            {/* Integration Health */}
+            <div className="col-span-full lg:col-span-1">
+              <WidgetErrorBoundary>
+                <IntegrationHealthWidget />
               </WidgetErrorBoundary>
             </div>
 

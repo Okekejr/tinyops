@@ -56,6 +56,9 @@ export default function PrHealthPage() {
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [switchedRepo, setSwitchedRepo] = useState<string | null>(null);
   const [scanInProgress, setScanInProgress] = useState(false);
+  const [scanPartial, setScanPartial] = useState(false);
+  const [scanScannedCount, setScanScannedCount] = useState<number | undefined>();
+  const [scanTotalCount, setScanTotalCount] = useState<number | undefined>();
   const [recoverySuccess, setRecoverySuccess] = useState(false);
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
   const [snoozedFindings, setSnoozedFindings] = useState<Finding[]>([]);
@@ -131,6 +134,21 @@ export default function PrHealthPage() {
     return () => clearInterval(interval);
   }, [packStatus?.monitoringStatus]);
 
+  useEffect(() => {
+    if (searchParams.get('action') !== 'rescan') return;
+    if (!packStatus?.activated || refreshing) return;
+    const repo = searchParams.get('repo') ?? packStatus.repo;
+    if (!repo) return;
+    toast.info(`Re-scanning ${repo}...`);
+    handleRefresh();
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete('action');
+    params.delete('repo');
+    const qs = params.toString();
+    router.replace(`${window.location.pathname}${qs ? `?${qs}` : ''}`, { scroll: false });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, packStatus?.activated]);
+
   const loadData = async () => {
     try {
       const status = (await apiClient.getPrHealthStatus()) as PackStatus;
@@ -141,6 +159,10 @@ export default function PrHealthPage() {
           const scanStatus = await apiClient.getPrScanStatus();
           if (scanStatus.status === 'running') {
             setScanInProgress(true);
+          } else if (scanStatus.status === 'completed' && scanStatus.result?.partial) {
+            setScanPartial(true);
+            setScanScannedCount(scanStatus.result.totalPrs);
+            setScanTotalCount(scanStatus.result.totalPrs);
           }
         } catch { /* ignore */ }
         try {
@@ -173,6 +195,7 @@ export default function PrHealthPage() {
   const handleRefresh = async () => {
     if (!packStatus?.repo || refreshing) return;
     setRefreshing(true);
+    setScanPartial(false);
     let pollCount = 0;
     const MAX_POLLS = 45;
     try {
@@ -458,6 +481,8 @@ export default function PrHealthPage() {
           degradedAt={packStatus.degradedAt}
           degradedReason={packStatus.degradedReason}
           recoveryAttempts={packStatus.recoveryAttempts}
+          lastRecoveryAt={packStatus.lastRecoveryAt}
+          onReactivate={canManagePacks ? () => router.push('/pr-health/onboarding?recover=true') : undefined}
         />
       )}
 
@@ -510,7 +535,14 @@ export default function PrHealthPage() {
       {healthScore && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="rounded-xl border border-edge bg-surface-secondary p-5 flex flex-col items-center justify-center">
-            <HealthScoreGauge score={healthScore.score} size="md" />
+            <HealthScoreGauge
+              score={healthScore.score}
+              size="md"
+              scanPartial={scanPartial}
+              scannedCount={scanScannedCount}
+              totalCount={scanTotalCount}
+              onRescan={handleRefresh}
+            />
             {packAnalytics && packAnalytics.previousSuccessRate > 0 && (
               <div className="mt-2">
                 <TrendDelta

@@ -4,11 +4,13 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { formatRelative } from '@/lib/format-time';
 
 interface MonitoringDegradedBannerProps {
   degradedAt: string | null;
   degradedReason: string | null;
   recoveryAttempts: number;
+  lastRecoveryAt?: string | null;
   maxRecoveryAttempts?: number;
   onReactivate?: () => void;
 }
@@ -20,6 +22,7 @@ export function MonitoringDegradedBanner({
   degradedAt,
   degradedReason,
   recoveryAttempts,
+  lastRecoveryAt,
   maxRecoveryAttempts = 3,
   onReactivate,
 }: MonitoringDegradedBannerProps) {
@@ -64,7 +67,7 @@ export function MonitoringDegradedBanner({
           <div className="flex-1 min-w-0">
             <p className="text-sm text-content-primary">
               {exhaustedRecovery
-                ? 'Monitoring interrupted — automatic recovery failed. Manual setup required.'
+                ? 'Monitoring interrupted — automatic recovery exhausted. Re-activate manually to resume.'
                 : 'Monitoring interrupted — repo switch failed to complete.'}
             </p>
             {degradedReason && (
@@ -72,7 +75,8 @@ export function MonitoringDegradedBanner({
             )}
             {!exhaustedRecovery && recoveryAttempts > 0 && (
               <p className="text-xs text-content-tertiary mt-0.5">
-                Automatic recovery attempted {recoveryAttempts} of {maxRecoveryAttempts} times.
+                Automatic recovery attempted {recoveryAttempts} of {maxRecoveryAttempts} times
+                {lastRecoveryAt ? ` (last ${formatRelative(lastRecoveryAt)})` : ''}.
               </p>
             )}
             {!exhaustedRecovery && recoveryAttempts === 0 && (

@@ -38,6 +38,7 @@ const executionsService = {
 // --- Import after mocks ---
 
 import { WebhookService } from './webhook.service';
+import { WEBHOOK_DELIVERY_STATUS } from '@tinyops/shared';
 
 // --- Helpers ---
 
@@ -148,7 +149,7 @@ describe('WebhookService', () => {
       expect(result.statusCode).toBe(415);
       expect(result.body.error).toContain('Unsupported content type');
       expect(deliveriesService.create).toHaveBeenCalledWith(
-        expect.objectContaining({ status: 'rejected', statusCode: 415 }),
+        expect.objectContaining({ status: WEBHOOK_DELIVERY_STATUS.REJECTED, statusCode: 415 }),
       );
     });
 
@@ -174,7 +175,7 @@ describe('WebhookService', () => {
       expect(result.body.error).toBe('Payload too large');
       expect(result.body.maxBytes).toBe(256 * 1024);
       expect(deliveriesService.create).toHaveBeenCalledWith(
-        expect.objectContaining({ status: 'rejected', statusCode: 413 }),
+        expect.objectContaining({ status: WEBHOOK_DELIVERY_STATUS.REJECTED, statusCode: 413 }),
       );
     });
   });
@@ -189,7 +190,7 @@ describe('WebhookService', () => {
       expect(result.statusCode).toBe(401);
       expect(result.body.error).toContain('Unauthorized');
       expect(deliveriesService.create).toHaveBeenCalledWith(
-        expect.objectContaining({ status: 'rejected', statusCode: 401, rejectReason: 'Rule not found' }),
+        expect.objectContaining({ status: WEBHOOK_DELIVERY_STATUS.REJECTED, statusCode: 401, rejectReason: 'Rule not found' }),
       );
     });
 
@@ -224,7 +225,7 @@ describe('WebhookService', () => {
       expect(result.statusCode).toBe(401);
       expect(result.body.error).toContain('Unauthorized');
       expect(deliveriesService.create).toHaveBeenCalledWith(
-        expect.objectContaining({ status: 'rejected', rejectReason: 'Invalid webhook secret' }),
+        expect.objectContaining({ status: WEBHOOK_DELIVERY_STATUS.REJECTED, rejectReason: 'Invalid webhook secret' }),
       );
     });
 
@@ -332,7 +333,7 @@ describe('WebhookService', () => {
       expect(result.body.error).toContain('Missing signature');
       expect(deliveriesService.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          status: 'rejected',
+          status: WEBHOOK_DELIVERY_STATUS.REJECTED,
           rejectReason: 'Missing signature header (HMAC enabled)',
         }),
       );
@@ -350,7 +351,7 @@ describe('WebhookService', () => {
       expect(result.body.processed).toBe(false);
       expect(result.body.reason).toBe('Rule is currently disabled');
       expect(deliveriesService.create).toHaveBeenCalledWith(
-        expect.objectContaining({ status: 'disabled' }),
+        expect.objectContaining({ status: WEBHOOK_DELIVERY_STATUS.DISABLED }),
       );
     });
 
@@ -388,7 +389,7 @@ describe('WebhookService', () => {
       expect(result.body.error).toContain('safe to retry');
       expect(result.body.degraded).toBe(true);
       expect(deliveriesService.create).toHaveBeenCalledWith(
-        expect.objectContaining({ status: 'throttled_degraded', statusCode: 429 }),
+        expect.objectContaining({ status: WEBHOOK_DELIVERY_STATUS.THROTTLED_DEGRADED, statusCode: 429 }),
       );
     });
 
@@ -424,7 +425,7 @@ describe('WebhookService', () => {
       expect(result.body.processed).toBe(false);
       expect(result.body.reason).toBe('Duplicate delivery');
       expect(deliveriesService.create).toHaveBeenCalledWith(
-        expect.objectContaining({ status: 'duplicate' }),
+        expect.objectContaining({ status: WEBHOOK_DELIVERY_STATUS.DUPLICATE }),
       );
     });
 
@@ -468,7 +469,7 @@ describe('WebhookService', () => {
       expect(result.body.retryAfter).toBe(30);
       expect(result.headers['Retry-After']).toBe('30');
       expect(deliveriesService.create).toHaveBeenCalledWith(
-        expect.objectContaining({ status: 'rejected', statusCode: 503, rejectReason: 'Queue not available' }),
+        expect.objectContaining({ status: WEBHOOK_DELIVERY_STATUS.REJECTED, statusCode: 503, rejectReason: 'Queue not available' }),
       );
     });
   });
@@ -493,7 +494,7 @@ describe('WebhookService', () => {
       rulesService.findById.mockResolvedValue(null);
       await service.receiveWebhook(baseParams());
       expect(deliveriesService.create).toHaveBeenCalledWith(
-        expect.objectContaining({ status: 'rejected', statusCode: 401 }),
+        expect.objectContaining({ status: WEBHOOK_DELIVERY_STATUS.REJECTED, statusCode: 401 }),
       );
     });
 

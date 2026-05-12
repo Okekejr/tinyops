@@ -146,6 +146,11 @@ export class IntegrationsController {
     }
   }
 
+  @Get('health/overview')
+  async getHealthOverview(@Req() req: AuthenticatedRequest) {
+    return this.integrationsService.getHealthOverview(req.user.orgId);
+  }
+
   @Get(':provider/health')
   async checkHealth(
     @Req() req: AuthenticatedRequest,

@@ -9,6 +9,7 @@ import {
 import type IORedis from 'ioredis';
 import type { Request } from 'express';
 import { AppException } from '../app-exception';
+import { ErrorCode } from '@tinyops/shared';
 import { logger } from '../logger';
 
 const WINDOW_S = 60;
@@ -45,30 +46,27 @@ export class PreviewCheckThrottleGuard implements CanActivate, OnModuleDestroy {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request>();
-    const response = context.switchToHttp().getResponse();
     const userId = (request as any).user?.userId ?? request.ip ?? 'unknown';
     const key = `throttle:preview-check:${userId}`;
 
     if (this.redis) {
-      return this.checkRedis(key, userId, response);
+      return this.checkRedis(key, userId);
     }
-    return this.checkFallback(key, userId, response);
+    return this.checkFallback(key, userId);
   }
 
-  private async checkRedis(key: string, userId: string, response: any): Promise<boolean> {
+  private async checkRedis(key: string, userId: string): Promise<boolean> {
     try {
       const count = await this.redis!.eval(INCR_SCRIPT, 1, key, String(WINDOW_S)) as number;
       if (count > MAX_HITS) {
         const ttl = await this.redis!.ttl(key);
         const retryAfter = Math.max(ttl, 1);
-        const retryAfterMs = retryAfter * 1000;
-        response.setHeader('Retry-After', String(retryAfter));
         log.warn({ userId, count }, 'Preview check rate limit enforced');
         throw new AppException({
-          code: 'RATE_LIMITED',
+          code: ErrorCode.RATE_LIMITED,
           message: 'Too many preview requests. Please wait before trying again.',
           status: HttpStatus.TOO_MANY_REQUESTS,
-          details: { retryAfterMs },
+          details: { retryAfter, retryAfterMs: retryAfter * 1000, retryAt: new Date(Date.now() + retryAfter * 1000).toISOString() },
           recoverable: true,
           recoveryHint: `Try again in ${retryAfter} seconds.`,
         });
@@ -77,11 +75,11 @@ export class PreviewCheckThrottleGuard implements CanActivate, OnModuleDestroy {
     } catch (err) {
       if (err instanceof AppException) throw err;
       log.warn({ err, userId }, 'Redis failed, using fallback');
-      return this.checkFallback(key, userId, response);
+      return this.checkFallback(key, userId);
     }
   }
 
-  private checkFallback(key: string, userId: string, response: any): boolean {
+  private checkFallback(key: string, userId: string): boolean {
     if (this.fallbackHits.size >= MAX_FALLBACK_ENTRIES) {
       const oldest = this.fallbackHits.keys().next().value;
       if (oldest) this.fallbackHits.delete(oldest);
@@ -95,17 +93,15 @@ export class PreviewCheckThrottleGuard implements CanActivate, OnModuleDestroy {
     }
 
     if (entry.count >= MAX_HITS) {
-      const retryAfter = Math.ceil((entry.resetAt - now) / 1000);
-      const retryAfterMs = Math.max(retryAfter, 1) * 1000;
-      response.setHeader('Retry-After', String(Math.max(retryAfter, 1)));
+      const retryAfter = Math.max(Math.ceil((entry.resetAt - now) / 1000), 1);
       log.warn({ userId, count: entry.count }, 'Preview check rate limit enforced');
       throw new AppException({
-        code: 'RATE_LIMITED',
+        code: ErrorCode.RATE_LIMITED,
         message: 'Too many preview requests. Please wait before trying again.',
         status: HttpStatus.TOO_MANY_REQUESTS,
-        details: { retryAfterMs },
+        details: { retryAfter, retryAfterMs: retryAfter * 1000, retryAt: new Date(Date.now() + retryAfter * 1000).toISOString() },
         recoverable: true,
-        recoveryHint: `Try again in ${Math.max(retryAfter, 1)} seconds.`,
+        recoveryHint: `Try again in ${retryAfter} seconds.`,
       });
     }
 

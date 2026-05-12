@@ -41,6 +41,7 @@ export const rules = pgTable(
     lastStatus: varchar('last_status', { length: 20 }),
     schedulerStatus: varchar('scheduler_status', { length: 30 }).default('registered').notNull(),
     lastScheduledAt: timestamp('last_scheduled_at', { withTimezone: true }),
+    schedulerLastVerifiedAt: timestamp('scheduler_last_verified_at', { withTimezone: true }),
     runCount: integer('run_count').default(0),
     scheduleGuard: jsonb('schedule_guard').$type<{ duringBusinessHours?: boolean; excludeFreezeWindows?: boolean; daysOfWeek?: number[] } | null>(),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),

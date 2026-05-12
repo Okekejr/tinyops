@@ -59,6 +59,7 @@ vi.mock('@tinyops/db', () => ({
   users: { id: 'id', email: 'email', name: 'name' },
   orgMembers: { orgId: 'orgId', userId: 'userId', role: 'role' },
   notificationPreferences: { userId: 'userId', orgId: 'orgId', category: 'category', emailEnabled: 'emailEnabled', emailFrequency: 'emailFrequency' },
+  notificationDeliveryLog: { orgId: 'orgId', triggerType: 'triggerType', category: 'category', title: 'title', resourceType: 'resourceType', resourceId: 'resourceId', status: 'status', errorMessage: 'errorMessage', recipientCount: 'recipientCount', createdAt: 'createdAt' },
 }));
 
 vi.mock('drizzle-orm', () => ({
@@ -72,6 +73,8 @@ vi.mock('drizzle-orm', () => ({
 vi.mock('@tinyops/shared', () => ({
   PR_HEALTH_PACK_ID: 'pr-health-pack',
   SCORE_WEIGHTS: { stale_pr: 3, oversized_pr: 2, missing_tests: 2 },
+  FAILED_OP_CATEGORIES: { EMAIL_NOTIFICATION: 'email_notification', SECURITY_ALERT: 'security_alert' },
+  FAILED_OP_OPERATIONS: { SEND_DIGEST_EMAIL: 'send_digest_email', SEND_SECURITY_ALERT: 'send_security_alert' },
 }));
 
 const mockSendTemplateEmail = vi.fn();
@@ -87,8 +90,13 @@ vi.mock('../../common/logger', () => ({
   logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), child: () => ({ info: vi.fn(), error: vi.fn(), warn: vi.fn() }) },
 }));
 
-const mockNotificationsService = { getOrCreateUnsubscribeToken: vi.fn() };
+vi.mock('../system/failed-operations.service', () => ({
+  FailedOperationsService: vi.fn(),
+}));
+
+const mockNotificationsService = { getOrCreateUnsubscribeToken: vi.fn(), notify: vi.fn().mockResolvedValue({ sent: 1, failed: 0, failedRecipients: [] }) };
 const mockRedis = { set: vi.fn(), get: vi.fn(), quit: vi.fn() };
+const mockFailedOpsService = { record: vi.fn().mockResolvedValue(undefined) };
 
 describe('PrHealthDigestService', () => {
   let service: InstanceType<typeof import('./pr-health-digest.service').PrHealthDigestService>;
@@ -103,7 +111,7 @@ describe('PrHealthDigestService', () => {
     mockRedis.set.mockResolvedValue('OK');
 
     const mod = await import('./pr-health-digest.service');
-    service = new mod.PrHealthDigestService(mockNotificationsService as never, mockRedis as never);
+    service = new mod.PrHealthDigestService(mockNotificationsService as never, mockRedis as never, mockFailedOpsService as never);
   });
 
   afterEach(() => {
@@ -617,6 +625,7 @@ describe('PrHealthDigestService', () => {
         members,
         [],  // prefs
         [],  // lastAlertedAt update
+        [],  // delivery log insert
       ];
 
       await service.sendDigestForOrg('org-1', 'owner/repo');

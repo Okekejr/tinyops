@@ -1,0 +1,73 @@
+'use client';
+
+import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import { Activity } from 'lucide-react';
+import { Card } from '@/components/ui/card';
+import { StatusPulse } from '@/components/ui/status-pulse';
+import { apiClient } from '@/lib/api-client';
+
+type HealthOverview = Awaited<ReturnType<typeof apiClient.getIntegrationHealthOverview>>;
+
+export function IntegrationHealthWidget() {
+  const [data, setData] = useState<HealthOverview | null>(null);
+  const router = useRouter();
+
+  useEffect(() => {
+    apiClient.getIntegrationHealthOverview()
+      .then(setData)
+      .catch(() => { void 0; });
+  }, []);
+
+  if (!data || data.integrations.length === 0) return null;
+
+  const providers = data.integrations.map(i => i.provider.charAt(0).toUpperCase() + i.provider.slice(1));
+  const unhealthy = data.integrations.filter(i => !i.healthy);
+
+  const lastCheckedAt = data.integrations
+    .map(i => i.lastCheckedAt)
+    .filter(Boolean)
+    .sort((a, b) => (b ?? 0) - (a ?? 0))[0];
+
+  const minutesAgo = lastCheckedAt ? Math.round((Date.now() - lastCheckedAt) / 60000) : null;
+
+  let statusText: string;
+  if (data.overall === 'healthy') {
+    statusText = `${providers.join(', ')} — all connected`;
+  } else if (unhealthy.length === 1) {
+    statusText = `${unhealthy[0].provider.charAt(0).toUpperCase() + unhealthy[0].provider.slice(1)} connection is slow`;
+  } else {
+    statusText = `${unhealthy.length} integrations need attention`;
+  }
+
+  return (
+    <Card
+      variant="interactive"
+      padding="none"
+      className="p-4 cursor-pointer"
+      onClick={() => router.push('/integrations?tab=health')}
+    >
+      <div className="flex items-center gap-3">
+        <StatusPulse
+          status={data.overall === 'healthy' ? 'success' : data.overall === 'degraded' ? 'warning' : 'critical'}
+          size="sm"
+        />
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2">
+            <Activity className="h-3.5 w-3.5 text-content-tertiary" />
+            <span className="text-xs font-medium text-content-primary">Integrations</span>
+          </div>
+          <p className="text-2xs text-content-secondary mt-0.5 truncate">{statusText}</p>
+          {minutesAgo !== null && (
+            <p className="text-[10px] text-content-quaternary mt-0.5">
+              Last checked: {minutesAgo}m ago
+            </p>
+          )}
+        </div>
+        {data.overall !== 'healthy' && (
+          <span className="text-2xs text-accent hover:underline">Check status</span>
+        )}
+      </div>
+    </Card>
+  );
+}

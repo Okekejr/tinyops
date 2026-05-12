@@ -139,6 +139,14 @@ interface DataUnavailableWarningTrigger {
   retryAttempts: number;
 }
 
+interface PartialScanTrigger {
+  type: 'partial_scan';
+  orgId: string;
+  repo: string;
+  scannedCount: number;
+  totalCount: number;
+}
+
 type TriggerData =
   | RuleFailureTrigger
   | SystemAlertTrigger
@@ -151,7 +159,8 @@ type TriggerData =
   | ExecutionTimeoutTrigger
   | RuleRecoveredTrigger
   | SchedulerRegistrationFailedTrigger
-  | DataUnavailableWarningTrigger;
+  | DataUnavailableWarningTrigger
+  | PartialScanTrigger;
 
 @Processor('notification-triggers', { concurrency: 5 })
 export class NotificationTriggerProcessor extends WorkerHost {
@@ -203,6 +212,9 @@ export class NotificationTriggerProcessor extends WorkerHost {
         break;
       case 'data_unavailable_warning':
         await this.handleDataUnavailableWarning(data as DataUnavailableWarningTrigger);
+        break;
+      case 'partial_scan':
+        await this.handlePartialScan(data as PartialScanTrigger);
         break;
       default:
         logger.warn({ type: (data as any).type }, 'Unknown notification trigger type');
@@ -486,8 +498,8 @@ export class NotificationTriggerProcessor extends WorkerHost {
         ? `Rule "${data.ruleName}" keeps timing out`
         : `Rule "${data.ruleName}" timed out`,
       body: isEscalated
-        ? `This rule has timed out ${recentTimeouts} times in the last 24 hours. This usually happens when a connected service (like GitHub or Slack) is slow or rejecting requests. Check if your integration is still connected in Settings.`
-        : `The action didn't complete within 5 minutes. This can happen when external services are slow. The rule will run again at its next scheduled time.`,
+        ? `Your rule "${data.ruleName}" couldn't finish ${recentTimeouts} times in the last 24 hours. This usually means your connected service (like GitHub) is slow or rejecting requests. Check your integration connections to resolve this.`
+        : `Your rule "${data.ruleName}" didn't complete in time. This usually resolves on its own — the rule will run again at its next scheduled time. If it keeps happening, check your integrations.`,
       actionUrl: `${frontendUrl}/rules/${data.ruleId}?tab=activity`,
       resourceType: 'rule',
       resourceId: data.ruleId,
@@ -748,5 +760,24 @@ export class NotificationTriggerProcessor extends WorkerHost {
       { policyId: data.policyId, orgId: data.orgId, providers: data.affectedProviders },
       'Data unavailable warning notification processed',
     );
+  }
+
+  private async handlePartialScan(data: PartialScanTrigger): Promise<void> {
+    const frontendUrl = appConfig.frontendUrl;
+    await this.notificationsService.notify({
+      orgId: data.orgId,
+      category: 'pr_health',
+      title: 'PR Health scan partially complete',
+      body: `PR Health checked ${data.scannedCount} of ${data.totalCount} PRs for ${data.repo} before the connection slowed down. Results are partial — re-scan to get the full picture.`,
+      actionUrl: `${frontendUrl}/dashboard/pr-health?repo=${encodeURIComponent(data.repo)}&action=rescan`,
+      resourceType: 'pr_health_scan',
+      resourceId: data.repo,
+      severity: 'warning',
+      recipients: await this.recipientResolver.resolve(data.orgId, 'pr_health'),
+      suppressionKey: `partial-scan:${data.orgId}:${data.repo}`,
+      suppressionWindowMs: 30 * 60 * 1000,
+    });
+
+    logger.info({ orgId: data.orgId, repo: data.repo }, 'Partial scan notification processed');
   }
 }

@@ -124,6 +124,7 @@ const config: Config = {
         spin: 'spin 1000ms linear infinite',
         'pulse-subtle': 'pulseSubtle 2s var(--ease-in-out) infinite',
         'danger-pulse': 'dangerPulse 2s ease-in-out infinite',
+        'badge-urgency': 'badgeUrgency 2s ease-in-out 3',
       },
       keyframes: {
         fadeIn: { from: { opacity: '0' }, to: { opacity: '1' } },
@@ -138,6 +139,10 @@ const config: Config = {
         dangerPulse: {
           '0%, 100%': { opacity: '0.7', boxShadow: '0 0 0 0 rgb(var(--status-danger) / 0.4)' },
           '50%': { opacity: '1', boxShadow: '0 0 0 3px rgb(var(--status-danger) / 0)' },
+        },
+        badgeUrgency: {
+          '0%, 100%': { boxShadow: '0 0 0 0 rgba(239,68,68,0.4)' },
+          '50%': { boxShadow: '0 0 0 4px rgba(239,68,68,0)' },
         },
       },
     },

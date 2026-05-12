@@ -12,10 +12,12 @@ interface DegradedTimelineProps {
   degradedAt: string | null;
   degradedReason: string | null;
   recoveryAttempts: number;
+  lastRecoveryAt?: string | null;
+  onReactivate?: () => void;
   maxAttempts?: number;
 }
 
-export function DegradedTimeline({ degradedAt, degradedReason, recoveryAttempts, maxAttempts = 3 }: DegradedTimelineProps) {
+export function DegradedTimeline({ degradedAt, degradedReason, recoveryAttempts, lastRecoveryAt, onReactivate, maxAttempts = 3 }: DegradedTimelineProps) {
   const [retrying, setRetrying] = useState(false);
   const [cooldown, setCooldown] = useState(0);
 

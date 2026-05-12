@@ -97,7 +97,7 @@ describe('PrHealthService', () => {
     beforeEach(() => {
       vi.spyOn(service, 'getPackStatus').mockResolvedValue({
         activated: true, rules: [], repo: 'owner/old-repo', activatedAt: new Date().toISOString(),
-        monitoringStatus: 'active', degradedAt: null, degradedReason: null, recoveryAttempts: 0,
+        monitoringStatus: 'active', degradedAt: null, degradedReason: null, recoveryAttempts: 0, lastRecoveryAt: null,
       });
     });
 
@@ -106,10 +106,10 @@ describe('PrHealthService', () => {
       expect(result).toEqual({ switchId: 'org-1', status: 'running' });
     });
 
-    it('deduplicates — second call while running returns same switchId', async () => {
+    it('deduplicates — second call while running returns same switchId with targetRepo', async () => {
       await service.startSwitch('org-1', 'owner/new-repo', 'free', 'user-1');
       const second = await service.startSwitch('org-1', 'owner/another', 'free', 'user-1');
-      expect(second).toEqual({ switchId: 'org-1', status: 'running' });
+      expect(second).toEqual({ switchId: 'org-1', status: 'running', targetRepo: 'owner/new-repo' });
     });
 
     it('validates repo format', async () => {
@@ -185,7 +185,7 @@ describe('PrHealthService', () => {
     beforeEach(() => {
       vi.spyOn(service, 'getPackStatus').mockResolvedValue({
         activated: true, rules: [], repo: 'owner/old-repo', activatedAt: new Date().toISOString(),
-        monitoringStatus: 'active', degradedAt: null, degradedReason: null, recoveryAttempts: 0,
+        monitoringStatus: 'active', degradedAt: null, degradedReason: null, recoveryAttempts: 0, lastRecoveryAt: null,
       });
     });
 

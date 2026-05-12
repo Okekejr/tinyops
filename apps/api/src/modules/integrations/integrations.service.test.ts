@@ -145,7 +145,10 @@ vi.mock('@tinyops/shared', async (importOriginal) => {
 });
 
 vi.mock('../../common/app-config', () => ({
-  appConfig: { frontendUrl: 'https://app.tinyops.cc' },
+  appConfig: {
+    frontendUrl: 'https://app.tinyops.cc',
+    http: Object.freeze({ defaultTimeoutMs: 10_000, healthCheckTimeoutMs: 3_000, fileUploadTimeoutMs: 30_000 }),
+  },
 }));
 
 const mockFetchGlobal = vi.fn<typeof globalThis.fetch>();

@@ -313,6 +313,13 @@ export const apiClient = {
       `/api/integrations/github/repos?${params}`,
     );
   },
+  getIntegrationHealthOverview: () =>
+    request<{
+      overall: 'healthy' | 'degraded' | 'critical';
+      integrations: Array<{ provider: string; healthy: boolean; lastCheckedAt: number | null }>;
+      recentIncidents: Array<{ provider: string; fromHealthy: boolean; toHealthy: boolean; createdAt: string; trigger: string }>;
+      uptimePercent30d: number;
+    }>('/api/integrations/health/overview'),
   checkIntegrationHealth: (provider: string) =>
     request<{ healthy: boolean; checkedAt: number }>(`/api/integrations/${provider}/health`),
   forceCheckIntegrationHealth: (provider: string) =>

@@ -5,7 +5,7 @@ import Stripe from 'stripe';
 import { getDb, organizations, rules, executions, integrations, users, orgMembers, billingEvents } from '@tinyops/db';
 import { eq, sql, and, desc, gte, isNull, isNotNull, inArray, lt } from 'drizzle-orm';
 import * as crypto from 'crypto';
-import { PLAN_LIMITS, PLAN_PRICING, RULE_MODES, type PlanType } from '@tinyops/shared';
+import { PLAN_LIMITS, PLAN_PRICING, RULE_MODES, getPlanPrice, type PlanType } from '@tinyops/shared';
 import { Queue } from 'bullmq';
 import { LAST_PROCESSED_KEY_PREFIX } from './billing.constants';
 import { logger as rootLogger } from '../../common/logger';
@@ -588,7 +588,7 @@ export class BillingService implements OnModuleInit {
           { delay: 12 * 86400000, removeOnComplete: { count: 10 }, removeOnFail: { count: 5 }, jobId: `${org.id}-day12` },
         );
       } catch (error) {
-        log.warn({ error: String(error) }, 'Failed to schedule billing reminder emails');
+        log.error({ error: String(error), orgId: org.id }, 'Failed to schedule billing reminder emails — dunning verification cron will catch this');
       }
     }
   }
@@ -639,6 +639,34 @@ export class BillingService implements OnModuleInit {
 
     await this.logBillingEvent(org.id, 'payment.succeeded', 'Payment received — subscription restored');
     await this.refreshLastProcessedKey(org.id);
+
+    const [owner] = await db
+      .select({ email: users.email, name: users.name })
+      .from(users)
+      .where(eq(users.id, org.ownerId))
+      .limit(1);
+
+    if (owner?.email) {
+      const planName = org.plan.charAt(0).toUpperCase() + org.plan.slice(1);
+      await this.notificationsService.notify({
+        orgId: org.id,
+        category: 'billing',
+        title: 'Payment received',
+        body: `Your ${planName} subscription is active. All features have been restored.`,
+        actionUrl: `${appConfig.frontendUrl}/settings?tab=billing`,
+        resourceType: 'billing',
+        resourceId: org.id,
+        severity: 'success',
+        recipients: await this.recipientResolver.resolve(org.id, 'billing'),
+        emailTemplateId: 'payment-succeeded',
+        emailSubject: `Payment received — your ${planName} account is active`,
+        emailData: {
+          firstName: owner.name ?? 'there',
+          planName,
+          appUrl: appConfig.frontendUrl,
+        },
+      }).catch((err) => log.error({ error: String(err), orgId: org.id }, 'Failed to send payment success notification'));
+    }
   }
 
   private async tryRestoreRules(
@@ -777,7 +805,7 @@ export class BillingService implements OnModuleInit {
         severity: 'first',
         firstName: owner.name ?? 'there',
         planName,
-        amount: `$${PLAN_PRICING[org.plan] ?? 19}`,
+        amount: `$${getPlanPrice(org.plan)}`,
         retryDate: new Date(Date.now() + 3 * 86400000).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
         appUrl: appConfig.frontendUrl,
       },
@@ -838,7 +866,17 @@ export class BillingService implements OnModuleInit {
     completedAt?: number;
   }>();
 
+  private static readonly MAX_RECONCILIATION_JOBS = 50;
+
   startReconciliation(orgId: string): { jobId: string } {
+    if (this.reconciliationJobs.size >= BillingService.MAX_RECONCILIATION_JOBS) {
+      throw new AppException({
+        code: 'RATE_LIMITED',
+        message: 'Too many reconciliation jobs in progress. Please try again later.',
+        status: HttpStatus.TOO_MANY_REQUESTS,
+      });
+    }
+
     const jobId = crypto.randomUUID();
     const job: {
       status: 'running' | 'completed' | 'failed';

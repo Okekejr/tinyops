@@ -1,6 +1,8 @@
-import { Injectable, Inject, CanActivate, ExecutionContext, HttpException, HttpStatus, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Inject, CanActivate, ExecutionContext, HttpStatus, OnModuleDestroy } from '@nestjs/common';
 import type IORedis from 'ioredis';
 import type { AuthenticatedRequest } from '../../modules/auth/guards/jwt.guard';
+import { AppException } from '../app-exception';
+import { ErrorCode } from '@tinyops/shared';
 
 const WINDOW_MS = 60_000;
 const MAX_HITS = 10;
@@ -42,11 +44,19 @@ export class SlugCheckThrottleGuard implements CanActivate, OnModuleDestroy {
         await this.redis!.expire(redisKey, Math.ceil(WINDOW_MS / 1000));
       }
       if (count > MAX_HITS) {
-        throw new HttpException('Rate limit reached. Try again in a moment.', HttpStatus.TOO_MANY_REQUESTS);
+        const ttl = await this.redis!.ttl(redisKey);
+        throw new AppException({
+          code: ErrorCode.RATE_LIMITED,
+          message: 'Rate limit reached. Try again in a moment.',
+          status: HttpStatus.TOO_MANY_REQUESTS,
+          recoverable: true,
+          recoveryHint: 'This limit resets automatically.',
+          details: { retryAfter: Math.max(ttl, 1), retryAfterMs: Math.max(ttl, 1) * 1000, retryAt: new Date(Date.now() + Math.max(ttl, 1) * 1000).toISOString() },
+        });
       }
       return true;
     } catch (error) {
-      if (error instanceof HttpException) throw error;
+      if (error instanceof AppException) throw error;
       return this.checkFallback(key);
     }
   }
@@ -65,7 +75,15 @@ export class SlugCheckThrottleGuard implements CanActivate, OnModuleDestroy {
     }
 
     if (entry.count >= MAX_HITS) {
-      throw new HttpException('Rate limit reached. Try again in a moment.', HttpStatus.TOO_MANY_REQUESTS);
+      const retryAfter = Math.ceil((entry.resetAt - Date.now()) / 1000);
+      throw new AppException({
+        code: ErrorCode.RATE_LIMITED,
+        message: 'Rate limit reached. Try again in a moment.',
+        status: HttpStatus.TOO_MANY_REQUESTS,
+        recoverable: true,
+        recoveryHint: 'This limit resets automatically.',
+        details: { retryAfter: Math.max(retryAfter, 1), retryAfterMs: Math.max(retryAfter, 1) * 1000, retryAt: new Date(Date.now() + Math.max(retryAfter, 1) * 1000).toISOString() },
+      });
     }
 
     entry.count++;

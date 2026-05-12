@@ -23,6 +23,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
     BullModule.registerQueue(
       { name: 'pr-health-recovery' },
       { name: 'pr-health-digest' },
+      { name: 'notification-triggers' },
     ),
   ],
   controllers: [PrHealthController],

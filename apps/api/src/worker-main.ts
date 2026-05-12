@@ -1,8 +1,10 @@
 import 'reflect-metadata';
 import { Worker, Queue } from 'bullmq';
 import IORedis from 'ioredis';
+import { z } from 'zod';
 import { logger } from './common/logger';
-import { getDb, rules, executions, integrations, webhookDeliveries, businessHours, organizations, freezeWindows } from '@tinyops/db';
+import { appConfig } from './common/app-config';
+import { getDb, rules, executions, integrations, webhookDeliveries, businessHours, organizations, freezeWindows, notifications, orgMembers } from '@tinyops/db';
 import { eq, ne, and, isNull, lt, sql, inArray } from 'drizzle-orm';
 import { parseIntervalMs, evaluateScheduleGuard, isInRecurringFreezeWindow, RULE_MODES, EXECUTION_STATUS, EXECUTION_MODES, type ScheduleGuard, type BusinessHoursSchedule } from '@tinyops/shared';
 import { decryptCredentials } from './modules/integrations/credential-encryption';
@@ -13,6 +15,34 @@ import { SupabaseProvider } from './modules/integrations/providers/supabase.prov
 import { SlackProvider } from './modules/integrations/providers/slack.provider';
 import { EmailProvider } from './modules/integrations/providers/email.provider';
 import type { BaseProvider } from './modules/integrations/base.provider';
+
+const TriggerConfigSchema = z.object({
+  type: z.string(),
+  cron: z.string().optional(),
+  interval: z.string().optional(),
+});
+
+const ConditionConfigSchema = z.object({
+  provider: z.string(),
+  check: z.string(),
+  operator: z.string(),
+  value: z.unknown(),
+  repo: z.string().optional(),
+  channel: z.string().optional(),
+}).nullable();
+
+const ActionConfigSchema = z.object({
+  provider: z.string(),
+  method: z.string(),
+  params: z.record(z.unknown()),
+  repo: z.string().optional(),
+});
+
+const RecurrenceRuleSchema = z.object({
+  daysOfWeek: z.array(z.number()),
+  startTime: z.string(),
+  endTime: z.string(),
+});
 
 validateEncryptionKey();
 
@@ -25,12 +55,13 @@ function sanitizeExecutionError(error: unknown): string {
   if (raw.includes('ENCRYPTION_KEY') || raw.includes('STRIPE_SECRET_KEY')) return 'Server configuration error. Contact support.';
   if (raw.includes('Rate limit') || raw.includes('429')) return 'External API rate limit reached. The rule will retry on the next schedule.';
   if (raw.includes('timed out') || raw.includes('timeout')) return 'This rule took too long to complete. It will run again at its next scheduled time. If this keeps happening, check that your connected services are responding normally.';
+  if (raw.includes('Invalid') && (raw.includes('Config') || raw.includes('validation failed'))) return 'Rule configuration is corrupted. Edit and re-save the rule to fix it.';
 
   logger.warn({ rawError: raw }, 'Unmapped execution error pattern');
   return 'Unexpected error during execution. Contact support if this persists.';
 }
 
-const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
+const redisUrl = appConfig.redisUrl ?? 'redis://localhost:6379';
 const connection = new IORedis(redisUrl, { maxRetriesPerRequest: null });
 
 logger.info({ redisUrl: redisUrl.replace(/\/\/.*@/, '//***@') }, 'Worker starting');
@@ -123,7 +154,12 @@ async function registerAllRulesFromDb() {
   logger.info({ count: activeRules.length }, 'Re-registering active rules from database');
 
   for (const rule of activeRules) {
-    const triggerConfig = rule.triggerConfig as { type: string; cron?: string; interval?: string };
+    const parsed = TriggerConfigSchema.safeParse(rule.triggerConfig);
+    if (!parsed.success) {
+      logger.error({ ruleId: rule.id, error: parsed.error.message }, 'Invalid triggerConfig in DB — skipping rule registration');
+      continue;
+    }
+    const triggerConfig = parsed.data;
     const key = `rule_${rule.id}`;
 
     try {
@@ -186,7 +222,12 @@ const ruleWorker = new Worker(
           .where(and(eq(freezeWindows.orgId, rule.orgId), eq(freezeWindows.isActive, true)));
         for (const w of activeWindows) {
           if (w.isRecurring && w.recurrenceRule) {
-            const recRule = w.recurrenceRule as { daysOfWeek: number[]; startTime: string; endTime: string };
+            const recParsed = RecurrenceRuleSchema.safeParse(w.recurrenceRule);
+            if (!recParsed.success) {
+              logger.warn({ freezeWindowId: w.id, error: recParsed.error.message }, 'Invalid recurrenceRule — skipping window');
+              continue;
+            }
+            const recRule = recParsed.data;
             if (isInRecurringFreezeWindow(recRule, timezone, now)) {
               activeFreezeWindow = { name: w.name, endsAt: w.endsAt };
               break;
@@ -222,8 +263,17 @@ const ruleWorker = new Worker(
     }
 
     try {
-      const conditionConfig = rule.conditionConfig as { provider: string; check: string; operator: string; value: unknown } | null;
-      const actionConfig = rule.actionConfig as { provider: string; method: string; params: Record<string, unknown> };
+      const condParsed = ConditionConfigSchema.safeParse(rule.conditionConfig);
+      if (!condParsed.success && rule.conditionConfig != null) {
+        throw new Error(`Invalid conditionConfig: ${condParsed.error.message}`);
+      }
+      const conditionConfig = condParsed.success ? condParsed.data : null;
+
+      const actParsed = ActionConfigSchema.safeParse(rule.actionConfig);
+      if (!actParsed.success) {
+        throw new Error(`Invalid actionConfig: ${actParsed.error.message}`);
+      }
+      const actionConfig = actParsed.data;
 
       let conditionData: unknown = triggerData ?? null;
       let conditionPassed = true;
@@ -240,13 +290,13 @@ const ruleWorker = new Worker(
           if (!provider) throw new Error(`Unknown provider: ${conditionConfig.provider}`);
           const creds = await getCredentials(rule.orgId, conditionConfig.provider);
           const condContext: Record<string, unknown> = {};
-          if ((conditionConfig as Record<string, unknown>).repo) condContext.repo = (conditionConfig as Record<string, unknown>).repo;
-          if ((conditionConfig as Record<string, unknown>).channel) condContext.channel = (conditionConfig as Record<string, unknown>).channel;
+          if (conditionConfig.repo) condContext.repo = conditionConfig.repo;
+          if (conditionConfig.channel) condContext.channel = conditionConfig.channel;
           conditionData = await provider.fetchData(creds, conditionConfig.check, condContext as { repo?: string; channel?: string });
         }
         logger.info({ ruleId, provider: conditionConfig.provider, check: conditionConfig.check, value: conditionData }, 'Fetched condition data');
 
-        const result = evaluateCondition(conditionConfig, conditionData);
+        const result = evaluateCondition(conditionConfig as { check: string; operator: string; value: unknown }, conditionData);
         conditionPassed = result.passed;
         logger.info({ ruleId, passed: result.passed, actualValue: result.actualValue }, 'Condition evaluated');
 
@@ -275,7 +325,7 @@ const ruleWorker = new Worker(
       }
 
       if (rule.mode === RULE_MODES.SHADOW) {
-        const actionCfg = rule.actionConfig as { provider: string; method: string };
+        const actionCfg = actParsed.data;
 
         await db.update(executions).set({
           status: EXECUTION_STATUS.SUCCESS,
@@ -334,7 +384,7 @@ const ruleWorker = new Worker(
           ruleName: rule.name,
           previousStatus: rule.lastStatus,
         }, { attempts: 1, removeOnComplete: { count: 10 }, removeOnFail: { count: 10 } })
-          .catch((err) => logger.warn({ err, ruleId }, 'Failed to queue recovery notification'));
+          .catch((err) => logger.error({ err, ruleId }, 'Failed to queue recovery notification'));
       }
 
       await db.update(rules).set({
@@ -418,8 +468,36 @@ const cleanupWorker = new Worker(
           ruleId,
           ruleName,
           timeoutCount: count,
-        }, { attempts: 1, removeOnComplete: { count: 50 }, removeOnFail: { count: 10 } })
-          .catch((err) => logger.warn({ err, ruleId }, 'Failed to queue timeout notification'));
+        }, { attempts: 3, removeOnComplete: { count: 50 }, removeOnFail: { count: 10 } })
+          .catch(async (err) => {
+            logger.error({ err, ruleId, orgId }, 'Failed to queue timeout notification — sending direct fallback');
+            try {
+              const members = await db.select({ userId: orgMembers.userId, role: orgMembers.role })
+                .from(orgMembers)
+                .where(and(eq(orgMembers.orgId, orgId), inArray(orgMembers.role, ['owner', 'admin'])))
+                .limit(10);
+
+              if (members.length > 0) {
+                await db.insert(notifications).values(
+                  members.map((member) => ({
+                    userId: member.userId,
+                    orgId,
+                    category: 'rule_alerts' as const,
+                    title: count >= 3 ? `Rule "${ruleName}" keeps timing out` : `Rule "${ruleName}" timed out`,
+                    body: count >= 3
+                      ? `This rule has timed out ${count} times recently. Your connected service may be slow or unresponsive. Check your integrations.`
+                      : `This rule didn't complete in time. It usually resolves on its own and will run again at its next scheduled time.`,
+                    actionUrl: `/rules/${ruleId}?tab=activity`,
+                    resourceType: 'rule' as const,
+                    resourceId: ruleId,
+                    severity: (count >= 3 ? 'danger' : 'warning') as 'danger' | 'warning',
+                  })),
+                );
+              }
+            } catch (fallbackErr) {
+              logger.error({ fallbackErr, orgId, ruleId }, 'Direct notification fallback also failed');
+            }
+          });
       }
     }
 
@@ -427,7 +505,7 @@ const cleanupWorker = new Worker(
     const purgeResult = await db.delete(webhookDeliveries).where(
       lt(webhookDeliveries.receivedAt, retentionThreshold),
     );
-    const purged = (purgeResult as unknown as { rowCount: number }).rowCount ?? 0;
+    const purged = (purgeResult as { count: number }).count ?? 0;
     if (purged > 0) logger.info({ purged }, 'Purged old webhook deliveries');
   },
   { connection },

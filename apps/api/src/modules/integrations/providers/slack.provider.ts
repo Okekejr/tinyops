@@ -1,5 +1,6 @@
 import { BaseProvider } from '../base.provider';
 import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult, ValidateCredentialsResult } from '@tinyops/shared';
+import { appConfig } from '../../../common/app-config';
 
 export class SlackProvider extends BaseProvider {
   readonly name = 'slack';
@@ -83,7 +84,7 @@ export class SlackProvider extends BaseProvider {
         }
 
         const uploadController = new AbortController();
-        const uploadTimeout = setTimeout(() => uploadController.abort(), 30_000);
+        const uploadTimeout = setTimeout(() => uploadController.abort(), appConfig.http.fileUploadTimeoutMs);
         try {
           const uploadRes = await fetch(urlRes.upload_url, {
             method: 'POST',

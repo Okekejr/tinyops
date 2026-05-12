@@ -42,7 +42,7 @@ describe('VercelProvider', () => {
     });
 
     it('fetches deployment.status', async () => {
-      mockFetch({ deployments: [{ state: 'READY' }] });
+      mockFetch({ deployments: [{ uid: 'dpl_1', state: 'READY' }] });
       const result = await provider.fetchData(creds, 'deployment.status');
       expect(result).toBe('READY');
     });
@@ -54,7 +54,7 @@ describe('VercelProvider', () => {
     });
 
     it('fetches deployment.domain', async () => {
-      mockFetch({ deployments: [{ url: 'my-app-abc123.vercel.app' }] });
+      mockFetch({ deployments: [{ uid: 'dpl_1', url: 'my-app-abc123.vercel.app' }] });
       const result = await provider.fetchData(creds, 'deployment.domain');
       expect(result).toBe('my-app-abc123.vercel.app');
     });
@@ -79,7 +79,7 @@ describe('VercelProvider', () => {
     });
 
     it('includes teamId in URL when present', async () => {
-      const fetchSpy = mockFetch({ deployments: [{ state: 'READY' }] });
+      const fetchSpy = mockFetch({ deployments: [{ uid: 'dpl_1', state: 'READY' }] });
       await provider.fetchData(teamCreds, 'deployment.status');
       expect(fetchSpy.mock.calls[0][0]).toContain('teamId=team_abc');
     });
