@@ -1,30 +1,44 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { useOperationsHealth } from '@/contexts/operations-health-context';
 import { AlertTriangle, X } from 'lucide-react';
 import { OperationsHealthPanel } from './operations-health-panel';
 
 export function DegradationBanner() {
   const { data } = useOperationsHealth();
+  const workerAlive = data?.worker?.alive ?? true;
+  const isCritical = data?.status === 'critical';
+
+  const dismissKey = `ops-banner-dismissed-${data?.worker?.lastBeatAt ?? 'none'}`;
   const [dismissed, setDismissed] = useState(() => {
     if (typeof window === 'undefined') return false;
-    return sessionStorage.getItem('ops-banner-dismissed') === 'true';
+    return sessionStorage.getItem(dismissKey) === 'true';
   });
   const [panelOpen, setPanelOpen] = useState(false);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    setDismissed(sessionStorage.getItem(dismissKey) === 'true');
+  }, [dismissKey]);
+
   const handleDismiss = useCallback(() => {
     setDismissed(true);
-    sessionStorage.setItem('ops-banner-dismissed', 'true');
-  }, []);
+    sessionStorage.setItem(dismissKey, 'true');
+  }, [dismissKey]);
 
-  if (!data || data.status !== 'critical' || dismissed) return null;
+  const shouldShow = isCritical || !workerAlive;
+  if (!data || !shouldShow || dismissed) return null;
+
+  const message = !workerAlive
+    ? 'Scheduled rules are temporarily paused. Our background processor is restarting. This usually resolves within 2 minutes.'
+    : 'Some operations are experiencing issues. View details';
 
   return (
     <>
       <div
-        role="alert"
-        aria-live="assertive"
+        role={isCritical ? 'alert' : 'status'}
+        aria-live={isCritical ? 'assertive' : 'polite'}
         className="flex items-center gap-3 px-4 py-2.5 bg-status-danger/[0.06] border-b border-status-danger/20"
       >
         <AlertTriangle className="h-4 w-4 text-status-danger shrink-0" />
@@ -32,7 +46,7 @@ export function DegradationBanner() {
           onClick={() => setPanelOpen(true)}
           className="text-xs text-content-primary flex-1 text-left hover:underline"
         >
-          Some operations are failing. View details
+          {message}
         </button>
         <button
           onClick={handleDismiss}

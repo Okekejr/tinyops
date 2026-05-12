@@ -712,7 +712,8 @@ export class BillingService implements OnModuleInit {
     const disabledRules = await db
       .select({ id: rules.id, previousMode: rules.previousMode })
       .from(rules)
-      .where(and(eq(rules.orgId, orgId), eq(rules.disabledByDowngrade, true)));
+      .where(and(eq(rules.orgId, orgId), eq(rules.disabledByDowngrade, true)))
+      .limit(1000);
 
     if (disabledRules.length === 0) return { restoredCount: 0, byMode: {} };
 

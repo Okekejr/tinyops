@@ -731,7 +731,8 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
           eq(rules.orgId, orgId),
           eq(rules.disabledByDowngrade, true),
         ),
-      );
+      )
+      .limit(1000);
 
     if (downgradedRules.length === 0) return { restoredCount: 0, byMode: {} };
 

@@ -19,6 +19,8 @@ import { OperationsHealthProvider } from '@/contexts/operations-health-context';
 import { ConnectionWiring } from '@/components/providers/connection-wiring';
 import { DegradationBanner } from '@/components/dashboard/degradation-banner';
 import { SystemEventToasts } from '@/components/providers/system-event-toasts';
+import { BackgroundTasksProvider } from '@/contexts/background-tasks-context';
+import { BackgroundTaskTraySlot } from '@/components/dashboard/background-task-tray-slot';
 import { Providers } from './providers';
 import { Toaster } from 'sonner';
 
@@ -32,6 +34,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <SystemHealthProvider>
       <OperationsHealthProvider>
       <SidebarProvider>
+      <BackgroundTasksProvider>
         <div className="min-h-screen bg-surface-primary">
           <Sidebar />
           <DashboardContent>
@@ -49,8 +52,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </main>
           </DashboardContent>
         </div>
+        <BackgroundTaskTraySlot />
         <DashboardShortcuts />
         <SystemEventToasts />
+      </BackgroundTasksProvider>
       </SidebarProvider>
       </OperationsHealthProvider>
       </SystemHealthProvider>

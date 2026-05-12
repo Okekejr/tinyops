@@ -95,7 +95,7 @@ vi.mock('../system/failed-operations.service', () => ({
 }));
 
 const mockNotificationsService = { getOrCreateUnsubscribeToken: vi.fn(), notify: vi.fn().mockResolvedValue({ sent: 1, failed: 0, failedRecipients: [] }) };
-const mockRedis = { set: vi.fn(), get: vi.fn(), quit: vi.fn() };
+const mockRedis = { set: vi.fn(), get: vi.fn(), del: vi.fn(), quit: vi.fn() };
 const mockFailedOpsService = { record: vi.fn().mockResolvedValue(undefined) };
 
 describe('PrHealthDigestService', () => {

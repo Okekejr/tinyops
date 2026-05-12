@@ -15,16 +15,9 @@ let queryIndex = 0;
 vi.mock('@tinyops/db', () => {
   const createChain = () => {
     const chain: Record<string, unknown> = {};
-    const methods = ['select', 'from', 'where', 'innerJoin', 'limit'];
+    const methods = ['select', 'from', 'where', 'innerJoin', 'limit', 'orderBy'];
     for (const m of methods) {
-      chain[m] = (..._args: unknown[]) => {
-        if (m === 'where') {
-          const result = queryResults[queryIndex] ?? [];
-          queryIndex++;
-          return Promise.resolve(result);
-        }
-        return chain;
-      };
+      chain[m] = (..._args: unknown[]) => chain;
     }
     chain.then = (resolve: (v: unknown) => void) => {
       const result = queryResults[queryIndex] ?? [];

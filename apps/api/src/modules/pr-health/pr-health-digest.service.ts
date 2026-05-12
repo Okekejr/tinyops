@@ -1,7 +1,7 @@
 import { Injectable, Inject } from '@nestjs/common';
 import type IORedis from 'ioredis';
-import { getDb, rules, findings, organizations, users, orgMembers, notificationPreferences, notificationDeliveryLog } from '@tinyops/db';
-import { eq, and, gt, desc, sql } from 'drizzle-orm';
+import { getDb, rules, findings, organizations, users, orgMembers, notificationPreferences, notificationDeliveryLog, notifications } from '@tinyops/db';
+import { eq, and, gt, desc, sql, inArray } from 'drizzle-orm';
 import { PR_HEALTH_PACK_ID, SCORE_WEIGHTS, FAILED_OP_CATEGORIES, FAILED_OP_OPERATIONS } from '@tinyops/shared';
 import { sendTemplateEmail } from '@tinyops/email';
 import { appConfig } from '../../common/app-config';
@@ -36,8 +36,14 @@ export class PrHealthDigestService {
     let offset = 0;
 
     const orgRepoMap = new Map<string, string>();
+    const MAX_ITERATIONS = 200;
+    let iterations = 0;
 
     while (true) {
+      if (++iterations > MAX_ITERATIONS) {
+        logger.error({ iterations, offset }, 'PR Health digest pagination exceeded MAX_ITERATIONS — aborting');
+        break;
+      }
       const batch = await db
         .select({ orgId: rules.orgId, conditionConfig: rules.conditionConfig })
         .from(rules)
@@ -61,13 +67,34 @@ export class PrHealthDigestService {
     const processed: string[] = [];
     const failed: string[] = [];
 
+    for (const orgId of orgRepoMap.keys()) {
+      await this.redis?.set(`digest:processing:${orgId}`, Date.now().toString(), 'PX', 600_000);
+    }
+
+    const ORG_DIGEST_TIMEOUT_MS = 60_000;
+
     for (const [orgId, repo] of orgRepoMap) {
+      let timer: ReturnType<typeof setTimeout> | null = null;
       try {
-        await this.sendDigestForOrg(orgId, repo);
+        await Promise.race([
+          this.sendDigestForOrg(orgId, repo),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error('Digest timeout')), ORG_DIGEST_TIMEOUT_MS);
+          }),
+        ]);
         processed.push(orgId);
+        await this.redis?.del(`digest:processing:${orgId}`);
       } catch (err) {
-        logger.error({ orgId, err: String(err) }, 'PR Health digest failed for org');
+        const isTimeout = err instanceof Error && err.message === 'Digest timeout';
+        logger.error({ orgId, err: String(err), isTimeout }, 'PR Health digest failed for org');
         failed.push(orgId);
+        await this.redis?.del(`digest:processing:${orgId}`);
+
+        if (isTimeout) {
+          await this.recordDigestTimeout(orgId);
+        }
+      } finally {
+        if (timer) clearTimeout(timer);
       }
     }
 
@@ -347,5 +374,49 @@ export class PrHealthDigestService {
     } catch (err) {
       logger.error({ orgId, err: String(err) }, 'Failed to write delivery log');
     }
+  }
+
+  private async recordDigestTimeout(orgId: string): Promise<void> {
+    try {
+      await this.failedOpsService.record({
+        orgId,
+        category: FAILED_OP_CATEGORIES.EMAIL_NOTIFICATION,
+        operation: FAILED_OP_OPERATIONS.SEND_DIGEST_EMAIL,
+        severity: 'warning',
+        title: 'PR Health digest timed out',
+        detail: 'Digest processing exceeded 60 seconds for this organization. Will retry next scheduled run.',
+        retryable: 'yes',
+      });
+
+      await this.notifyDigestSkipped(orgId);
+    } catch (notifyErr) {
+      logger.error({ orgId, err: String(notifyErr) }, 'Failed to record digest timeout');
+    }
+  }
+
+  private async notifyDigestSkipped(orgId: string): Promise<void> {
+    const db = getDb();
+    const members = await db
+      .select({ userId: orgMembers.userId })
+      .from(orgMembers)
+      .where(and(eq(orgMembers.orgId, orgId), inArray(orgMembers.role, ['admin', 'owner'])))
+      .limit(50);
+
+    if (members.length === 0) return;
+
+    const today = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    await db.insert(notifications).values(
+      members.map((m) => ({
+        userId: m.userId,
+        orgId,
+        category: 'pr_health' as const,
+        title: 'PR Health digest delayed',
+        body: `Your PR Health digest for ${today} could not be delivered due to a processing delay. It will retry on the next scheduled run. View current findings in the PR Health dashboard.`,
+        actionUrl: '/pr-health',
+        resourceType: 'pr_health_digest' as const,
+        resourceId: orgId,
+        severity: 'info' as const,
+      })),
+    );
   }
 }

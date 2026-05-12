@@ -1179,7 +1179,7 @@ export const apiClient = {
     request<{ ok: boolean }>(`/api/rules/${ruleId}/rate-limit`, { method: 'PUT', body: JSON.stringify({ webhookRateLimit: limit }) }),
 
   getOpsHealth: () =>
-    request<import('@tinyops/shared').OpsHealthResponse>('/api/system/health/ops'),
+    request<import('@tinyops/shared').OpsHealthWithWorkerResponse>('/api/system/health/ops'),
 
   getEnforcementHealth: () =>
     request<import('@tinyops/shared').EnforcementHealthResponse>('/api/policies/enforcement-health'),

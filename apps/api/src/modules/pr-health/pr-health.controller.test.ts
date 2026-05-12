@@ -191,6 +191,8 @@ describe('PrHealthController — role guards', () => {
         lastDigestSentAt: null,
         lastDeliveryStatus: null,
         membersLimitHit: false,
+        processingStatus: 'idle',
+        processingStartedAt: null,
       });
     });
 

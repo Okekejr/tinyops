@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { X, AlertTriangle, CheckCircle, Clock } from 'lucide-react';
+import { X, AlertTriangle, CheckCircle, Clock, CloudOff } from 'lucide-react';
 
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
@@ -40,12 +40,15 @@ export function HealthDetail({ provider, healthy, onClose }: HealthDetailProps) 
   const [timeRange, setTimeRange] = useState<'24h' | '7d' | '30d'>('7d');
   const [depDetails, setDepDetails] = useState<DependencyNode[] | null>(null);
   const [depError, setDepError] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
+  const [retrying, setRetrying] = useState(false);
   const [uptimeData, setUptimeData] = useState<{ segments: Array<'healthy' | 'degraded' | 'unknown'>; uptimePercent: number; lastIncidentAt: string | null } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setDepDetails(null);
     setDepError(false);
+    setRetrying(false);
     apiClient
       .getIntegrationDependencyDetails(provider.id)
       .then((data) => {
@@ -78,7 +81,7 @@ export function HealthDetail({ provider, healthy, onClose }: HealthDetailProps) 
       .then((data) => { if (!cancelled) setUptimeData(data); })
       .catch(() => void 0);
     return () => { cancelled = true; };
-  }, [provider.id]);
+  }, [provider.id, retryCount]);
 
   return (
     <motion.div
@@ -156,7 +159,24 @@ export function HealthDetail({ provider, healthy, onClose }: HealthDetailProps) 
           {/* Dependencies */}
           <div>
             <h4 className="text-xs font-medium text-content-primary mb-2">Dependencies</h4>
-            {depDetails === null ? (
+            {depError ? (
+              <motion.div
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.2 }}
+                className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-edge/30 px-4 py-6 text-center"
+              >
+                <CloudOff className="h-5 w-5 text-content-tertiary" />
+                <p className="text-sm text-content-secondary">Couldn&apos;t load dependency details</p>
+                <p className="text-2xs text-content-tertiary">Check your connection or try again.</p>
+                <button
+                  onClick={() => { setDepError(false); setRetrying(true); setRetryCount((c) => c + 1); }}
+                  className="mt-1 text-2xs text-accent hover:text-accent-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:ring-offset-2 rounded-sm"
+                >
+                  {retrying ? 'Retrying...' : 'Retry'}
+                </button>
+              </motion.div>
+            ) : depDetails === null ? (
               <Skeleton width={180} height={12} />
             ) : depDetails.filter((d) => d.type === 'rule').length > 0 ? (
               <p className="text-2xs text-content-tertiary">

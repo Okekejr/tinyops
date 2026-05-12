@@ -24,7 +24,7 @@ export abstract class BaseProvider {
   ): Promise<ActionResult>;
   abstract validateCredentials(credentials: IntegrationCredentials): Promise<ValidateCredentialsResult>;
 
-  protected async httpGet(url: string, headers: Record<string, string> = {}, timeoutMs = appConfig.http.defaultTimeoutMs): Promise<unknown> {
+  protected async httpGet(url: string, headers: Record<string, string> = {}, timeoutMs: number = appConfig.http.defaultTimeoutMs): Promise<unknown> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {

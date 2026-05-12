@@ -216,15 +216,29 @@ export class PrHealthController {
       .limit(1);
 
     let membersLimitHit = false;
+    let processingStatus: 'processing' | 'idle' = 'idle';
+    let processingStartedAt: string | null = null;
     if (this.redis) {
-      const flag = await this.redis.get(`digest-members-overflow:${req.user.orgId}`);
+      const [flag, processingTs] = await Promise.all([
+        this.redis.get(`digest-members-overflow:${req.user.orgId}`),
+        this.redis.get(`digest:processing:${req.user.orgId}`),
+      ]);
       membersLimitHit = flag === 'true';
+      if (processingTs) {
+        const timestamp = Number(processingTs);
+        if (!Number.isNaN(timestamp)) {
+          processingStatus = 'processing';
+          processingStartedAt = new Date(timestamp).toISOString();
+        }
+      }
     }
 
     return {
       lastDigestSentAt: latest?.lastAlertedAt?.toISOString() ?? null,
       lastDeliveryStatus: lastDelivery?.status ?? null,
       membersLimitHit,
+      processingStatus,
+      processingStartedAt,
     };
   }
 

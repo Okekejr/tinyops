@@ -13,6 +13,7 @@ import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion
 import { InlineError } from '@/components/ui/inline-error';
 import { SectionErrorBoundary } from '@/components/ui/section-error-boundary';
 import { usePermissions } from '@/hooks/use-permissions';
+import { useBackgroundTasks } from '@/contexts/background-tasks-context';
 import { cn } from '@/lib/utils';
 import { providers, getProvidersByCategory, getProviderById, type ProviderInfo } from '@/lib/integration-providers';
 import { ConnectedCard } from '@/components/integrations/connected-card';
@@ -209,6 +210,7 @@ function DisconnectModal({
 
 export default function IntegrationsPage() {
   const { canManageOrg } = usePermissions();
+  const { addTask, updateTask } = useBackgroundTasks();
   const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState<'connections' | 'health'>(
     searchParams.get('tab') === 'health' ? 'health' : 'connections',
@@ -292,9 +294,13 @@ export default function IntegrationsPage() {
     setRefreshingProviders((prev) => new Set(prev).add(providerId));
 
     const providerName = providers.find((p) => p.id === providerId)?.name ?? providerId;
+    const taskId = `sync-${providerId}`;
+    addTask({ id: taskId, label: `Syncing ${providerName}`, status: 'running' });
+
     apiClient.forceCheckIntegrationHealth(providerId)
       .then((res) => {
         setHealthStatus((prev) => ({ ...prev, [providerId]: res }));
+        updateTask(taskId, { status: 'completed' });
         if (res.transitionDetected) {
           if (res.healthy) {
             toast.success(`${providerName} reconnected — notification sent`, { duration: 6000 });
@@ -308,6 +314,7 @@ export default function IntegrationsPage() {
         }
       })
       .catch(() => {
+        updateTask(taskId, { status: 'failed' });
         showErrorToast(new Error(`Failed to check ${providerName} health`));
       })
       .finally(() => {

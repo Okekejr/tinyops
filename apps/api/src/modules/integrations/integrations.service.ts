@@ -605,7 +605,8 @@ export class IntegrationsService implements IntegrationBridge {
             sql`${rules.actionConfig}->>'provider' = ${providerId}`,
           ),
         ),
-      );
+      )
+      .limit(1000);
 
     const rulesCount = dependentRules.length;
     const schedulesCount = dependentRules.filter((r) => r.scheduleGuard != null).length;
@@ -639,7 +640,8 @@ export class IntegrationsService implements IntegrationBridge {
             sql`${rules.actionConfig}->>'provider' = ${providerId}`,
           ),
         ),
-      );
+      )
+      .limit(1000);
 
     const schedulesCount = dependentRules.filter(
       (r) => r.scheduleGuard != null,
