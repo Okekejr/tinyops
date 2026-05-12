@@ -95,7 +95,7 @@ describe('DeploySafetyService', () => {
       await svc.handleRuleCompleted(basePayload);
       const [, jobData, opts] = mockQueueAdd.mock.calls[0];
       expect(opts.delay).toBe(5 * 60 * 1000);
-      expect(jobData.slackChannel).toBe('#deploys');
+      expect(jobData.slackChannel).toBe('deploys');
     });
 
     it('logs warning but does not throw when queue.add fails', async () => {
@@ -178,19 +178,21 @@ describe('DeploySafetyService', () => {
       expect(result).toBeDefined();
     });
 
-    it('rejects slackChannel containing newline character', async () => {
+    it('rejects slackChannel containing invalid characters', async () => {
       const svc = createService();
-      await expect(svc.updatePackConfig('org-1', { slackChannel: 'chan\nnel' } as never)).rejects.toThrow('invalid characters');
+      await expect(svc.updatePackConfig('org-1', { slackChannel: 'has spaces' } as never)).rejects.toThrow('Slack channel names can only contain');
     });
 
-    it('rejects slackChannel containing double quote', async () => {
+    it('normalizes slackChannel by stripping # prefix', async () => {
       const svc = createService();
-      await expect(svc.updatePackConfig('org-1', { slackChannel: 'chan"nel' } as never)).rejects.toThrow('invalid characters');
+      const result = await svc.updatePackConfig('org-1', { slackChannel: '#ops-alerts' });
+      expect(result.slackChannel).toBe('ops-alerts');
     });
 
-    it('rejects slackChannel containing hash character', async () => {
+    it('accepts slackChannel with dots', async () => {
       const svc = createService();
-      await expect(svc.updatePackConfig('org-1', { slackChannel: '#deploys' } as never)).rejects.toThrow('invalid characters');
+      const result = await svc.updatePackConfig('org-1', { slackChannel: 'team.ops' });
+      expect(result.slackChannel).toBe('team.ops');
     });
 
     it('rejects deployBranch containing colon-space sequence', async () => {

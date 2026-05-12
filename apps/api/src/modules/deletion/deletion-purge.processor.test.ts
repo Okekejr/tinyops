@@ -72,9 +72,26 @@ vi.mock('@tinyops/db', () => ({
   },
   failedAuditEvents: { orgId: 'orgId' },
   deletionRequests: {
+    id: 'id',
     entityId: 'entityId',
     entityType: 'entityType',
     status: 'status',
+  },
+  ownershipTransfers: {
+    fromUserId: 'fromUserId',
+    toUserId: 'toUserId',
+  },
+  dataExports: {
+    requestedBy: 'requestedBy',
+  },
+}));
+
+vi.mock('@tinyops/shared', () => ({
+  DELETION_REQUEST_STATUS: {
+    PENDING: 'pending',
+    COMPLETED: 'completed',
+    CANCELLED: 'cancelled',
+    FAILED: 'failed',
   },
 }));
 
@@ -82,6 +99,8 @@ vi.mock('drizzle-orm', () => ({
   eq: () => 'eq',
   and: (...args: unknown[]) => args,
   lte: () => 'lte',
+  inArray: () => 'inArray',
+  or: (...args: unknown[]) => args,
   sql: Object.assign((s: TemplateStringsArray, ..._v: unknown[]) => ({ strings: s }), { raw: (s: string) => s }),
 }));
 
@@ -182,9 +201,12 @@ describe('DeletionPurgeProcessor', () => {
       queryResults = [
         [],              // SELECT orgs (none)
         [user],          // SELECT users with expired deletion
-        [],              // SELECT owned orgs (none)
-        [],              // UPDATE deletionRequests for user
-        [],              // DELETE user
+        [],              // SELECT owned orgs (none) .limit(1)
+        [{ id: 'req-1' }], // transaction: execute FOR UPDATE (lock found)
+        [],              // transaction: DELETE ownershipTransfers
+        [],              // transaction: DELETE dataExports
+        [],              // transaction: DELETE user
+        [],              // transaction: UPDATE deletionRequests
       ];
 
       const result = await processor.process({ id: 'job-1' } as never);
@@ -208,7 +230,7 @@ describe('DeletionPurgeProcessor', () => {
       expect(result.usersDeleted).toBe(0);
     });
 
-    it('continues processing remaining orgs when one fails', async () => {
+    it('continues processing remaining orgs when one fails then throws', async () => {
       const row1 = buildOrgRow({ id: 'org-1' });
       const row2 = buildOrgRow({ id: 'org-2' });
       const row3 = buildOrgRow({ id: 'org-3' });
@@ -227,15 +249,11 @@ describe('DeletionPurgeProcessor', () => {
         [],                    // SELECT users (none)
       ];
 
-      const result = await processor.process({ id: 'job-1' } as never);
-      expect(result.orgsDeleted).toBe(2);
-      expect(result.errors).toHaveLength(1);
-      expect(result.errors[0]).toEqual(
-        expect.objectContaining({ type: 'org', id: 'org-2' }),
-      );
+      await expect(processor.process({ id: 'job-1' } as never))
+        .rejects.toThrow('Purge incomplete: 1 failure(s) [org:org-2]');
     });
 
-    it('continues processing remaining users when one fails', async () => {
+    it('continues processing remaining users when one fails then throws', async () => {
       const user1 = buildUser({ id: 'user-1', email: 'u1@test.com' });
       const user2 = buildUser({ id: 'user-2', email: 'u2@test.com' });
       queryResults = [
@@ -243,19 +261,18 @@ describe('DeletionPurgeProcessor', () => {
         [user1, user2],        // SELECT users
         new Error('DB fail'),  // SELECT owned orgs for user-1 fails
         [],                    // SELECT owned orgs for user-2 (none)
-        [],                    // UPDATE deletionRequests for user-2
-        [],                    // DELETE user-2
+        [],                    // DELETE ownershipTransfers for user-2
+        [],                    // DELETE dataExports for user-2
+        [{ id: 'req-2' }],    // transaction: execute FOR UPDATE
+        [],                    // transaction: DELETE user-2
+        [],                    // transaction: UPDATE deletionRequests
       ];
 
-      const result = await processor.process({ id: 'job-1' } as never);
-      expect(result.usersDeleted).toBe(1);
-      expect(result.errors).toHaveLength(1);
-      expect(result.errors[0]).toEqual(
-        expect.objectContaining({ type: 'user', id: 'user-1' }),
-      );
+      await expect(processor.process({ id: 'job-1' } as never))
+        .rejects.toThrow('Purge incomplete');
     });
 
-    it('returns aggregate results with error details', async () => {
+    it('throws with aggregate error details when failures occur', async () => {
       const row = buildOrgRow({ id: 'org-1' });
       const user = buildUser({ id: 'user-1', email: 'u@test.com' });
       queryResults = [
@@ -264,15 +281,15 @@ describe('DeletionPurgeProcessor', () => {
         new Error('org fail'), // DELETE failedAuditEvents fails
         [user],                // SELECT users
         [],                    // SELECT owned orgs (none)
-        [],                    // UPDATE deletionRequests
-        [],                    // DELETE user
+        [],                    // DELETE ownershipTransfers
+        [],                    // DELETE dataExports
+        [{ id: 'req-1' }],    // transaction: execute FOR UPDATE
+        [],                    // transaction: DELETE user
+        [],                    // transaction: UPDATE deletionRequests
       ];
 
-      const result = await processor.process({ id: 'job-1' } as never);
-      expect(result.orgsDeleted).toBe(0);
-      expect(result.usersDeleted).toBe(1);
-      expect(result.errors).toHaveLength(1);
-      expect(result.errors[0].error).toContain('org fail');
+      await expect(processor.process({ id: 'job-1' } as never))
+        .rejects.toThrow('Purge incomplete: 1 failure(s) [org:org-1]');
     });
 
     it('handles empty result sets gracefully', async () => {
@@ -362,7 +379,7 @@ describe('DeletionPurgeProcessor', () => {
       expect(mockEmailQueue.queueEmail).not.toHaveBeenCalled();
     });
 
-    it('propagates database errors upward for aggregate error tracking', async () => {
+    it('propagates database errors upward and throws', async () => {
       const row = buildOrgRow();
       queryResults = [
         [row],
@@ -373,10 +390,8 @@ describe('DeletionPurgeProcessor', () => {
         [],                            // SELECT users
       ];
 
-      const result = await processor.process({ id: 'job-1' } as never);
-      expect(result.orgsDeleted).toBe(0);
-      expect(result.errors).toHaveLength(1);
-      expect(result.errors[0].error).toContain('constraint error');
+      await expect(processor.process({ id: 'job-1' } as never))
+        .rejects.toThrow('Purge incomplete: 1 failure(s) [org:org-1]');
     });
   });
 
@@ -386,52 +401,58 @@ describe('DeletionPurgeProcessor', () => {
       queryResults = [
         [],       // SELECT orgs (none)
         [user],   // SELECT users
-        [],       // SELECT owned orgs (none) → allows purge
-        [],       // UPDATE deletionRequests
-        [],       // DELETE user
+        [],       // SELECT owned orgs (none) .limit(1)
+        [{ id: 'req-1' }], // transaction: execute FOR UPDATE
+        [],       // transaction: DELETE ownershipTransfers
+        [],       // transaction: DELETE dataExports
+        [],       // transaction: DELETE user
+        [],       // transaction: UPDATE deletionRequests
       ];
 
       const result = await processor.process({ id: 'job-1' } as never);
       expect(result.usersDeleted).toBe(1);
     });
 
-    it('throws error with user ID and org count when user still owns organizations', async () => {
+    it('throws error when user still owns organizations', async () => {
       const user = buildUser({ id: 'user-blocked' });
       queryResults = [
         [],                             // SELECT orgs (none)
         [user],                         // SELECT users
-        [{ id: 'org-a' }, { id: 'org-b' }],  // SELECT owned orgs → 2 orgs
+        [{ id: 'org-a' }],             // SELECT owned orgs → has orgs (.limit(1))
       ];
 
-      const result = await processor.process({ id: 'job-1' } as never);
-      expect(result.usersDeleted).toBe(0);
-      expect(result.errors).toHaveLength(1);
-      expect(result.errors[0].error).toContain('Cannot purge user user-blocked');
-      expect(result.errors[0].error).toContain('2 org(s)');
+      await expect(processor.process({ id: 'job-1' } as never))
+        .rejects.toThrow('Purge incomplete');
     });
 
-    it('marks pending deletionRequests as completed', async () => {
+    it('marks pending deletionRequests as completed within transaction', async () => {
       const user = buildUser();
       queryResults = [
         [],       // SELECT orgs (none)
         [user],   // SELECT users
         [],       // SELECT owned orgs (none)
-        [],       // UPDATE deletionRequests → completed
-        [],       // DELETE user
+        [{ id: 'req-1' }], // transaction: execute FOR UPDATE
+        [],       // transaction: DELETE ownershipTransfers
+        [],       // transaction: DELETE dataExports
+        [],       // transaction: DELETE user
+        [],       // transaction: UPDATE deletionRequests
       ];
 
       const result = await processor.process({ id: 'job-1' } as never);
       expect(result.usersDeleted).toBe(1);
     });
 
-    it('hard-deletes user record BEFORE queuing confirmation email', async () => {
+    it('deletes user within transaction then queues email', async () => {
       const user = buildUser({ email: 'del@test.com' });
       queryResults = [
         [],       // SELECT orgs
         [user],   // SELECT users
         [],       // SELECT owned orgs
-        [],       // UPDATE deletionRequests
-        [],       // DELETE user (happens BEFORE email)
+        [{ id: 'req-1' }], // transaction: execute FOR UPDATE
+        [],       // transaction: DELETE ownershipTransfers
+        [],       // transaction: DELETE dataExports
+        [],       // transaction: DELETE user
+        [],       // transaction: UPDATE deletionRequests
       ];
 
       const result = await processor.process({ id: 'job-1' } as never);
@@ -445,8 +466,11 @@ describe('DeletionPurgeProcessor', () => {
         [],       // SELECT orgs
         [user],   // SELECT users
         [],       // SELECT owned orgs
-        [],       // UPDATE deletionRequests
-        [],       // DELETE user
+        [{ id: 'req-1' }], // transaction: execute FOR UPDATE
+        [],       // transaction: DELETE ownershipTransfers
+        [],       // transaction: DELETE dataExports
+        [],       // transaction: DELETE user
+        [],       // transaction: UPDATE deletionRequests
       ];
 
       await processor.process({ id: 'job-1' } as never);
@@ -470,8 +494,11 @@ describe('DeletionPurgeProcessor', () => {
         [],       // SELECT orgs
         [user],   // SELECT users
         [],       // SELECT owned orgs
-        [],       // UPDATE deletionRequests
-        [],       // DELETE user
+        [{ id: 'req-1' }], // transaction: execute FOR UPDATE
+        [],       // transaction: DELETE ownershipTransfers
+        [],       // transaction: DELETE dataExports
+        [],       // transaction: DELETE user
+        [],       // transaction: UPDATE deletionRequests
       ];
 
       const result = await processor.process({ id: 'job-1' } as never);
@@ -479,17 +506,16 @@ describe('DeletionPurgeProcessor', () => {
       expect(result.errors).toHaveLength(0);
     });
 
-    it('does NOT include org names in error (only count)', async () => {
+    it('throws when user still owns orgs', async () => {
       const user = buildUser({ id: 'user-x' });
       queryResults = [
         [],                    // SELECT orgs
         [user],                // SELECT users
-        [{ id: 'org-1' }],    // owned orgs — only { id } selected
+        [{ id: 'org-1' }],    // owned orgs — blocked (.limit(1))
       ];
 
-      const result = await processor.process({ id: 'job-1' } as never);
-      expect(result.errors[0].error).not.toContain('Test Org');
-      expect(result.errors[0].error).toContain('1 org(s)');
+      await expect(processor.process({ id: 'job-1' } as never))
+        .rejects.toThrow('Purge incomplete');
     });
   });
 

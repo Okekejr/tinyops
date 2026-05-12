@@ -8,6 +8,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { apiClient } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
+import { toast } from 'sonner';
 
 interface BlockingOrg {
   id: string;
@@ -22,7 +23,9 @@ interface DeleteAccountModalProps {
   onClose: () => void;
   canDelete: boolean;
   blockingOrgs: BlockingOrg[];
-  onEmailSent: () => void;
+  onStatusChange: () => void;
+  userEmail: string;
+  hasActiveToken?: boolean;
 }
 
 export function DeleteAccountModal({
@@ -30,11 +33,14 @@ export function DeleteAccountModal({
   onClose,
   canDelete,
   blockingOrgs,
-  onEmailSent,
+  onStatusChange,
+  userEmail,
+  hasActiveToken,
 }: DeleteAccountModalProps) {
   const router = useRouter();
   const [step, setStep] = useState<'blocker' | 'consequences' | 'email'>('consequences');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isResending, setIsResending] = useState(false);
   const [sentEmail, setSentEmail] = useState<string | null>(null);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [resendCount, setResendCount] = useState(0);
@@ -47,10 +53,13 @@ export function DeleteAccountModal({
       setSentEmail(null);
       setResendCooldown(0);
       setResendCount(0);
+    } else if (hasActiveToken) {
+      setStep('email');
+      setSentEmail(maskEmail(userEmail));
     } else {
       setStep(canDelete ? 'consequences' : 'blocker');
     }
-  }, [open, canDelete]);
+  }, [open, canDelete, hasActiveToken]);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -70,7 +79,7 @@ export function DeleteAccountModal({
       setResendCooldown(60);
       setResendCount(0);
       setStep('email');
-      onEmailSent();
+      onStatusChange();
     } catch (err) {
       showErrorToast(err);
     } finally {
@@ -79,13 +88,17 @@ export function DeleteAccountModal({
   };
 
   const handleResend = async () => {
-    if (resendCooldown > 0) return;
+    if (resendCooldown > 0 || isResending) return;
+    setIsResending(true);
     try {
-      await apiClient.requestAccountDeletion();
+      await apiClient.resendDeletionEmail();
       setResendCooldown(60);
       setResendCount((c) => c + 1);
+      toast.success(`Confirmation email resent to ${maskEmail(userEmail)}`);
     } catch (err) {
       showErrorToast(err);
+    } finally {
+      setIsResending(false);
     }
   };
 
@@ -244,10 +257,10 @@ export function DeleteAccountModal({
                     Didn&apos;t receive it? Check spam or{' '}
                     <button
                       onClick={handleResend}
-                      disabled={resendCooldown > 0}
-                      className={resendCooldown > 0 ? 'text-content-tertiary' : 'text-accent hover:underline'}
+                      disabled={resendCooldown > 0 || isResending}
+                      className={resendCooldown > 0 || isResending ? 'text-content-tertiary' : 'text-accent hover:underline'}
                     >
-                      resend email
+                      {isResending ? 'sending...' : 'resend email'}
                     </button>
                     {resendCooldown > 0 && (
                       <span className="text-content-tertiary"> (available in {resendCooldown}s)</span>

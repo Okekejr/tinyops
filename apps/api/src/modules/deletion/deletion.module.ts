@@ -6,7 +6,15 @@ import { DeletionPurgeScheduler } from './deletion-purge.scheduler';
 
 @Module({
   imports: [
-    BullModule.registerQueue({ name: 'deletion-purge' }),
+    BullModule.registerQueue({
+      name: 'deletion-purge',
+      defaultJobOptions: {
+        attempts: 5,
+        backoff: { type: 'exponential', delay: 3600000 },
+        removeOnComplete: { count: 50 },
+        removeOnFail: { count: 100 },
+      },
+    }),
     NotificationsModule,
   ],
   providers: [DeletionPurgeProcessor, DeletionPurgeScheduler],
