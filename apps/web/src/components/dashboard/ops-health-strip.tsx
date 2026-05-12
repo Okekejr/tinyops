@@ -15,7 +15,7 @@ function statusToPulse(status: OpsHealthStatus): 'active' | 'warning' | 'critica
 }
 
 const indicators = [
-  { key: 'scheduler' as const, label: 'Scheduler', href: '/rules?filter=scheduler_failed' },
+  { key: 'scheduler' as const, label: 'Scheduler', href: '/rules?filter=scheduler_failed', degradedHref: '/rules?filter=scheduler_pending' },
   { key: 'executions' as const, label: 'Executions', href: '/rules?filter=timeout' },
   { key: 'policies' as const, label: 'Policies', href: '/settings?tab=security&filter=evaluation_failed', degradedHref: '/policies/gaps' },
   { key: 'approvals' as const, label: 'Approvals', href: '/approvals?tab=history&status=approved_execution_failed' },
@@ -78,7 +78,7 @@ export function OpsHealthStrip() {
           const isFailing = indicator.status === 'failing';
           const isDegraded = indicator.status === 'degraded';
           const isLast = index === indicators.length - 1;
-          const resolvedHref = (isFailing || isDegraded) && degradedHref ? degradedHref : href;
+          const resolvedHref = isDegraded && degradedHref ? degradedHref : href;
           return (
             <Link
               key={key}

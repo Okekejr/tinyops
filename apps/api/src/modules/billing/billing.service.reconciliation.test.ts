@@ -122,6 +122,7 @@ vi.stubEnv('STRIPE_TEAM_MONTHLY_PRICE_ID', 'price_team_monthly');
 
 const mockNotificationsService = { notify: vi.fn().mockResolvedValue(undefined), getOrCreateUnsubscribeToken: vi.fn().mockResolvedValue('token') };
 const mockRecipientResolver = { resolve: vi.fn().mockResolvedValue([]) };
+const mockRulesService = { restoreDowngradedRules: vi.fn().mockResolvedValue({ restoredCount: 0, byMode: {}, schedulerFailures: [] }), removeRuleJobs: vi.fn().mockResolvedValue(undefined) };
 
 function createOrg(overrides: Record<string, unknown> = {}) {
   return {
@@ -150,9 +151,11 @@ describe('BillingService — Reconciliation', () => {
     queryIndex = 0;
     mockNotificationsService.notify.mockResolvedValue({ sent: 1, failed: 0, failedRecipients: [] });
     mockRecipientResolver.resolve.mockResolvedValue([{ userId: 'owner-1', email: 'owner@test.com', role: 'owner' }]);
+    mockRulesService.restoreDowngradedRules.mockResolvedValue({ restoredCount: 0, byMode: {}, schedulerFailures: [] });
+    mockRulesService.removeRuleJobs.mockResolvedValue(undefined);
 
     const mod = await import('./billing.service');
-    service = new mod.BillingService(null as never, { add: mockQueueAdd } as never, mockNotificationsService as never, mockRecipientResolver as never);
+    service = new mod.BillingService(null as never, { add: mockQueueAdd } as never, mockNotificationsService as never, mockRecipientResolver as never, { onBillingRestorationFailed: vi.fn().mockResolvedValue(undefined) } as never, mockRulesService as never);
   });
 
   afterEach(() => {
@@ -651,18 +654,17 @@ describe('BillingService — Reconciliation', () => {
 
     it('re-enables downgrade-disabled rules when org was unpaid', async () => {
       mockStripe.invoices.retrieve.mockResolvedValue({ status: 'paid' });
+      mockRulesService.restoreDowngradedRules.mockResolvedValueOnce({ restoredCount: 2, byMode: { live: 1, shadow: 1 }, schedulerFailures: [] });
       queryResults = [
         [createOrg({ paymentStatus: 'unpaid', stripeCustomerId: 'cus_1' })],
-        // reEnableDowngradeDisabledRules
-        [{ id: 'rule-1', previousMode: 'live' }, { id: 'rule-2', previousMode: 'shadow' }],
-        [],  // UPDATE rules (live batch)
-        [],  // UPDATE rules (shadow batch)
-        // main update
-        [],  // UPDATE organizations
+        // reEnableDowngradeDisabledRules now delegates to rulesService mock
+        [],  // UPDATE organizations (clear rulesRestorationFailedAt)
+        [],  // UPDATE organizations (payment fields)
         [],  // INSERT billingEvent
       ];
 
       await service.handlePaymentSucceeded({ customer: 'cus_1', id: 'inv_1' } as never);
+      expect(mockRulesService.restoreDowngradedRules).toHaveBeenCalled();
     });
 
     it('does NOT re-enable rules when org was only past_due (not unpaid)', async () => {
