@@ -29,7 +29,7 @@ function ChangelogPill() {
     fetch('/api/changelog/latest')
       .then((res) => res.json())
       .then((data) => { if (data?.title) setEntry(data); })
-      .catch(() => {});
+      .catch(() => void 0); // intentional: pill is non-critical
   }, []);
 
   if (!entry) return null;
