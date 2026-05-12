@@ -4,6 +4,7 @@ import { getDb, integrations } from '@tinyops/db';
 import { eq, and, isNotNull } from 'drizzle-orm';
 import { IntegrationsService } from './integrations.service';
 import { logger as rootLogger } from '../../common/logger';
+import { CRON_PATTERNS } from '../../common/queue-config';
 
 const log = rootLogger.child({ service: 'IntegrationHealthSweep' });
 const CONCURRENCY = 3;
@@ -14,7 +15,7 @@ export class IntegrationHealthSweepCron {
 
   constructor(private readonly integrationsService: IntegrationsService) {}
 
-  @Cron('*/30 * * * *')
+  @Cron(CRON_PATTERNS.INTEGRATION_HEALTH_SWEEP)
   async sweep() {
     if (this.sweepInProgress) {
       log.info('Health sweep: previous sweep still running, skipping');

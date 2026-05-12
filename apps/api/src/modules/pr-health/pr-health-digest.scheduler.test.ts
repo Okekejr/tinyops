@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { PrHealthDigestScheduler } from './pr-health-digest.scheduler';
+import { CRON_PATTERNS, JOB_RETENTION } from '../../common/queue-config';
 
 vi.mock('../../common/logger', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -60,7 +61,7 @@ describe('PrHealthDigestScheduler', () => {
       'daily-digest',
       {},
       expect.objectContaining({
-        repeat: { pattern: '0 9 * * *' },
+        repeat: { pattern: CRON_PATTERNS.PR_HEALTH_DIGEST },
       }),
     );
   });
@@ -72,7 +73,7 @@ describe('PrHealthDigestScheduler', () => {
       'daily-digest',
       {},
       expect.objectContaining({
-        removeOnComplete: { count: 7 },
+        removeOnComplete: { count: JOB_RETENTION.SHORT_COMPLETE },
       }),
     );
   });
@@ -84,7 +85,7 @@ describe('PrHealthDigestScheduler', () => {
       'daily-digest',
       {},
       expect.objectContaining({
-        removeOnFail: { count: 14 },
+        removeOnFail: { count: JOB_RETENTION.SHORT_FAIL },
       }),
     );
   });

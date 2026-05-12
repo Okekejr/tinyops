@@ -7,6 +7,7 @@ import { EmailQueueService } from '../notifications/email-queue.service';
 import { StorageService } from '../../common/services/storage.service';
 import { appConfig } from '../../common/app-config';
 import { logger as rootLogger } from '../../common/logger';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
 const log = rootLogger.child({ service: 'DeletionPurgeProcessor' });
 
@@ -18,7 +19,7 @@ interface PurgeResult {
   errors: Array<{ type: string; id: string; error: string }>;
 }
 
-@Processor('deletion-purge', { concurrency: 1, lockDuration: 300_000 })
+@Processor(QUEUE_NAMES.DELETION_PURGE, { concurrency: 1, lockDuration: 300_000 })
 export class DeletionPurgeProcessor extends WorkerHost {
   constructor(
     private readonly emailQueue: EmailQueueService,

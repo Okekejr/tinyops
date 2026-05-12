@@ -11,12 +11,13 @@ import { IntegrationsModule } from '../integrations/integrations.module';
 import { EngineModule } from '../engine/engine.module';
 import { ExecutionsModule } from '../executions/executions.module';
 import { WebhookModule } from '../webhooks/webhook.module';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
 @Module({
   imports: [
     BullModule.registerQueue(
-      { name: 'notification-triggers' },
-      { name: 'scheduler-retries' },
+      { name: QUEUE_NAMES.NOTIFICATION_TRIGGERS },
+      { name: QUEUE_NAMES.SCHEDULER_RETRIES },
     ),
     SchedulerModule, OrganizationsModule, IntegrationsModule, EngineModule, ExecutionsModule, forwardRef(() => WebhookModule),
   ],

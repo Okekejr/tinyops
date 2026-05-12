@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NotificationsService } from './notifications.service';
+import { TIMEOUTS } from '../../common/queue-config';
 
 vi.mock('../../common/logger', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -175,7 +176,7 @@ describe('NotificationsService', () => {
 
       expect(mockEmailQueue.queueEmail).toHaveBeenCalledWith(
         expect.objectContaining({ subject: 'System degraded' }),
-        { delay: 60_000 },
+        { delay: TIMEOUTS.READ_IN_APP_DELAY_MS },
       );
     });
 

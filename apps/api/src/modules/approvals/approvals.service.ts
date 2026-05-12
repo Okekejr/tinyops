@@ -7,6 +7,7 @@ import { Cron } from '@nestjs/schedule';
 import type IORedis from 'ioredis';
 import { AppException } from '../../common/app-exception';
 import { logger } from '../../common/logger';
+import { CRON_PATTERNS } from '../../common/queue-config';
 
 const log = logger.child({ service: 'ApprovalsService' });
 import {
@@ -627,7 +628,7 @@ export class ApprovalsService {
     return count;
   }
 
-  @Cron('0 * * * *')
+  @Cron(CRON_PATTERNS.APPROVAL_EXPIRY)
   async expirePendingApprovals() {
     const db = getDb();
     const expired = await db
@@ -721,7 +722,7 @@ export class ApprovalsService {
     return expired.length;
   }
 
-  @Cron('30 * * * *')
+  @Cron(CRON_PATTERNS.APPROVAL_EXPIRY_REMINDERS)
   async sendExpiryReminders() {
     const db = getDb();
     const now = new Date();
@@ -927,7 +928,7 @@ export class ApprovalsService {
     return notificationStatus;
   }
 
-  @Cron('*/5 * * * *')
+  @Cron(CRON_PATTERNS.APPROVAL_STALE_RETRY)
   async recoverStaleRetries() {
     const db = getDb();
     const staleThreshold = new Date(Date.now() - ApprovalsService.RETRY_STALE_MINUTES * 60 * 1000);

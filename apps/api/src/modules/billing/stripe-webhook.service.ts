@@ -13,6 +13,7 @@ import { healthRegistry } from '../../common/health-registry';
 import { appConfig } from '../../common/app-config';
 import { BoundedMap } from '../../common/bounded-map';
 import { CACHE_NAMES } from '../../common/cache-names';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
 const log = rootLogger.child({ service: 'StripeWebhookService' });
 
@@ -43,7 +44,7 @@ export class StripeWebhookService {
     private readonly billingService: BillingService,
     @Inject('REDIS') private readonly redis: IORedis | null,
     private readonly eventEmitter: EventEmitter2,
-    @InjectQueue('stripe-webhooks') private readonly webhookQueue: Queue,
+    @InjectQueue(QUEUE_NAMES.STRIPE_WEBHOOKS) private readonly webhookQueue: Queue,
   ) {
     this.dedupMode = this.redis ? 'redis' : 'memory-fallback';
     healthRegistry.register('stripe-dedup', () => ({ mode: this.dedupMode }));

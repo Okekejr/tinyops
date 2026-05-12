@@ -2,8 +2,9 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import { PrHealthDigestService } from './pr-health-digest.service';
 import { logger } from '../../common/logger';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
-@Processor('pr-health-digest', { concurrency: 1 })
+@Processor(QUEUE_NAMES.PR_HEALTH_DIGEST, { concurrency: 1 })
 export class PrHealthDigestProcessor extends WorkerHost {
   constructor(private readonly digestService: PrHealthDigestService) {
     super();

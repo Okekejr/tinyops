@@ -5,8 +5,9 @@ import { FailedOperationsService } from '../system/failed-operations.service';
 import { SystemEventListener } from '../notifications/system-event.listener';
 import { logger } from '../../common/logger';
 import { FAILED_OP_CATEGORIES, FAILED_OP_OPERATIONS } from '@tinyops/shared';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
-@Processor('pr-health-recovery', { concurrency: 1 })
+@Processor(QUEUE_NAMES.PR_HEALTH_RECOVERY, { concurrency: 1 })
 export class PrHealthRecoveryProcessor extends WorkerHost {
   constructor(
     private readonly prHealthService: PrHealthService,

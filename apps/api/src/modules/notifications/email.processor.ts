@@ -8,8 +8,9 @@ import { logger } from '../../common/logger';
 import { BoundedMap } from '../../common/bounded-map';
 import type { EmailJobData } from './email-queue.service';
 import { ProcessorHeartbeatService } from './processor-heartbeat.service';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
-@Processor('email-delivery', { concurrency: 3 })
+@Processor(QUEUE_NAMES.EMAIL_DELIVERY, { concurrency: 3 })
 export class EmailProcessor extends WorkerHost {
   private readonly recentSends = new BoundedMap<string, number>({
     maxSize: 2_000,
@@ -99,7 +100,7 @@ export class EmailProcessor extends WorkerHost {
 
       this.recentSends.set(dedupKey, Date.now());
       logger.info({ templateId, to, messageId: result.id }, 'Email sent');
-      await this.heartbeat.beat('email-delivery');
+      await this.heartbeat.beat(QUEUE_NAMES.EMAIL_DELIVERY);
     } catch (error) {
       const err = error as Error & { statusCode?: number };
       const statusCode = err.statusCode ?? 0;

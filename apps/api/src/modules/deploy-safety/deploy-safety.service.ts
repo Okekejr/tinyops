@@ -11,6 +11,7 @@ import { AuditWriterService } from '../../common/services/audit-writer.service';
 import { AppException } from '../../common/app-exception';
 import { DEPLOY_SAFETY_PACK_ID, YAML_UNSAFE_PATTERN, RULE_MODES, normalizeSlackChannel, SLACK_CHANNEL_PATTERN } from '@tinyops/shared';
 import { logger as rootLogger } from '../../common/logger';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
 const log = rootLogger.child({ service: 'DeploySafetyService' });
 
@@ -44,7 +45,7 @@ export class DeploySafetyService {
     private readonly healthCheckService: HealthCheckService,
     private readonly integrationsService: IntegrationsService,
     private readonly auditWriter: AuditWriterService,
-    @InjectQueue('deploy-health-checks') private readonly healthQueue: Queue,
+    @InjectQueue(QUEUE_NAMES.DEPLOY_HEALTH_CHECKS) private readonly healthQueue: Queue,
     @Inject('REDIS') private readonly redis: IORedis | null,
     private readonly eventEmitter: EventEmitter2,
   ) {}

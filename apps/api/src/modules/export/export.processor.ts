@@ -27,6 +27,7 @@ import { StorageService } from '../../common/services/storage.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { appConfig } from '../../common/app-config';
 import { logger as rootLogger } from '../../common/logger';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
 const log = rootLogger.child({ service: 'ExportProcessor' });
 
@@ -48,7 +49,7 @@ interface ExportJobData {
   includes: string[];
 }
 
-@Processor('data-export', { concurrency: 1, lockDuration: 1_800_000 })
+@Processor(QUEUE_NAMES.DATA_EXPORT, { concurrency: 1, lockDuration: 1_800_000 })
 export class ExportProcessor extends WorkerHost {
   constructor(
     private readonly storage: StorageService,

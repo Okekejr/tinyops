@@ -3,11 +3,12 @@ import { Inject, Logger } from '@nestjs/common';
 import { Job } from 'bullmq';
 import type IORedis from 'ioredis';
 import { SessionService } from './session.service';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
 const CLEANUP_TIMEOUT_MS = 300_000;
 const MAX_ITERATIONS = 50;
 
-@Processor('session-cleanup')
+@Processor(QUEUE_NAMES.SESSION_CLEANUP)
 export class SessionCleanupProcessor extends WorkerHost {
   private readonly logger = new Logger(SessionCleanupProcessor.name);
 

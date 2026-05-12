@@ -12,10 +12,11 @@ import { JwtGuard } from './guards/jwt.guard';
 import { OrgGuard } from './guards/org.guard';
 import { RolesGuard } from './guards/roles.guard';
 import { RoleFreshnessGuard } from './guards/role-freshness.guard';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
 @Global()
 @Module({
-  imports: [AuditModule, NotificationsModule, BullModule.registerQueue({ name: 'session-cleanup' })],
+  imports: [AuditModule, NotificationsModule, BullModule.registerQueue({ name: QUEUE_NAMES.SESSION_CLEANUP })],
   controllers: [AuthController],
   providers: [JwtGuard, OrgGuard, RolesGuard, RoleFreshnessGuard, SecurityAlertService, SessionService, RevocationStoreService, SessionCleanupScheduler, SessionCleanupProcessor],
   exports: [JwtGuard, OrgGuard, RolesGuard, RoleFreshnessGuard, SecurityAlertService, SessionService, RevocationStoreService],

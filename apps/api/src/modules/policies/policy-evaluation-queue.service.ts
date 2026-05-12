@@ -5,6 +5,7 @@ import { Queue } from 'bullmq';
 import { getDb, policyWebhookDeliveries, policyEvaluations } from '@tinyops/db';
 import { eq, and, desc, inArray, lt } from 'drizzle-orm';
 import { logger } from '../../common/logger';
+import { QUEUE_NAMES, CRON_PATTERNS } from '../../common/queue-config';
 import { PolicyWebhookService } from './policy-webhook.service';
 import { EnforcementService } from './enforcement.service';
 
@@ -22,8 +23,8 @@ export class PolicyEvaluationQueueService {
   constructor(
     private readonly webhookService: PolicyWebhookService,
     private readonly enforcementService: EnforcementService,
-    @InjectQueue('policy-evaluations') private readonly evalQueue: Queue,
-    @InjectQueue('notification-triggers') private readonly triggerQueue: Queue,
+    @InjectQueue(QUEUE_NAMES.POLICY_EVALUATIONS) private readonly evalQueue: Queue,
+    @InjectQueue(QUEUE_NAMES.NOTIFICATION_TRIGGERS) private readonly triggerQueue: Queue,
   ) {}
 
   async queueEvaluation(params: PolicyEvaluationJobData): Promise<boolean> {
@@ -137,7 +138,7 @@ export class PolicyEvaluationQueueService {
     return { queued: queued > 0 };
   }
 
-  @Cron('*/5 * * * *')
+  @Cron(CRON_PATTERNS.POLICY_STALE_EVALUATION)
   async detectStaleEvaluations(): Promise<void> {
     const db = getDb();
     const twoMinutesAgo = new Date(Date.now() - 2 * 60 * 1000);
