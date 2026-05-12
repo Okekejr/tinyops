@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, UseGuards, Req, HttpStatus, Inject, type OnModuleDestroy } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, UseGuards, Req, HttpStatus, Inject } from '@nestjs/common';
 import type IORedis from 'ioredis';
 import { AppException } from '../../common/app-exception';
 import { Audit } from '../../common/interceptors/audit.interceptor';
@@ -19,15 +19,20 @@ import { appConfig } from '../../common/app-config';
 import { validate } from '../../common/validate';
 import { updateProfileSchema, securityConfigSchema } from '@tinyops/shared';
 import type { AuthenticatedRequest } from './guards/jwt.guard';
+import { BoundedMap } from '../../common/bounded-map';
+import { CACHE_NAMES } from '../../common/cache-names';
 
 const RATE_LIMIT_MAX = 5;
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
-const MAX_FALLBACK_ENTRIES = 500;
 
 @Controller('api/auth')
-export class AuthController implements OnModuleDestroy {
-  private readonly fallbackAttempts = new Map<string, { count: number; resetAt: number }>();
-  private readonly cleanupInterval: ReturnType<typeof setInterval>;
+export class AuthController {
+  private readonly fallbackAttempts = new BoundedMap<string, { count: number; resetAt: number }>({
+    maxSize: 500,
+    ttlMs: Math.ceil(RATE_LIMIT_WINDOW_MS * 1.5),
+    mode: 'count',
+    name: CACHE_NAMES.AUTH_FALLBACK_ATTEMPTS,
+  });
 
   constructor(
     @Inject('REDIS') private readonly redis: IORedis | null,
@@ -35,19 +40,7 @@ export class AuthController implements OnModuleDestroy {
     private readonly sessionService: SessionService,
     private readonly revocationStore: RevocationStoreService,
     private readonly emailQueue: EmailQueueService,
-  ) {
-    this.cleanupInterval = setInterval(() => {
-      const now = Date.now();
-      for (const [key, val] of this.fallbackAttempts) {
-        if (now >= val.resetAt) this.fallbackAttempts.delete(key);
-      }
-    }, 5 * 60_000);
-  }
-
-  onModuleDestroy(): void {
-    clearInterval(this.cleanupInterval);
-    this.fallbackAttempts.clear();
-  }
+  ) {}
 
   @Get('me')
   @UseGuards(JwtGuard, OrgGuard)
@@ -431,11 +424,6 @@ export class AuthController implements OnModuleDestroy {
       } catch {
         // Fall through to in-memory
       }
-    }
-
-    if (this.fallbackAttempts.size >= MAX_FALLBACK_ENTRIES) {
-      const oldest = this.fallbackAttempts.keys().next().value;
-      if (oldest) this.fallbackAttempts.delete(oldest);
     }
 
     const now = Date.now();

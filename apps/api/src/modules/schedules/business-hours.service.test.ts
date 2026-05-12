@@ -90,6 +90,8 @@ function createBusinessHoursRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
+const mockEventEmitter = { emit: vi.fn() } as any;
+
 describe('BusinessHoursService', () => {
   let service: InstanceType<typeof import('./business-hours.service').BusinessHoursService>;
 
@@ -99,9 +101,10 @@ describe('BusinessHoursService', () => {
     queryResults = [];
     queryIndex = 0;
     mockToZonedTime.mockReset();
+    mockEventEmitter.emit.mockClear();
 
     const mod = await import('./business-hours.service');
-    service = new mod.BusinessHoursService();
+    service = new mod.BusinessHoursService(mockEventEmitter);
   });
 
   afterEach(() => {
@@ -460,6 +463,21 @@ describe('BusinessHoursService', () => {
       const result = await service.isCurrentlyBusinessHours('org-1');
 
       expect(result).toBe(false);
+    });
+  });
+
+  describe('fail-closed behavior', () => {
+    it('should return false and emit system.degraded when DB lookup fails', async () => {
+      queryResults = [new Error('connection refused')];
+
+      const result = await service.isCurrentlyBusinessHours('org-1');
+
+      expect(result).toBe(false);
+      expect(mockEventEmitter.emit).toHaveBeenCalledWith('system.degraded', {
+        orgId: 'org-1',
+        type: 'business-hours',
+        message: 'Business hours verification failed. Rule execution was blocked as a safety measure.',
+      });
     });
   });
 

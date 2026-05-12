@@ -10,11 +10,17 @@ import { DELETION_STATUS } from '@tinyops/shared';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { SKIP_ORG_DELETION_CHECK_KEY } from '../decorators/skip-org-deletion-check.decorator';
 import { AppException } from '../../../common/app-exception';
+import { BoundedMap } from '../../../common/bounded-map';
+import { CACHE_NAMES } from '../../../common/cache-names';
 
 @Injectable()
 export class OrgDeletionStatusGuard implements CanActivate {
-  private cache = new Map<string, { status: string; ts: number }>();
-  private static readonly CACHE_TTL = 10_000;
+  private cache = new BoundedMap<string, { status: string }>({
+    maxSize: 5_000,
+    ttlMs: 10_000,
+    mode: 'count',
+    name: CACHE_NAMES.ORG_DELETION_STATUS,
+  });
 
   constructor(private readonly reflector: Reflector) {}
 
@@ -39,10 +45,9 @@ export class OrgDeletionStatusGuard implements CanActivate {
     if (method === 'GET') return true;
 
     const cached = this.cache.get(orgId);
-    const now = Date.now();
     let status: string;
 
-    if (cached && now - cached.ts < OrgDeletionStatusGuard.CACHE_TTL) {
+    if (cached) {
       status = cached.status;
     } else {
       const db = getDb();
@@ -52,7 +57,7 @@ export class OrgDeletionStatusGuard implements CanActivate {
         .where(eq(organizations.id, orgId))
         .limit(1);
       status = org?.deletionStatus ?? DELETION_STATUS.ACTIVE;
-      this.cache.set(orgId, { status, ts: now });
+      this.cache.set(orgId, { status });
     }
 
     if (status === DELETION_STATUS.PENDING_DELETION) {

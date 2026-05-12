@@ -4,18 +4,18 @@ import { eq, and, gte, lte, desc, asc, inArray, ne, sql } from 'drizzle-orm';
 import { getDb, policyEvaluations, policyWebhookDeliveries, policies } from '@tinyops/db';
 import type { GapCause, EnforcementGapWindow, GapSummary, GapTimelineResponse, AffectedPR } from '@tinyops/shared';
 import { logger as rootLogger } from '../../common/logger';
+import { BoundedMap } from '../../common/bounded-map';
+import { CACHE_NAMES } from '../../common/cache-names';
 
 const log = rootLogger.child({ service: 'EnforcementGapService' });
 
 const WINDOW_PROXIMITY_MS = 5 * 60 * 1000;
 const MAX_FAILURES_PER_QUERY = 200;
-const CACHE_TTL_MS = 60_000;
 
 const FAILURE_STATUSES = ['error', 'timeout', 'circuit_breaker_skip'] as const;
 
-interface CacheEntry {
-  data: GapTimelineResponse;
-  expiresAt: number;
+interface WindowsCacheEntry {
+  windows: EnforcementGapWindow[];
 }
 
 function generateGapId(policyId: string, firstEvaluationId: string): string {
@@ -83,7 +83,15 @@ interface WindowGroup {
 
 @Injectable()
 export class EnforcementGapService {
-  private readonly cache = new Map<string, CacheEntry>();
+  private readonly cache = new BoundedMap<string, WindowsCacheEntry>({
+    maxSize: 52_428_800,
+    ttlMs: 60_000,
+    mode: 'bytes',
+    name: CACHE_NAMES.ENFORCEMENT_GAP,
+    estimateBytes: (entry: WindowsCacheEntry) => {
+      return entry.windows.reduce((sum, w) => sum + 2048 + w.affectedPRs.length * 300, 0);
+    },
+  });
 
   async getGapsForPolicy(
     orgId: string,
@@ -105,18 +113,16 @@ export class EnforcementGapService {
     limit = 20,
     offset = 0,
   ): Promise<GapTimelineResponse> {
-    const cacheKey = `${orgId}:${from.toISOString()}:${to.toISOString()}:${policyId ?? ''}:${cause ?? ''}`;
+    const cacheKey = `${orgId}:${from.toISOString()}:${to.toISOString()}:${policyId ?? ''}`;
     const cached = this.cache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) {
-      const gaps = cached.data.gaps.slice(offset, offset + limit);
-      return {
-        ...cached.data,
-        gaps,
-        pagination: { total: cached.data.pagination.total, limit, offset },
-      };
-    }
 
-    const windows = await this.computeGapWindows(orgId, from, to, policyId);
+    let windows: EnforcementGapWindow[];
+    if (cached) {
+      windows = cached.windows;
+    } else {
+      windows = await this.computeGapWindows(orgId, from, to, policyId);
+      this.cache.set(cacheKey, { windows });
+    }
 
     let filteredWindows = windows;
     if (cause) {
@@ -127,23 +133,12 @@ export class EnforcementGapService {
     const total = filteredWindows.length;
     const paginatedGaps = filteredWindows.slice(offset, offset + limit);
 
-    const response: GapTimelineResponse = {
+    return {
       gaps: paginatedGaps,
       summary,
       timeRange: { from: from.toISOString(), to: to.toISOString() },
       pagination: { total, limit, offset },
     };
-
-    const fullResponse: GapTimelineResponse = {
-      gaps: filteredWindows,
-      summary,
-      timeRange: { from: from.toISOString(), to: to.toISOString() },
-      pagination: { total, limit: total, offset: 0 },
-    };
-
-    this.cache.set(cacheKey, { data: fullResponse, expiresAt: Date.now() + CACHE_TTL_MS });
-
-    return response;
   }
 
   async getSummary(orgId: string, from: Date, to: Date, policyId?: string): Promise<GapSummary> {
@@ -152,11 +147,7 @@ export class EnforcementGapService {
   }
 
   invalidateCache(orgId: string): void {
-    for (const key of this.cache.keys()) {
-      if (key.startsWith(orgId + ':')) {
-        this.cache.delete(key);
-      }
-    }
+    this.cache.deleteByPrefix(orgId + ':');
   }
 
   private async computeGapWindows(
