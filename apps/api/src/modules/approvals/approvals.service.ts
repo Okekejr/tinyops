@@ -24,7 +24,7 @@ import { AuditWriterService } from '../../common/services/audit-writer.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RecipientResolver } from '../notifications/recipient-resolver';
 import { appConfig } from '../../common/app-config';
-import { SYSTEM_USER_ID, APPROVAL_STATUS } from '@tinyops/shared';
+import { SYSTEM_USER_ID, APPROVAL_STATUS, TIME_MS } from '@tinyops/shared';
 
 const APPROVAL_EXPIRY_HOURS = 72;
 
@@ -494,7 +494,7 @@ export class ApprovalsService {
           appUrl: appConfig.frontendUrl,
         },
         suppressionKey: `approval-retry-success:${approvalId}`,
-        suppressionWindowMs: 3_600_000,
+        suppressionWindowMs: TIME_MS.ONE_HOUR,
       }).catch((error) => log.error({ error: String(error) }, 'Failed to send retry success notification'));
 
       return updated;

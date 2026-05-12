@@ -81,6 +81,7 @@ vi.mock('@tinyops/shared', async () => {
     SCORE_WEIGHTS: { stale_pr: 3, oversized_pr: 2, missing_tests: 2 },
     FAILED_OP_CATEGORIES: { EMAIL_NOTIFICATION: 'email_notification', SECURITY_ALERT: 'security_alert' },
     FAILED_OP_OPERATIONS: { SEND_DIGEST_EMAIL: 'send_digest_email', SEND_SECURITY_ALERT: 'send_security_alert' },
+    TIME_MS: { ONE_DAY: 86_400_000 },
     parseConditionConfig: (config: unknown) => ({ success: true, data: config }),
   };
 });
@@ -674,8 +675,8 @@ describe('PrHealthDigestService', () => {
       queryResults = [
         // pagination: 2 orgs
         [
-          { orgId: 'org-1', conditionConfig: { repo: 'o/r1' } },
-          { orgId: 'org-2', conditionConfig: { repo: 'o/r2' } },
+          { id: 'r1', orgId: 'org-1', conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gt', repo: 'o/r1' } },
+          { id: 'r2', orgId: 'org-2', conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gt', repo: 'o/r2' } },
         ],
         // Neither processes — wall-clock fails immediately on first check
         // requeueSkippedOrgs → queue.add succeeds
@@ -693,8 +694,8 @@ describe('PrHealthDigestService', () => {
     it('processes all orgs when wall-clock does not expire', async () => {
       queryResults = [
         [
-          { orgId: 'org-1', conditionConfig: { repo: 'o/r1' } },
-          { orgId: 'org-2', conditionConfig: { repo: 'o/r2' } },
+          { id: 'r1', orgId: 'org-1', conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gt', repo: 'o/r1' } },
+          { id: 'r2', orgId: 'org-2', conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gt', repo: 'o/r2' } },
         ],
         // sendDigestForOrg for both (empty findings = fast skip)
         [], [],
@@ -709,7 +710,7 @@ describe('PrHealthDigestService', () => {
   describe('sendDigestsForAllOrgs — shuffle', () => {
     it('shuffles org entries before processing (non-deterministic order)', async () => {
       const orgIds = Array.from({ length: 20 }, (_, i) => `org-${i}`);
-      const rules = orgIds.map(id => ({ orgId: id, conditionConfig: { repo: `o/${id}` } }));
+      const rules = orgIds.map((id, i) => ({ id: `r-${i}`, orgId: id, conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gt', repo: `o/${id}` } }));
 
       queryResults = [
         rules,
@@ -782,8 +783,8 @@ describe('PrHealthDigestService', () => {
 
       queryResults = [
         [
-          { orgId: 'org-1', conditionConfig: { repo: 'o/r1' } },
-          { orgId: 'org-2', conditionConfig: { repo: 'o/r2' } },
+          { id: 'r1', orgId: 'org-1', conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gt', repo: 'o/r1' } },
+          { id: 'r2', orgId: 'org-2', conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gt', repo: 'o/r2' } },
         ],
         // wall-clock fails on first check → skipped = [org-1, org-2]
         // requeueSkippedOrgs: queue.add rejects → fallback to failedOpsService + notifyDigestSkipped

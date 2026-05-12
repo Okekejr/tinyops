@@ -13,6 +13,8 @@ import { logger } from '../logger';
 import { BoundedMap } from '../bounded-map';
 import { CACHE_NAMES } from '../cache-names';
 
+const log = logger.child({ guard: 'AccountDeletionThrottle' });
+
 const WINDOW_MS = 3_600_000;
 const MAX_HITS = 5;
 
@@ -59,7 +61,7 @@ export class AccountDeletionThrottleGuard implements CanActivate {
       return true;
     } catch (error) {
       if (error instanceof AppException) throw error;
-      logger.warn({ err: error }, 'AccountDeletionThrottle: Redis failed, using fallback');
+      log.warn({ err: error }, 'Redis failed, using fallback');
       return this.checkFallback(key);
     }
   }
