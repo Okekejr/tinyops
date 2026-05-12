@@ -20,7 +20,7 @@ import { PacksService } from './packs.service';
 import { PACK_REGISTRY, notificationPreferencesSchema, type PlanType } from '@tinyops/shared';
 import { AppException } from '../../common/app-exception';
 import { validate } from '../../common/validate';
-import { activatePackSchema, activatePrHealthSchema, activateDeploySafetySchema } from './dto/activate-pack.dto';
+import { activatePackSchema, activatePrHealthSchema, activateDeploySafetySchema, activateCostGuardSchema } from './dto/activate-pack.dto';
 
 @Controller('api/packs')
 @UseGuards(JwtGuard, OrgGuard)
@@ -72,6 +72,8 @@ export class PacksController {
       validated = validate(activatePrHealthSchema, body);
     } else if (packId === 'deploy-safety') {
       validated = validate(activateDeploySafetySchema, body);
+    } else if (packId === 'cost-guard') {
+      validated = validate(activateCostGuardSchema, body);
     } else {
       validated = validate(activatePackSchema, body) as Record<string, unknown>;
     }

@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useParams, useSearchParams, useRouter } from 'next/navigation';
-import { Check, Loader2, AlertTriangle, Lock, Mail, Clock } from 'lucide-react';
+import { Check, Loader2, AlertTriangle, Lock, Mail, Clock, Link2 } from 'lucide-react';
+import { motion } from 'framer-motion';
 import { Toaster, toast } from 'sonner';
 import { Logo } from '@/components/brand/logo';
 import { env } from '@/env';
@@ -71,6 +72,11 @@ function UnsubscribePageInner() {
   }, [updatedParam, errorParam, router, token]);
 
   const fetchPreferences = useCallback(async () => {
+    if (!/^[a-f0-9]{64}$/i.test(token)) {
+      setLoading(false);
+      setError('malformed');
+      return;
+    }
     try {
       const res = await fetch(`${API_URL}/api/unsubscribe/${token}`);
       if (!res.ok) {
@@ -213,6 +219,40 @@ function UnsubscribePageInner() {
           >
             Go to TinyOps
           </a>
+        </div>
+      </div>
+    );
+  }
+
+  if (error === 'malformed') {
+    return (
+      <div className="min-h-screen bg-surface-primary flex items-center justify-center">
+        <div className="w-full max-w-md px-6 text-center">
+          <div className="flex justify-center mb-6">
+            <Logo size="lg" />
+          </div>
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.3 }}
+            className="space-y-4"
+          >
+            <div className="p-3 rounded-full bg-amber-500/10 w-fit mx-auto">
+              <Link2 className="h-6 w-6 text-amber-500" />
+            </div>
+            <h2 className="text-xl font-semibold text-content-primary">This link doesn&apos;t look right</h2>
+            <p className="text-sm text-content-secondary max-w-md">
+              The unsubscribe link may have been truncated by your email client.
+              Try copying the full link from your email and pasting it directly
+              in your browser&apos;s address bar.
+            </p>
+            <a
+              href="/login?redirect=/settings?tab=notifications"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-edge text-sm text-content-primary hover:bg-surface-secondary transition-colors"
+            >
+              Manage in Settings
+            </a>
+          </motion.div>
         </div>
       </div>
     );
