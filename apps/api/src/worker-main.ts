@@ -4,7 +4,7 @@ import IORedis from 'ioredis';
 import { z } from 'zod';
 import { logger } from './common/logger';
 import { appConfig } from './common/app-config';
-import { getDb, rules, executions, integrations, webhookDeliveries, businessHours, organizations, freezeWindows } from '@tinyops/db';
+import { getDb, rules, executions, integrations, webhookDeliveries, businessHours, organizations, freezeWindows, notifications, orgMembers } from '@tinyops/db';
 import { eq, ne, and, isNull, lt, sql, inArray } from 'drizzle-orm';
 import { parseIntervalMs, evaluateScheduleGuard, isInRecurringFreezeWindow, RULE_MODES, EXECUTION_STATUS, EXECUTION_MODES, type ScheduleGuard, type BusinessHoursSchedule } from '@tinyops/shared';
 import { decryptCredentials } from './modules/integrations/credential-encryption';
@@ -384,7 +384,7 @@ const ruleWorker = new Worker(
           ruleName: rule.name,
           previousStatus: rule.lastStatus,
         }, { attempts: 1, removeOnComplete: { count: 10 }, removeOnFail: { count: 10 } })
-          .catch((err) => logger.warn({ err, ruleId }, 'Failed to queue recovery notification'));
+          .catch((err) => logger.error({ err, ruleId }, 'Failed to queue recovery notification'));
       }
 
       await db.update(rules).set({
@@ -468,8 +468,36 @@ const cleanupWorker = new Worker(
           ruleId,
           ruleName,
           timeoutCount: count,
-        }, { attempts: 1, removeOnComplete: { count: 50 }, removeOnFail: { count: 10 } })
-          .catch((err) => logger.warn({ err, ruleId }, 'Failed to queue timeout notification'));
+        }, { attempts: 3, removeOnComplete: { count: 50 }, removeOnFail: { count: 10 } })
+          .catch(async (err) => {
+            logger.error({ err, ruleId, orgId }, 'Failed to queue timeout notification — sending direct fallback');
+            try {
+              const members = await db.select({ userId: orgMembers.userId, role: orgMembers.role })
+                .from(orgMembers)
+                .where(and(eq(orgMembers.orgId, orgId), inArray(orgMembers.role, ['owner', 'admin'])))
+                .limit(10);
+
+              if (members.length > 0) {
+                await db.insert(notifications).values(
+                  members.map((member) => ({
+                    userId: member.userId,
+                    orgId,
+                    category: 'rule_alerts' as const,
+                    title: count >= 3 ? `Rule "${ruleName}" keeps timing out` : `Rule "${ruleName}" timed out`,
+                    body: count >= 3
+                      ? `This rule has timed out ${count} times recently. Your connected service may be slow or unresponsive. Check your integrations.`
+                      : `This rule didn't complete in time. It usually resolves on its own and will run again at its next scheduled time.`,
+                    actionUrl: `/rules/${ruleId}?tab=activity`,
+                    resourceType: 'rule' as const,
+                    resourceId: ruleId,
+                    severity: (count >= 3 ? 'danger' : 'warning') as 'danger' | 'warning',
+                  })),
+                );
+              }
+            } catch (fallbackErr) {
+              logger.error({ fallbackErr, orgId, ruleId }, 'Direct notification fallback also failed');
+            }
+          });
       }
     }
 

@@ -1,4 +1,6 @@
 import { Injectable, Inject, HttpStatus, OnModuleDestroy } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
 import { getDb, findings, rules, organizations } from '@tinyops/db';
 import { eq, and, lt, gt, max, isNotNull, sql, desc } from 'drizzle-orm';
 import type IORedis from 'ioredis';
@@ -79,6 +81,7 @@ export class PrHealthService implements OnModuleDestroy {
     private readonly parser: RuleParserService,
     private readonly eventEmitter: EventEmitter2,
     private readonly auditWriter: AuditWriterService,
+    @InjectQueue('notification-triggers') private readonly notificationTriggersQueue: Queue,
   ) {
     this.switchState = new RedisStateStore<SwitchState>(redis, 'switch-state', 120);
     this.scanState = new RedisStateStore<ScanState>(redis, 'scan-state', 120);
@@ -546,6 +549,14 @@ export class PrHealthService implements OnModuleDestroy {
     let partialReason: string | undefined;
     if (timedOut) {
       partialReason = `Scan timed out after processing ${scannedSoFar} of ${totalPrs} PRs`;
+      this.notificationTriggersQueue.add('partial-scan', {
+        type: 'partial_scan',
+        orgId,
+        repo: repoFullName,
+        scannedCount: scannedSoFar,
+        totalCount: totalPrs,
+      }, { attempts: 3, removeOnComplete: { count: 50 }, removeOnFail: { count: 10 } })
+        .catch((err) => logger.error({ err, orgId }, 'Failed to queue partial scan notification'));
     } else if (fileFailures > 0) {
       partialReason = `${fileFailures} of ${totalPrs} PRs could not be fully checked`;
     }

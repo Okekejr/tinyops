@@ -133,6 +133,21 @@ export default function PrHealthPage() {
     return () => clearInterval(interval);
   }, [packStatus?.monitoringStatus]);
 
+  useEffect(() => {
+    if (searchParams.get('action') !== 'rescan') return;
+    if (!packStatus?.activated || refreshing) return;
+    const repo = searchParams.get('repo') ?? packStatus.repo;
+    if (!repo) return;
+    toast.info(`Re-scanning ${repo}...`);
+    handleRefresh();
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete('action');
+    params.delete('repo');
+    const qs = params.toString();
+    router.replace(`${window.location.pathname}${qs ? `?${qs}` : ''}`, { scroll: false });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, packStatus?.activated]);
+
   const loadData = async () => {
     try {
       const status = (await apiClient.getPrHealthStatus()) as PackStatus;
