@@ -1258,7 +1258,11 @@ export const apiClient = {
       github: { rateRemaining: number; status: string };
       infrastructure: { redis: string; database: string; rateLimiter: string };
       processorHealth: Record<string, { status: string; lastBeatAt: string | null }>;
+      suppression?: { status: 'healthy' | 'degraded'; cacheStats: { size: number; fillRatio: number } };
     }>('/api/system/health/combined'),
+
+  getSuppressionHealth: () =>
+    request<{ status: 'healthy' | 'degraded'; cacheStats: { size: number; fillRatio: number } }>('/api/notifications/suppression-health'),
 
   getDeliveryStats: () =>
     request<{ attemptedCount: number; sentCount: number; sendRate: number | null; period: string }>('/api/notifications/delivery-stats'),

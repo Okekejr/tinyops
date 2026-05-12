@@ -279,7 +279,7 @@ export class ExecutorService {
       'grace:open-prs-fix',
       rule.id,
       ExecutorService.SUPPRESSION_TTL_MS,
-    ));
+    )).suppressed;
 
     return isFirstTrigger;
   }

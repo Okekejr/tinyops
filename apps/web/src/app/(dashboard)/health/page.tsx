@@ -19,6 +19,7 @@ interface CombinedHealth {
   github: { rateRemaining: number; status: string };
   infrastructure: { redis: string; database: string; rateLimiter: string };
   processorHealth: Record<string, { status: string; lastBeatAt: string | null }>;
+  suppression?: { status: 'healthy' | 'degraded'; cacheStats: { size: number; fillRatio: number } };
 }
 
 type ServiceStatus = 'healthy' | 'degraded' | 'critical' | 'unknown';
@@ -91,11 +92,14 @@ function buildCards(health: CombinedHealth): ServiceCard[] {
     {
       name: 'Notifications',
       icon: Bell,
-      status: health.notifications.sendRate === null ? 'healthy'
+      status: health.suppression?.status === 'degraded' ? 'degraded'
+        : health.notifications.sendRate === null ? 'healthy'
         : health.notifications.sendRate > 98 ? 'healthy'
         : health.notifications.sendRate > 90 ? 'degraded' : 'critical',
       metric: health.notifications.sendRate !== null ? `${health.notifications.sendRate}%` : 'N/A',
-      detail: `${health.notifications.pending} pending`,
+      detail: health.suppression?.status === 'degraded'
+        ? 'Delivered — some may repeat'
+        : `${health.notifications.pending} pending`,
     },
     {
       name: 'PR Health',

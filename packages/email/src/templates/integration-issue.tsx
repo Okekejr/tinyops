@@ -12,6 +12,7 @@ export interface IntegrationIssueProps {
   affectedRuleCount: number;
   appUrl: string;
   unsubscribeUrl?: string | null;
+  isResend?: boolean;
 }
 
 export function IntegrationIssue({
@@ -20,12 +21,14 @@ export function IntegrationIssue({
   affectedRuleCount,
   appUrl,
   unsubscribeUrl,
+  isResend,
 }: IntegrationIssueProps) {
   return (
     <Layout
       preview={`${providerName} connection needs attention.`}
       unsubscribeUrl={unsubscribeUrl}
       category="integration issues"
+      isResend={isResend}
     >
       <StatusIndicator status="warning" label="Connection issue" />
       <Text style={text.h1}>{providerName} needs reconnection</Text>

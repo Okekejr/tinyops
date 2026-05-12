@@ -9,6 +9,7 @@ import { WebhookDeliveriesService } from '../webhooks/webhook-deliveries.service
 import { PolicyWebhookService } from '../policies/policy-webhook.service';
 import { SystemHealthService } from './system-health.service';
 import { ProcessorHeartbeatService } from '../notifications/processor-heartbeat.service';
+import { SuppressionService } from '../notifications/suppression.service';
 import { SessionService } from '../auth/session.service';
 import { getDb, getPoolStats, rules, executions, policyWebhookDeliveries, approvals } from '@tinyops/db';
 import { eq, and, ne, gte, lt, inArray, sql } from 'drizzle-orm';
@@ -28,6 +29,7 @@ export class SystemHealthController {
     private readonly systemHealthService: SystemHealthService,
     private readonly sessionService: SessionService,
     private readonly heartbeatService: ProcessorHeartbeatService,
+    private readonly suppressionService: SuppressionService,
   ) {}
 
   @Get('health')
@@ -201,7 +203,8 @@ export class SystemHealthController {
     ]);
     const systemDetail = systemResult.status === 'fulfilled' ? systemResult.value : { overall: 'unknown', services: [], recentEvents: [] };
     const processorHealth = processorResult.status === 'fulfilled' ? processorResult.value : {};
-    return { ...systemDetail, processorHealth };
+    const suppression = this.suppressionService.getHealthStatus();
+    return { ...systemDetail, processorHealth, suppression };
   }
 
   @Get('cache-stats')
