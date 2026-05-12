@@ -9,7 +9,7 @@ import { HealthCheckService } from './health-check.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
 import { AppException } from '../../common/app-exception';
-import { DEPLOY_SAFETY_PACK_ID, YAML_UNSAFE_PATTERN, RULE_MODES } from '@tinyops/shared';
+import { DEPLOY_SAFETY_PACK_ID, YAML_UNSAFE_PATTERN, RULE_MODES, normalizeSlackChannel, SLACK_CHANNEL_PATTERN } from '@tinyops/shared';
 import { logger as rootLogger } from '../../common/logger';
 
 const log = rootLogger.child({ service: 'DeploySafetyService' });
@@ -75,7 +75,7 @@ export class DeploySafetyService {
           deployCommit: (headCommit?.id as string)?.slice(0, 7) ?? 'unknown',
           deployAuthor: (headCommit?.author as Record<string, unknown>)?.name ?? 'unknown',
           repo: (repo?.full_name as string) ?? 'unknown',
-          slackChannel: config.slackChannel ?? '#deploys',
+          slackChannel: config.slackChannel ?? 'deploys',
           attempt: 0,
           maxAttempts: 3,
         },
@@ -110,7 +110,22 @@ export class DeploySafetyService {
     }
 
     for (const [key, value] of Object.entries(config)) {
-      if (typeof value === 'string' && ['slackChannel', 'deployBranch', 'vercelProject'].includes(key)) {
+      if (typeof value !== 'string') continue;
+
+      if (key === 'slackChannel') {
+        const normalized = normalizeSlackChannel(value);
+        if (!SLACK_CHANNEL_PATTERN.test(normalized)) {
+          throw new AppException({
+            code: 'VALIDATION_FAILED',
+            message: 'Slack channel names can only contain lowercase letters, numbers, hyphens, underscores, and dots (e.g. deploys, ops-alerts, team.notifications)',
+            status: HttpStatus.BAD_REQUEST,
+          });
+        }
+        (config as Record<string, unknown>)[key] = normalized;
+        continue;
+      }
+
+      if (['deployBranch', 'vercelProject'].includes(key)) {
         if (YAML_UNSAFE_PATTERN.test(value)) {
           throw new AppException({
             code: 'VALIDATION_FAILED',
@@ -159,7 +174,7 @@ export class DeploySafetyService {
 
     try {
       await this.integrationsService.executeAction(orgId, 'slack', 'send_message', {
-        channel: (await this.getPackConfig(orgId)).slackChannel ?? '#deploys',
+        channel: (await this.getPackConfig(orgId)).slackChannel ?? 'deploys',
         message: `Rollback triggered for ${project} by a team member. Previous version is rebuilding (~2-3 min).`,
       });
     } catch {

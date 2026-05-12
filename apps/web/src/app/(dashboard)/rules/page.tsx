@@ -48,6 +48,7 @@ import { formatRelative } from '@/lib/format-time';
 import { formatErrorForUser } from '@/lib/format-error';
 import { showErrorToast } from '@/lib/error-toast';
 import { Skeleton } from '@/components/ui/skeleton';
+import { StatusPulse } from '@/components/ui/status-pulse';
 import { getCachedDeliveries, setCachedDeliveries } from '@/lib/webhook-delivery-cache';
 import type { TeamMember } from '@tinyops/shared';
 
@@ -373,6 +374,8 @@ function RulesPageContent() {
           conditionRepo: r.conditionConfig?.repo ?? null,
           actionRepo: r.actionConfig?.repo ?? null,
           scheduleGuard: r.scheduleGuard ?? null,
+          schedulerStatus: r.schedulerStatus ?? null,
+          disabledByDowngrade: r.disabledByDowngrade ?? false,
           createdBy: r.createdBy ?? null,
         }));
         setRules(mapped);
@@ -541,6 +544,9 @@ function RulesPageContent() {
 
   const filtered = rules.filter((r) => {
     if (activeFilter === 'downgraded' && !r.disabledByDowngrade) return false;
+    if (activeFilter === 'scheduler_failed' && r.schedulerStatus !== 'registration_failed') return false;
+    if (activeFilter === 'scheduler_pending' && r.schedulerStatus !== 'pending_registration') return false;
+    if (activeFilter === 'timeout' && r.lastStatus !== 'timeout') return false;
     const q = search.toLowerCase();
     const repo = getRuleRepo(r) ?? '';
     const matchesSearch = r.name.toLowerCase().includes(q) || repo.toLowerCase().includes(q);
@@ -587,6 +593,29 @@ function RulesPageContent() {
       ...(disabled > 0 ? [{ label: 'Disabled', value: disabled }] : []),
       { label: 'Last run', value: latest ? formatRelative(latest) : 'Never' },
     ];
+  }, [rules]);
+
+  const prevSchedulerStatuses = useRef<Map<string, string>>(new Map());
+  const [recentlyRegistered, setRecentlyRegistered] = useState<Map<string, number>>(new Map());
+
+  const glowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (!rules) return;
+    const justRegistered = new Map<string, number>();
+    let index = 0;
+    for (const rule of rules) {
+      const prev = prevSchedulerStatuses.current.get(rule.id);
+      if (prev === 'pending_registration' && rule.schedulerStatus === 'registered') {
+        justRegistered.set(rule.id, index++);
+      }
+      prevSchedulerStatuses.current.set(rule.id, rule.schedulerStatus ?? '');
+    }
+    if (justRegistered.size > 0) {
+      setRecentlyRegistered(justRegistered);
+      if (glowTimerRef.current) clearTimeout(glowTimerRef.current);
+      glowTimerRef.current = setTimeout(() => setRecentlyRegistered(new Map()), 2500);
+    }
+    return () => { if (glowTimerRef.current) clearTimeout(glowTimerRef.current); };
   }, [rules]);
 
   const isSelecting = selectedIds.size > 0;
@@ -827,9 +856,17 @@ function RulesPageContent() {
                   role="row"
                   layout
                   initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
+                  animate={recentlyRegistered.has(rule.id)
+                    ? { opacity: 1, y: 0, outlineColor: ['rgba(var(--success-rgb), 0.4)', 'rgba(var(--success-rgb), 0)'] }
+                    : { opacity: 1, y: 0 }
+                  }
                   exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
-                  transition={{ delay: index * 0.03, duration: 0.2, ease: [0.25, 0.46, 0.45, 0.94] }}
+                  transition={recentlyRegistered.has(rule.id)
+                    ? { duration: 2, ease: 'easeOut', delay: (recentlyRegistered.get(rule.id) ?? 0) * 0.08 }
+                    : { delay: index * 0.03, duration: 0.2, ease: [0.25, 0.46, 0.45, 0.94] }
+                  }
+                  style={recentlyRegistered.has(rule.id) ? { outline: '1px solid transparent', outlineOffset: '-1px', borderRadius: 'inherit' } : {}}
+                  className="motion-reduce:!outline-none"
                 >
                   <div
                     className={cn(
@@ -887,19 +924,23 @@ function RulesPageContent() {
                           </span>
                         </Tooltip>
                       )}
-                      {rule.triggerType === 'schedule' && rule.schedulerStatus === 'registration_failed' && (
-                        <Tooltip content="This rule's schedule could not be registered. Open the rule to retry.">
-                          <Badge variant="danger" className="gap-1 text-2xs">
-                            <AlertTriangle className="h-3 w-3" />
-                            Schedule failed
-                          </Badge>
+                      {rule.triggerType !== 'webhook' && rule.schedulerStatus === 'registration_failed' && !rule.disabledByDowngrade && (
+                        <Tooltip content="This rule could not be activated. Open to retry, or it will retry automatically within a few minutes.">
+                          <span aria-label={`Rule ${rule.name} could not be activated`}>
+                            <Badge variant="danger" className="gap-1 text-2xs">
+                              <AlertTriangle className="h-3 w-3" />
+                              Not running
+                            </Badge>
+                          </span>
                         </Tooltip>
                       )}
-                      {rule.triggerType === 'schedule' && rule.schedulerStatus === 'pending_registration' && (
-                        <Badge variant="warning" className="gap-1 text-2xs">
-                          <Clock className="h-3 w-3 animate-pulse" />
-                          Registering
-                        </Badge>
+                      {rule.triggerType !== 'webhook' && rule.schedulerStatus === 'pending_registration' && !rule.disabledByDowngrade && (
+                        <span role="status" aria-label={`Rule ${rule.name} is being activated`}>
+                          <Badge variant="warning" className="gap-1 text-2xs">
+                            <StatusPulse status="warning" size="sm" />
+                            Activating
+                          </Badge>
+                        </span>
                       )}
                       {rule.packId && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-accent/10 px-2 py-0.5 text-2xs text-accent font-medium shrink-0">

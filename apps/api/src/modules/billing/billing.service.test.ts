@@ -132,6 +132,7 @@ function createOrg(overrides: Record<string, unknown> = {}) {
 
 const mockNotificationsService = { notify: vi.fn().mockResolvedValue(undefined), getOrCreateUnsubscribeToken: vi.fn().mockResolvedValue('token') };
 const mockRecipientResolver = { resolve: vi.fn().mockResolvedValue([{ userId: 'owner-1', email: 'owner@test.com', role: 'owner' }]) };
+const mockRulesService = { restoreDowngradedRules: vi.fn().mockResolvedValue({ restoredCount: 0, byMode: {}, schedulerFailures: [] }), removeRuleJobs: vi.fn().mockResolvedValue(undefined) };
 
 describe('BillingService', () => {
   let service: InstanceType<typeof import('./billing.service').BillingService>;
@@ -151,9 +152,11 @@ describe('BillingService', () => {
     mockRedisQuit.mockResolvedValue(undefined);
     mockNotificationsService.notify.mockResolvedValue({ sent: 1, failed: 0, failedRecipients: [] });
     mockRecipientResolver.resolve.mockResolvedValue([{ userId: 'owner-1', email: 'owner@test.com', role: 'owner' }]);
+    mockRulesService.restoreDowngradedRules.mockResolvedValue({ restoredCount: 0, byMode: {}, schedulerFailures: [] });
+    mockRulesService.removeRuleJobs.mockResolvedValue(undefined);
 
     const mod = await import('./billing.service');
-    service = new mod.BillingService(null as never, { add: mockQueueAdd } as never, mockNotificationsService as never, mockRecipientResolver as never, { onBillingRestorationFailed: vi.fn().mockResolvedValue(undefined) } as never);
+    service = new mod.BillingService(null as never, { add: mockQueueAdd } as never, mockNotificationsService as never, mockRecipientResolver as never, { onBillingRestorationFailed: vi.fn().mockResolvedValue(undefined) } as never, mockRulesService as never);
   });
 
   afterEach(() => {
@@ -368,18 +371,17 @@ describe('BillingService', () => {
     });
 
     it('re-enables rules that were disabled by downgrade', async () => {
+      mockRulesService.restoreDowngradedRules.mockResolvedValueOnce({ restoredCount: 2, byMode: { live: 1, shadow: 1 }, schedulerFailures: [] });
       queryResults = [
-        [],   // update org
-        [{ id: 'r1', previousMode: 'live' }, { id: 'r2', previousMode: 'shadow' }],
-        [],   // update rule r1
-        [],   // update rule r2
+        [],   // update org (plan/subscription)
+        [],   // update org (clear rulesRestorationFailedAt)
       ];
 
       await service.handleCheckoutCompleted({
         id: 'cs_123', metadata: { orgId: 'org-1' }, subscription: 'sub_new', customer: 'cus_123',
       } as never);
 
-      expect(queryIndex).toBeGreaterThanOrEqual(4);
+      expect(mockRulesService.restoreDowngradedRules).toHaveBeenCalledWith('org-1');
     });
   });
 
@@ -736,12 +738,13 @@ describe('BillingService', () => {
     it('succeeds when paymentStatus is active and plan is not free', async () => {
       queryResults = [
         [createOrg({ paymentStatus: 'active', plan: 'pro' })],  // select org
-        [],   // select disabled rules (none)
+        [],   // update org (clear rulesRestorationFailedAt)
+        [],   // insert billing event
       ];
 
       const result = await service.retryRuleRestoration('org-1', 'user-1');
 
-      expect(result).toEqual({ restoredCount: 0, byMode: {} });
+      expect(result).toEqual({ restoredCount: 0, byMode: {}, schedulerFailures: [] });
     });
 
     it('throws when paymentStatus is not active', async () => {
@@ -763,10 +766,9 @@ describe('BillingService', () => {
     });
 
     it('calls reEnableDowngradeDisabledRules and returns restored count', async () => {
+      mockRulesService.restoreDowngradedRules.mockResolvedValueOnce({ restoredCount: 1, byMode: { live: 1 }, schedulerFailures: [] });
       queryResults = [
         [createOrg({ paymentStatus: 'active', plan: 'pro' })],  // select org
-        [{ id: 'r1', previousMode: 'live' }],  // select disabled rules
-        [],   // transaction: update rules
         [],   // update org (clear rulesRestorationFailedAt)
       ];
 
@@ -779,7 +781,8 @@ describe('BillingService', () => {
     it('logs audit event for manual restoration', async () => {
       queryResults = [
         [createOrg({ paymentStatus: 'active', plan: 'pro' })],
-        [],   // select disabled rules (none)
+        [],   // update org (clear rulesRestorationFailedAt)
+        [],   // insert billing event
       ];
 
       await service.retryRuleRestoration('org-1', 'user-1');

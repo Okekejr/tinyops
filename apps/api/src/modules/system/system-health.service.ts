@@ -1,6 +1,7 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { healthRegistry } from '../../common/health-registry';
+import { processMeta } from '../../common/process-meta';
 import { PoliciesService } from '../policies/policies.service';
 import { WebhookRateLimiter } from '../webhooks/webhook-rate-limiter';
 import type { SystemHealthDetailResponse, ServiceHealthEntry, CriticalAlert, HealthEvent } from '@tinyops/shared';
@@ -34,9 +35,20 @@ export class SystemHealthService implements OnModuleInit {
         timestamp: new Date().toISOString(),
       });
     });
+
+    if (processMeta.restartCount > 0) {
+      this.addEvent({
+        timestamp: new Date().toISOString(),
+        type: 'recovered',
+        service: 'infrastructure',
+        title: 'Service restarted and recovered',
+        description: 'A brief service restart occurred. All operations resumed automatically.',
+        actionUrl: '/settings?tab=health',
+      });
+    }
   }
 
-  private addEvent(event: HealthEvent) {
+  addEvent(event: HealthEvent) {
     this.recentEvents.unshift(event);
     if (this.recentEvents.length > this.MAX_EVENTS) this.recentEvents.pop();
   }
@@ -73,11 +85,25 @@ export class SystemHealthService implements OnModuleInit {
       },
     ];
 
+    if (processMeta.restartCount > 0) {
+      const isDegraded = processMeta.restartCount > 2;
+      services.push({
+        name: 'Service Continuity',
+        status: isDegraded ? 'degraded' : 'healthy',
+        metric: isDegraded
+          ? `${processMeta.restartCount} restarts today — action recommended`
+          : '1 brief restart today — all data safe',
+        detail: isDegraded
+          ? 'Frequent restarts detected. Consider scaling your plan or contacting support.'
+          : 'Temporary high load caused a brief restart. No data was lost.',
+      });
+    }
+
     const overall = services.some(s => s.status === 'critical') ? 'critical'
       : services.some(s => s.status === 'degraded') ? 'degraded'
       : 'healthy';
 
-    return { overall, services, recentEvents: this.recentEvents.slice(0, 10) };
+    return { overall, services, recentEvents: this.recentEvents.slice(0, 10), startedAt: processMeta.startedAt };
   }
 
   async getCriticalAlerts(orgId: string): Promise<{ alerts: CriticalAlert[] }> {

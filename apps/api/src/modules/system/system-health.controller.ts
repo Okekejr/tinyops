@@ -14,6 +14,7 @@ import { getDb, getPoolStats, rules, executions, policyWebhookDeliveries, approv
 import { eq, and, ne, gte, lt, inArray, sql } from 'drizzle-orm';
 import type { SystemHealthResponse, ComponentHealth, WebhookHealthStats, OpsHealthWithWorkerResponse } from '@tinyops/shared';
 import { healthRegistry } from '../../common/health-registry';
+import { cacheRegistry } from '../../common/cache-registry';
 
 const DB_PROBE_TIMEOUT_MS = 3_000;
 
@@ -80,6 +81,7 @@ export class SystemHealthController {
       db.select({
         total: sql<number>`count(*)::int`,
         failed: sql<number>`count(*) filter (where ${rules.schedulerStatus} = 'registration_failed')::int`,
+        pending: sql<number>`count(*) filter (where ${rules.schedulerStatus} = 'pending_registration')::int`,
       }).from(rules).where(and(eq(rules.orgId, orgId), ne(rules.mode, 'disabled'))),
 
       db.select({ timeouts: sql<number>`count(*)::int` })
@@ -120,6 +122,7 @@ export class SystemHealthController {
 
     const total = schedulerHealth?.total ?? 0;
     const failed = schedulerHealth?.failed ?? 0;
+    const pending = schedulerHealth?.pending ?? 0;
     const timeouts = execHealth?.timeouts ?? 0;
     const stale = policyHealth?.stale ?? 0;
     const pendingRetries = approvalHealth?.pendingRetries ?? 0;
@@ -146,9 +149,13 @@ export class SystemHealthController {
 
     return {
       scheduler: {
-        status: failed > 0 ? 'failing' : 'healthy',
-        metric: `${total - failed}/${total} registered`,
-        attentionCount: failed,
+        status: failed > 0 ? 'failing' : pending > 0 ? 'degraded' : 'healthy',
+        metric: failed > 0
+          ? `${failed} failed, ${total - failed - pending} active`
+          : pending > 0
+          ? `${pending} activating, ${total - pending} active`
+          : `${total}/${total} active`,
+        attentionCount: failed + pending,
       },
       executions: {
         status: timeouts > 5 ? 'failing' : timeouts > 0 ? 'degraded' : 'healthy',
@@ -195,6 +202,13 @@ export class SystemHealthController {
     const systemDetail = systemResult.status === 'fulfilled' ? systemResult.value : { overall: 'unknown', services: [], recentEvents: [] };
     const processorHealth = processorResult.status === 'fulfilled' ? processorResult.value : {};
     return { ...systemDetail, processorHealth };
+  }
+
+  @Get('cache-stats')
+  @UseGuards(JwtGuard, OrgGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  getCacheStats() {
+    return cacheRegistry.getAllStats();
   }
 
   private async checkRedis(): Promise<ComponentHealth> {

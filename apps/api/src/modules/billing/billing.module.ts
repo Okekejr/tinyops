@@ -8,6 +8,7 @@ import { BillingReconciliationCron } from './billing-reconciliation.cron';
 import { DunningVerificationCron } from './dunning-verification.cron';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { WebhookModule } from '../webhooks/webhook.module';
+import { RulesModule } from '../rules/rules.module';
 
 @Module({
   imports: [
@@ -15,6 +16,7 @@ import { WebhookModule } from '../webhooks/webhook.module';
     BullModule.registerQueue({ name: 'stripe-webhooks' }),
     NotificationsModule,
     WebhookModule,
+    RulesModule,
   ],
   controllers: [BillingController],
   providers: [BillingService, StripeWebhookService, StripeWebhookProcessor, BillingReconciliationCron, DunningVerificationCron],

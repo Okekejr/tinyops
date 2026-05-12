@@ -2,6 +2,12 @@ import { z } from 'zod';
 
 export const YAML_UNSAFE_PATTERN = /[\n"#]|:\s/;
 
+export const SLACK_CHANNEL_PATTERN = /^[a-z0-9][a-z0-9._-]{0,78}$/;
+
+export function normalizeSlackChannel(value: string): string {
+  return value.trim().replace(/^#+/, '').toLowerCase();
+}
+
 export const DEPLOY_SAFETY_DEFAULTS = {
   delayMinutes: 5,
   deployBranch: 'main',

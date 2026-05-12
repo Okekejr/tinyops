@@ -4,6 +4,7 @@ import IORedis from 'ioredis';
 import { z } from 'zod';
 import { logger } from './common/logger';
 import { appConfig } from './common/app-config';
+import { cacheRegistry } from './common/cache-registry';
 import { getDb, rules, executions, integrations, webhookDeliveries, businessHours, organizations, freezeWindows, notifications, orgMembers } from '@tinyops/db';
 import { eq, ne, and, isNull, lt, gt, sql, inArray } from 'drizzle-orm';
 import { parseIntervalMs, evaluateScheduleGuard, isInRecurringFreezeWindow, RULE_MODES, EXECUTION_STATUS, EXECUTION_MODES, type ScheduleGuard, type BusinessHoursSchedule } from '@tinyops/shared';
@@ -45,6 +46,22 @@ const RecurrenceRuleSchema = z.object({
 });
 
 validateEncryptionKey();
+
+let workerPressureInterval: NodeJS.Timeout | null = null;
+function startWorkerMemoryMonitor(): void {
+  const limitBytes = appConfig.containerMemoryLimitMb * 1024 * 1024;
+  workerPressureInterval = setInterval(() => {
+    const { rss } = process.memoryUsage();
+    const ratio = rss / limitBytes;
+    if (ratio >= 0.90) {
+      logger.warn({ rss, limitBytes, ratio }, 'Worker memory CRITICAL — clearing all caches');
+      cacheRegistry.evictAll();
+    } else if (ratio >= 0.80) {
+      logger.warn({ rss, limitBytes, ratio }, 'Worker memory HIGH — evicting oldest entries');
+      cacheRegistry.evictOldestAll();
+    }
+  }, 30_000);
+}
 
 function sanitizeExecutionError(error: unknown): string {
   const raw = String(error);
@@ -447,85 +464,90 @@ ruleWorker.on('ready', () => {
   logger.info('Rule executor worker ready');
 });
 
+async function cleanupStaleExecutions(): Promise<void> {
+  const db = getDb();
+  const threshold = new Date(Date.now() - 5 * 60 * 1000);
+
+  const staleIds = await db
+    .select({ id: executions.id })
+    .from(executions)
+    .where(and(
+      eq(executions.status, EXECUTION_STATUS.RUNNING),
+      lt(executions.startedAt, threshold),
+      isNull(executions.completedAt),
+    ))
+    .limit(100);
+
+  if (staleIds.length > 0) {
+    const affected = await db.update(executions).set({
+      status: EXECUTION_STATUS.TIMEOUT,
+      completedAt: new Date(),
+      error: 'This rule took too long to complete. The external service may have been slow or unresponsive.',
+    }).where(inArray(executions.id, staleIds.map(r => r.id)))
+      .returning({ id: executions.id, orgId: executions.orgId, ruleId: executions.ruleId });
+
+    logger.info({ count: affected.length }, 'Marked stale executions as timeout');
+
+    const ruleIds = [...new Set(affected.map(e => e.ruleId))];
+    const ruleRows = await db.select({ id: rules.id, name: rules.name })
+      .from(rules).where(inArray(rules.id, ruleIds));
+    const ruleNameMap = new Map(ruleRows.map(r => [r.id, r.name]));
+
+    const byOrgRule = new Map<string, { orgId: string; ruleId: string; ruleName: string; count: number }>();
+    for (const exec of affected) {
+      const key = `${exec.orgId}:${exec.ruleId}`;
+      const existing = byOrgRule.get(key);
+      if (existing) { existing.count++; }
+      else { byOrgRule.set(key, { orgId: exec.orgId, ruleId: exec.ruleId, ruleName: ruleNameMap.get(exec.ruleId) ?? 'Unknown rule', count: 1 }); }
+    }
+
+    for (const [, { orgId, ruleId, ruleName, count }] of byOrgRule) {
+      notificationTriggersQueue.add('execution-timeout', {
+        type: 'execution_timeout',
+        orgId,
+        ruleId,
+        ruleName,
+        timeoutCount: count,
+      }, { attempts: 3, removeOnComplete: { count: 50 }, removeOnFail: { count: 10 } })
+        .catch(async (err) => {
+          logger.error({ err, ruleId, orgId }, 'Failed to queue timeout notification — sending direct fallback');
+          try {
+            const members = await db.select({ userId: orgMembers.userId, role: orgMembers.role })
+              .from(orgMembers)
+              .where(and(eq(orgMembers.orgId, orgId), inArray(orgMembers.role, ['owner', 'admin'])))
+              .limit(10);
+
+            if (members.length > 0) {
+              await db.insert(notifications).values(
+                members.map((member) => ({
+                  userId: member.userId,
+                  orgId,
+                  category: 'rule_alerts' as const,
+                  title: count >= 3 ? `Rule "${ruleName}" keeps timing out` : `Rule "${ruleName}" timed out`,
+                  body: count >= 3
+                    ? `This rule has timed out ${count} times recently. Your connected service may be slow or unresponsive. Check your integrations.`
+                    : `This rule didn't complete in time. It usually resolves on its own and will run again at its next scheduled time.`,
+                  actionUrl: `/rules/${ruleId}?tab=activity`,
+                  resourceType: 'rule' as const,
+                  resourceId: ruleId,
+                  severity: (count >= 3 ? 'danger' : 'warning') as 'danger' | 'warning',
+                })),
+              );
+            }
+          } catch (fallbackErr) {
+            logger.error({ fallbackErr, orgId, ruleId }, 'Direct notification fallback also failed');
+          }
+        });
+    }
+  }
+}
+
 const cleanupWorker = new Worker(
   'cleanup',
   async () => {
+    await cleanupStaleExecutions();
+
     const db = getDb();
-    const threshold = new Date(Date.now() - 5 * 60 * 1000);
-
-    const staleIds = await db
-      .select({ id: executions.id })
-      .from(executions)
-      .where(and(
-        eq(executions.status, EXECUTION_STATUS.RUNNING),
-        lt(executions.startedAt, threshold),
-        isNull(executions.completedAt),
-      ))
-      .limit(100);
-
-    if (staleIds.length > 0) {
-      const affected = await db.update(executions).set({
-        status: EXECUTION_STATUS.TIMEOUT,
-        completedAt: new Date(),
-        error: 'This rule took too long to complete. The external service may have been slow or unresponsive.',
-      }).where(inArray(executions.id, staleIds.map(r => r.id)))
-        .returning({ id: executions.id, orgId: executions.orgId, ruleId: executions.ruleId });
-
-      logger.info({ count: affected.length }, 'Marked stale executions as timeout');
-
-      const ruleIds = [...new Set(affected.map(e => e.ruleId))];
-      const ruleRows = await db.select({ id: rules.id, name: rules.name })
-        .from(rules).where(inArray(rules.id, ruleIds));
-      const ruleNameMap = new Map(ruleRows.map(r => [r.id, r.name]));
-
-      const byOrgRule = new Map<string, { orgId: string; ruleId: string; ruleName: string; count: number }>();
-      for (const exec of affected) {
-        const key = `${exec.orgId}:${exec.ruleId}`;
-        const existing = byOrgRule.get(key);
-        if (existing) { existing.count++; }
-        else { byOrgRule.set(key, { orgId: exec.orgId, ruleId: exec.ruleId, ruleName: ruleNameMap.get(exec.ruleId) ?? 'Unknown rule', count: 1 }); }
-      }
-
-      for (const [, { orgId, ruleId, ruleName, count }] of byOrgRule) {
-        notificationTriggersQueue.add('execution-timeout', {
-          type: 'execution_timeout',
-          orgId,
-          ruleId,
-          ruleName,
-          timeoutCount: count,
-        }, { attempts: 3, removeOnComplete: { count: 50 }, removeOnFail: { count: 10 } })
-          .catch(async (err) => {
-            logger.error({ err, ruleId, orgId }, 'Failed to queue timeout notification — sending direct fallback');
-            try {
-              const members = await db.select({ userId: orgMembers.userId, role: orgMembers.role })
-                .from(orgMembers)
-                .where(and(eq(orgMembers.orgId, orgId), inArray(orgMembers.role, ['owner', 'admin'])))
-                .limit(10);
-
-              if (members.length > 0) {
-                await db.insert(notifications).values(
-                  members.map((member) => ({
-                    userId: member.userId,
-                    orgId,
-                    category: 'rule_alerts' as const,
-                    title: count >= 3 ? `Rule "${ruleName}" keeps timing out` : `Rule "${ruleName}" timed out`,
-                    body: count >= 3
-                      ? `This rule has timed out ${count} times recently. Your connected service may be slow or unresponsive. Check your integrations.`
-                      : `This rule didn't complete in time. It usually resolves on its own and will run again at its next scheduled time.`,
-                    actionUrl: `/rules/${ruleId}?tab=activity`,
-                    resourceType: 'rule' as const,
-                    resourceId: ruleId,
-                    severity: (count >= 3 ? 'danger' : 'warning') as 'danger' | 'warning',
-                  })),
-                );
-              }
-            } catch (fallbackErr) {
-              logger.error({ fallbackErr, orgId, ruleId }, 'Direct notification fallback also failed');
-            }
-          });
-      }
-    }
-
     const retentionThreshold = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
     const purgeResult = await db.delete(webhookDeliveries).where(
       lt(webhookDeliveries.receivedAt, retentionThreshold),
@@ -550,10 +572,15 @@ createAvatarCleanup(connection)
   .then((handle) => { avatarCleanupHandle = handle; if (handle) logger.info('Avatar cleanup worker started'); })
   .catch((e) => logger.error({ error: String(e) }, 'Failed to start avatar cleanup worker'));
 
+cleanupStaleExecutions()
+  .then(() => logger.info('Stale execution cleanup completed on boot'))
+  .catch((e) => logger.error({ error: String(e) }, 'Boot-time stale execution cleanup failed'));
+
 registerAllRulesFromDb()
   .then(() => logger.info('All rules registered — worker fully operational'))
   .catch((e) => logger.error({ error: String(e) }, 'Failed to register rules from DB'));
 
+startWorkerMemoryMonitor();
 logger.info('Workers started — listening for jobs on "rules" and "cleanup" queues');
 
 const HEARTBEAT_INTERVAL_MS = 30_000;
@@ -575,6 +602,7 @@ heartbeatInterval.unref();
 process.on('SIGTERM', async () => {
   logger.info('SIGTERM received, shutting down workers');
   clearInterval(heartbeatInterval);
+  if (workerPressureInterval) clearInterval(workerPressureInterval);
   await ruleWorker.close();
   await cleanupWorker.close();
   await avatarCleanupHandle?.worker.close();

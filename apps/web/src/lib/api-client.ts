@@ -127,6 +127,8 @@ export const apiClient = {
       deletesAt: string | null;
       canDelete: boolean;
       blockingOrgs: Array<{ id: string; name: string; memberCount: number; ownerSince: string; hasAdmins: boolean }>;
+      hasActiveToken: boolean;
+      tokenExpiresAt: string | null;
     }>('/api/auth/account/deletion-status'),
 
   requestAccountDeletion: (reasons?: { slug: string; detail?: string }) =>
@@ -143,6 +145,11 @@ export const apiClient = {
 
   cancelAccountDeletion: () =>
     request<{ message: string }>('/api/auth/account/cancel-deletion', {
+      method: 'POST',
+    }),
+
+  resendDeletionEmail: () =>
+    request<{ sentAt: string; expiresAt: string }>('/api/auth/account/resend-deletion-email', {
       method: 'POST',
     }),
 
@@ -394,7 +401,8 @@ export const apiClient = {
         integrations: { used: number; limit: number };
         teamMembers: { used: number; limit: number };
       };
-      rulesRestored: { restoredCount: number; byMode: Record<string, number> } | null;
+      rulesRestored: { restoredCount: number; byMode: Record<string, number>; schedulerFailures?: Array<{ id: string; name: string }>; restoredAt?: string } | null;
+      firstExecutionSinceRestore: { ruleName: string } | null;
       rulesRestorationFailedAt: string | null;
       recoveryTimeline: {
         paymentFailedAt: string | null;
@@ -406,7 +414,7 @@ export const apiClient = {
     }>('/api/billing/status'),
 
   restoreRules: () =>
-    request<{ restoredCount: number; byMode: Record<string, number> }>('/api/billing/restore-rules', { method: 'POST' }),
+    request<{ restoredCount: number; byMode: Record<string, number>; schedulerFailures: Array<{ id: string; name: string }> }>('/api/billing/restore-rules', { method: 'POST' }),
 
   getWebhookStatus: () =>
     request<import('@tinyops/shared').BillingWebhookStatus>('/api/billing/webhook-status'),

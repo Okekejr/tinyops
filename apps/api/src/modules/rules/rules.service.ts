@@ -3,7 +3,7 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { AppException } from '../../common/app-exception';
 import { getDb, rules, organizations } from '@tinyops/db';
-import { eq, and, sql, isNull, ne, inArray, not } from 'drizzle-orm';
+import { eq, and, sql, isNull, ne, inArray, not, lt } from 'drizzle-orm';
 import { randomBytes } from 'crypto';
 import { PLAN_LIMITS, RULE_MODES, type PlanType, type RuleMode, type RuleInput } from '@tinyops/shared';
 import { RuleParserService } from './rule-parser.service';
@@ -34,6 +34,7 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
 
   async auditBrokenRules(): Promise<void> {
     const db = getDb();
+
     const brokenRules = await db
       .select()
       .from(rules)
@@ -45,20 +46,53 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
       )
       .limit(100);
 
-    if (brokenRules.length === 0) return;
+    const stuckPending = await db
+      .select()
+      .from(rules)
+      .where(
+        and(
+          ne(rules.mode, RULE_MODES.DISABLED),
+          ne(rules.triggerType, 'webhook'),
+          eq(rules.schedulerStatus, 'pending_registration'),
+          lt(rules.updatedAt, new Date(Date.now() - 5 * 60 * 1000)),
+        ),
+      )
+      .limit(50);
 
-    logger.info({ count: brokenRules.length }, 'Found rules with failed scheduler registration, attempting recovery');
+    const staleRegistered = await db
+      .select()
+      .from(rules)
+      .where(
+        and(
+          ne(rules.mode, RULE_MODES.DISABLED),
+          ne(rules.triggerType, 'webhook'),
+          eq(rules.schedulerStatus, 'registered'),
+          lt(rules.lastRunAt, new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)),
+        ),
+      )
+      .limit(50);
 
-    for (const rule of brokenRules) {
+    const allBroken = [...brokenRules, ...stuckPending, ...staleRegistered];
+    if (allBroken.length === 0) return;
+
+    logger.info(
+      { brokenCount: brokenRules.length, stuckPendingCount: stuckPending.length, staleCount: staleRegistered.length },
+      'Broken rules audit complete',
+    );
+
+    for (const rule of allBroken) {
       try {
         await this.scheduler.registerRule({
           id: rule.id,
           trigger: rule.triggerConfig as { type: 'schedule' | 'webhook' | 'poll'; cron?: string; interval?: string },
         });
-        await this.updateSchedulerStatus(rule.id, 'registered');
-        logger.info({ ruleId: rule.id }, 'Recovered broken rule scheduler registration');
-      } catch {
-        logger.warn({ ruleId: rule.id }, 'Rule scheduler recovery failed, will remain in registration_failed state');
+        await db.update(rules).set({
+          schedulerStatus: 'registered',
+          schedulerLastVerifiedAt: new Date(),
+        }).where(eq(rules.id, rule.id));
+      } catch (error) {
+        logger.error({ error: String(error), ruleId: rule.id }, 'Audit: re-registration failed');
+        await this.updateSchedulerStatus(rule.id, 'registration_failed');
       }
     }
   }
@@ -650,6 +684,9 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
       });
     }
 
+    let disabledRuleIds: string[] = [];
+    let restoredKeepIds: string[] = [];
+
     await db.transaction(async (tx) => {
       const rulesToRestore = await tx
         .select()
@@ -663,25 +700,36 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
         )
         .limit(500);
 
-      const restoreGroups = new Map<string, string[]>();
-      for (const rule of rulesToRestore) {
-        const targetMode = rule.previousMode ?? RULE_MODES.SHADOW;
-        const group = restoreGroups.get(targetMode) ?? [];
-        group.push(rule.id);
-        restoreGroups.set(targetMode, group);
-      }
+      if (rulesToRestore.length > 0) {
+        restoredKeepIds = rulesToRestore.map(r => r.id);
 
-      for (const [targetMode, ids] of restoreGroups) {
-        await tx
-          .update(rules)
-          .set({
-            mode: targetMode,
-            enabled: true,
-            disabledByDowngrade: false,
-            previousMode: null,
-            updatedAt: new Date(),
-          })
-          .where(inArray(rules.id, ids));
+        const restoreGroups = new Map<string, string[]>();
+        for (const rule of rulesToRestore) {
+          const targetMode = rule.previousMode ?? RULE_MODES.SHADOW;
+          const group = restoreGroups.get(targetMode) ?? [];
+          group.push(rule.id);
+          restoreGroups.set(targetMode, group);
+        }
+
+        for (const [targetMode, ids] of restoreGroups) {
+          await tx
+            .update(rules)
+            .set({
+              mode: targetMode,
+              enabled: true,
+              disabledByDowngrade: false,
+              previousMode: null,
+              updatedAt: new Date(),
+            })
+            .where(inArray(rules.id, ids));
+        }
+
+        const nonWebhookRestoredIds = rulesToRestore.filter(r => r.triggerType !== 'webhook').map(r => r.id);
+        if (nonWebhookRestoredIds.length > 0) {
+          await tx.update(rules)
+            .set({ schedulerStatus: 'pending_registration', schedulerLastVerifiedAt: null })
+            .where(inArray(rules.id, nonWebhookRestoredIds));
+        }
       }
 
       const activeRules = await tx
@@ -697,6 +745,8 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
         .limit(500);
 
       if (activeRules.length > 0) {
+        disabledRuleIds = activeRules.map(r => r.id);
+
         const modeGroups = new Map<string, string[]>();
         for (const rule of activeRules) {
           const group = modeGroups.get(rule.mode) ?? [];
@@ -718,9 +768,19 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
         }
       }
     });
+
+    if (restoredKeepIds.length > 0) {
+      void this.registerRestoredRules(restoredKeepIds)
+        .catch(err => logger.error({ error: String(err), orgId }, 'Failed to register restored keepIds rules during prioritizeForDowngrade'));
+    }
+
+    if (disabledRuleIds.length > 0) {
+      void this.removeRuleJobs(disabledRuleIds)
+        .catch(err => logger.error({ error: String(err), orgId }, 'Failed to remove scheduler jobs during prioritizeForDowngrade'));
+    }
   }
 
-  async restoreDowngradedRules(orgId: string): Promise<{ restoredCount: number; byMode: Record<string, number> }> {
+  async restoreDowngradedRules(orgId: string): Promise<{ restoredCount: number; byMode: Record<string, number>; schedulerFailures: Array<{ id: string; name: string }> }> {
     const db = getDb();
 
     const downgradedRules = await db
@@ -732,9 +792,9 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
           eq(rules.disabledByDowngrade, true),
         ),
       )
-      .limit(1000);
+      .limit(500);
 
-    if (downgradedRules.length === 0) return { restoredCount: 0, byMode: {} };
+    if (downgradedRules.length === 0) return { restoredCount: 0, byMode: {}, schedulerFailures: [] };
 
     const restoreGroups = new Map<string, string[]>();
     for (const rule of downgradedRules) {
@@ -743,6 +803,8 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
       group.push(rule.id);
       restoreGroups.set(targetMode, group);
     }
+
+    const nonWebhookIds = downgradedRules.filter(r => r.triggerType !== 'webhook').map(r => r.id);
 
     await db.transaction(async (tx) => {
       for (const [targetMode, ids] of restoreGroups) {
@@ -757,14 +819,103 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
           })
           .where(inArray(rules.id, ids));
       }
+
+      if (nonWebhookIds.length > 0) {
+        await tx.update(rules)
+          .set({ schedulerStatus: 'pending_registration', schedulerLastVerifiedAt: null })
+          .where(inArray(rules.id, nonWebhookIds));
+      }
     });
+
+    const ruleIds = downgradedRules.map(r => r.id);
+    const schedulerResult = await this.registerRestoredRules(ruleIds);
 
     const byMode: Record<string, number> = {};
     for (const [mode, ids] of restoreGroups) {
       byMode[mode] = ids.length;
     }
 
-    logger.info({ orgId, restoredCount: downgradedRules.length, byMode }, 'Downgraded rules restored');
-    return { restoredCount: downgradedRules.length, byMode };
+    logger.info({ orgId, restoredCount: downgradedRules.length, byMode, schedulerFailures: schedulerResult.failed.length }, 'Downgraded rules restored');
+    return { restoredCount: downgradedRules.length, byMode, schedulerFailures: schedulerResult.failed };
+  }
+
+  async registerRestoredRules(ruleIds: string[]): Promise<{ registered: number; failed: Array<{ id: string; name: string }> }> {
+    if (ruleIds.length === 0) return { registered: 0, failed: [] };
+
+    const db = getDb();
+    const rulesToRegister = await db
+      .select({ id: rules.id, name: rules.name, triggerType: rules.triggerType, triggerConfig: rules.triggerConfig, orgId: rules.orgId })
+      .from(rules)
+      .where(inArray(rules.id, ruleIds))
+      .limit(500);
+
+    const registered: string[] = [];
+    const failed: Array<{ id: string; name: string }> = [];
+
+    const nonWebhookIds = rulesToRegister.filter(r => r.triggerType !== 'webhook').map(r => r.id);
+    if (nonWebhookIds.length > 0) {
+      await db.update(rules)
+        .set({ schedulerStatus: 'pending_registration', schedulerLastVerifiedAt: null })
+        .where(and(inArray(rules.id, nonWebhookIds), ne(rules.schedulerStatus, 'pending_registration')));
+    }
+
+    for (const rule of rulesToRegister) {
+      if (rule.triggerType === 'webhook') continue;
+
+      const triggerType = (rule.triggerConfig as { type?: string })?.type;
+      if (!triggerType || (triggerType !== 'schedule' && triggerType !== 'poll')) {
+        logger.warn({ ruleId: rule.id, triggerConfig: rule.triggerConfig }, 'Rule has invalid triggerConfig.type — marking as registered (nothing to schedule)');
+        await this.updateSchedulerStatus(rule.id, 'registered');
+        registered.push(rule.id);
+        continue;
+      }
+
+      try {
+        await this.scheduler.registerRule({
+          id: rule.id,
+          trigger: rule.triggerConfig as { type: 'schedule' | 'webhook' | 'poll'; cron?: string; interval?: string },
+        });
+        await db.update(rules).set({
+          schedulerStatus: 'registered',
+          schedulerLastVerifiedAt: new Date(),
+        }).where(eq(rules.id, rule.id));
+        registered.push(rule.id);
+      } catch (error) {
+        logger.error({ error: String(error), ruleId: rule.id }, 'Failed to register restored rule with scheduler');
+        await this.updateSchedulerStatus(rule.id, 'registration_failed');
+        await this.scheduleRetryRegistration(
+          rule.id,
+          rule.orgId,
+          rule.triggerConfig as { type: string; cron?: string; interval?: string },
+          rule.name,
+        );
+        failed.push({ id: rule.id, name: rule.name });
+      }
+    }
+
+    return { registered: registered.length, failed };
+  }
+
+  async removeRuleJobs(ruleIds: string[]): Promise<void> {
+    if (ruleIds.length === 0) return;
+
+    const db = getDb();
+    const rulesToRemove = await db
+      .select({ id: rules.id, triggerType: rules.triggerType, triggerConfig: rules.triggerConfig })
+      .from(rules)
+      .where(inArray(rules.id, ruleIds))
+      .limit(500);
+
+    for (const rule of rulesToRemove) {
+      if (rule.triggerType === 'webhook') continue;
+      try {
+        await this.scheduler.removeRuleJob({
+          id: rule.id,
+          trigger: rule.triggerConfig as { type: 'schedule' | 'webhook' | 'poll'; cron?: string; interval?: string },
+        });
+      } catch (error) {
+        logger.error({ error: String(error), ruleId: rule.id }, 'Failed to remove rule job during downgrade (best-effort)');
+      }
+    }
   }
 }

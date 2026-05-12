@@ -12,7 +12,7 @@ import { RuleConfigCard } from '@/components/pr-health/rule-config-card';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { StatusPulse } from '@/components/ui/status-pulse';
 import { apiClient } from '@/lib/api-client';
-import { DEPLOY_SAFETY_PACK_ID, DEPLOY_SAFETY_RULES, deploySafetyConfigSchema, DEPLOY_SAFETY_DEFAULTS, YAML_UNSAFE_PATTERN } from '@tinyops/shared';
+import { DEPLOY_SAFETY_PACK_ID, DEPLOY_SAFETY_RULES, deploySafetyConfigSchema, DEPLOY_SAFETY_DEFAULTS, YAML_UNSAFE_PATTERN, normalizeSlackChannel, SLACK_CHANNEL_PATTERN } from '@tinyops/shared';
 import { NotificationPreferences } from '@/components/dashboard/notification-preferences';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
@@ -89,7 +89,24 @@ export default function DeploySafetySettingsPage() {
     }
   };
 
+  const validateSlackChannel = (value: string) => {
+    if (!value) {
+      setFieldErrors(prev => { const { slackChannel: _, ...rest } = prev; return rest; });
+      return;
+    }
+    const normalized = normalizeSlackChannel(value);
+    if (!SLACK_CHANNEL_PATTERN.test(normalized)) {
+      setFieldErrors(prev => ({
+        ...prev,
+        slackChannel: 'Channel names can only contain lowercase letters, numbers, hyphens, underscores, and dots',
+      }));
+    } else {
+      setFieldErrors(prev => { const { slackChannel: _, ...rest } = prev; return rest; });
+    }
+  };
+
   const validateStringField = (field: string, value: string) => {
+    if (field === 'slackChannel') return validateSlackChannel(value);
     if (value && YAML_UNSAFE_PATTERN.test(value)) {
       setFieldErrors(prev => ({ ...prev, [field]: 'Cannot contain newlines, quotes, or # characters' }));
     } else if (value && value.length > 255) {
@@ -552,6 +569,47 @@ export default function DeploySafetySettingsPage() {
             )}
             <p className="text-2xs text-content-tertiary">
               Find this in your Vercel dashboard → Project Settings. Used for rollback and deployment status.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Slack Notification Channel */}
+      <div className="border-t border-edge pt-6">
+        <div className="flex items-start justify-between gap-8">
+          <div>
+            <h3 className="text-sm font-medium text-content-primary">Notification channel</h3>
+            <p className="text-2xs text-content-tertiary mt-1">
+              Slack channel for deploy alerts and health check notifications.
+            </p>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <div
+              className={cn(
+                'flex items-center rounded-md border bg-bg-base w-full max-w-64',
+                fieldErrors.slackChannel ? 'border-danger' : 'border-edge',
+                !canManagePacks && 'opacity-60',
+              )}
+            >
+              <span className="pl-3 text-content-tertiary select-none text-sm" aria-hidden="true">#</span>
+              <input
+                type="text"
+                value={config.slackChannel?.replace(/^#+/, '') ?? ''}
+                onChange={(e) => updateField('slackChannel', e.target.value.replace(/^#+/, ''))}
+                onBlur={(e) => validateSlackChannel(e.target.value)}
+                disabled={!canManagePacks}
+                placeholder="deploys"
+                aria-label="Slack channel name (# prefix added automatically)"
+                aria-invalid={!!fieldErrors.slackChannel}
+                aria-describedby={fieldErrors.slackChannel ? 'channel-error' : 'channel-hint'}
+                className="flex-1 bg-transparent px-2 py-2 text-sm text-content-primary placeholder:text-content-placeholder outline-none"
+              />
+            </div>
+            {fieldErrors.slackChannel && (
+              <p id="channel-error" className="text-2xs text-danger">{fieldErrors.slackChannel}</p>
+            )}
+            <p id="channel-hint" className="text-2xs text-content-tertiary">
+              We&apos;ll add the # automatically when posting to Slack.
             </p>
           </div>
         </div>

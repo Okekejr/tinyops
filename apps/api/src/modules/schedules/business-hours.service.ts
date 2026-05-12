@@ -1,21 +1,55 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleInit } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { toZonedTime } from 'date-fns-tz';
 import { getDb, businessHours, organizations } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
 import type { BusinessHoursSchedule } from '@tinyops/shared';
 import { logger as rootLogger } from '../../common/logger';
+import { BoundedMap } from '../../common/bounded-map';
+import { CACHE_NAMES } from '../../common/cache-names';
 
 const logger = rootLogger.child({ service: 'BusinessHoursService' });
 
-interface CacheEntry {
-  data: { schedule: BusinessHoursSchedule | null; timezone: string };
-  expiresAt: number;
+interface CacheData {
+  schedule: BusinessHoursSchedule | null;
+  timezone: string;
 }
 
 @Injectable()
-export class BusinessHoursService {
-  private cache = new Map<string, CacheEntry>();
-  private readonly TTL_MS = 60_000;
+export class BusinessHoursService implements OnModuleInit {
+  private cache = new BoundedMap<string, CacheData>({
+    maxSize: 500,
+    ttlMs: 60_000,
+    mode: 'count',
+    name: CACHE_NAMES.BUSINESS_HOURS,
+  });
+
+  constructor(private readonly eventEmitter: EventEmitter2) {}
+
+  async onModuleInit(): Promise<void> {
+    try {
+      const db = getDb();
+      const allSchedules = await db
+        .select({
+          orgId: businessHours.orgId,
+          schedule: businessHours.schedule,
+          timezone: organizations.timezone,
+        })
+        .from(businessHours)
+        .innerJoin(organizations, eq(organizations.id, businessHours.orgId))
+        .where(eq(businessHours.isEnabled, true))
+        .limit(500);
+      for (const s of allSchedules) {
+        this.cache.set(s.orgId, {
+          schedule: s.schedule as BusinessHoursSchedule,
+          timezone: s.timezone ?? 'UTC',
+        });
+      }
+      logger.info({ count: allSchedules.length }, 'Business hours cache warmed');
+    } catch (err) {
+      logger.warn({ err }, 'Cache warming failed for business-hours, starting cold');
+    }
+  }
 
   async getByOrgId(orgId: string) {
     const db = getDb();
@@ -45,35 +79,45 @@ export class BusinessHoursService {
   }
 
   async isCurrentlyBusinessHours(orgId: string, now = new Date()): Promise<boolean> {
-    const cached = this.getCached(orgId);
-    if (cached !== undefined) {
+    const cached = this.cache.get(orgId);
+    if (cached) {
       if (!cached.schedule) return true;
       return this.evaluateSchedule(cached.schedule, cached.timezone, now);
     }
 
-    const db = getDb();
-    const [bh] = await db
-      .select()
-      .from(businessHours)
-      .where(eq(businessHours.orgId, orgId))
-      .limit(1);
+    try {
+      const db = getDb();
+      const [bh] = await db
+        .select()
+        .from(businessHours)
+        .where(eq(businessHours.orgId, orgId))
+        .limit(1);
 
-    const [org] = await db
-      .select({ timezone: organizations.timezone })
-      .from(organizations)
-      .where(eq(organizations.id, orgId))
-      .limit(1);
+      const [org] = await db
+        .select({ timezone: organizations.timezone })
+        .from(organizations)
+        .where(eq(organizations.id, orgId))
+        .limit(1);
 
-    const timezone = org?.timezone ?? 'UTC';
+      const timezone = org?.timezone ?? 'UTC';
 
-    if (!bh || !bh.isEnabled) {
-      this.setCache(orgId, { schedule: null, timezone });
-      return true;
+      if (!bh || !bh.isEnabled) {
+        this.cache.set(orgId, { schedule: null, timezone });
+        return true;
+      }
+
+      const schedule = bh.schedule as BusinessHoursSchedule;
+      this.cache.set(orgId, { schedule, timezone });
+      return this.evaluateSchedule(schedule, timezone, now);
+    } catch (err) {
+      logger.warn({ err, orgId }, 'Business hours lookup failed, failing closed (rule will not execute)');
+      this.eventEmitter.emit('system.degraded', {
+        orgId,
+        type: 'business-hours',
+        message: 'Business hours verification failed. Rule execution was blocked as a safety measure.',
+      });
+      return false;
     }
-
-    const schedule = bh.schedule as BusinessHoursSchedule;
-    this.setCache(orgId, { schedule, timezone });
-    return this.evaluateSchedule(schedule, timezone, now);
   }
 
   async getOrgTimezone(orgId: string): Promise<string> {
@@ -100,8 +144,8 @@ export class BusinessHoursService {
   async getScheduleAndTimezone(
     orgId: string,
   ): Promise<{ schedule: BusinessHoursSchedule | null; timezone: string }> {
-    const cached = this.getCached(orgId);
-    if (cached !== undefined) {
+    const cached = this.cache.get(orgId);
+    if (cached) {
       return { schedule: cached.schedule, timezone: cached.timezone };
     }
 
@@ -121,12 +165,12 @@ export class BusinessHoursService {
     const timezone = org?.timezone ?? 'UTC';
 
     if (!bh || !bh.isEnabled) {
-      this.setCache(orgId, { schedule: null, timezone });
+      this.cache.set(orgId, { schedule: null, timezone });
       return { schedule: null, timezone };
     }
 
     const schedule = bh.schedule as BusinessHoursSchedule;
-    this.setCache(orgId, { schedule, timezone });
+    this.cache.set(orgId, { schedule, timezone });
     return { schedule, timezone };
   }
 
@@ -188,18 +232,4 @@ export class BusinessHoursService {
     return false;
   }
 
-  private getCached(
-    orgId: string,
-  ): { schedule: BusinessHoursSchedule | null; timezone: string } | undefined {
-    const entry = this.cache.get(orgId);
-    if (!entry || Date.now() > entry.expiresAt) return undefined;
-    return entry.data;
-  }
-
-  private setCache(
-    orgId: string,
-    data: { schedule: BusinessHoursSchedule | null; timezone: string },
-  ) {
-    this.cache.set(orgId, { data, expiresAt: Date.now() + this.TTL_MS });
-  }
 }

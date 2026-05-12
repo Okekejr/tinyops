@@ -20,6 +20,8 @@ export interface AccountDeletionStatus {
     ownerSince: string;
     hasAdmins: boolean;
   }>;
+  hasActiveToken: boolean;
+  tokenExpiresAt: string | null;
 }
 
 @Injectable()
@@ -93,6 +95,8 @@ export class AccountService {
         deletionStatus: users.deletionStatus,
         deletionRequestedAt: users.deletionRequestedAt,
         deletionScheduledFor: users.deletionScheduledFor,
+        deletionConfirmToken: users.deletionConfirmToken,
+        deletionConfirmTokenExpiresAt: users.deletionConfirmTokenExpiresAt,
       })
       .from(users)
       .where(eq(users.id, userId))
@@ -100,12 +104,18 @@ export class AccountService {
 
     const { canDelete, blockingOrgs } = await this.canDeleteAccount(userId);
 
+    const hasActiveToken = !!user?.deletionConfirmToken && (
+      !user.deletionConfirmTokenExpiresAt || user.deletionConfirmTokenExpiresAt > new Date()
+    );
+
     return {
       isPendingDeletion: user?.deletionStatus === 'pending_deletion',
       scheduledAt: user?.deletionRequestedAt?.toISOString() ?? null,
       deletesAt: user?.deletionScheduledFor?.toISOString() ?? null,
       canDelete,
       blockingOrgs,
+      hasActiveToken,
+      tokenExpiresAt: user?.deletionConfirmTokenExpiresAt?.toISOString() ?? null,
     };
   }
 
@@ -257,7 +267,7 @@ export class AccountService {
   async cancelAccountDeletion(userId: string): Promise<void> {
     const db = getDb();
     const [user] = await db
-      .select({ deletionStatus: users.deletionStatus, email: users.email })
+      .select({ deletionStatus: users.deletionStatus, email: users.email, deletionConfirmToken: users.deletionConfirmToken })
       .from(users)
       .where(eq(users.id, userId))
       .limit(1);
@@ -265,7 +275,7 @@ export class AccountService {
     if (!user) {
       throw new AppException({ code: 'NOT_FOUND', message: 'User not found', status: HttpStatus.NOT_FOUND });
     }
-    if (user.deletionStatus !== 'pending_deletion') {
+    if (user.deletionStatus !== 'pending_deletion' && !user.deletionConfirmToken) {
       throw new AppException({ code: 'CONFLICT', message: 'Account is not pending deletion', status: HttpStatus.CONFLICT });
     }
 
@@ -315,18 +325,18 @@ export class AccountService {
       .where(eq(users.id, userId))
       .limit(1);
 
-    if (!user || user.deletionStatus !== 'pending_deletion') {
+    if (!user) {
       throw new AppException({
         code: 'VALIDATION_FAILED',
-        message: 'No pending deletion request to resend.',
+        message: 'User not found.',
         status: HttpStatus.BAD_REQUEST,
       });
     }
 
-    if (!user.deletionConfirmToken || !user.deletionConfirmTokenExpiresAt) {
+    if (!user.deletionConfirmToken) {
       throw new AppException({
         code: 'VALIDATION_FAILED',
-        message: 'No active deletion token. Please request deletion again.',
+        message: 'No active deletion request. Please start a new deletion request from Settings.',
         status: HttpStatus.BAD_REQUEST,
       });
     }

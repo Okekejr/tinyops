@@ -21,6 +21,8 @@ import { StorageService } from '../../common/services/storage.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AppException } from '../../common/app-exception';
 import { logger as rootLogger } from '../../common/logger';
+import { BoundedMap } from '../../common/bounded-map';
+import { CACHE_NAMES } from '../../common/cache-names';
 
 const log = rootLogger.child({ service: 'ExportService' });
 
@@ -280,13 +282,16 @@ export class ExportService {
     return { limited: true, nextAvailableAt: nextAvailable.toISOString() };
   }
 
-  private previewCountCache = new Map<string, { result: any; cachedAt: number }>();
-  private static readonly PREVIEW_CACHE_TTL_MS = 60_000;
-  private static readonly MAX_PREVIEW_CACHE_SIZE = 200;
+  private readonly previewCountCache = new BoundedMap<string, { result: any }>({
+    maxSize: 200,
+    ttlMs: 60_000,
+    mode: 'count',
+    name: CACHE_NAMES.EXPORT_PREVIEW_COUNT,
+  });
 
   async getExportPreview(orgId: string) {
     const cached = this.previewCountCache.get(orgId);
-    if (cached && Date.now() - cached.cachedAt < ExportService.PREVIEW_CACHE_TTL_MS) {
+    if (cached) {
       return cached.result;
     }
 
@@ -319,17 +324,7 @@ export class ExportService {
       ],
     };
 
-    this.previewCountCache.set(orgId, { result, cachedAt: Date.now() });
-    if (this.previewCountCache.size > ExportService.MAX_PREVIEW_CACHE_SIZE) {
-      const evictCount = Math.floor(ExportService.MAX_PREVIEW_CACHE_SIZE * 0.2);
-      const iterator = this.previewCountCache.keys();
-      for (let i = 0; i < evictCount; i++) {
-        const { value, done } = iterator.next();
-        if (done) break;
-        this.previewCountCache.delete(value);
-      }
-    }
-
+    this.previewCountCache.set(orgId, { result });
     return result;
   }
 

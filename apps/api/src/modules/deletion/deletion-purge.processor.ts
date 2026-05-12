@@ -1,7 +1,8 @@
-import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { Processor, WorkerHost, OnWorkerEvent } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
-import { getDb, organizations, users, failedAuditEvents, deletionRequests } from '@tinyops/db';
-import { eq, and, lte, sql } from 'drizzle-orm';
+import { getDb, organizations, users, failedAuditEvents, deletionRequests, ownershipTransfers, dataExports } from '@tinyops/db';
+import { eq, and, lte, sql, inArray, or } from 'drizzle-orm';
+import { DELETION_REQUEST_STATUS } from '@tinyops/shared';
 import { EmailQueueService } from '../notifications/email-queue.service';
 import { StorageService } from '../../common/services/storage.service';
 import { appConfig } from '../../common/app-config';
@@ -88,9 +89,13 @@ export class DeletionPurgeProcessor extends WorkerHost {
 
     for (const user of expiredUsers) {
       try {
-        await this.purgeUser(user);
-        results.usersDeleted++;
-        log.info({ userId: user.id }, 'User account purged');
+        const purged = await this.purgeUser(user);
+        if (purged) {
+          results.usersDeleted++;
+          log.info({ userId: user.id }, 'User account purged');
+        } else {
+          log.info({ userId: user.id }, 'User purge skipped — no pending request');
+        }
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         results.errors.push({ type: 'user', id: user.id, error: message });
@@ -99,6 +104,12 @@ export class DeletionPurgeProcessor extends WorkerHost {
     }
 
     log.info(results, 'Deletion purge completed');
+
+    if (results.errors.length > 0) {
+      const summary = results.errors.map(e => `${e.type}:${e.id}`).join(', ');
+      throw new Error(`Purge incomplete: ${results.errors.length} failure(s) [${summary}]`);
+    }
+
     return results;
   }
 
@@ -134,46 +145,70 @@ export class DeletionPurgeProcessor extends WorkerHost {
     return purged;
   }
 
-  private async purgeUser(user: { id: string; email: string; deletionRequestedAt: Date | null }) {
+  private async purgeUser(user: { id: string; email: string; deletionRequestedAt: Date | null }): Promise<boolean> {
     const db = getDb();
 
     const ownedOrgs = await db
       .select({ id: organizations.id })
       .from(organizations)
-      .where(eq(organizations.ownerId, user.id));
+      .where(eq(organizations.ownerId, user.id))
+      .limit(1);
 
     if (ownedOrgs.length > 0) {
-      throw new Error(`Cannot purge user ${user.id}: still owns ${ownedOrgs.length} org(s)`);
+      throw new Error(`Cannot purge user ${user.id}: still owns org(s)`);
     }
 
-    await db.update(deletionRequests).set({
-      status: 'completed',
-      completedAt: new Date(),
-    }).where(and(
-      eq(deletionRequests.entityId, user.id),
-      eq(deletionRequests.entityType, 'user'),
-      eq(deletionRequests.status, 'pending'),
-    ));
-
-    const appUrl = appConfig.frontendUrl;
     const userEmail = user.email;
     const requestDate = user.deletionRequestedAt
       ? new Date(user.deletionRequestedAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
       : 'Unknown';
 
-    await db.delete(users).where(eq(users.id, user.id));
+    let purged = false;
+
+    await db.transaction(async (tx) => {
+      const [locked] = await tx.execute(
+        sql`SELECT id FROM deletion_requests WHERE entity_id = ${user.id} AND entity_type = 'user' AND status = ${DELETION_REQUEST_STATUS.PENDING} FOR UPDATE LIMIT 1`,
+      );
+
+      if (!locked) {
+        log.info({ userId: user.id }, 'No pending deletion request for user — skipping purge');
+        return;
+      }
+
+      await tx.delete(ownershipTransfers).where(
+        or(eq(ownershipTransfers.fromUserId, user.id), eq(ownershipTransfers.toUserId, user.id)),
+      );
+      await tx.delete(dataExports).where(eq(dataExports.requestedBy, user.id));
+
+      await tx.delete(users).where(eq(users.id, user.id));
+
+      await tx.update(deletionRequests).set({
+        status: DELETION_REQUEST_STATUS.COMPLETED,
+        completedAt: new Date(),
+      }).where(and(
+        eq(deletionRequests.entityId, user.id),
+        eq(deletionRequests.entityType, 'user'),
+        eq(deletionRequests.status, DELETION_REQUEST_STATUS.PENDING),
+      ));
+
+      purged = true;
+    });
+
+    if (!purged) return false;
 
     try {
       await this.emailQueue.queueEmail({
         to: userEmail,
         subject: 'Your TinyOps account has been deleted',
         templateId: 'account-deletion-complete',
-        data: { email: userEmail, requestDate, appUrl },
+        data: { email: userEmail, requestDate, appUrl: appConfig.frontendUrl },
         notificationId: null,
       });
     } catch (emailErr) {
-      log.warn({ err: emailErr, userId: user.id }, 'Deletion confirmation email failed — user IS deleted');
+      log.error({ err: emailErr, userId: user.id }, 'Deletion confirmation email failed — user IS deleted');
     }
+
+    return true;
   }
 
   private async cleanupOrgStorage(orgId: string): Promise<{ deleted: number; errors: number }> {
@@ -247,5 +282,61 @@ export class DeletionPurgeProcessor extends WorkerHost {
       },
       notificationId: null,
     });
+  }
+
+  @OnWorkerEvent('failed')
+  async onFailed(job: Job | undefined, error: Error) {
+    if (!job) return;
+    const maxAttempts = job.opts.attempts ?? 5;
+    if (job.attemptsMade < maxAttempts) return;
+
+    log.error(
+      { error: error.message, attemptsMade: job.attemptsMade },
+      'Deletion purge exhausted all retries — manual intervention required',
+    );
+
+    const failedEntityIds = this.parseFailedEntityIds(error.message);
+    if (failedEntityIds.length === 0) return;
+
+    const db = getDb();
+    const pendingRequests = await db
+      .select({ id: deletionRequests.id, entityId: deletionRequests.entityId, entityType: deletionRequests.entityType })
+      .from(deletionRequests)
+      .where(and(
+        eq(deletionRequests.status, DELETION_REQUEST_STATUS.PENDING),
+        inArray(deletionRequests.entityId, failedEntityIds),
+      ))
+      .limit(100);
+
+    if (pendingRequests.length > 0) {
+      await db.update(deletionRequests).set({
+        status: DELETION_REQUEST_STATUS.FAILED,
+      }).where(
+        inArray(deletionRequests.id, pendingRequests.map(r => r.id)),
+      );
+    }
+
+    for (const req of pendingRequests.filter(r => r.entityType === 'user')) {
+      const [user] = await db.select({ email: users.email }).from(users).where(eq(users.id, req.entityId)).limit(1);
+      if (user?.email) {
+        await this.emailQueue.queueEmail({
+          to: user.email,
+          subject: 'Update on your account deletion request',
+          templateId: 'system-alert',
+          data: {
+            title: 'Your deletion request needs more time',
+            body: 'We encountered an issue processing your account deletion. Our team has been automatically notified and will resolve this shortly. Your data will be fully removed — no action is needed from you.',
+            appUrl: appConfig.frontendUrl,
+          },
+          notificationId: null,
+        }).catch(err => log.error({ err, userId: req.entityId }, 'Failed to send deletion delay email'));
+      }
+    }
+  }
+
+  private parseFailedEntityIds(errorMessage: string): string[] {
+    const match = errorMessage.match(/\[([^\]]+)\]/);
+    if (!match) return [];
+    return match[1].split(',').map(s => s.trim().split(':')[1]).filter(Boolean);
   }
 }

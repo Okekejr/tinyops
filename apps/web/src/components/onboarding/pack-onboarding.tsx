@@ -71,7 +71,7 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
     initialState && typeof initialState.threshold === 'number' ? initialState.threshold : 50,
   );
   const [channel, setChannel] = useState(
-    initialState && typeof initialState.channel === 'string' ? initialState.channel : '#alerts',
+    initialState && typeof initialState.channel === 'string' ? initialState.channel : 'alerts',
   );
 
   const [, setScanComplete] = useState(false);
@@ -480,13 +480,17 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
                   <label className="text-xs font-medium text-content-secondary">
                     Slack channel for alerts
                   </label>
-                  <input
-                    type="text"
-                    value={channel}
-                    onChange={(e) => setChannel(e.target.value)}
-                    placeholder="#alerts"
-                    className="w-full h-9 px-3 rounded-lg bg-surface-primary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
-                  />
+                  <div className="flex items-center rounded-lg border border-edge bg-surface-primary focus-within:ring-2 focus-within:ring-accent/30 focus-within:border-accent/40 transition-all">
+                    <span className="pl-3 text-content-tertiary select-none text-sm" aria-hidden="true">#</span>
+                    <input
+                      type="text"
+                      value={channel.replace(/^#+/, '')}
+                      onChange={(e) => setChannel(e.target.value.replace(/^#+/, ''))}
+                      placeholder="alerts"
+                      aria-label="Slack channel name (# prefix added automatically)"
+                      className="flex-1 bg-transparent px-2 py-2 h-9 text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none"
+                    />
+                  </div>
                 </div>
               )}
 
