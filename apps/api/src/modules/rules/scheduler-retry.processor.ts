@@ -24,8 +24,20 @@ export class SchedulerRetryProcessor extends WorkerHost {
     try {
       await this.scheduler.registerRule({ id: ruleId, trigger });
       const db = getDb();
-      await db.update(rules).set({ schedulerStatus: 'registered' }).where(eq(rules.id, ruleId));
+      await db.update(rules).set({
+        schedulerStatus: 'registered',
+        schedulerLastVerifiedAt: new Date(),
+      }).where(eq(rules.id, ruleId));
       log.info({ ruleId, attempt }, 'Scheduler registration recovered on retry');
+
+      await this.triggerQueue.add('rule-recovered', {
+        type: 'rule_recovered',
+        orgId,
+        ruleId,
+        ruleName: ruleName ?? 'a rule',
+        previousStatus: 'registration_failed',
+      }, { attempts: 1, removeOnComplete: { count: 10 }, removeOnFail: { count: 10 } })
+        .catch((err) => log.error({ err, ruleId }, 'Failed to queue rule recovery notification'));
     } catch (error) {
       if (attempt < maxAttempts) {
         const delay = Math.pow(2, attempt) * 10_000;

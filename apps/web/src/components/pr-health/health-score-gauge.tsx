@@ -2,18 +2,25 @@
 
 import { motion, useReducedMotion } from 'framer-motion';
 import { useEffect, useState } from 'react';
+import { AlertTriangle } from 'lucide-react';
+import { Tooltip } from '@/components/ui/tooltip';
 import { getScoreLabel, getScoreColor } from '@/lib/pr-health';
 
 interface HealthScoreGaugeProps {
   score: number;
   size?: 'sm' | 'md' | 'lg';
+  scanPartial?: boolean;
+  scannedCount?: number;
+  totalCount?: number;
+  skippedRepos?: string[];
+  onRescan?: () => void;
 }
 
 const sizes = { sm: 48, md: 80, lg: 120 };
 const strokeWidths = { sm: 4, md: 6, lg: 8 };
 const fontSizes = { sm: 'text-xs', md: 'text-lg', lg: 'text-2xl' };
 
-export function HealthScoreGauge({ score, size = 'md' }: HealthScoreGaugeProps) {
+export function HealthScoreGauge({ score, size = 'md', scanPartial, scannedCount, totalCount, skippedRepos, onRescan }: HealthScoreGaugeProps) {
   const dim = sizes[size];
   const stroke = strokeWidths[size];
   const radius = (dim - stroke) / 2;
@@ -107,6 +114,29 @@ export function HealthScoreGauge({ score, size = 'md' }: HealthScoreGaugeProps) 
       </div>
       {size !== 'sm' && (
         <span className={`text-2xs font-medium ${color}`}>{label}</span>
+      )}
+      {scanPartial && (
+        <div
+          role="status"
+          aria-live="polite"
+          aria-label="Partial scan result"
+          className="flex items-center gap-1.5 text-xs text-warning mt-1"
+        >
+          <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+          <span>Based on {scannedCount ?? '?'}/{totalCount ?? '?'} repos</span>
+          {onRescan && (
+            <button onClick={onRescan} className="text-xs font-medium text-warning hover:text-warning/80">
+              Rescan
+            </button>
+          )}
+          {skippedRepos && skippedRepos.length > 0 && (
+            <Tooltip content={`Could not scan: ${skippedRepos.join(', ')}`}>
+              <span className="text-2xs text-content-tertiary cursor-help underline decoration-dotted">
+                which?
+              </span>
+            </Tooltip>
+          )}
+        </div>
       )}
     </div>
   );

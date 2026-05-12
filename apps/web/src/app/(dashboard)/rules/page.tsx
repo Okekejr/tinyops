@@ -888,10 +888,12 @@ function RulesPageContent() {
                         </Tooltip>
                       )}
                       {rule.triggerType === 'schedule' && rule.schedulerStatus === 'registration_failed' && (
-                        <Badge variant="danger" className="gap-1 text-2xs">
-                          <AlertTriangle className="h-3 w-3" />
-                          Schedule paused
-                        </Badge>
+                        <Tooltip content="This rule's schedule could not be registered. Open the rule to retry.">
+                          <Badge variant="danger" className="gap-1 text-2xs">
+                            <AlertTriangle className="h-3 w-3" />
+                            Schedule failed
+                          </Badge>
+                        </Tooltip>
                       )}
                       {rule.triggerType === 'schedule' && rule.schedulerStatus === 'pending_registration' && (
                         <Badge variant="warning" className="gap-1 text-2xs">
