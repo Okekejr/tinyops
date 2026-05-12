@@ -31,7 +31,7 @@ import { z } from 'zod';
 import type { PlanType, ConditionConfig, RuleMode, RuleResponse } from '@tinyops/shared';
 import { paginationSchema, limitOffsetSchema } from '@tinyops/shared';
 import { validate } from '../../common/validate';
-import { ruleBodySchema, hmacToggleSchema } from './dto/rule-body.dto';
+import { ruleBodySchema, hmacToggleSchema, webhookRateLimitSchema } from './dto/rule-body.dto';
 
 const setModeSchema = z.object({
   mode: z.enum(['disabled', 'shadow', 'live'], {
@@ -353,23 +353,21 @@ export class RulesController {
   async updateRateLimit(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
-    @Body() body: { webhookRateLimit: number | null },
+    @Body() body: unknown,
   ) {
     const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);
     if (!rule) throw new AppException({ code: 'NOT_FOUND', message: 'Rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });
-    if (body.webhookRateLimit !== null && (typeof body.webhookRateLimit !== 'number' || body.webhookRateLimit < 1)) {
-      throw new AppException({ code: 'VALIDATION_FAILED', message: 'Rate limit must be a positive integer or null', status: HttpStatus.BAD_REQUEST, recoverable: true });
-    }
+    const { webhookRateLimit } = validate(webhookRateLimitSchema, body);
     const org = await this.organizationsService.findById(req.user.orgId);
-    if (org && body.webhookRateLimit !== null) {
+    if (org && webhookRateLimit !== null) {
       const { PLAN_LIMITS } = await import('@tinyops/shared');
       const planLimits = PLAN_LIMITS[org.plan as keyof typeof PLAN_LIMITS];
       const planMax = planLimits?.maxWebhookRatePerMinute ?? 60;
-      if (planMax !== -1 && body.webhookRateLimit > planMax) {
+      if (planMax !== -1 && webhookRateLimit > planMax) {
         throw new AppException({ code: 'PLAN_LIMIT_EXCEEDED', message: `Your plan allows up to ${planMax} requests/min`, status: HttpStatus.FORBIDDEN, recoverable: true });
       }
     }
-    await this.rulesService.updateRateLimit(id, req.user.orgId, body.webhookRateLimit);
+    await this.rulesService.updateRateLimit(id, req.user.orgId, webhookRateLimit);
     return { ok: true };
   }
 
@@ -419,6 +417,18 @@ export class RulesController {
   async test(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     const rule = await this.rulesService.findByIdAndOrg(id, req.user.orgId);
     if (!rule) return { message: 'Rule not found' };
+
+    const role = req.user.orgRole;
+    if (!['owner', 'admin'].includes(role)) {
+      if (rule.createdBy !== req.user.userId) {
+        throw new AppException({
+          code: 'FORBIDDEN',
+          message: 'Only the rule creator or admins can run test executions',
+          status: HttpStatus.FORBIDDEN,
+          recoverable: false,
+        });
+      }
+    }
 
     const org = await this.organizationsService.findWithOwner(req.user.orgId);
     const conditionConfig = rule.conditionConfig as Record<string, unknown> | null;

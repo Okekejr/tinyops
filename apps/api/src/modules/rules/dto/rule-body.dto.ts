@@ -14,3 +14,12 @@ export const hmacToggleSchema = z.object({
 });
 
 export type HmacToggleDto = z.infer<typeof hmacToggleSchema>;
+
+export const webhookRateLimitSchema = z.object({
+  webhookRateLimit: z
+    .number({ message: 'Rate limit must be a number' })
+    .int({ message: 'Rate limit must be a whole number' })
+    .min(1, { message: 'Rate limit must be at least 1' })
+    .max(100_000, { message: 'Maximum rate limit is 100,000 requests/min' })
+    .nullable(),
+});

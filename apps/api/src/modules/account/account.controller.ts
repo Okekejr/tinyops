@@ -29,14 +29,16 @@ export class AccountController {
   @Post('confirm-deletion')
   @UseGuards(AccountDeletionThrottleGuard)
   async confirmDeletion(@Body() body: { token?: string }) {
-    const normalizedToken = body.token?.toLowerCase();
-    if (!normalizedToken || !/^[a-f0-9]{64}$/.test(normalizedToken)) {
+    const rawToken = body.token;
+    if (!rawToken || !/^[a-f0-9]{64}$/i.test(rawToken)) {
       throw new AppException({
         code: 'VALIDATION_FAILED',
-        message: 'Invalid or missing confirmation token',
+        message: 'This confirmation link is invalid. Please start the account deletion process again from Settings.',
         status: HttpStatus.BAD_REQUEST,
+        recoverable: true,
       });
     }
+    const normalizedToken = rawToken.toLowerCase();
     return this.accountService.confirmAccountDeletion(normalizedToken);
   }
 

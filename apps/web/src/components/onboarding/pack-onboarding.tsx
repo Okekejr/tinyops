@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useRouter } from 'next/navigation';
 import {
   Check,
+  CheckCircle2,
   ArrowRight,
   ArrowLeft,
   ShieldCheck,
@@ -19,6 +20,7 @@ import { Button } from '@/components/ui/button';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { apiClient } from '@/lib/api-client';
+import { showErrorToast } from '@/lib/error-toast';
 import { usePermissions } from '@/hooks/use-permissions';
 import { RepoPickerCombobox } from '@/components/rule-builder/repo-picker';
 import { PackScanReveal } from '@/components/onboarding/pack-scan-reveal';
@@ -74,6 +76,7 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
 
   const [, setScanComplete] = useState(false);
   const [activating, setActivating] = useState(false);
+  const [activated, setActivated] = useState(false);
   const [wasRegressed, setWasRegressed] = useState(false);
   const [regressionProvider, setRegressionProvider] = useState('');
   const [isResuming, setIsResuming] = useState(!!isResumingProp);
@@ -234,12 +237,17 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
     try {
       const config: Record<string, unknown> = {};
       if (selectedRepo) config.repo = selectedRepo;
-      config.threshold = threshold;
-      config.channel = channel;
+      if (packId === 'cost-guard' && threshold != null) config.threshold = threshold;
+      if ((packId === 'deploy-safety' || packId === 'cost-guard') && channel) config.channel = channel;
       await apiClient.activatePack(packId, config);
-    } catch {
-      // Pack may already be activated
+    } catch (e) {
+      setActivating(false);
+      showErrorToast(e);
+      return;
     }
+
+    setActivating(false);
+    setActivated(true);
 
     clearOnboardingProgress();
     sessionStorage.setItem('tinyops_just_onboarded', 'true');
@@ -250,7 +258,7 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
       'cost-guard': '/dashboard/cost-guard',
       'deploy-safety': '/dashboard/deploy-safety',
     };
-    router.push(packDashboardRoutes[packId] ?? '/dashboard');
+    setTimeout(() => router.push(packDashboardRoutes[packId] ?? '/dashboard'), 1200);
   };
 
   const totalSteps = 4;
@@ -587,17 +595,35 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
                 ))}
               </motion.div>
 
-              <MagneticButton className="w-full">
-                <Button
-                  size="lg"
-                  className="w-full"
-                  onClick={handleActivate}
-                  disabled={activating}
+              {activated ? (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.95 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  className="rounded-xl border border-success/20 bg-success/5 p-4 space-y-2"
                 >
-                  {activating ? 'Activating...' : `Activate ${pack?.name}`}
-                  <ArrowRight className="h-4 w-4" />
-                </Button>
-              </MagneticButton>
+                  <div className="flex items-center gap-2">
+                    <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ delay: 0.1, type: 'spring' }}>
+                      <CheckCircle2 className="h-5 w-5 text-success" />
+                    </motion.div>
+                    <p className="text-sm font-medium text-content-primary">Pack activated</p>
+                  </div>
+                  {selectedRepo && (
+                    <p className="text-xs text-content-tertiary ml-7">Monitoring {selectedRepo}</p>
+                  )}
+                </motion.div>
+              ) : (
+                <MagneticButton className="w-full">
+                  <Button
+                    size="lg"
+                    className="w-full"
+                    onClick={handleActivate}
+                    disabled={activating}
+                  >
+                    {activating ? 'Activating...' : `Activate ${pack?.name}`}
+                    <ArrowRight className="h-4 w-4" />
+                  </Button>
+                </MagneticButton>
+              )}
             </div>
           )}
       </div>
