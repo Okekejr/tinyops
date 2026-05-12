@@ -13,6 +13,13 @@ export const PLAN_PRICING: Record<string, number> = {
   business: 99,
 };
 
+export function getPlanPrice(plan: string, options?: { fallback?: boolean }): number {
+  const price = PLAN_PRICING[plan];
+  if (price !== undefined) return price;
+  if (options?.fallback) return PLAN_PRICING['pro'];
+  throw new Error(`No pricing defined for plan: ${plan}`);
+}
+
 const INTERVAL_MULTIPLIERS = { m: 1, h: 60, d: 1440 } as const;
 
 export function parseIntervalMinutes(interval: string): number {

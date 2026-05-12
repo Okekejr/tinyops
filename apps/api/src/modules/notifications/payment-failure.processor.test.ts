@@ -7,6 +7,13 @@ vi.mock('../../common/logger', () => ({
 
 vi.mock('@tinyops/shared', () => ({
   PLAN_PRICING: { free: 0, pro: 19, team: 49, business: 99 },
+  getPlanPrice: (plan: string, options?: { fallback?: boolean }) => {
+    const prices: Record<string, number> = { free: 0, pro: 19, team: 49, business: 99 };
+    const price = prices[plan];
+    if (price !== undefined) return price;
+    if (options?.fallback) return prices['pro'];
+    throw new Error(`No pricing defined for plan: ${plan}`);
+  },
 }));
 
 let queryResults: unknown[] = [];

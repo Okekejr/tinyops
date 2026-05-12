@@ -18,6 +18,7 @@ import {
   Bell,
 } from 'lucide-react';
 import { useNotifications } from '@/hooks/use-notifications';
+import { ActiveFailuresCard } from '@/components/notifications/active-failures-card';
 import { apiClient } from '@/lib/api-client';
 import { formatRelativeTime } from '@/lib/format-relative-time';
 import { formatScheduledTime } from '@/lib/format-digest-time';
@@ -215,6 +216,8 @@ export default function NotificationsPage() {
             </div>
           }
         />
+
+        <ActiveFailuresCard notifications={notifications} />
 
         {/* Stat cards */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-6">

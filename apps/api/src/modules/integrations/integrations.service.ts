@@ -4,7 +4,7 @@ import { logger } from '../../common/logger';
 
 const log = logger.child({ service: 'IntegrationsService' });
 import { getDb, integrations, rules, organizations, integrationHealthTransitions } from '@tinyops/db';
-import { eq, and, or, sql, inArray } from 'drizzle-orm';
+import { eq, and, or, sql, inArray, gte, desc } from 'drizzle-orm';
 import { PLAN_LIMITS, RULE_MODES, type Provider, type PlanType, type IntegrationBridge } from '@tinyops/shared';
 import { encryptCredentials, decryptCredentials } from './credential-encryption';
 import { BaseProvider, type ProviderContext } from './base.provider';
@@ -138,7 +138,7 @@ export class IntegrationsService implements IntegrationBridge {
       resourceType: 'integration',
       resourceId: created.id,
       severity: 'success',
-      recipients: [],
+      recipients: await this.recipientResolver.resolve(orgId, 'integration_issues'),
     }).catch((error) => log.error({ error: String(error) }, 'Failed to send integration notification'));
 
     return {
@@ -220,9 +220,31 @@ export class IntegrationsService implements IntegrationBridge {
     return decryptCredentials(integration.credentials as string);
   }
 
+  private static readonly FETCH_DATA_TIMEOUT_MS = 30_000;
+
   async fetchData(orgId: string, provider: string, check: string, context?: ProviderContext): Promise<unknown> {
+    const start = Date.now();
     const creds = await this.getCredentials(orgId, provider);
-    return this.getProvider(provider).fetchData(creds, check, context);
+    let timer: ReturnType<typeof setTimeout>;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`fetchData timed out after ${IntegrationsService.FETCH_DATA_TIMEOUT_MS}ms (provider=${provider}, check=${check})`)), IntegrationsService.FETCH_DATA_TIMEOUT_MS);
+    });
+    try {
+      const result = await Promise.race([
+        this.getProvider(provider).fetchData(creds, check, context),
+        timeout,
+      ]);
+      log.info({ provider, check, durationMs: Date.now() - start, orgId }, 'integration.fetchData.success');
+      return result;
+    } catch (err) {
+      const durationMs = Date.now() - start;
+      const isTimeout = durationMs >= IntegrationsService.FETCH_DATA_TIMEOUT_MS;
+      const isRateLimit = (err as Error).message?.includes('rate limit') || (err as Error).message?.includes('403');
+      log.error({ provider, check, durationMs, orgId, isTimeout, isRateLimit, error: String(err) }, 'integration.fetchData.failure');
+      throw err;
+    } finally {
+      clearTimeout(timer!);
+    }
   }
 
   async executeAction(
@@ -232,8 +254,10 @@ export class IntegrationsService implements IntegrationBridge {
     params: Record<string, unknown>,
     context?: ProviderContext,
   ) {
+    const start = Date.now();
     const creds = await this.getCredentials(orgId, provider);
     const result = await this.getProvider(provider).executeAction(creds, method, params, context);
+    log.info({ provider, method, durationMs: Date.now() - start, orgId }, 'integration.executeAction.success');
     void this.recordIntegrationSuccess(orgId, provider, method);
     return result;
   }
@@ -578,6 +602,68 @@ export class IntegrationsService implements IntegrationBridge {
       })),
       schedules: schedulesCount,
     };
+  }
+
+  async getHealthOverview(orgId: string): Promise<{
+    overall: 'healthy' | 'degraded' | 'critical';
+    integrations: Array<{ provider: string; healthy: boolean; lastCheckedAt: number | null }>;
+    recentIncidents: Array<{ provider: string; fromHealthy: boolean; toHealthy: boolean; createdAt: Date; trigger: string }>;
+    uptimePercent30d: number;
+  }> {
+    const db = getDb();
+
+    const connected = await db
+      .select({ provider: integrations.provider })
+      .from(integrations)
+      .where(and(eq(integrations.orgId, orgId), eq(integrations.status, 'active')))
+      .limit(20);
+
+    const integrationStatuses = await Promise.all(
+      connected.map(async ({ provider }) => {
+        const cached = await this.getCachedHealth(`${orgId}:${provider}`);
+        return { provider, healthy: cached?.healthy ?? true, lastCheckedAt: cached?.checkedAt ?? null };
+      }),
+    );
+
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 86400000);
+    const recentIncidents = await db
+      .select({
+        provider: integrationHealthTransitions.provider,
+        fromHealthy: integrationHealthTransitions.fromHealthy,
+        toHealthy: integrationHealthTransitions.toHealthy,
+        createdAt: integrationHealthTransitions.createdAt,
+        trigger: integrationHealthTransitions.trigger,
+      })
+      .from(integrationHealthTransitions)
+      .where(and(
+        eq(integrationHealthTransitions.orgId, orgId),
+        gte(integrationHealthTransitions.createdAt, thirtyDaysAgo),
+      ))
+      .orderBy(desc(integrationHealthTransitions.createdAt))
+      .limit(50);
+
+    const totalMinutes = 30 * 24 * 60;
+    let unhealthyMinutes = 0;
+    const unhealthyTransitions = recentIncidents.filter(t => !t.toHealthy);
+    const recoveryTransitions = recentIncidents
+      .filter(t => t.toHealthy)
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+
+    for (const incident of unhealthyTransitions) {
+      const recovery = recoveryTransitions.find(r =>
+        r.provider === incident.provider && r.createdAt.getTime() > incident.createdAt.getTime()
+      );
+      const downEnd = recovery ? recovery.createdAt.getTime() : Date.now();
+      const downStart = incident.createdAt.getTime();
+      unhealthyMinutes += (downEnd - downStart) / 60000;
+    }
+
+    const uptimePercent30d = Math.max(0, Math.min(100, ((totalMinutes - unhealthyMinutes) / totalMinutes) * 100));
+
+    const unhealthyCount = integrationStatuses.filter(i => !i.healthy).length;
+    const overall = unhealthyCount === 0 ? 'healthy' : unhealthyCount >= 2 ? 'critical' : 'degraded';
+
+    return { overall, integrations: integrationStatuses, recentIncidents, uptimePercent30d };
   }
 
   private async enforceIntegrationLimit(orgId: string) {

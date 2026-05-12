@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useEffect, useRef, useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import { ExternalLink, Plug } from 'lucide-react';
+import { ExternalLink, Plug, Activity } from 'lucide-react';
 import { apiClient, ApiError } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
 import { toast } from 'sonner';
@@ -19,6 +20,7 @@ import { AvailableCard } from '@/components/integrations/available-card';
 import { ConnectionWizard } from '@/components/integrations/connection-wizard';
 import { UpdateCredentialsModal } from '@/components/integrations/update-credentials-modal';
 import { HealthDetail } from '@/components/integrations/health-detail';
+import { ObservabilityDashboard } from '@/components/integrations/observability-dashboard';
 
 function DisconnectModal({
   provider,
@@ -207,6 +209,10 @@ function DisconnectModal({
 
 export default function IntegrationsPage() {
   const { canManageOrg } = usePermissions();
+  const searchParams = useSearchParams();
+  const [activeTab, setActiveTab] = useState<'connections' | 'health'>(
+    searchParams.get('tab') === 'health' ? 'health' : 'connections',
+  );
 
   const [connectedState, setConnectedState] = useState<Record<string, boolean>>(
     Object.fromEntries(providers.map((p) => [p.id, p.id === 'email'])),
@@ -356,13 +362,46 @@ export default function IntegrationsPage() {
         </a>
       </div>
 
-      {fetchError && (
+      <div className="flex gap-1 mb-6 border-b border-edge pb-px">
+        <button
+          onClick={() => setActiveTab('connections')}
+          className={cn(
+            'px-3 py-1.5 text-xs font-medium rounded-t-md transition-colors relative',
+            activeTab === 'connections'
+              ? 'text-content-primary after:absolute after:bottom-[-1px] after:left-0 after:right-0 after:h-px after:bg-accent'
+              : 'text-content-tertiary hover:text-content-secondary',
+          )}
+        >
+          Connections
+        </button>
+        <button
+          onClick={() => setActiveTab('health')}
+          className={cn(
+            'px-3 py-1.5 text-xs font-medium rounded-t-md transition-colors relative flex items-center gap-1.5',
+            activeTab === 'health'
+              ? 'text-content-primary after:absolute after:bottom-[-1px] after:left-0 after:right-0 after:h-px after:bg-accent'
+              : 'text-content-tertiary hover:text-content-secondary',
+          )}
+        >
+          <Activity className="h-3 w-3" />
+          Health
+          {Object.values(healthStatus).some(h => h?.healthy === false) && (
+            <span className="h-1.5 w-1.5 rounded-full bg-warning" />
+          )}
+        </button>
+      </div>
+
+      {activeTab === 'health' && (
+        <ObservabilityDashboard />
+      )}
+
+      {activeTab === 'connections' && fetchError && (
         <div className="mb-6">
           <InlineError message={fetchError} onRetry={loadIntegrations} />
         </div>
       )}
 
-      <SectionErrorBoundary fallbackMessage="Unable to load integrations">
+      {activeTab === 'connections' && <SectionErrorBoundary fallbackMessage="Unable to load integrations">
         {/* First-time hero prompt when nothing connected */}
         {connectedProviders.length === 0 && !fetchError && (
           <div className="mb-8 rounded-xl border border-dashed border-accent/30 bg-accent/[0.02] p-8 text-center">
@@ -469,7 +508,7 @@ export default function IntegrationsPage() {
             </StaggerList>
           </div>
         )}
-      </SectionErrorBoundary>
+      </SectionErrorBoundary>}
 
       {/* Modals */}
       <AnimatePresence>

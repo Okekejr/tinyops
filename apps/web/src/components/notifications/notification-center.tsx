@@ -49,6 +49,9 @@ const SEVERITY_COLORS: Record<string, string> = {
 };
 
 const BANNER_KEY = 'tinyops:notif-v2-banner-dismissed';
+const DANGER_TOOLTIP_KEY = 'tinyops:danger-tooltip-shown';
+const FEATURE_VERSION_KEY = 'tinyops:feature-version-seen';
+const CURRENT_FEATURE_VERSION = '389-health-monitoring';
 
 export function NotificationCenter() {
   const [isOpen, setIsOpen] = useState(false);
@@ -56,12 +59,16 @@ export function NotificationCenter() {
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [bannerDismissed, setBannerDismissed] = useState(true);
   const [isRinging, setIsRinging] = useState(false);
+  const [isDangerEscalation, setIsDangerEscalation] = useState(false);
+  const [showDangerTooltip, setShowDangerTooltip] = useState(false);
+  const [showWhatsNew, setShowWhatsNew] = useState(false);
   const [digestInfo, setDigestInfo] = useState<{
     nextScheduledHour: number;
     orgTimezone: string;
     pendingItemCount: number;
   } | null>(null);
   const prevUnreadRef = useRef(0);
+  const prevMaxSeverityRef = useRef<string>('info');
   const dropdownRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
 
@@ -79,16 +86,54 @@ export function NotificationCenter() {
 
   useEffect(() => {
     setBannerDismissed(localStorage.getItem(BANNER_KEY) === 'true');
+    const seenVersion = localStorage.getItem(FEATURE_VERSION_KEY);
+    if (seenVersion !== CURRENT_FEATURE_VERSION) {
+      apiClient.getIntegrationHealthOverview()
+        .then((data) => {
+          if (data.integrations.length > 0) setShowWhatsNew(true);
+        })
+        .catch(() => void 0); // intentional: feature discovery is non-critical
+    }
   }, []);
 
   useEffect(() => {
     if (unreadCount > prevUnreadRef.current && prevUnreadRef.current !== 0 && !isOpen) {
-      setIsRinging(true);
-      const timeout = setTimeout(() => setIsRinging(false), 1500);
-      return () => clearTimeout(timeout);
+      const maxSeverity = notifications
+        .filter((n) => !n.readAt)
+        .reduce((max, n) => {
+          const order = { danger: 3, warning: 2, info: 1, success: 0 };
+          return (order[n.severity as keyof typeof order] ?? 0) > (order[max as keyof typeof order] ?? 0)
+            ? n.severity
+            : max;
+        }, 'info');
+
+      if (maxSeverity === 'danger') {
+        setIsDangerEscalation(true);
+        setIsRinging(true);
+        const timeout = setTimeout(() => setIsRinging(false), 600);
+
+        if (localStorage.getItem(DANGER_TOOLTIP_KEY) !== 'true') {
+          setShowDangerTooltip(true);
+        }
+
+        return () => clearTimeout(timeout);
+      } else {
+        setIsDangerEscalation(false);
+        setIsRinging(true);
+        const timeout = setTimeout(() => setIsRinging(false), 1500);
+        return () => clearTimeout(timeout);
+      }
     }
     prevUnreadRef.current = unreadCount;
-  }, [unreadCount, isOpen]);
+    prevMaxSeverityRef.current = notifications
+      .filter((n) => !n.readAt)
+      .reduce((max, n) => {
+        const order = { danger: 3, warning: 2, info: 1, success: 0 };
+        return (order[n.severity as keyof typeof order] ?? 0) > (order[max as keyof typeof order] ?? 0)
+          ? n.severity
+          : max;
+      }, 'info');
+  }, [unreadCount, isOpen, notifications]);
 
   useEffect(() => {
     if (isOpen) {
@@ -171,15 +216,26 @@ export function NotificationCenter() {
   return (
     <div className="relative" ref={dropdownRef}>
       <button
-        onClick={handleBellClick}
+        onClick={() => {
+          handleBellClick();
+          setIsDangerEscalation(false);
+          if (showDangerTooltip) {
+            setShowDangerTooltip(false);
+            localStorage.setItem(DANGER_TOOLTIP_KEY, 'true');
+          }
+        }}
         className="relative flex items-center justify-center h-8 w-8 rounded-lg text-content-tertiary hover:text-content-primary hover:bg-surface-tertiary transition-colors"
         aria-label={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ''}`}
       >
         <motion.div
-          animate={isRinging ? {
-            rotate: [0, 15, -15, 12, -12, 8, -8, 0],
-          } : { rotate: 0 }}
-          transition={isRinging ? { duration: 0.8, ease: 'easeInOut' } : {}}
+          animate={isRinging ? (isDangerEscalation
+            ? { rotate: [0, 18, -18, 14, -14, 0] }
+            : { rotate: [0, 15, -15, 12, -12, 8, -8, 0] }
+          ) : { rotate: 0 }}
+          transition={isRinging ? {
+            duration: isDangerEscalation ? 0.6 : 0.8,
+            ease: 'easeInOut',
+          } : {}}
           style={{ transformOrigin: 'top center' }}
         >
           <Bell className="h-4 w-4" />
@@ -190,10 +246,21 @@ export function NotificationCenter() {
             initial={{ scale: 0 }}
             animate={{ scale: 1 }}
             transition={{ type: 'spring', stiffness: 500, damping: 25 }}
-            className="absolute -top-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-danger text-2xs text-white font-medium"
+            className={`absolute -top-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-danger text-2xs text-white font-medium ${
+              isDangerEscalation ? 'motion-safe:animate-badge-urgency' : ''
+            }`}
           >
             {unreadCount > 9 ? '9+' : unreadCount}
           </motion.span>
+        )}
+        {showDangerTooltip && (
+          <motion.div
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="absolute top-full mt-2 right-0 px-3 py-1.5 rounded-lg bg-surface-secondary border border-edge shadow-md whitespace-nowrap z-50"
+          >
+            <span className="text-2xs text-content-secondary">A rule is failing repeatedly. Check your integrations.</span>
+          </motion.div>
         )}
       </button>
 
@@ -235,6 +302,32 @@ export function NotificationCenter() {
               <div className="flex items-center justify-between px-3 py-2 bg-accent/5 border-b border-edge">
                 <span className="text-2xs text-accent">Notifications now group similar alerts</span>
                 <button onClick={dismissBanner} className="text-2xs text-content-tertiary hover:text-content-secondary ml-2">
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            {/* What's new badge */}
+            {showWhatsNew && (
+              <div className="flex items-center justify-between px-3 py-2 bg-success/5 border-b border-edge">
+                <button
+                  onClick={() => {
+                    setShowWhatsNew(false);
+                    localStorage.setItem(FEATURE_VERSION_KEY, CURRENT_FEATURE_VERSION);
+                    setIsOpen(false);
+                    router.push('/integrations?tab=health');
+                  }}
+                  className="text-2xs text-success hover:underline"
+                >
+                  New: Integration health monitoring is now active. View your dashboard →
+                </button>
+                <button
+                  onClick={() => {
+                    setShowWhatsNew(false);
+                    localStorage.setItem(FEATURE_VERSION_KEY, CURRENT_FEATURE_VERSION);
+                  }}
+                  className="text-2xs text-content-tertiary hover:text-content-secondary ml-2"
+                >
                   Dismiss
                 </button>
               </div>
