@@ -267,7 +267,7 @@ export class BillingService implements OnModuleInit {
             .limit(1);
           firstExecutionSinceRestore = exec ?? null;
           if (firstExecutionSinceRestore) {
-            await this.redis.set(`restore-first-exec:${orgId}`, JSON.stringify(firstExecutionSinceRestore), 'EX', 600).catch(() => {});
+            await this.redis.set(`restore-first-exec:${orgId}`, JSON.stringify(firstExecutionSinceRestore), 'EX', 600).catch((e) => log.debug({ error: String(e) }, 'Redis set best-effort'));
           }
         }
       }
