@@ -9,9 +9,22 @@ export class PrHealthDigestProcessor extends WorkerHost {
     super();
   }
 
-  async process(_job: Job): Promise<void> {
+  async process(job: Job): Promise<void> {
+    if (job.name === 'digest-retry') {
+      const data = job.data;
+      if (!data || !Array.isArray(data.orgEntries) || data.orgEntries.length === 0) {
+        logger.error({ jobId: job.id, data }, 'Invalid digest-retry job payload — skipping');
+        return;
+      }
+      const orgEntries = data.orgEntries as [string, string][];
+      logger.info({ orgCount: orgEntries.length }, 'Running PR Health digest retry for skipped orgs');
+      const result = await this.digestService.sendDigestsForOrgs(orgEntries);
+      logger.info({ processed: result.processed, failed: result.failed }, 'PR Health digest retry complete');
+      return;
+    }
+
     logger.info('Running PR Health daily digest');
     const result = await this.digestService.sendDigestsForAllOrgs();
-    logger.info({ processed: result.processed }, 'PR Health digest complete');
+    logger.info({ processed: result.processed, failed: result.failed }, 'PR Health digest complete');
   }
 }
