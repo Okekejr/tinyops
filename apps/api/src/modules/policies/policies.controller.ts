@@ -24,7 +24,8 @@ import { logger as rootLogger } from '../../common/logger';
 import { PoliciesService } from './policies.service';
 import { EnforcementService } from './enforcement.service';
 import { PolicyEvaluationQueueService } from './policy-evaluation-queue.service';
-import { POLICY_TEMPLATES, createPolicySchema, updatePolicySchema, policyConditionGroupSchema, paginationSchema } from '@tinyops/shared';
+import { POLICY_TEMPLATES, createPolicySchema, updatePolicySchema, policyConditionGroupSchema, paginationSchema, parseConditionConfig, WARNING_REASONS } from '@tinyops/shared';
+import type { ValidationWarning } from '@tinyops/shared';
 import { duplicatePolicySchema } from './dto/duplicate-policy.dto';
 
 const log = rootLogger.child({ service: 'PoliciesController' });
@@ -119,12 +120,34 @@ export class PoliciesController {
     @Query('search') search?: string,
     @Query('repo') repo?: string,
   ) {
-    return this.policiesService.findAll(req.user.orgId, {
+    const result = await this.policiesService.findAll(req.user.orgId, {
       ...validate(paginationSchema, { page: page ?? 1, pageSize: pageSize ?? 20 }),
       filter,
       search,
       repo,
     });
+
+    const warnings: ValidationWarning[] = [];
+    for (const policy of result.data) {
+      if (policy.conditions?.conditions) {
+        for (const condition of policy.conditions.conditions) {
+          const parsed = parseConditionConfig(condition, { ruleId: policy.id, ruleName: policy.name });
+          if (!parsed.success) {
+            warnings.push({
+              ruleId: policy.id,
+              ruleName: policy.name,
+              field: 'conditions',
+              reason: WARNING_REASONS.INVALID_CONFIG,
+              detail: parsed.failure.zodErrors.map(e => e.message).join('; '),
+              lastSuccessful: null,
+            });
+            break;
+          }
+        }
+      }
+    }
+
+    return { ...result, warnings };
   }
 
   @Get('stale-checks')

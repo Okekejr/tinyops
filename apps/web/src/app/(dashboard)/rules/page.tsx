@@ -50,7 +50,10 @@ import { showErrorToast } from '@/lib/error-toast';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StatusPulse } from '@/components/ui/status-pulse';
 import { getCachedDeliveries, setCachedDeliveries } from '@/lib/webhook-delivery-cache';
-import type { TeamMember } from '@tinyops/shared';
+import type { TeamMember, ValidationWarning } from '@tinyops/shared';
+import { ValidationWarningsProvider } from '@/components/providers/validation-warnings-provider';
+import { ConfigDegradationBanner } from '@/components/rules/config-degradation-banner';
+import { RuleConfigStatus } from '@/components/rules/rule-config-status';
 
 import { describeScheduleGuard, getScheduleLabel } from '@/lib/schedule-utils';
 
@@ -265,6 +268,7 @@ function RulesPageContent() {
   const { canToggleRules, canDeleteRules, canSetRulesLive, canToggleRule, canEditRule, role } = usePermissions();
   const [search, setSearch] = useState('');
   const [rules, setRules] = useState<RuleRow[]>([]);
+  const [warnings, setWarnings] = useState<ValidationWarning[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<RuleRow | null>(null);
@@ -379,13 +383,14 @@ function RulesPageContent() {
           createdBy: r.createdBy ?? null,
         }));
         setRules(mapped);
+        setWarnings(res.warnings ?? []);
 
         const webhookRules = mapped.filter((r) => r.triggerType === 'webhook' && r.triggerConfig?.source === 'generic');
         if (webhookRules.length > 0) {
           fetchDeliveries(webhookRules.map((r) => r.id));
         }
       })
-      .catch((e) => { setRules([]); setError(formatErrorForUser(e)); })
+      .catch((e) => { setRules([]); setWarnings([]); setError(formatErrorForUser(e)); })
       .finally(() => setLoading(false));
   }, [fetchDeliveries]);
 
@@ -542,11 +547,14 @@ function RulesPageContent() {
 
   const activeFilter = searchParams.get('filter');
 
+  const degradedRuleIds = useMemo(() => new Set(warnings.map(w => w.ruleId)), [warnings]);
+
   const filtered = rules.filter((r) => {
     if (activeFilter === 'downgraded' && !r.disabledByDowngrade) return false;
     if (activeFilter === 'scheduler_failed' && r.schedulerStatus !== 'registration_failed') return false;
     if (activeFilter === 'scheduler_pending' && r.schedulerStatus !== 'pending_registration') return false;
     if (activeFilter === 'timeout' && r.lastStatus !== 'timeout') return false;
+    if (activeFilter === 'config_issue' && !degradedRuleIds.has(r.id)) return false;
     const q = search.toLowerCase();
     const repo = getRuleRepo(r) ?? '';
     const matchesSearch = r.name.toLowerCase().includes(q) || repo.toLowerCase().includes(q);
@@ -639,7 +647,12 @@ function RulesPageContent() {
 
   if (showEmpty) return <PageTransition><EmptyState /></PageTransition>;
 
+  const handleFilterDegraded = () => {
+    router.push('/rules?filter=config_issue');
+  };
+
   return (
+    <ValidationWarningsProvider warnings={warnings} totalCount={rules.length}>
     <PageTransition>
       <FeatureCallout
         slug="shadow-mode-rules"
@@ -665,6 +678,10 @@ function RulesPageContent() {
           </Link>
         }
       />
+
+      <div className="mb-6">
+        <ConfigDegradationBanner onFilter={handleFilterDegraded} />
+      </div>
 
       {showIntro && (
         <div className="rounded-xl border border-edge bg-surface-secondary/30 px-5 py-4 mb-6 flex items-start justify-between">
@@ -948,6 +965,7 @@ function RulesPageContent() {
                           PR Health
                         </span>
                       )}
+                      <RuleConfigStatus ruleId={rule.id} />
                     </div>
 
                     <div className="flex justify-center items-center gap-1.5" role="cell">
@@ -1154,5 +1172,6 @@ function RulesPageContent() {
         </motion.div>
       )}
     </PageTransition>
+    </ValidationWarningsProvider>
   );
 }

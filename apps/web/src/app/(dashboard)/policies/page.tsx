@@ -29,7 +29,10 @@ import { cn } from '@/lib/utils';
 import { formatRelative } from '@/lib/format-time';
 import { computeHealth } from '@/lib/policy-health';
 import { usePoll } from '@/hooks/use-poll';
-import type { Policy, PolicySummary, EnforcementHealthResponse } from '@tinyops/shared';
+import type { Policy, PolicySummary, EnforcementHealthResponse, ValidationWarning } from '@tinyops/shared';
+import { ValidationWarningsProvider } from '@/components/providers/validation-warnings-provider';
+import { ConfigDegradationBanner } from '@/components/rules/config-degradation-banner';
+import { RuleConfigStatus } from '@/components/rules/rule-config-status';
 
 type FilterType = 'all' | 'attention' | 'active';
 
@@ -44,6 +47,7 @@ export default function PoliciesPage() {
   canDeleteRuleRef.current = canDeleteRule;
 
   const [policies, setPolicies] = useState<Policy[]>([]);
+  const [policyWarnings, setPolicyWarnings] = useState<ValidationWarning[]>([]);
   const [summary, setSummary] = useState<PolicySummary | null>(null);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
@@ -202,12 +206,14 @@ export default function PoliciesPage() {
         return;
       }
       setPolicies(res.data);
+      setPolicyWarnings(res.warnings ?? []);
       setTotal(res.total);
       setTotalPages(res.totalPages);
       setLoading(false);
       setTransitioning(false);
     }).catch((e) => {
       if (id !== fetchIdRef.current) return;
+      setPolicyWarnings([]);
       setError(e instanceof Error ? e.message : String(e));
       setLoading(false);
       setTransitioning(false);
@@ -272,6 +278,7 @@ export default function PoliciesPage() {
       apiClient.getPolicySummary(),
     ]).then(([res, sum]) => {
       setPolicies(res.data);
+      setPolicyWarnings(res.warnings ?? []);
       setTotal(res.total);
       setTotalPages(res.totalPages);
       setSummary(sum);
@@ -591,7 +598,13 @@ export default function PoliciesPage() {
   const hasSelection = selectedIds.size > 0;
   const deletingArray = useMemo(() => [...deletingIds], [deletingIds]);
 
+  const handleFilterDegradedPolicies = () => {
+    setFilter('attention');
+    setPage(1);
+  };
+
   return (
+    <ValidationWarningsProvider warnings={policyWarnings} totalCount={total}>
     <PageTransition>
       <ScopeBadge />
       <div className="w-full">
@@ -601,6 +614,11 @@ export default function PoliciesPage() {
 
         {/* Webhook Security Banner */}
         <WebhookSecurityBanner />
+
+        {/* Config Degradation Banner */}
+        <div className="mb-4">
+          <ConfigDegradationBanner onFilter={handleFilterDegradedPolicies} />
+        </div>
 
         {/* Data Unavailability Migration Banner */}
         {unhardenedCount !== null && unhardenedCount > 0 && (
@@ -1056,6 +1074,7 @@ export default function PoliciesPage() {
                                 onDelete={() => setDeleteTarget(policy)}
                                 onDuplicate={() => handleDuplicate(policy)}
                               />
+                              <RuleConfigStatus ruleId={policy.id} />
                             </div>
                           </div>
                         </motion.div>
@@ -1275,5 +1294,6 @@ export default function PoliciesPage() {
         ]}
       />
     </PageTransition>
+    </ValidationWarningsProvider>
   );
 }

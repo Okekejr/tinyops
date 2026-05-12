@@ -4,7 +4,7 @@ import { Queue } from 'bullmq';
 import type IORedis from 'ioredis';
 import { getDb, rules, findings, organizations, users, orgMembers, notificationPreferences, notificationDeliveryLog, notifications } from '@tinyops/db';
 import { eq, and, gt, desc, sql, inArray } from 'drizzle-orm';
-import { PR_HEALTH_PACK_ID, SCORE_WEIGHTS, FAILED_OP_CATEGORIES, FAILED_OP_OPERATIONS } from '@tinyops/shared';
+import { PR_HEALTH_PACK_ID, SCORE_WEIGHTS, FAILED_OP_CATEGORIES, FAILED_OP_OPERATIONS, parseConditionConfig } from '@tinyops/shared';
 import { sendTemplateEmail } from '@tinyops/email';
 import { appConfig } from '../../common/app-config';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -59,7 +59,7 @@ export class PrHealthDigestService {
         break;
       }
       const batch = await db
-        .select({ orgId: rules.orgId, conditionConfig: rules.conditionConfig })
+        .select({ id: rules.id, orgId: rules.orgId, conditionConfig: rules.conditionConfig })
         .from(rules)
         .where(eq(rules.packId, PR_HEALTH_PACK_ID))
         .orderBy(rules.id)
@@ -70,7 +70,12 @@ export class PrHealthDigestService {
 
       for (const r of batch) {
         if (orgRepoMap.has(r.orgId)) continue;
-        const repo = (r.conditionConfig as Record<string, unknown>)?.repo as string | undefined;
+        const ccResult = parseConditionConfig(r.conditionConfig, { ruleId: r.id, orgId: r.orgId });
+        if (!ccResult.success) {
+          logger.warn({ msg: 'PR health digest: skipping rule with invalid conditionConfig', ...ccResult.failure });
+          continue;
+        }
+        const repo = ccResult.data.repo;
         if (repo) orgRepoMap.set(r.orgId, repo);
       }
 
