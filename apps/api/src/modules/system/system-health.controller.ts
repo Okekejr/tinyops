@@ -8,6 +8,7 @@ import { WebhookRateLimiter } from '../webhooks/webhook-rate-limiter';
 import { WebhookDeliveriesService } from '../webhooks/webhook-deliveries.service';
 import { PolicyWebhookService } from '../policies/policy-webhook.service';
 import { SystemHealthService } from './system-health.service';
+import { SessionService } from '../auth/session.service';
 import { getDb, getPoolStats, rules, executions, policyWebhookDeliveries, approvals } from '@tinyops/db';
 import { eq, and, ne, gte, lt, inArray, sql } from 'drizzle-orm';
 import type { SystemHealthResponse, ComponentHealth, WebhookHealthStats, OpsHealthResponse } from '@tinyops/shared';
@@ -23,6 +24,7 @@ export class SystemHealthController {
     private readonly deliveriesService: WebhookDeliveriesService,
     private readonly policyWebhookService: PolicyWebhookService,
     private readonly systemHealthService: SystemHealthService,
+    private readonly sessionService: SessionService,
   ) {}
 
   @Get('health')
@@ -117,12 +119,24 @@ export class SystemHealthController {
     const stale = policyHealth?.stale ?? 0;
     const pendingRetries = approvalHealth?.pendingRetries ?? 0;
 
+    const cleanupHealth = await this.sessionService.getCleanupHealth();
+    const sessionsIndicator = {
+      status: (cleanupHealth.status === 'operational' ? 'healthy'
+        : cleanupHealth.status === 'delayed' ? 'degraded'
+        : 'healthy') as 'healthy' | 'degraded' | 'failing',
+      metric: cleanupHealth.lastCleaned !== null
+        ? `${cleanupHealth.lastCleaned} cleaned`
+        : 'Scheduled',
+      attentionCount: cleanupHealth.timedOut ? 1 : 0,
+    };
+
     if (total === 0) {
       return {
         scheduler: { status: 'healthy', metric: 'No rules yet', attentionCount: 0 },
         executions: { status: 'healthy', metric: 'No activity', attentionCount: 0 },
         policies: { status: stale > 0 ? 'failing' : 'healthy', metric: `${stale} stale`, attentionCount: stale },
         approvals: { status: pendingRetries > 0 ? 'degraded' : 'healthy', metric: `${pendingRetries} pending`, attentionCount: pendingRetries },
+        sessions: sessionsIndicator,
       };
     }
 
@@ -147,6 +161,7 @@ export class SystemHealthController {
         metric: `${pendingRetries} pending retr${pendingRetries !== 1 ? 'ies' : 'y'}`,
         attentionCount: pendingRetries,
       },
+      sessions: sessionsIndicator,
     };
   }
 

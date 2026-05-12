@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { useRouter, usePathname } from 'next/navigation';
 import { toast } from 'sonner';
 import { usePoll } from '@/hooks/use-poll';
 import { apiClient } from '@/lib/api-client';
@@ -37,6 +38,9 @@ export function BillingStatusProvider({ children }: { children: React.ReactNode 
     }
   }, [paymentStatus]);
 
+  const router = useRouter();
+  const pathname = usePathname();
+
   const restoredShown = useRef(false);
   useEffect(() => {
     if (data?.rulesRestored && data.rulesRestored.restoredCount > 0 && !restoredShown.current) {
@@ -45,11 +49,35 @@ export function BillingStatusProvider({ children }: { children: React.ReactNode 
       const breakdown = Object.entries(byMode).map(([mode, count]) => `${count} → ${mode}`).join(', ');
       toast.success(`${restoredCount} rules restored`, {
         description: breakdown,
-        action: { label: 'View rules', onClick: () => window.location.assign('/rules') },
+        action: { label: 'View rules', onClick: () => router.push('/rules') },
         duration: 8000,
       });
     }
-  }, [data?.rulesRestored]);
+  }, [data?.rulesRestored, router]);
+
+  const failureShown = useRef(false);
+  useEffect(() => {
+    if (data?.rulesRestorationFailedAt && data.paymentStatus === 'active' && !failureShown.current) {
+      failureShown.current = true;
+      toast.warning('Some rules could not be restored after your upgrade', {
+        description: 'Your plan is active but previously disabled rules may still be inactive.',
+        action: {
+          label: 'Restore now',
+          onClick: () => {
+            if (pathname?.includes('/settings')) {
+              document.getElementById('rule-restoration-card')?.scrollIntoView({ behavior: 'smooth' });
+            } else {
+              router.push('/settings?tab=billing');
+            }
+          },
+        },
+        duration: 12000,
+      });
+    }
+    if (!data?.rulesRestorationFailedAt) {
+      failureShown.current = false;
+    }
+  }, [data?.rulesRestorationFailedAt, data?.paymentStatus, pathname, router]);
 
   useEffect(() => {
     const handleVisibilityChange = () => {

@@ -218,6 +218,8 @@ export const apiClient = {
     request<{ success: boolean }>(`/api/auth/sessions/${sessionId}`, { method: 'DELETE' }),
   getAuthHealthStatus: () =>
     request<{ status: 'healthy' | 'degraded'; lastDbCheck: string; lastRedisCheck: string }>('/api/auth/health-status'),
+  getCleanupHealth: () =>
+    request<{ status: 'operational' | 'delayed' | 'unknown'; lastRunAt: string | null; lastCleaned: number | null; timedOut: boolean; message: string }>('/api/auth/cleanup-health'),
   adminListSessions: (userId: string) =>
     request<{ id: string; deviceName: string | null; browser: string | null; os: string | null; ip: string | null; lastActiveAt: string; createdAt: string; isCurrent: boolean }[]>(`/api/auth/admin/sessions/${userId}`),
   adminRevokeSession: (userId: string, sessionId: string) =>
@@ -386,7 +388,11 @@ export const apiClient = {
         teamMembers: { used: number; limit: number };
       };
       rulesRestored: { restoredCount: number; byMode: Record<string, number> } | null;
+      rulesRestorationFailedAt: string | null;
     }>('/api/billing/status'),
+
+  restoreRules: () =>
+    request<{ restoredCount: number; byMode: Record<string, number> }>('/api/billing/restore-rules', { method: 'POST' }),
 
   getWebhookStatus: () =>
     request<import('@tinyops/shared').BillingWebhookStatus>('/api/billing/webhook-status'),
@@ -841,6 +847,8 @@ export const apiClient = {
     request<import('@tinyops/shared').ApprovalSummary>(`/api/approvals/${id}/cancel`, {
       method: 'POST',
     }),
+  resendApprovalNotification: (approvalId: string) =>
+    request<{ delivered: number; failed: number; failedRecipients?: string[]; sentAt: string; suppressed?: boolean; retryAfter?: string }>(`/api/approvals/${approvalId}/resend-notification`, { method: 'POST' }),
   getPendingApprovalCount: () =>
     request<{ count: number }>('/api/approvals/pending-count'),
 

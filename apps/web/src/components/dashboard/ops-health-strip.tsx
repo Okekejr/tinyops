@@ -19,6 +19,7 @@ const indicators = [
   { key: 'executions' as const, label: 'Executions', href: '/rules?filter=timeout' },
   { key: 'policies' as const, label: 'Policies', href: '/settings?tab=security&filter=evaluation_failed', degradedHref: '/policies/gaps' },
   { key: 'approvals' as const, label: 'Approvals', href: '/approvals?tab=history&status=approved_execution_failed' },
+  { key: 'sessions' as const, label: 'Sessions', href: '/settings?tab=security' },
 ];
 
 export function OpsHealthStrip() {
@@ -30,9 +31,9 @@ export function OpsHealthStrip() {
 
   if (loading && !data) {
     return (
-      <div className="col-span-full grid grid-cols-2 md:grid-cols-4 gap-3">
-        {Array.from({ length: 4 }).map((_, i) => (
-          <div key={i} className="h-16 rounded-xl border border-edge bg-surface-secondary animate-pulse" />
+      <div className="col-span-full grid grid-cols-2 md:grid-cols-5 gap-3">
+        {Array.from({ length: 5 }).map((_, i) => (
+          <div key={i} className={`h-16 rounded-xl border border-edge bg-surface-secondary motion-safe:animate-pulse ${i === 4 ? 'col-span-2 md:col-span-1' : ''}`} />
         ))}
       </div>
     );
@@ -71,11 +72,12 @@ export function OpsHealthStrip() {
           : ''}
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        {indicators.map(({ key, label, href, degradedHref }) => {
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+        {indicators.map(({ key, label, href, degradedHref }, index) => {
           const indicator = data[key];
           const isFailing = indicator.status === 'failing';
           const isDegraded = indicator.status === 'degraded';
+          const isLast = index === indicators.length - 1;
           const resolvedHref = (isFailing || isDegraded) && degradedHref ? degradedHref : href;
           return (
             <Link
@@ -83,6 +85,7 @@ export function OpsHealthStrip() {
               href={resolvedHref}
               className={`
                 rounded-xl border border-edge p-4 transition-all duration-300 min-w-0
+                ${isLast ? 'col-span-2 md:col-span-1' : ''}
                 ${isFailing ? 'bg-danger/[0.03] border-danger/20' : isDegraded ? 'bg-warning/[0.03] border-warning/20' : 'bg-surface-secondary'}
                 hover:border-accent/30 hover:-translate-y-px
                 focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:outline-none
