@@ -630,6 +630,18 @@ export class BillingService implements OnModuleInit {
       })
       .where(eq(organizations.id, org.id));
 
+    if (this.redis) {
+      try {
+        await this.redis.del(
+          `dunning:sent:${org.id}:day3`,
+          `dunning:sent:${org.id}:day7`,
+          `dunning:sent:${org.id}:day12`,
+        );
+      } catch {
+        // Non-critical cleanup — next failure cycle starts fresh regardless
+      }
+    }
+
     if (org.paymentStatus === 'unpaid' || org.paymentStatus === 'past_due') {
       const restoreResult = await this.tryRestoreRules(org.id, 'payment succeeded');
       if (restoreResult.restoredCount > 0 && this.redis) {

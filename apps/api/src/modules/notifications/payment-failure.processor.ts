@@ -1,5 +1,7 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { Inject } from '@nestjs/common';
 import { Job } from 'bullmq';
+import IORedis from 'ioredis';
 import { getDb, organizations, users } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
 import { PLAN_PRICING, getPlanPrice } from '@tinyops/shared';
@@ -9,9 +11,12 @@ import { ProcessorHeartbeatService } from './processor-heartbeat.service';
 import { logger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
 
-interface PaymentFailureJobData {
+export interface PaymentFailureJobData {
   orgId: string;
   emailType: 'day3' | 'day7' | 'day12';
+  isOverdue?: boolean;
+  daysSinceFailure?: number;
+  daysRemaining?: number;
 }
 
 const SEVERITY_MAP: Record<string, 'first' | 'retry' | 'final'> = {
@@ -26,6 +31,7 @@ export class PaymentFailureProcessor extends WorkerHost {
     private readonly notificationsService: NotificationsService,
     private readonly recipientResolver: RecipientResolver,
     private readonly heartbeat: ProcessorHeartbeatService,
+    @Inject('REDIS') private readonly redis: IORedis | null,
   ) {
     super();
   }
@@ -61,6 +67,9 @@ export class PaymentFailureProcessor extends WorkerHost {
     const severity = SEVERITY_MAP[emailType] ?? 'retry';
     const attemptNumber = emailType === 'day3' ? 2 : emailType === 'day7' ? 3 : 4;
 
+    const isOverdue = job.data.isOverdue ?? false;
+    const daysRemaining = job.data.daysRemaining ?? (14 - (job.data.daysSinceFailure ?? 0));
+
     const subjects: Record<string, string> = {
       day3: 'Payment retry failed — update needed',
       day7: `Action needed: update your payment method`,
@@ -86,6 +95,7 @@ export class PaymentFailureProcessor extends WorkerHost {
         amount: `$${getPlanPrice(org.plan ?? 'free', { fallback: true })}`,
         attemptNumber,
         retryDate:
+          isOverdue ? undefined :
           emailType === 'day3'
             ? new Date(Date.now() + 4 * 86400000).toLocaleDateString('en-US', {
                 month: 'long',
@@ -100,10 +110,21 @@ export class PaymentFailureProcessor extends WorkerHost {
         memberCount: 0,
         ruleCount: 0,
         appUrl: frontendUrl,
+        daysSinceFailure: job.data.daysSinceFailure,
+        daysRemaining: Math.max(0, daysRemaining),
+        isOverdue,
       },
     });
 
-    logger.info({ orgId, emailType, severity }, 'Payment failure notification sent');
+    if (this.redis) {
+      try {
+        await this.redis.set(`dunning:sent:${orgId}:${emailType}`, '1', 'EX', 30 * 86400);
+      } catch (err) {
+        logger.error({ err, orgId }, 'Failed to set dunning sent key — dedup may fail next sweep');
+      }
+    }
+
+    logger.info({ orgId, emailType, severity, isOverdue }, 'Payment failure notification sent');
     await this.heartbeat.beat('payment-failure-emails');
   }
 }

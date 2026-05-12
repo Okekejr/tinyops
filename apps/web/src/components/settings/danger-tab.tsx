@@ -198,7 +198,25 @@ export function DangerTab({ initialExportId }: DangerTabProps) {
                 deletesAt: null,
                 canDelete: accountStatus.canDelete,
                 blockingOrgs: accountStatus.blockingOrgs,
+                hasActiveToken: false,
+                tokenExpiresAt: null,
               })}
+            />
+          </motion.div>
+        ) : accountStatus?.hasActiveToken && !isAccountPending ? (
+          <motion.div key="account-awaiting" {...presets.fadeIn}>
+            <AwaitingConfirmationCard
+              tokenExpiresAt={accountStatus.tokenExpiresAt}
+              onResend={async () => {
+                await apiClient.resendDeletionEmail();
+                toast.success('Confirmation email resent');
+                await retryAccountStatus();
+              }}
+              onCancel={async () => {
+                await apiClient.cancelAccountDeletion();
+                await retryAccountStatus();
+                toast.success('Deletion request cancelled');
+              }}
             />
           </motion.div>
         ) : (
@@ -265,8 +283,85 @@ export function DangerTab({ initialExportId }: DangerTabProps) {
         onClose={() => setDeleteAccountOpen(false)}
         canDelete={accountStatus?.canDelete ?? false}
         blockingOrgs={accountStatus?.blockingOrgs ?? []}
-        onEmailSent={() => setDeleteAccountOpen(false)}
+        onStatusChange={() => { setDeleteAccountOpen(false); void retryAccountStatus(); }}
+        userEmail={(session as { user?: { email?: string } })?.user?.email ?? ''}
+        hasActiveToken={accountStatus?.hasActiveToken}
       />
+    </div>
+  );
+}
+
+function AwaitingConfirmationCard({
+  tokenExpiresAt,
+  onResend,
+  onCancel,
+}: {
+  tokenExpiresAt: string | null;
+  onResend: () => Promise<void>;
+  onCancel: () => Promise<void>;
+}) {
+  const [resending, setResending] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setTimeout(() => setCooldown(c => c - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+
+  const handleResend = async () => {
+    if (cooldown > 0 || resending) return;
+    setResending(true);
+    try {
+      await onResend();
+      setCooldown(60);
+    } catch (err) {
+      showErrorToast(err);
+    } finally {
+      setResending(false);
+    }
+  };
+
+  const handleCancel = async () => {
+    setCancelling(true);
+    try {
+      await onCancel();
+    } catch (err) {
+      showErrorToast(err);
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  return (
+    <div className="rounded-lg border border-warning/30 bg-warning/5 p-4">
+      <p className="text-sm font-medium text-content-primary">Confirm your deletion request</p>
+      <p className="mt-1 text-xs text-content-secondary">
+        We sent a confirmation link to your email. Click it to start the 30-day grace period.
+      </p>
+      <div className="mt-3 flex items-center gap-3">
+        <button
+          onClick={handleResend}
+          disabled={cooldown > 0 || resending}
+          className="text-xs text-accent hover:text-accent-muted transition-colors disabled:opacity-50"
+        >
+          {resending ? 'Sending...' : cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend confirmation email'}
+        </button>
+        <span className="text-content-quaternary">|</span>
+        <button
+          onClick={handleCancel}
+          disabled={cancelling}
+          className="text-xs text-content-tertiary hover:text-danger transition-colors disabled:opacity-50"
+        >
+          {cancelling ? 'Cancelling...' : 'Cancel request'}
+        </button>
+      </div>
+      {tokenExpiresAt && (
+        <p className="mt-2 text-2xs text-content-tertiary">
+          Link expires {new Date(tokenExpiresAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+        </p>
+      )}
     </div>
   );
 }

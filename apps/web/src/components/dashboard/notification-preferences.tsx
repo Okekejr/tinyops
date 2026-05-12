@@ -113,7 +113,7 @@ export function NotificationPreferences({
           <ChannelToggle
             icon={<MessageSquare className="h-3.5 w-3.5" />}
             label="Slack"
-            sublabel={prefs.slackEnabled ? prefs.slackChannel || 'Enabled' : 'Disabled'}
+            sublabel={prefs.slackEnabled ? (prefs.slackChannel ? `#${prefs.slackChannel.replace(/^#+/, '')}` : 'Enabled') : 'Disabled'}
             enabled={prefs.slackEnabled}
             onChange={(v) => update({ slackEnabled: v, dashboardOnly: !v && !prefs.emailEnabled })}
             readOnly={readOnly}
