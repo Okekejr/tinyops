@@ -1,12 +1,15 @@
-import { Injectable, Inject } from '@nestjs/common';
+import { Injectable, Inject, OnModuleInit } from '@nestjs/common';
 import type IORedis from 'ioredis';
 import { getDb, organizations, orgMembers, users } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
 import { logger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
+import { processMeta } from '../../common/process-meta';
 import { NotificationsService } from '../notifications/notifications.service';
 import { FailedOperationsService } from '../system/failed-operations.service';
 import { FAILED_OP_CATEGORIES, FAILED_OP_OPERATIONS } from '@tinyops/shared';
+import { BoundedMap } from '../../common/bounded-map';
+import { CACHE_NAMES } from '../../common/cache-names';
 
 const alertLogger = logger.child({ module: 'security-alert' });
 
@@ -25,15 +28,60 @@ const DEFAULT_CONFIG: SecurityAlertConfig = {
 };
 
 @Injectable()
-export class SecurityAlertService {
-  private fallbackCounts = new Map<string, { count: number; windowStart: number; alerted: boolean }>();
-  private lastAlertSent = new Map<string, number>();
+export class SecurityAlertService implements OnModuleInit {
+  private fallbackCounts = new BoundedMap<string, { count: number; windowStart: number; alerted: boolean }>({
+    maxSize: 1_000,
+    ttlMs: 3_600_000,
+    mode: 'count',
+    name: CACHE_NAMES.SECURITY_ALERT_FALLBACK,
+  });
+  private lastAlertSent = new BoundedMap<string, number>({
+    maxSize: 1_000,
+    ttlMs: 4 * 3_600_000,
+    mode: 'count',
+    name: CACHE_NAMES.SECURITY_ALERT_COOLDOWN,
+  });
 
   constructor(
     @Inject('REDIS') private readonly redis: IORedis | null,
     private readonly notificationsService: NotificationsService,
     private readonly failedOpsService: FailedOperationsService,
   ) {}
+
+  async onModuleInit(): Promise<void> {
+    if (processMeta.restartCount > 0 && !this.redis) {
+      alertLogger.warn('Security alert counters were reset due to restart. Redis is unavailable — fallback counters are not persistent.');
+
+      try {
+        const db = getDb();
+        const orgs = await db.select({ id: organizations.id, securityAlertConfig: organizations.securityAlertConfig })
+          .from(organizations)
+          .limit(500);
+        const enabledOrgs = orgs.filter(o => {
+          const config = o.securityAlertConfig as SecurityAlertConfig | null;
+          return config?.enabled !== false;
+        });
+
+        await Promise.all(enabledOrgs.map(org =>
+          this.notificationsService.notify({
+            orgId: org.id,
+            category: 'security',
+            title: 'Security monitoring had a brief gap',
+            body: 'A system restart cleared security counters (Redis was unavailable). Review your audit log for any missed events during this window.',
+            actionUrl: '/audit-log?resourceType=auth',
+            resourceType: 'security_alert',
+            resourceId: `sa-reset-${org.id}-${Date.now()}`,
+            severity: 'warning',
+            recipients: [],
+            suppressionKey: `sa-reset-${org.id}`,
+            suppressionWindowMs: 24 * 3_600_000,
+          }),
+        ));
+      } catch (err) {
+        alertLogger.error({ err }, 'Failed to send security reset notifications on startup');
+      }
+    }
+  }
 
   async onTokenRejected(orgId: string, metadata: Record<string, unknown>): Promise<void> {
     if (orgId === 'system') return;
@@ -44,14 +92,15 @@ export class SecurityAlertService {
 
       const count = await this.incrementCounter(orgId);
 
-      if (count >= config.tokenRejectionThreshold && !this.isInCooldown(orgId, config.alertCooldownHours)) {
+      const inCooldown = await this.isInCooldown(orgId, config.alertCooldownHours);
+      if (count >= config.tokenRejectionThreshold && !inCooldown) {
         const delivered = await this.sendSecurityAlert(orgId, config.notifyRoles, {
           eventSummary: 'failed authentication attempts',
           count,
           metadata,
         });
         if (delivered) {
-          this.markAlerted(orgId);
+          await this.markAlerted(orgId);
         }
       }
     } catch (error) {
@@ -102,16 +151,33 @@ export class SecurityAlertService {
       return 1;
     }
     entry.count++;
+    this.fallbackCounts.set(orgId, entry);
     return entry.count;
   }
 
-  private isInCooldown(orgId: string, cooldownHours: number): boolean {
+  private async isInCooldown(orgId: string, cooldownHours: number): Promise<boolean> {
+    if (this.redis) {
+      try {
+        const lastSent = await this.redis.get(`security:lastalert:${orgId}`);
+        if (lastSent) return true;
+      } catch (err) {
+        alertLogger.warn({ err, orgId }, 'Redis cooldown check failed, using in-memory fallback');
+      }
+    }
     const lastSent = this.lastAlertSent.get(orgId);
     if (!lastSent) return false;
-    return Date.now() - lastSent < cooldownHours * 3600_000;
+    return Date.now() - lastSent < cooldownHours * 3_600_000;
   }
 
-  private markAlerted(orgId: string): void {
+  private async markAlerted(orgId: string): Promise<void> {
+    if (this.redis) {
+      try {
+        const config = await this.getOrgSecurityConfig(orgId);
+        await this.redis.set(`security:lastalert:${orgId}`, String(Date.now()), 'EX', config.alertCooldownHours * 3600);
+      } catch (err) {
+        alertLogger.warn({ err, orgId }, 'Redis cooldown write failed, using in-memory fallback');
+      }
+    }
     this.lastAlertSent.set(orgId, Date.now());
     const entry = this.fallbackCounts.get(orgId);
     if (entry) entry.alerted = true;

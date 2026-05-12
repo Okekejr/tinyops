@@ -6,7 +6,7 @@ import { X, RefreshCw } from 'lucide-react';
 import { usePoll } from '@/hooks/use-poll';
 import { apiClient } from '@/lib/api-client';
 import { StatusPulse } from '@/components/ui/status-pulse';
-import type { SystemHealthDetailResponse, ServiceHealthEntry } from '@tinyops/shared';
+import type { SystemHealthDetailResponse, ServiceHealthEntry, HealthEvent } from '@tinyops/shared';
 
 interface SystemHealthPanelProps {
   open: boolean;
@@ -19,6 +19,48 @@ function serviceStatusToPulse(status: ServiceHealthEntry['status']): 'active' | 
     case 'degraded': return 'warning';
     case 'critical': return 'critical';
   }
+}
+
+function StabilitySparkline({ events }: { events: HealthEvent[] }) {
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - (6 - i));
+    d.setHours(0, 0, 0, 0);
+    return d;
+  });
+
+  const dayLabels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const bars = days.map((dayStart) => {
+    const dayEnd = new Date(dayStart.getTime() + 86_400_000);
+    const dayEvents = events.filter((e) => {
+      const ts = new Date(e.timestamp).getTime();
+      return ts >= dayStart.getTime() && ts < dayEnd.getTime();
+    });
+    const hasRecovered = dayEvents.some((e) => e.type === 'recovered');
+    const hasError = dayEvents.some((e) => e.type === 'error' || e.type === 'degraded');
+    const label = dayLabels[dayStart.getDay()];
+    if (hasError && !hasRecovered) return { color: '#ef4444', label: `${label}: incident (unresolved)` };
+    if (hasRecovered) return { color: '#f59e0b', label: `${label}: ${dayEvents.length} event${dayEvents.length > 1 ? 's' : ''} (recovered)` };
+    return { color: '#10b981', label: `${label}: all clear` };
+  });
+
+  const allGreen = bars.every((b) => b.color === '#10b981');
+  const incidentCount = bars.filter((b) => b.color !== '#10b981').length;
+  const ariaLabel = allGreen
+    ? 'Everything running smoothly this week'
+    : `${incidentCount} incident${incidentCount !== 1 ? 's' : ''} in the last 7 days`;
+
+  return (
+    <div aria-label={ariaLabel}>
+      <svg width="100%" height="12" viewBox="0 0 98 12" aria-hidden="true" className="motion-safe:animate-none">
+        {bars.map((bar, i) => (
+          <rect key={i} x={i * 14} y={0} width={10} height={12} rx={2} fill={bar.color}>
+            <title>{bar.label}</title>
+          </rect>
+        ))}
+      </svg>
+    </div>
+  );
 }
 
 export function SystemHealthPanel({ open, onClose }: SystemHealthPanelProps) {
@@ -120,6 +162,13 @@ export function SystemHealthPanel({ open, onClose }: SystemHealthPanelProps) {
                       {service.name}: {service.detail}
                     </div>
                   ))}
+                </div>
+              )}
+
+              {data?.recentEvents && (
+                <div className="mt-5 space-y-2">
+                  <h3 className="text-2xs font-medium text-content-tertiary uppercase tracking-wider">7-day stability</h3>
+                  <StabilitySparkline events={data.recentEvents} />
                 </div>
               )}
             </div>

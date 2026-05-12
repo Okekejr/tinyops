@@ -14,6 +14,7 @@ import { getDb, getPoolStats, rules, executions, policyWebhookDeliveries, approv
 import { eq, and, ne, gte, lt, inArray, sql } from 'drizzle-orm';
 import type { SystemHealthResponse, ComponentHealth, WebhookHealthStats, OpsHealthResponse } from '@tinyops/shared';
 import { healthRegistry } from '../../common/health-registry';
+import { cacheRegistry } from '../../common/cache-registry';
 
 const DB_PROBE_TIMEOUT_MS = 3_000;
 
@@ -192,6 +193,13 @@ export class SystemHealthController {
     const systemDetail = systemResult.status === 'fulfilled' ? systemResult.value : { overall: 'unknown', services: [], recentEvents: [] };
     const processorHealth = processorResult.status === 'fulfilled' ? processorResult.value : {};
     return { ...systemDetail, processorHealth };
+  }
+
+  @Get('cache-stats')
+  @UseGuards(JwtGuard, OrgGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  getCacheStats() {
+    return cacheRegistry.getAllStats();
   }
 
   private async checkRedis(): Promise<ComponentHealth> {

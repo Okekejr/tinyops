@@ -104,6 +104,12 @@ export const appConfig = {
   get redisUrl(): string | undefined {
     return process.env.REDIS_URL;
   },
+  get containerMemoryLimitMb(): number {
+    const raw = process.env.RAILWAY_MEMORY_LIMIT_MB;
+    if (!raw) return 512;
+    const parsed = parseInt(raw, 10);
+    return Number.isNaN(parsed) ? 512 : parsed;
+  },
   http: Object.freeze({
     defaultTimeoutMs: 10_000,
     healthCheckTimeoutMs: 3_000,

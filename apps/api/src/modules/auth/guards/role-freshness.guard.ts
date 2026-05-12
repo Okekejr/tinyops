@@ -4,23 +4,17 @@ import { and, eq } from 'drizzle-orm';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { AppException } from '../../../common/app-exception';
 import { logger as rootLogger } from '../../../common/logger';
+import { BoundedMap } from '../../../common/bounded-map';
+import { CACHE_NAMES } from '../../../common/cache-names';
 
 const log = rootLogger.child({ service: 'RoleFreshnessGuard' });
 
-const CACHE_TTL_MS = 5 * 60 * 1000;
-const MAX_MEMBERSHIP_CACHE_SIZE = 5000;
-const membershipCache = new Map<string, { role: string; checkedAt: number }>();
-
-function evictOldest(cache: Map<string, any>, maxSize: number) {
-  if (cache.size <= maxSize) return;
-  const evictCount = Math.floor(maxSize * 0.2);
-  const iterator = cache.keys();
-  for (let i = 0; i < evictCount; i++) {
-    const { value, done } = iterator.next();
-    if (done) break;
-    cache.delete(value);
-  }
-}
+const membershipCache = new BoundedMap<string, { role: string; checkedAt: number }>({
+  maxSize: 5_000,
+  ttlMs: 5 * 60 * 1000,
+  mode: 'count',
+  name: CACHE_NAMES.ROLE_FRESHNESS,
+});
 
 export function clearMembershipCache(userId: string, orgId: string): void {
   membershipCache.delete(`${userId}:${orgId}`);
@@ -37,7 +31,7 @@ export class RoleFreshnessGuard implements CanActivate {
     const cacheKey = `${user.userId}:${user.orgId}`;
     const cached = membershipCache.get(cacheKey);
 
-    if (isRead && cached && Date.now() - cached.checkedAt < CACHE_TTL_MS) {
+    if (isRead && cached) {
       user.orgRole = cached.role;
       return true;
     }
@@ -72,7 +66,6 @@ export class RoleFreshnessGuard implements CanActivate {
     }
 
     membershipCache.set(cacheKey, { role: member.role, checkedAt: Date.now() });
-    evictOldest(membershipCache, MAX_MEMBERSHIP_CACHE_SIZE);
     user.orgRole = member.role;
     return true;
   }
