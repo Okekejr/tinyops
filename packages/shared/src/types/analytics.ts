@@ -7,6 +7,7 @@ export interface DashboardAnalytics {
   overview: ExecutionOverview;
   trend: TrendPoint[];
   usage: UsageSummary;
+  degraded?: boolean;
 }
 
 export interface ExecutionOverview {

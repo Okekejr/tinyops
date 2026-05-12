@@ -1,5 +1,5 @@
 {
-  "id": "89719439-eb8f-4b7e-b1b0-812aa6939e3b",
+  "id": "5f93fc89-d28e-4860-865f-83903bb26e1f",
   "prevId": "2c51a62a-f2e5-41d4-8211-a67387e2d922",
   "version": "7",
   "dialect": "postgresql",
@@ -199,6 +199,12 @@
         "last_error": {
           "name": "last_error",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notification_status": {
+          "name": "notification_status",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         }
@@ -3015,12 +3021,6 @@
           "notNull": true,
           "default": 0
         },
-        "pr_health_last_recovery_at": {
-          "name": "pr_health_last_recovery_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "policy_alert_config": {
           "name": "policy_alert_config",
           "type": "jsonb",
@@ -3030,6 +3030,12 @@
         "security_alert_config": {
           "name": "security_alert_config",
           "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rules_restoration_failed_at": {
+          "name": "rules_restoration_failed_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -4565,12 +4571,6 @@
         },
         "last_scheduled_at": {
           "name": "last_scheduled_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "scheduler_last_verified_at": {
-          "name": "scheduler_last_verified_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

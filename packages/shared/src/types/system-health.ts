@@ -43,4 +43,5 @@ export interface OpsHealthResponse {
   executions: OpsHealthIndicator;
   policies: OpsHealthIndicator;
   approvals: OpsHealthIndicator;
+  sessions: OpsHealthIndicator;
 }

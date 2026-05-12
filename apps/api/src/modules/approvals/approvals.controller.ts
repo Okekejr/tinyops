@@ -116,4 +116,13 @@ export class ApprovalsController {
   ) {
     return this.approvalsService.cancelApproval(id, req.user.orgId, req.user.userId);
   }
+
+  @Post(':id/resend-notification')
+  @Roles('owner', 'admin')
+  async resendNotification(
+    @Param('id') id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.approvalsService.resendNotification(id, req.user.orgId);
+  }
 }

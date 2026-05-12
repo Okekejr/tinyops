@@ -56,6 +56,8 @@ import { Avatar } from '@/components/ui/avatar';
 import { ApprovalBanner } from '@/components/approvals/approval-banner';
 import { ApprovalRetryBanner } from '@/components/approvals/approval-retry-banner';
 import { ApprovalModal } from '@/components/approvals/approval-modal';
+import { Tooltip } from '@/components/ui/tooltip';
+import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import { usePermissions } from '@/hooks/use-permissions';
 import { usePoll } from '@/hooks/use-poll';
 import { cn } from '@/lib/utils';
@@ -225,9 +227,14 @@ export default function RuleDetailPage() {
     ruleSnapshot?: { name?: string } | null;
   } | null>(null);
   const [showApprovalModal, setShowApprovalModal] = useState(false);
-  const { canEditRule, canDeleteRule, canToggleRule, canApprove, canSetRulesLive } = usePermissions();
+  const { role, canEditRule, canDeleteRule, canToggleRule, canApprove, canSetRulesLive } = usePermissions();
   const { data: session } = useSession();
   const currentUserId = (session as { user?: { id?: string } })?.user?.id;
+  const [showTestConfirm, setShowTestConfirm] = useState(false);
+  const [testRunning, setTestRunning] = useState(false);
+  const canTestRule = rule && currentUserId
+    ? role === 'owner' || role === 'admin' || rule.createdBy === currentUserId
+    : false;
   const [editGuard, setEditGuard] = useState({ duringBusinessHours: false, excludeFreezeWindows: false, daysOfWeek: [] as number[] });
   const [editTab, setEditTab] = useState<string>('visual');
   const [editValidationErrors, setEditValidationErrors] = useState<{ line: number; message: string }[]>([]);
@@ -385,6 +392,29 @@ export default function RuleDetailPage() {
     } catch (e) {
       setRule((prev) => prev ? { ...prev, mode: (prevMode ?? 'live') as RuleMode } : prev);
       showErrorToast(e);
+    }
+  };
+
+  const executeTest = async () => {
+    setTestRunning(true);
+    setShowTestConfirm(false);
+    setTestResult({ message: 'Running test...', loading: true });
+    try {
+      const result = await apiClient.testRule(ruleId) as {
+        message: string;
+        steps?: { label: string; status: string; detail?: string }[];
+        success?: boolean;
+      };
+      setTestResult(result);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 403) {
+        showErrorToast(e);
+        setTestResult(null);
+      } else {
+        setTestResult({ message: (e as Error).message, success: false });
+      }
+    } finally {
+      setTestRunning(false);
     }
   };
 
@@ -554,26 +584,34 @@ export default function RuleDetailPage() {
             )}
           </div>
           <div className="flex items-center gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={async () => {
-                setTestResult({ message: 'Running test...', loading: true });
-                try {
-                  const result = await apiClient.testRule(ruleId) as {
-                    message: string;
-                    steps?: { label: string; status: string; detail?: string }[];
-                    success?: boolean;
-                  };
-                  setTestResult(result);
-                } catch (e) {
-                  setTestResult({ message: (e as Error).message, success: false });
-                }
-              }}
-            >
-              <Play className="h-3.5 w-3.5" />
-              Test Run
-            </Button>
+            {canTestRule ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  if (rule?.mode === 'live') {
+                    setShowTestConfirm(true);
+                  } else {
+                    executeTest();
+                  }
+                }}
+              >
+                <Play className="h-3.5 w-3.5" />
+                Test Run
+              </Button>
+            ) : (
+              <Tooltip content="Only the rule creator or admins can test this rule" side="top">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled
+                  aria-disabled="true"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  Test Run
+                </Button>
+              </Tooltip>
+            )}
             {canEditRule(rule.createdBy, rule.mode) && (
               <Button variant="secondary" size="sm" onClick={handleEdit}>
                 <Pencil className="h-3.5 w-3.5" />
@@ -1266,6 +1304,20 @@ export default function RuleDetailPage() {
         <div className="mt-8">
           <EvaluationHistory ruleId={rule.id} triggerType={rule.triggerType} />
         </div>
+
+        <ConfirmationModal
+          open={showTestConfirm}
+          onConfirm={executeTest}
+          onCancel={() => setShowTestConfirm(false)}
+          title="Run a live test?"
+          description={`This will execute the rule's action for real${rule?.actionConfig?.provider ? ` (${rule.actionConfig.provider})` : ''}. The test will be recorded in the activity log.`}
+          confirmLabel="Run Test"
+          confirmingLabel="Running..."
+          confirming={testRunning}
+          variant="warning"
+          icon={<AlertTriangle className="h-5 w-5 text-warning" />}
+          subtext={null}
+        />
 
         {showDeleteConfirm && (
           <motion.div

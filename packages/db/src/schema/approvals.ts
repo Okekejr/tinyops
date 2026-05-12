@@ -28,6 +28,12 @@ export const approvals = pgTable(
     retryCount: integer('retry_count').notNull().default(0),
     lastRetryAt: timestamp('last_retry_at', { withTimezone: true }),
     lastError: text('last_error'),
+    notificationStatus: jsonb('notification_status').$type<{
+      delivered: number;
+      failed: number;
+      failedRecipients?: string[];
+      sentAt: string;
+    }>(),
   },
   (table) => [
     index('idx_approvals_org').on(table.orgId),

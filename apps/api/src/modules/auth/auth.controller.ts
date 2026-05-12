@@ -17,7 +17,7 @@ import { hash, compare } from 'bcryptjs';
 import { logger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
 import { validate } from '../../common/validate';
-import { updateProfileSchema } from '@tinyops/shared';
+import { updateProfileSchema, securityConfigSchema } from '@tinyops/shared';
 import type { AuthenticatedRequest } from './guards/jwt.guard';
 
 const RATE_LIMIT_MAX = 5;
@@ -196,18 +196,10 @@ export class AuthController implements OnModuleDestroy {
   @Audit({ action: 'security.config_updated', resourceType: 'auth' })
   async updateSecurityConfig(
     @Req() req: AuthenticatedRequest,
-    @Body() body: { enabled?: boolean; tokenRejectionThreshold?: number; notifyRoles?: ('owner' | 'admin')[]; alertCooldownHours?: number },
+    @Body() body: unknown,
   ) {
-    if (body.tokenRejectionThreshold !== undefined && (!Number.isInteger(body.tokenRejectionThreshold) || body.tokenRejectionThreshold < 1 || body.tokenRejectionThreshold > 100)) {
-      throw new AppException({ code: 'VALIDATION_FAILED', message: 'Threshold must be an integer between 1 and 100', status: HttpStatus.BAD_REQUEST });
-    }
-    if (body.alertCooldownHours !== undefined && (!Number.isInteger(body.alertCooldownHours) || body.alertCooldownHours < 1 || body.alertCooldownHours > 24)) {
-      throw new AppException({ code: 'VALIDATION_FAILED', message: 'Cooldown must be an integer between 1 and 24 hours', status: HttpStatus.BAD_REQUEST });
-    }
-    if (body.notifyRoles !== undefined && (body.notifyRoles.length === 0 || !body.notifyRoles.every(r => ['owner', 'admin'].includes(r)))) {
-      throw new AppException({ code: 'VALIDATION_FAILED', message: 'At least one role (owner or admin) must be selected', status: HttpStatus.BAD_REQUEST });
-    }
-    return this.securityAlertService.updateSecurityConfig(req.user.orgId, body);
+    const validated = validate(securityConfigSchema, body);
+    return this.securityAlertService.updateSecurityConfig(req.user.orgId, validated);
   }
 
   @Get('sessions')
@@ -241,6 +233,13 @@ export class AuthController implements OnModuleDestroy {
   @Roles('owner', 'admin')
   getHealthStatus() {
     return this.revocationStore.getHealthStatus();
+  }
+
+  @Get('cleanup-health')
+  @UseGuards(JwtGuard, OrgGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  getCleanupHealth() {
+    return this.sessionService.getCleanupHealth();
   }
 
   @Get('admin/sessions/:userId')

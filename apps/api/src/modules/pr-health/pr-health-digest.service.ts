@@ -144,15 +144,13 @@ export class PrHealthDigestService {
         : `PR Health: All clear (${score}%)`;
 
     const displayIssues = activeFindings.slice(0, 5);
-    let totalActiveCount = activeFindings.length;
-    if (findingsOverflow) {
-      const [{ count }] = await db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(findings)
-        .where(and(eq(findings.orgId, orgId), eq(findings.repo, repo), eq(findings.status, 'active')));
-      totalActiveCount = count;
-    }
+    const totalActiveCount = activeFindings.length;
+    const isApproximate = findingsOverflow;
     const overflowCount = Math.max(0, totalActiveCount - 5);
+    const overflowText = isApproximate
+      ? `500+ total issues need attention`
+      : `${overflowCount} more issues`;
+    const dashboardLink = `${appConfig.frontendUrl}/dashboard/pr-health?repo=${encodeURIComponent(repo)}`;
 
     const mapIssue = (f: typeof activeFindings[number]) => ({
       title: `PR #${f.prNumber} ${f.prTitle ?? ''}`.trim(),
@@ -259,7 +257,9 @@ export class PrHealthDigestService {
               issueCount: activeFindings.length,
               issues: displayIssues.map(mapIssue),
               issueGroups,
-              overflowCount,
+              overflowText,
+              dashboardLink,
+              showDashboardLink: isApproximate,
               repos: [{ name: repo, healthPercent: score, prCount: allPrNumbers.size }],
               appUrl: appConfig.frontendUrl,
               unsubscribeUrl,

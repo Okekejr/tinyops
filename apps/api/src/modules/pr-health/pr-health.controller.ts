@@ -15,7 +15,7 @@ import { ParseUuidOr404Pipe } from '../../common/pipes/parse-uuid-or-404.pipe';
 import { snoozeFindingSchema, updateThresholdSchema } from '@tinyops/shared';
 import { validate } from '../../common/validate';
 import { getDb, findings, notificationDeliveryLog } from '@tinyops/db';
-import { eq, and, desc } from 'drizzle-orm';
+import { eq, and, desc, sql } from 'drizzle-orm';
 
 const repoSchema = z.object({ newRepo: z.string().min(1).regex(/^[\w.-]+\/[\w.-]+$/) });
 const scanSchema = z.object({ repo: z.string().min(1).regex(/^[\w.-]+\/[\w.-]+$/) });
@@ -123,6 +123,20 @@ export class PrHealthController {
     const limit = limitParam ? Math.min(Math.max(parseInt(limitParam, 10) || 200, 1), 200) : 200;
     const offset = offsetParam ? Math.max(parseInt(offsetParam, 10) || 0, 0) : 0;
     return this.prHealthService.getActiveFindings(req.user.orgId, repo, { limit, offset });
+  }
+
+  @Get('findings/count')
+  async getFindingsCount(
+    @Req() req: AuthenticatedRequest,
+    @Query('repo') repo: string,
+  ) {
+    if (!repo) throw new AppException({ code: 'VALIDATION_FAILED', message: 'repo query param is required', status: HttpStatus.BAD_REQUEST });
+    const db = getDb();
+    const [row] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(findings)
+      .where(and(eq(findings.orgId, req.user.orgId), eq(findings.repo, repo), eq(findings.status, 'active')));
+    return { count: row?.count ?? 0 };
   }
 
   @Get('findings/snoozed')

@@ -3,6 +3,8 @@ import { getDb, webhookDeliveries, rules } from '@tinyops/db';
 import { eq, desc, lt, sql, and, gte } from 'drizzle-orm';
 import type { WebhookDeliveryStatus, WebhookHealthStats } from '@tinyops/shared';
 
+const MAX_DELIVERIES_LIMIT = 500;
+
 export interface CreateDeliveryParams {
   ruleId: string;
   status: WebhookDeliveryStatus;
@@ -43,7 +45,7 @@ export class WebhookDeliveriesService {
     options: { limit?: number; offset?: number } = {},
   ) {
     const db = getDb();
-    const limit = options.limit ?? 50;
+    const limit = Math.min(options.limit ?? 50, MAX_DELIVERIES_LIMIT);
     const offset = options.offset ?? 0;
 
     return db

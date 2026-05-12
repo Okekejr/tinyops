@@ -41,6 +41,7 @@ export const organizations = pgTable('organizations', {
     notifyRoles: ('owner' | 'admin')[];
     alertCooldownHours: number;
   }>(),
+  rulesRestorationFailedAt: timestamp('rules_restoration_failed_at', { withTimezone: true }),
   deletionStatus: varchar('deletion_status', { length: 20 }).default('active').notNull(),
   deletionRequestedAt: timestamp('deletion_requested_at', { withTimezone: true }),
   deletionScheduledFor: timestamp('deletion_scheduled_for', { withTimezone: true }),

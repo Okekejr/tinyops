@@ -1,11 +1,13 @@
-import { Injectable, HttpStatus } from '@nestjs/common';
+import { Injectable, Inject, HttpStatus } from '@nestjs/common';
 import { UAParser } from 'ua-parser-js';
+import type IORedis from 'ioredis';
 import { getDb, sessions } from '@tinyops/db';
 import { eq, and, or, isNull, isNotNull, lt, ne, desc, inArray } from 'drizzle-orm';
 import { AppException } from '../../common/app-exception';
 
 @Injectable()
 export class SessionService {
+  constructor(@Inject('REDIS') private readonly redis: IORedis | null) {}
   async create(data: { userId: string; orgId: string; userAgent: string; ip: string }): Promise<{ id: string }> {
     const parsed = new UAParser(data.userAgent);
     const browser = parsed.getBrowser().name ?? 'Unknown';
@@ -107,5 +109,39 @@ export class SessionService {
       .where(inArray(sessions.id, stale.map(s => s.id)))
       .returning({ id: sessions.id });
     return result.length;
+  }
+
+  async getCleanupHealth(): Promise<{
+    status: 'operational' | 'delayed' | 'unknown';
+    lastRunAt: string | null;
+    lastCleaned: number | null;
+    timedOut: boolean;
+    message: string;
+  }> {
+    if (!this.redis) return { status: 'unknown', lastRunAt: null, lastCleaned: null, timedOut: false, message: 'Redis unavailable' };
+
+    const raw = await this.redis.get('session-cleanup:last-run').catch(() => null);
+    if (!raw) return { status: 'unknown', lastRunAt: null, lastCleaned: null, timedOut: false, message: 'No recent cleanup data' };
+
+    let data: { completedAt: number; cleaned: number; iterations: number; timedOut: boolean; hitLimit: boolean };
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      return { status: 'unknown', lastRunAt: null, lastCleaned: null, timedOut: false, message: 'Corrupted cleanup data' };
+    }
+
+    const timedOut = data.timedOut || data.hitLimit;
+    const status = timedOut ? 'delayed' : 'operational';
+    const message = timedOut
+      ? 'Session cleanup is running slower than expected. Expired sessions may take longer to be revoked.'
+      : `Last cleanup completed normally — ${data.cleaned} sessions removed.`;
+
+    return {
+      status,
+      lastRunAt: new Date(data.completedAt).toISOString(),
+      lastCleaned: data.cleaned,
+      timedOut,
+      message,
+    };
   }
 }

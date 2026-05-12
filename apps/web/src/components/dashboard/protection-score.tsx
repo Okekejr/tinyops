@@ -43,6 +43,9 @@ interface StoredFactorSnapshot {
   timestamp: number;
 }
 
+const SYSTEM_CHANGE_KEY = 'tinyops:score-recalibrated-v1';
+const SYSTEM_EXPLANATION = 'Your Protection Score now reflects all policies — a calculation improvement made it more accurate.';
+
 const CHANGE_EXPLANATIONS: Record<ScoreFactorId, { up: string; down: string }> = {
   activeRules: { up: 'Score increased because you enabled more rules', down: 'Score decreased because rules were disabled' },
   repoCoverage: { up: 'Score improved with repo coverage', down: 'Score decreased because repo coverage changed' },
@@ -71,6 +74,13 @@ export function ProtectionScore({
   const [showIntro, setShowIntro] = useState(false);
   const [changeExplanation, setChangeExplanation] = useState<string | null>(null);
   const [showExplanation, setShowExplanation] = useState(false);
+  const mountTimestampRef = useRef<number | undefined>(undefined);
+  if (mountTimestampRef.current === undefined) {
+    try {
+      const raw = localStorage.getItem(FACTORS_KEY);
+      mountTimestampRef.current = raw ? (JSON.parse(raw) as StoredFactorSnapshot).timestamp : -1;
+    } catch { mountTimestampRef.current = -1; }
+  }
 
   // Score delta tracking
   useEffect(() => {
@@ -150,6 +160,29 @@ export function ProtectionScore({
       localStorage.setItem(FACTORS_KEY, JSON.stringify(newSnapshot));
     } catch { /* noop */ }
   }, [loading, scoreFactors, score, lastScore]);
+
+  // System recalibration explanation (one-time, time-boxed to 7 days)
+  useEffect(() => {
+    if (loading || score === 0 || !lastScore) return;
+
+    const previousTimestamp = mountTimestampRef.current;
+    if (previousTimestamp && previousTimestamp > 0) {
+      const daysSinceLastVisit = (Date.now() - previousTimestamp) / (1000 * 60 * 60 * 24);
+      if (daysSinceLastVisit > 7) return;
+    }
+
+    const delta = score - lastScore;
+    if (delta > 5) {
+      try {
+        const recalibrated = localStorage.getItem(SYSTEM_CHANGE_KEY);
+        if (!recalibrated) {
+          setChangeExplanation(SYSTEM_EXPLANATION);
+          setShowExplanation(true);
+          localStorage.setItem(SYSTEM_CHANGE_KEY, 'true');
+        }
+      } catch { /* localStorage unavailable */ }
+    }
+  }, [score, lastScore, loading]);
 
   const dismissIntro = () => {
     setShowIntro(false);

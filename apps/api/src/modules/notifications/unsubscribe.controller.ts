@@ -296,6 +296,15 @@ export class UnsubscribeController {
   private async resolveToken(
     token: string,
   ): Promise<{ userId: string; orgId: string; expiresAt: string | null }> {
+    if (!/^[a-f0-9]{64}$/.test(token)) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'Invalid unsubscribe token format',
+        status: HttpStatus.BAD_REQUEST,
+        recoverable: false,
+      });
+    }
+
     const db = getDb();
     const [record] = await db
       .select({

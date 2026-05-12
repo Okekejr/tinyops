@@ -18,6 +18,7 @@ import { PaymentRecoveryForm } from '@/components/billing/payment-recovery-form'
 import { RecoveryConfirmation } from '@/components/billing/recovery-confirmation';
 import { BillingSyncStatus } from '@/components/billing/billing-sync-status';
 import { BillingActivityLog } from '@/components/billing/billing-activity-log';
+import { RuleRestorationCard } from '@/components/billing/rule-restoration-card';
 import type { PlanType } from '@tinyops/shared';
 
 export function UsageMeter({ label, used, limit }: { label: string; used: number; limit: number | string }) {
@@ -107,6 +108,7 @@ export function BillingTab() {
   return (
     <div className="space-y-8">
       <RecoveryConfirmation />
+      {billingStatus.rulesRestorationFailedAt && <RuleRestorationCard />}
       {hasStripeCustomer && <BillingSyncStatus billingInterval={(billingStatus as Record<string, unknown>).billingInterval as 'month' | 'year' | null ?? null} />}
       {(isPastDue || isUnpaid) && <GracePeriodCard />}
       {isUnpaid && <PaymentRecoveryForm />}
