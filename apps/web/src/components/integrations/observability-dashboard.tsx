@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Activity, Shield, ChevronRight, ChevronDown, RefreshCw, Link2 } from 'lucide-react';
+import { useSession } from 'next-auth/react';
 import { apiClient } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import { Card } from '@/components/ui/card';
@@ -24,30 +25,59 @@ const STATUS_COPY: Record<string, (providers: string[]) => string> = {
 
 const POLL_INTERVAL_MS = 60_000;
 
+function getCachedHealth(key: string): HealthOverview | null {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const { data, timestamp } = JSON.parse(raw);
+    if (Date.now() - timestamp > 5 * 60 * 1000) return null;
+    return data;
+  } catch { return null; }
+}
+
+function setCachedHealth(key: string, data: HealthOverview): void {
+  try {
+    localStorage.setItem(key, JSON.stringify({ data, timestamp: Date.now() }));
+  } catch { /* quota exceeded */ }
+}
+
 export function ObservabilityDashboard() {
-  const [data, setData] = useState<HealthOverview | null>(null);
+  const { data: session } = useSession();
+  const orgId = (session as { user?: { orgId?: string } })?.user?.orgId ?? '';
+  const CACHE_KEY = `tinyops:health-overview-cache:${orgId}`;
+
+  const [data, setData] = useState<HealthOverview | null>(() => getCachedHealth(CACHE_KEY));
   const [loading, setLoading] = useState(true);
+  const [isRevalidating, setIsRevalidating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchData = async () => {
+  const hasDataRef = useRef(data !== null);
+  useEffect(() => { hasDataRef.current = data !== null; }, [data]);
+
+  const fetchData = useCallback(async () => {
+    if (hasDataRef.current) setIsRevalidating(true);
+    else setLoading(true);
+
     try {
-      const result = await apiClient.getIntegrationHealthOverview();
-      setData(result);
+      const fresh = await apiClient.getIntegrationHealthOverview();
+      setData(fresh);
+      setCachedHealth(CACHE_KEY, fresh);
       setError(null);
-    } catch (err) {
-      setError('Failed to load health data');
+    } catch {
+      if (!hasDataRef.current) setError('Failed to load health data');
     } finally {
+      setIsRevalidating(false);
       setLoading(false);
     }
-  };
+  }, [CACHE_KEY]);
 
   useEffect(() => {
     fetchData();
     const interval = setInterval(fetchData, POLL_INTERVAL_MS);
     return () => clearInterval(interval);
-  }, []);
+  }, [fetchData]);
 
-  if (loading) {
+  if (loading && !data) {
     return (
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {Array.from({ length: 4 }).map((_, i) => (
@@ -149,14 +179,20 @@ export function ObservabilityDashboard() {
 
         {/* Refresh */}
         <Card variant="interactive" padding="none" className="p-6 flex flex-col justify-between">
-          <span className="text-2xs text-content-tertiary uppercase tracking-wider">Health Checks</span>
+          <div className="flex items-center justify-between">
+            <span className="text-2xs text-content-tertiary uppercase tracking-wider">Health Checks</span>
+            {isRevalidating && (
+              <span className="text-2xs text-content-tertiary animate-pulse">updating...</span>
+            )}
+          </div>
           <div className="flex items-center gap-2 mt-2">
-            <RefreshCw className="h-3.5 w-3.5 text-content-tertiary" />
+            <RefreshCw className={cn('h-3.5 w-3.5 text-content-tertiary', isRevalidating && 'animate-spin')} />
             <span className="text-xs text-content-secondary">Every 30 minutes</span>
           </div>
           <button
             onClick={fetchData}
-            className="mt-3 text-xs text-accent hover:text-accent/80 transition-colors self-start"
+            disabled={isRevalidating}
+            className="mt-3 text-xs text-accent hover:text-accent/80 transition-colors self-start disabled:opacity-50"
           >
             Refresh now
           </button>

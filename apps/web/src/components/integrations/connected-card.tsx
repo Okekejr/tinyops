@@ -76,6 +76,26 @@ export function ConnectedCard({
   const prefersReducedMotion = useReducedMotion();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const syncStartRef = useRef<number | null>(null);
+  const [syncTick, setSyncTick] = useState(0);
+
+  useEffect(() => {
+    if (isRefreshing) {
+      syncStartRef.current = Date.now();
+    } else {
+      syncStartRef.current = null;
+    }
+  }, [isRefreshing]);
+
+  useEffect(() => {
+    if (!isRefreshing) return;
+    const interval = setInterval(() => setSyncTick((t) => t + 1), 5_000);
+    return () => clearInterval(interval);
+  }, [isRefreshing]);
+
+  void syncTick;
+  const syncElapsed = syncStartRef.current ? Math.floor((Date.now() - syncStartRef.current) / 1000) : 0;
+  const isSyncSlow = isRefreshing && syncElapsed > 15;
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -121,6 +141,17 @@ export function ConnectedCard({
       <span className="sr-only" aria-live="polite">
         {provider.name} status: {statusLabel}
       </span>
+
+      {isSyncSlow && (
+        <motion.p
+          aria-live="polite"
+          initial={{ opacity: 0, height: 0 }}
+          animate={{ opacity: 1, height: 'auto' }}
+          className="text-2xs text-warning mt-1 mb-2"
+        >
+          Syncing is slower than usual. GitHub may be rate-limiting requests.
+        </motion.p>
+      )}
 
       {/* Health sparkline area */}
       <div className="mb-3 h-8" title="Trend data is illustrative — real health history coming soon">

@@ -45,3 +45,13 @@ export interface OpsHealthResponse {
   approvals: OpsHealthIndicator;
   sessions: OpsHealthIndicator;
 }
+
+export interface WorkerLiveness {
+  alive: boolean;
+  lastBeatAt: string | null;
+  staleThresholdMs: number;
+}
+
+export interface OpsHealthWithWorkerResponse extends OpsHealthResponse {
+  worker: WorkerLiveness;
+}

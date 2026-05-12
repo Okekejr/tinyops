@@ -54,7 +54,8 @@ export class AccountService {
         createdAt: organizations.createdAt,
       })
       .from(organizations)
-      .where(eq(organizations.ownerId, userId));
+      .where(eq(organizations.ownerId, userId))
+      .limit(100);
 
     if (ownedOrgs.length === 0) {
       return { canDelete: true, blockingOrgs: [] };

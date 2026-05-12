@@ -22,33 +22,53 @@ export class InvitationReminderProcessor extends WorkerHost {
     const twoDaysFromNow = new Date(now.getTime() + 2 * 24 * 60 * 60 * 1000);
     const frontendUrl = appConfig.frontendUrl;
 
-    const expiring = await db
-      .select({
-        id: teamInvitations.id,
-        email: teamInvitations.email,
-        role: teamInvitations.role,
-        token: teamInvitations.token,
-        expiresAt: teamInvitations.expiresAt,
-        orgId: teamInvitations.orgId,
-        orgName: organizations.name,
-      })
-      .from(teamInvitations)
-      .innerJoin(organizations, eq(teamInvitations.orgId, organizations.id))
-      .where(
-        and(
-          eq(teamInvitations.status, 'pending'),
-          gt(teamInvitations.expiresAt, now),
-          lt(teamInvitations.expiresAt, twoDaysFromNow),
-        ),
-      );
+    const PAGE_SIZE = 100;
+    let lastId: string | null = null;
+    let totalProcessed = 0;
+    const MAX_INVITATIONS = 5000;
 
-    const BATCH_SIZE = 10;
-    for (let i = 0; i < expiring.length; i += BATCH_SIZE) {
-      const batch = expiring.slice(i, i + BATCH_SIZE);
-      await Promise.allSettled(batch.map((inv) => this.sendReminder(inv, now, frontendUrl)));
+    while (totalProcessed < MAX_INVITATIONS) {
+      const conditions = [
+        eq(teamInvitations.status, 'pending'),
+        gt(teamInvitations.expiresAt, now),
+        lt(teamInvitations.expiresAt, twoDaysFromNow),
+      ];
+      if (lastId) conditions.push(gt(teamInvitations.id, lastId));
+
+      const batch = await db
+        .select({
+          id: teamInvitations.id,
+          email: teamInvitations.email,
+          role: teamInvitations.role,
+          token: teamInvitations.token,
+          expiresAt: teamInvitations.expiresAt,
+          orgId: teamInvitations.orgId,
+          orgName: organizations.name,
+        })
+        .from(teamInvitations)
+        .innerJoin(organizations, eq(teamInvitations.orgId, organizations.id))
+        .where(and(...conditions))
+        .orderBy(teamInvitations.id)
+        .limit(PAGE_SIZE);
+
+      if (batch.length === 0) break;
+
+      const SEND_BATCH_SIZE = 10;
+      for (let i = 0; i < batch.length; i += SEND_BATCH_SIZE) {
+        const sendBatch = batch.slice(i, i + SEND_BATCH_SIZE);
+        await Promise.allSettled(sendBatch.map((inv) => this.sendReminder(inv, now, frontendUrl)));
+      }
+
+      lastId = batch[batch.length - 1].id;
+      totalProcessed += batch.length;
+      if (batch.length < PAGE_SIZE) break;
     }
 
-    logger.info({ count: expiring.length }, 'Invitation reminder check complete');
+    if (totalProcessed >= MAX_INVITATIONS) {
+      logger.warn({ totalProcessed }, 'Invitation reminder hit MAX_INVITATIONS cap');
+    }
+
+    logger.info({ count: totalProcessed }, 'Invitation reminder check complete');
     await this.heartbeat.beat('invitation-reminders');
   }
 

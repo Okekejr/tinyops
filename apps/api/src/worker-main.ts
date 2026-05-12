@@ -6,7 +6,7 @@ import { logger } from './common/logger';
 import { appConfig } from './common/app-config';
 import { cacheRegistry } from './common/cache-registry';
 import { getDb, rules, executions, integrations, webhookDeliveries, businessHours, organizations, freezeWindows, notifications, orgMembers } from '@tinyops/db';
-import { eq, ne, and, isNull, lt, sql, inArray } from 'drizzle-orm';
+import { eq, ne, and, isNull, lt, gt, sql, inArray } from 'drizzle-orm';
 import { parseIntervalMs, evaluateScheduleGuard, isInRecurringFreezeWindow, RULE_MODES, EXECUTION_STATUS, EXECUTION_MODES, type ScheduleGuard, type BusinessHoursSchedule } from '@tinyops/shared';
 import { decryptCredentials } from './modules/integrations/credential-encryption';
 import { validateEncryptionKey } from './modules/integrations/credential-encryption';
@@ -167,34 +167,58 @@ function resolveTemplates(
 
 async function registerAllRulesFromDb() {
   const db = getDb();
-  const activeRules = await db.select().from(rules).where(ne(rules.mode, RULE_MODES.DISABLED));
-  logger.info({ count: activeRules.length }, 'Re-registering active rules from database');
+  const BATCH_SIZE = 500;
+  let lastId: string | null = null;
+  let totalRegistered = 0;
+  let totalSkipped = 0;
 
-  for (const rule of activeRules) {
-    const parsed = TriggerConfigSchema.safeParse(rule.triggerConfig);
-    if (!parsed.success) {
-      logger.error({ ruleId: rule.id, error: parsed.error.message }, 'Invalid triggerConfig in DB — skipping rule registration');
-      continue;
-    }
-    const triggerConfig = parsed.data;
-    const key = `rule_${rule.id}`;
+  logger.info('Beginning rule registration from database...');
 
-    try {
-      if (triggerConfig.type === 'schedule' && triggerConfig.cron) {
-        await rulesQueue.add('execute', { ruleId: rule.id }, {
-          repeat: { pattern: triggerConfig.cron, key },
-        });
-        logger.info({ ruleId: rule.id, name: rule.name, cron: triggerConfig.cron }, 'Registered schedule rule');
-      } else if (triggerConfig.type === 'poll' && triggerConfig.interval) {
-        await rulesQueue.add('execute', { ruleId: rule.id }, {
-          repeat: { every: parseIntervalMs(triggerConfig.interval), key },
-        });
-        logger.info({ ruleId: rule.id, name: rule.name, interval: triggerConfig.interval }, 'Registered poll rule');
+  while (true) {
+    const conditions = [ne(rules.mode, RULE_MODES.DISABLED)];
+    if (lastId) conditions.push(gt(rules.id, lastId));
+
+    const batch = await db
+      .select()
+      .from(rules)
+      .where(and(...conditions))
+      .orderBy(rules.id)
+      .limit(BATCH_SIZE);
+
+    if (batch.length === 0) break;
+
+    for (const rule of batch) {
+      const parsed = TriggerConfigSchema.safeParse(rule.triggerConfig);
+      if (!parsed.success) {
+        logger.error({ ruleId: rule.id, error: parsed.error.message }, 'Invalid triggerConfig in DB — skipping rule registration');
+        totalSkipped++;
+        continue;
       }
-    } catch (e) {
-      logger.error({ ruleId: rule.id, error: String(e) }, 'Failed to register rule');
+      const triggerConfig = parsed.data;
+      const key = `rule_${rule.id}`;
+
+      try {
+        if (triggerConfig.type === 'schedule' && triggerConfig.cron) {
+          await rulesQueue.add('execute', { ruleId: rule.id }, {
+            repeat: { pattern: triggerConfig.cron, key },
+          });
+        } else if (triggerConfig.type === 'poll' && triggerConfig.interval) {
+          await rulesQueue.add('execute', { ruleId: rule.id }, {
+            repeat: { every: parseIntervalMs(triggerConfig.interval), key },
+          });
+        }
+        totalRegistered++;
+      } catch (e) {
+        logger.error({ ruleId: rule.id, error: String(e) }, 'Failed to register rule');
+        totalSkipped++;
+      }
     }
+
+    lastId = batch[batch.length - 1].id;
+    if (batch.length < BATCH_SIZE) break;
   }
+
+  logger.info({ totalRegistered, totalSkipped }, 'Rule registration complete');
 }
 
 const ruleWorker = new Worker(
@@ -236,7 +260,8 @@ const ruleWorker = new Worker(
       if (scheduleGuard.excludeFreezeWindows) {
         const now = new Date();
         const activeWindows = await db.select().from(freezeWindows)
-          .where(and(eq(freezeWindows.orgId, rule.orgId), eq(freezeWindows.isActive, true)));
+          .where(and(eq(freezeWindows.orgId, rule.orgId), eq(freezeWindows.isActive, true)))
+          .limit(100);
         for (const w of activeWindows) {
           if (w.isRecurring && w.recurrenceRule) {
             const recParsed = RecurrenceRuleSchema.safeParse(w.recurrenceRule);
@@ -558,8 +583,25 @@ registerAllRulesFromDb()
 startWorkerMemoryMonitor();
 logger.info('Workers started — listening for jobs on "rules" and "cleanup" queues');
 
+const HEARTBEAT_INTERVAL_MS = 30_000;
+const HEARTBEAT_KEY = 'processor:heartbeat:rules-worker';
+const HEARTBEAT_TTL_MS = 120_000;
+
+async function writeHeartbeat() {
+  try {
+    await connection.set(HEARTBEAT_KEY, Date.now().toString(), 'PX', HEARTBEAT_TTL_MS);
+  } catch (err) {
+    logger.error({ err: String(err) }, 'Worker heartbeat write failed');
+  }
+}
+
+void writeHeartbeat();
+const heartbeatInterval = setInterval(() => void writeHeartbeat(), HEARTBEAT_INTERVAL_MS);
+heartbeatInterval.unref();
+
 process.on('SIGTERM', async () => {
   logger.info('SIGTERM received, shutting down workers');
+  clearInterval(heartbeatInterval);
   if (workerPressureInterval) clearInterval(workerPressureInterval);
   await ruleWorker.close();
   await cleanupWorker.close();

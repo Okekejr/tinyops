@@ -12,7 +12,7 @@ import { ProcessorHeartbeatService } from '../notifications/processor-heartbeat.
 import { SessionService } from '../auth/session.service';
 import { getDb, getPoolStats, rules, executions, policyWebhookDeliveries, approvals } from '@tinyops/db';
 import { eq, and, ne, gte, lt, inArray, sql } from 'drizzle-orm';
-import type { SystemHealthResponse, ComponentHealth, WebhookHealthStats, OpsHealthResponse } from '@tinyops/shared';
+import type { SystemHealthResponse, ComponentHealth, WebhookHealthStats, OpsHealthWithWorkerResponse } from '@tinyops/shared';
 import { healthRegistry } from '../../common/health-registry';
 import { cacheRegistry } from '../../common/cache-registry';
 
@@ -72,50 +72,53 @@ export class SystemHealthController {
 
   @Get('health/ops')
   @UseGuards(JwtGuard, OrgGuard)
-  async getOpsHealth(@Req() req: AuthenticatedRequest): Promise<OpsHealthResponse> {
+  async getOpsHealth(@Req() req: AuthenticatedRequest): Promise<OpsHealthWithWorkerResponse> {
     const db = getDb();
     const orgId = req.user.orgId;
+    const WORKER_STALE_THRESHOLD_MS = 120_000;
 
-    const [schedulerHealth] = await db
-      .select({
+    const [[schedulerHealth], [execHealth], [policyHealth], [approvalHealth], cleanupHealth, workerLastBeat] = await Promise.all([
+      db.select({
         total: sql<number>`count(*)::int`,
         failed: sql<number>`count(*) filter (where ${rules.schedulerStatus} = 'registration_failed')::int`,
         pending: sql<number>`count(*) filter (where ${rules.schedulerStatus} = 'pending_registration')::int`,
-      })
-      .from(rules)
-      .where(and(eq(rules.orgId, orgId), ne(rules.mode, 'disabled')));
+      }).from(rules).where(and(eq(rules.orgId, orgId), ne(rules.mode, 'disabled'))),
 
-    const [execHealth] = await db
-      .select({ timeouts: sql<number>`count(*)::int` })
-      .from(executions)
-      .where(
-        and(
+      db.select({ timeouts: sql<number>`count(*)::int` })
+        .from(executions)
+        .where(and(
           eq(executions.orgId, orgId),
           eq(executions.status, 'timeout'),
           gte(executions.completedAt, new Date(Date.now() - 24 * 60 * 60 * 1000)),
-        ),
-      );
+        )),
 
-    const [policyHealth] = await db
-      .select({ stale: sql<number>`count(*)::int` })
-      .from(policyWebhookDeliveries)
-      .where(
-        and(
+      db.select({ stale: sql<number>`count(*)::int` })
+        .from(policyWebhookDeliveries)
+        .where(and(
           eq(policyWebhookDeliveries.orgId, orgId),
           inArray(policyWebhookDeliveries.evalStatus, ['evaluating', 'retrying']),
           lt(policyWebhookDeliveries.receivedAt, new Date(Date.now() - 2 * 60 * 1000)),
-        ),
-      );
+        )),
 
-    const [approvalHealth] = await db
-      .select({ pendingRetries: sql<number>`count(*)::int` })
-      .from(approvals)
-      .where(
-        and(
+      db.select({ pendingRetries: sql<number>`count(*)::int` })
+        .from(approvals)
+        .where(and(
           eq(approvals.orgId, orgId),
           inArray(approvals.status, ['approved_execution_failed', 'retrying']),
-        ),
-      );
+        )),
+
+      this.sessionService.getCleanupHealth(),
+      this.redis?.get('processor:heartbeat:rules-worker') ?? Promise.resolve(null),
+    ]);
+
+    const parsed = workerLastBeat !== null ? Number(workerLastBeat) : NaN;
+    const isValidBeat = !Number.isNaN(parsed);
+    const workerAlive = isValidBeat && (Date.now() - parsed) < WORKER_STALE_THRESHOLD_MS;
+    const workerField = {
+      alive: workerAlive,
+      lastBeatAt: isValidBeat ? new Date(parsed).toISOString() : null,
+      staleThresholdMs: WORKER_STALE_THRESHOLD_MS,
+    };
 
     const total = schedulerHealth?.total ?? 0;
     const failed = schedulerHealth?.failed ?? 0;
@@ -123,8 +126,6 @@ export class SystemHealthController {
     const timeouts = execHealth?.timeouts ?? 0;
     const stale = policyHealth?.stale ?? 0;
     const pendingRetries = approvalHealth?.pendingRetries ?? 0;
-
-    const cleanupHealth = await this.sessionService.getCleanupHealth();
     const sessionsIndicator = {
       status: (cleanupHealth.status === 'operational' ? 'healthy'
         : cleanupHealth.status === 'delayed' ? 'degraded'
@@ -142,6 +143,7 @@ export class SystemHealthController {
         policies: { status: stale > 0 ? 'failing' : 'healthy', metric: `${stale} stale`, attentionCount: stale },
         approvals: { status: pendingRetries > 0 ? 'degraded' : 'healthy', metric: `${pendingRetries} pending`, attentionCount: pendingRetries },
         sessions: sessionsIndicator,
+        worker: workerField,
       };
     }
 
@@ -171,6 +173,7 @@ export class SystemHealthController {
         attentionCount: pendingRetries,
       },
       sessions: sessionsIndicator,
+      worker: workerField,
     };
   }
 

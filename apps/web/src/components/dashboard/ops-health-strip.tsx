@@ -6,7 +6,7 @@ import { StatusPulse } from '@/components/ui/status-pulse';
 import { AlertTriangle } from 'lucide-react';
 import Link from 'next/link';
 import { apiClient } from '@/lib/api-client';
-import type { OpsHealthResponse, OpsHealthStatus } from '@tinyops/shared';
+import type { OpsHealthWithWorkerResponse, OpsHealthStatus } from '@tinyops/shared';
 
 function statusToPulse(status: OpsHealthStatus): 'active' | 'warning' | 'critical' {
   if (status === 'failing') return 'critical';
@@ -23,11 +23,13 @@ const indicators = [
 ];
 
 export function OpsHealthStrip() {
-  const { data, loading, error, refresh } = usePoll<OpsHealthResponse>(
+  const { data: rawData, loading, error, refresh } = usePoll<OpsHealthWithWorkerResponse>(
     () => apiClient.getOpsHealth(),
     60_000,
   );
   const prevStatusRef = useRef<string>('healthy');
+
+  const data = rawData ? (() => { const { worker: _w, ...rest } = rawData; return rest; })() : null;
 
   if (loading && !data) {
     return (

@@ -156,21 +156,26 @@ export class GitHubProvider extends BaseProvider {
             : listPrs;
           const nonDraft = filtered.filter((pr) => !pr.draft);
 
-          // List endpoint omits additions/deletions — fetch individual PR details in batches
           const BATCH = 10;
+          const PER_REQUEST_TIMEOUT_MS = 30_000;
           const enriched: Array<Record<string, unknown>> = [];
           for (let i = 0; i < nonDraft.length; i += BATCH) {
             const batch = nonDraft.slice(i, i + BATCH);
             const details = await Promise.allSettled(
               batch.map((pr) =>
-                this.httpGet(`https://api.github.com/repos/${repo}/pulls/${pr.number}`, h) as Promise<Record<string, unknown>>,
+                this.httpGet(
+                  `https://api.github.com/repos/${repo}/pulls/${pr.number}`,
+                  h,
+                  PER_REQUEST_TIMEOUT_MS,
+                ) as Promise<Record<string, unknown>>,
               ),
             );
             for (let j = 0; j < batch.length; j++) {
               const detail = details[j];
               const base = batch[j];
-              const additions = detail.status === 'fulfilled' ? ((detail.value.additions as number) ?? 0) : 0;
-              const deletions = detail.status === 'fulfilled' ? ((detail.value.deletions as number) ?? 0) : 0;
+              const additions = detail.status === 'fulfilled' ? ((detail.value.additions as number) ?? null) : null;
+              const deletions = detail.status === 'fulfilled' ? ((detail.value.deletions as number) ?? null) : null;
+              const linesChanged = (additions !== null && deletions !== null) ? additions + deletions : null;
               enriched.push({
                 number: base.number,
                 title: base.title,
@@ -179,7 +184,7 @@ export class GitHubProvider extends BaseProvider {
                 age: Math.floor((Date.now() - new Date(base.created_at as string).getTime()) / (1000 * 60 * 60 * 24)),
                 additions,
                 deletions,
-                linesChanged: additions + deletions,
+                linesChanged,
                 url: base.html_url,
                 createdAt: base.created_at,
                 updatedAt: base.updated_at,
