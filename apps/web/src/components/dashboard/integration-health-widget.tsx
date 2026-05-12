@@ -16,7 +16,7 @@ export function IntegrationHealthWidget() {
   useEffect(() => {
     apiClient.getIntegrationHealthOverview()
       .then(setData)
-      .catch(() => {});
+      .catch(() => { void 0; });
   }, []);
 
   if (!data || data.integrations.length === 0) return null;
