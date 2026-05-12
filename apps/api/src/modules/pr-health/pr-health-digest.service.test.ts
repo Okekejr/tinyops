@@ -75,6 +75,7 @@ vi.mock('@tinyops/shared', () => ({
   SCORE_WEIGHTS: { stale_pr: 3, oversized_pr: 2, missing_tests: 2 },
   FAILED_OP_CATEGORIES: { EMAIL_NOTIFICATION: 'email_notification', SECURITY_ALERT: 'security_alert' },
   FAILED_OP_OPERATIONS: { SEND_DIGEST_EMAIL: 'send_digest_email', SEND_SECURITY_ALERT: 'send_security_alert' },
+  TIME_MS: { ONE_MINUTE: 60_000, ONE_HOUR: 3_600_000, ONE_DAY: 86_400_000 },
 }));
 
 const mockSendTemplateEmail = vi.fn();

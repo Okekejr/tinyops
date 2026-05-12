@@ -9,6 +9,7 @@ import {
   PR_HEALTH_RULES,
   SCORE_WEIGHTS,
   PLAN_LIMITS,
+  TIME_MS,
   type PlanType,
   type Finding,
   type ScanResult,
@@ -967,7 +968,7 @@ export class PrHealthService implements OnModuleDestroy {
     const db = getDb();
     await db
       .update(findings)
-      .set({ status: 'snoozed', snoozedUntil: new Date(Date.now() + days * 86400000) })
+      .set({ status: 'snoozed', snoozedUntil: new Date(Date.now() + days * TIME_MS.ONE_DAY) })
       .where(and(eq(findings.id, findingId), eq(findings.orgId, orgId)));
   }
 

@@ -7,6 +7,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { getStripe } from './billing.service';
 import { BillingService } from './billing.service';
 import { LAST_PROCESSED_KEY_PREFIX, FALLBACK_COUNT_KEY } from './billing.constants';
+import { TIME_MS } from '@tinyops/shared';
 import { logger as rootLogger } from '../../common/logger';
 import { healthRegistry } from '../../common/health-registry';
 import { appConfig } from '../../common/app-config';
@@ -216,11 +217,7 @@ export class StripeWebhookService {
     if (!this.redis) return;
 
     const obj = event.data.object as unknown as Record<string, unknown>;
-    let orgId: string | undefined;
-
-    if (obj.metadata && typeof obj.metadata === 'object') {
-      orgId = (obj.metadata as Record<string, string>).orgId;
-    }
+    let orgId: string | undefined = this.extractOrgId(event) ?? undefined;
 
     if (!orgId && typeof obj.customer === 'string') {
       try {
@@ -251,7 +248,7 @@ export class StripeWebhookService {
         `${LAST_PROCESSED_KEY_PREFIX}${orgId}`,
         Date.now().toString(),
         'EX',
-        30 * 24 * 60 * 60,
+        (30 * TIME_MS.ONE_DAY) / 1000,
       );
     } catch (err) {
       log.debug({ err: String(err), orgId }, 'Failed to set last-processed key — best-effort tracking');
