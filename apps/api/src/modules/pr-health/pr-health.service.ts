@@ -789,6 +789,18 @@ export class PrHealthService implements OnModuleDestroy {
       .limit(500);
   }
 
+  async retryRecovery(orgId: string): Promise<{ status: 'success' | 'failed' | 'checking' }> {
+    const db = getDb();
+    await db.update(organizations).set({
+      prHealthRecoveryAttempts: 0,
+    }).where(eq(organizations.id, orgId));
+
+    const result = await this.attemptAutoRecovery(orgId);
+    if (result.recovered) return { status: 'success' };
+    if (result.reason === 'not_degraded' || result.reason === 'already_recovered') return { status: 'success' };
+    return { status: 'failed' };
+  }
+
   async activatePack(orgId: string, repoFullName: string, orgPlan: PlanType) {
     await this.enforceProtectedRepoLimit(orgId, orgPlan);
 

@@ -14,6 +14,7 @@ describe('PrHealthRecoveryProcessor', () => {
     attemptAutoRecovery: ReturnType<typeof vi.fn>;
   };
   let mockFailedOperationsService: { record: ReturnType<typeof vi.fn> };
+  let mockSystemEventListener: { onRecoveryStalled: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     mockPrHealthService = {
@@ -25,9 +26,14 @@ describe('PrHealthRecoveryProcessor', () => {
       record: vi.fn().mockResolvedValue(undefined),
     };
 
+    mockSystemEventListener = {
+      onRecoveryStalled: vi.fn().mockResolvedValue(undefined),
+    };
+
     processor = new PrHealthRecoveryProcessor(
       mockPrHealthService as never,
       mockFailedOperationsService as never,
+      mockSystemEventListener as never,
     );
   });
 

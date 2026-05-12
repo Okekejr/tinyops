@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
 import { DependencyMap } from '@/components/integrations/dependency-map';
 import { HealthTransitionHistory } from '@/components/integrations/health-transition-history';
+import { UptimeBar } from '@/components/integrations/uptime-bar';
 import { apiClient } from '@/lib/api-client';
 import type { DependencyNode } from './dependency-map';
 import type { ProviderInfo } from '@/lib/integration-providers';
@@ -39,6 +40,7 @@ export function HealthDetail({ provider, healthy, onClose }: HealthDetailProps) 
   const [timeRange, setTimeRange] = useState<'24h' | '7d' | '30d'>('7d');
   const [depDetails, setDepDetails] = useState<DependencyNode[] | null>(null);
   const [depError, setDepError] = useState(false);
+  const [uptimeData, setUptimeData] = useState<{ segments: Array<'healthy' | 'degraded' | 'unknown'>; uptimePercent: number; lastIncidentAt: string | null } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -71,6 +73,10 @@ export function HealthDetail({ provider, healthy, onClose }: HealthDetailProps) 
         setDepDetails(nodes);
       })
       .catch(() => { if (!cancelled) setDepError(true); });
+    apiClient
+      .getIntegrationHealthTimeline(provider.id)
+      .then((data) => { if (!cancelled) setUptimeData(data); })
+      .catch(() => void 0);
     return () => { cancelled = true; };
   }, [provider.id]);
 
@@ -195,6 +201,19 @@ export function HealthDetail({ provider, healthy, onClose }: HealthDetailProps) 
 
           {/* Health transition history */}
           <HealthTransitionHistory provider={provider.id} />
+
+          {/* 30-day uptime */}
+          {uptimeData && (
+            <div>
+              <h4 className="text-xs font-medium text-content-primary mb-2">30-Day Uptime</h4>
+              <UptimeBar
+                provider={provider.name}
+                segments={uptimeData.segments}
+                uptimePercent={uptimeData.uptimePercent}
+                lastIncidentAt={uptimeData.lastIncidentAt}
+              />
+            </div>
+          )}
 
           {/* Dependency map */}
           <div>

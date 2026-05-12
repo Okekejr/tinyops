@@ -36,6 +36,8 @@ export function OpsPulse({ className, collapsed }: OpsPulseProps) {
   const infraDegraded = systemHealth.data?.rateLimiter === 'memory-fallback' || systemHealth.data?.policyRateLimiter === 'memory-fallback';
   const infraUnavailable = systemHealth.isStale;
   const [health, setHealth] = useState<'healthy' | 'attention' | 'critical' | null>(null);
+  const [recovering, setRecovering] = useState(false);
+  const prevHealthRef = useRef<'healthy' | 'attention' | 'critical' | null>(null);
   const [recentFailures, setRecentFailures] = useState<RecentFailure[]>([]);
   const [showPopover, setShowPopover] = useState(false);
   const [error, setError] = useState(false);
@@ -57,7 +59,14 @@ export function OpsPulse({ className, collapsed }: OpsPulseProps) {
           const age = Date.now() - new Date(f.startedAt).getTime();
           return age < 3_600_000;
         }).length;
-        setHealth(recentCount >= 3 ? 'critical' : recentCount >= 1 ? 'attention' : 'healthy');
+        const newHealth = recentCount >= 3 ? 'critical' : recentCount >= 1 ? 'attention' : 'healthy';
+        const prev = prevHealthRef.current;
+        if (prev && (prev === 'critical' || prev === 'attention') && newHealth === 'healthy') {
+          setRecovering(true);
+          setTimeout(() => setRecovering(false), 5 * 60_000);
+        }
+        prevHealthRef.current = newHealth;
+        setHealth(newHealth);
         setError(false);
       })
       .catch(() => setError(true));
@@ -112,6 +121,7 @@ export function OpsPulse({ className, collapsed }: OpsPulseProps) {
     : health === 'critical' ? 'critical'
     : infraDegraded ? 'warning'
     : error ? 'inactive'
+    : recovering ? 'warning'
     : health === 'attention' ? 'warning'
     : 'active';
   const label = error && infraUnavailable
@@ -119,6 +129,7 @@ export function OpsPulse({ className, collapsed }: OpsPulseProps) {
     : health === 'critical' ? 'Multiple recent failures'
     : infraDegraded ? 'System using backup method'
     : error ? 'Unable to check system health'
+    : recovering ? 'Recovering. Systems stabilizing.'
     : health === 'attention' ? 'Recent failure detected'
     : 'All systems healthy';
 
@@ -194,13 +205,22 @@ export function OpsPulse({ className, collapsed }: OpsPulseProps) {
               </div>
             )}
 
-            <Link
-              href="/logs?status=failure"
-              onClick={() => setShowPopover(false)}
-              className="block text-center text-2xs text-accent hover:text-accent-muted transition-colors mt-3 pt-3 border-t border-edge"
-            >
-              View all activity
-            </Link>
+            <div className="flex items-center justify-between mt-3 pt-3 border-t border-edge">
+              <Link
+                href="/logs?status=failure"
+                onClick={() => setShowPopover(false)}
+                className="text-2xs text-accent hover:text-accent-muted transition-colors"
+              >
+                View all activity
+              </Link>
+              <Link
+                href="/health"
+                onClick={() => setShowPopover(false)}
+                className="text-2xs text-content-tertiary hover:text-content-secondary transition-colors"
+              >
+                Full health →
+              </Link>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>

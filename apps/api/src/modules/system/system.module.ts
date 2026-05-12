@@ -9,12 +9,14 @@ import { FailedOperationsCleanupProcessor } from './failed-operations-cleanup.pr
 import { WebhookModule } from '../webhooks/webhook.module';
 import { PoliciesModule } from '../policies/policies.module';
 import { IntegrationsModule } from '../integrations/integrations.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
   imports: [
     WebhookModule,
     PoliciesModule,
     IntegrationsModule,
+    NotificationsModule,
     BullModule.registerQueue({ name: 'system-maintenance' }),
   ],
   controllers: [SystemHealthController, OperationsHealthController],

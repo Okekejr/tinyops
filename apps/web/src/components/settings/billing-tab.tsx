@@ -19,6 +19,8 @@ import { RecoveryConfirmation } from '@/components/billing/recovery-confirmation
 import { BillingSyncStatus } from '@/components/billing/billing-sync-status';
 import { BillingActivityLog } from '@/components/billing/billing-activity-log';
 import { RuleRestorationCard } from '@/components/billing/rule-restoration-card';
+import { RecoveryTimeline } from '@/components/billing/recovery-timeline';
+import { RuleStateDiff } from '@/components/billing/rule-state-diff';
 import type { PlanType } from '@tinyops/shared';
 
 export function UsageMeter({ label, used, limit }: { label: string; used: number; limit: number | string }) {
@@ -108,6 +110,14 @@ export function BillingTab() {
   return (
     <div className="space-y-8">
       <RecoveryConfirmation />
+      {billingStatus.recoveryTimeline && <RecoveryTimeline timeline={billingStatus.recoveryTimeline} />}
+      {billingStatus.rulesRestored && billingStatus.rulesRestored.restoredCount > 0 && (
+        <RuleStateDiff rules={Object.entries(billingStatus.rulesRestored.byMode).map(([mode, count]) => ({
+          name: `${count} rule${count !== 1 ? 's' : ''}`,
+          previousMode: 'disabled',
+          restoredMode: mode,
+        }))} />
+      )}
       {billingStatus.rulesRestorationFailedAt && <RuleRestorationCard />}
       {hasStripeCustomer && <BillingSyncStatus billingInterval={(billingStatus as Record<string, unknown>).billingInterval as 'month' | 'year' | null ?? null} />}
       {(isPastDue || isUnpaid) && <GracePeriodCard />}

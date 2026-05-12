@@ -1,4 +1,5 @@
-import { Injectable, HttpStatus } from '@nestjs/common';
+import { Injectable, Inject, HttpStatus } from '@nestjs/common';
+import type IORedis from 'ioredis';
 import {
   getDb,
   notifications,
@@ -52,6 +53,7 @@ interface NotifyParams {
 @Injectable()
 export class NotificationsService {
   constructor(
+    @Inject('REDIS') private readonly redis: IORedis | null,
     private readonly suppression: SuppressionService,
     private readonly emailQueue: EmailQueueService,
     private readonly auditWriter: AuditWriterService,
@@ -76,8 +78,6 @@ export class NotificationsService {
     } = params;
 
     if (suppressionKey) {
-      // Only notifications with explicit suppression keys are subject to dedup.
-      // Notifications without a key always fire regardless of Redis availability.
       const suppressed = await this.suppression.isSuppressed(
         orgId,
         category,
@@ -86,6 +86,15 @@ export class NotificationsService {
       );
       if (suppressed) {
         logger.info({ category, suppressionKey }, 'Notification suppressed');
+        return { sent: 0, failed: 0, failedRecipients: [] };
+      }
+    }
+
+    if (resourceId && this.redis) {
+      const idempotencyKey = `notif-idem:${orgId}:${category}:${resourceId}`;
+      const acquired = await this.redis.set(idempotencyKey, '1', 'PX', 5 * 60 * 1000, 'NX');
+      if (!acquired) {
+        logger.debug({ orgId, resourceId, category }, 'Notification deduplicated by idempotency');
         return { sent: 0, failed: 0, failedRecipients: [] };
       }
     }
@@ -1111,6 +1120,44 @@ export class NotificationsService {
       start: row?.start ?? '21',
       end: row?.end ?? '8',
       timezone: row?.timezone ?? 'UTC',
+    };
+  }
+
+  async getDeliveryStats(orgId: string) {
+    const db = getDb();
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 3_600_000);
+
+    const [attempted] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(notifications)
+      .where(and(
+        eq(notifications.orgId, orgId),
+        gte(notifications.createdAt, sevenDaysAgo),
+        isNull(notifications.reason),
+      ))
+      .limit(1);
+
+    const [sent] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(notifications)
+      .where(and(
+        eq(notifications.orgId, orgId),
+        gte(notifications.createdAt, sevenDaysAgo),
+        isNull(notifications.reason),
+        sql`${notifications.emailSentAt} IS NOT NULL`,
+      ))
+      .limit(1);
+
+    const attemptedCount = attempted?.count ?? 0;
+    const sentCount = sent?.count ?? 0;
+
+    return {
+      attemptedCount,
+      sentCount,
+      sendRate: attemptedCount > 0
+        ? Math.round(sentCount / attemptedCount * 1000) / 10
+        : null,
+      period: '7d' as const,
     };
   }
 

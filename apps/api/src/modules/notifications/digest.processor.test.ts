@@ -73,6 +73,7 @@ describe('DigestProcessor', () => {
       mockEmailQueue as never,
       mockNotificationsService as never,
       mockRedis as never,
+      { beat: vi.fn() } as never,
     );
   });
 

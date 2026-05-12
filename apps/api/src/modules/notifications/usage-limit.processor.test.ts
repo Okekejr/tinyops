@@ -87,6 +87,7 @@ describe('UsageLimitProcessor', () => {
       mockNotificationsService as never,
       mockRecipientResolver as never,
       mockRedis as never,
+      { beat: vi.fn() } as never,
     );
   });
 

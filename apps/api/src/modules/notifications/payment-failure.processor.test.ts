@@ -66,7 +66,7 @@ describe('PaymentFailureProcessor', () => {
     queryIndex = 0;
     mockNotifications = { notify: vi.fn().mockResolvedValue({ sent: 1, failed: 0, failedRecipients: [] }) };
     mockResolver = { resolve: vi.fn().mockResolvedValue([{ userId: 'owner-1', email: 'owner@example.com', role: 'owner' }]) };
-    processor = new PaymentFailureProcessor(mockNotifications as never, mockResolver as never);
+    processor = new PaymentFailureProcessor(mockNotifications as never, mockResolver as never, { beat: vi.fn() } as never);
   });
 
   it('sends day3 retry notification with correct severity', async () => {

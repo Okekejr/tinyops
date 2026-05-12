@@ -3,6 +3,7 @@ import { Job } from 'bullmq';
 import { getDb, teamInvitations, organizations } from '@tinyops/db';
 import { eq, and, gt, lt } from 'drizzle-orm';
 import { NotificationsService } from './notifications.service';
+import { ProcessorHeartbeatService } from './processor-heartbeat.service';
 import { logger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
 
@@ -10,6 +11,7 @@ import { appConfig } from '../../common/app-config';
 export class InvitationReminderProcessor extends WorkerHost {
   constructor(
     private readonly notificationsService: NotificationsService,
+    private readonly heartbeat: ProcessorHeartbeatService,
   ) {
     super();
   }
@@ -47,6 +49,7 @@ export class InvitationReminderProcessor extends WorkerHost {
     }
 
     logger.info({ count: expiring.length }, 'Invitation reminder check complete');
+    await this.heartbeat.beat('invitation-reminders');
   }
 
   private async sendReminder(

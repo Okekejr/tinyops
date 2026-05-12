@@ -25,6 +25,7 @@ const MAX_HEALTH_FALLBACK_ENTRIES = 500;
 export class IntegrationsService implements IntegrationBridge {
   private providers: Map<string, BaseProvider> = new Map();
   private readonly healthFallback = new Map<string, { healthy: boolean; checkedAt: number }>();
+  private readonly inFlightChecks = new Map<string, Promise<{ healthy: boolean; checkedAt: number }>>();
 
   constructor(
     private readonly notificationsService: NotificationsService,
@@ -280,103 +281,154 @@ export class IntegrationsService implements IntegrationBridge {
       return { healthy: cached.healthy, checkedAt: cached.checkedAt };
     }
 
-    const wasHealthy = previousHealthOverride ?? cached?.healthy;
+    const inflightKey = `${orgId}:${providerName}`;
+    const existing = this.inFlightChecks.get(inflightKey);
+    if (existing) return existing;
 
-    let healthy: boolean;
+    const promise = this.executeHealthCheck(orgId, providerName, cacheKey, cached?.healthy, previousHealthOverride);
+    this.inFlightChecks.set(inflightKey, promise);
     try {
-      const creds = await this.getCredentials(orgId, providerName);
-      const provider = this.getProvider(providerName);
-      let timer: ReturnType<typeof setTimeout>;
-      const timeout = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Health check timed out')), 3000);
-      });
-      const validation = provider.validateCredentials(creds).catch(
-        () => ({ valid: false, enriched: {} }) as Awaited<ReturnType<typeof provider.validateCredentials>>,
-      );
+      return await promise;
+    } finally {
+      this.inFlightChecks.delete(inflightKey);
+    }
+  }
+
+  private async executeHealthCheck(
+    orgId: string,
+    providerName: string,
+    cacheKey: string,
+    cachedHealthy: boolean | undefined,
+    previousHealthOverride: boolean | undefined,
+  ): Promise<{ healthy: boolean; checkedAt: number }> {
+    try {
+      const wasHealthy = previousHealthOverride ?? cachedHealthy;
+
+      let healthy: boolean;
       try {
-        const { valid } = await Promise.race([validation, timeout]);
-        healthy = valid;
-      } finally {
-        clearTimeout(timer!);
+        const creds = await this.getCredentials(orgId, providerName);
+        const provider = this.getProvider(providerName);
+        let timer: ReturnType<typeof setTimeout>;
+        const timeout = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Health check timed out')), 3000);
+        });
+        const validation = provider.validateCredentials(creds).catch(
+          () => ({ valid: false, enriched: {} }) as Awaited<ReturnType<typeof provider.validateCredentials>>,
+        );
+        try {
+          const { valid } = await Promise.race([validation, timeout]);
+          healthy = valid;
+        } finally {
+          clearTimeout(timer!);
+        }
+      } catch {
+        healthy = false;
       }
-    } catch {
-      healthy = false;
-    }
 
-    const checkedAt = await this.setCachedHealth(cacheKey, healthy);
+      const checkedAt = await this.setCachedHealth(cacheKey, healthy);
 
-    const displayName = providerName.charAt(0).toUpperCase() + providerName.slice(1);
+      const displayName = providerName.charAt(0).toUpperCase() + providerName.slice(1);
 
-    if (wasHealthy === true && !healthy) {
-      log.info({ orgId, provider: providerName, transition: 'healthy→unhealthy' }, 'Integration health transition detected');
-      const db = getDb();
-      await db.insert(integrationHealthTransitions).values({
-        orgId,
-        provider: providerName,
-        fromHealthy: true,
-        toHealthy: false,
-        trigger: previousHealthOverride !== undefined ? 'manual' : 'automatic',
-        notificationSent: true,
-      }).catch((err) => log.error({ error: String(err), orgId, provider: providerName }, 'Failed to write health transition log'));
-      void Promise.resolve().then(async () => {
-        const affectedRuleCount = await this.countAffectedRules(orgId, providerName);
-        this.notificationsService.notify({
+      if (wasHealthy === true && !healthy) {
+        log.info({ orgId, provider: providerName, transition: 'healthy→unhealthy' }, 'Integration health transition detected');
+        const db = getDb();
+        await db.insert(integrationHealthTransitions).values({
           orgId,
-          category: 'integration_issues',
-          title: `${displayName} disconnected`,
-          body: `Your ${displayName} integration needs reconnection. ${affectedRuleCount} rule${affectedRuleCount !== 1 ? 's' : ''} affected.`,
-          actionUrl: '/integrations',
-          resourceType: 'integration',
-          resourceId: `${orgId}:${providerName}`,
-          severity: 'warning',
-          recipients: await this.recipientResolver.resolve(orgId, 'integration_issues'),
-          emailTemplateId: 'integration-issue',
-          emailSubject: `${displayName} needs reconnection`,
-          emailData: {
-            providerName: displayName,
-            reason: `Your ${displayName} access token has expired or been revoked. Rules depending on ${displayName} data will not execute until reconnected.`,
-            affectedRuleCount,
-            appUrl: appConfig.frontendUrl,
-          },
-          suppressionKey: `integration-issue:${orgId}:${providerName}`,
-          suppressionWindowMs: 3_600_000,
-        }).catch((error) => log.error({ error: String(error) }, 'Failed to send integration issue notification'));
-      }).catch((error) => log.error({ error: String(error) }, 'Integration issue notification pipeline error'));
-    } else if (wasHealthy === false && healthy) {
-      log.info({ orgId, provider: providerName, transition: 'unhealthy→healthy' }, 'Integration health transition detected');
-      await getDb().insert(integrationHealthTransitions).values({
-        orgId,
-        provider: providerName,
-        fromHealthy: false,
-        toHealthy: true,
-        trigger: previousHealthOverride !== undefined ? 'manual' : 'automatic',
-        notificationSent: true,
-      }).catch((err) => log.error({ error: String(err), orgId, provider: providerName }, 'Failed to write health transition log'));
-      void Promise.resolve().then(async () => {
-        this.notificationsService.notify({
+          provider: providerName,
+          fromHealthy: true,
+          toHealthy: false,
+          trigger: previousHealthOverride !== undefined ? 'manual' : 'automatic',
+          notificationSent: true,
+        }).catch((err) => log.error({ error: String(err), orgId, provider: providerName }, 'Failed to write health transition log'));
+        void Promise.resolve().then(async () => {
+          const affectedRuleCount = await this.countAffectedRules(orgId, providerName);
+          this.notificationsService.notify({
+            orgId,
+            category: 'integration_issues',
+            title: `${displayName} disconnected`,
+            body: `Your ${displayName} integration needs reconnection. ${affectedRuleCount} rule${affectedRuleCount !== 1 ? 's' : ''} affected.`,
+            actionUrl: '/integrations',
+            resourceType: 'integration',
+            resourceId: `${orgId}:${providerName}`,
+            severity: 'warning',
+            recipients: await this.recipientResolver.resolve(orgId, 'integration_issues'),
+            emailTemplateId: 'integration-issue',
+            emailSubject: `${displayName} needs reconnection`,
+            emailData: {
+              providerName: displayName,
+              reason: `Your ${displayName} access token has expired or been revoked. Rules depending on ${displayName} data will not execute until reconnected.`,
+              affectedRuleCount,
+              appUrl: appConfig.frontendUrl,
+            },
+            suppressionKey: `integration-issue:${orgId}:${providerName}`,
+            suppressionWindowMs: 3_600_000,
+          }).catch((error) => log.error({ error: String(error) }, 'Failed to send integration issue notification'));
+        }).catch((error) => log.error({ error: String(error) }, 'Integration issue notification pipeline error'));
+      } else if (wasHealthy === false && healthy) {
+        log.info({ orgId, provider: providerName, transition: 'unhealthy→healthy' }, 'Integration health transition detected');
+        await getDb().insert(integrationHealthTransitions).values({
           orgId,
-          category: 'integration_issues',
-          title: `${displayName} reconnected`,
-          body: `Your ${displayName} integration is back online. All dependent rules will resume.`,
-          actionUrl: '/integrations',
-          resourceType: 'integration',
-          resourceId: `${orgId}:${providerName}`,
-          severity: 'success',
-          recipients: await this.recipientResolver.resolve(orgId, 'integration_issues'),
-          emailTemplateId: 'integration-restored',
-          emailSubject: `${displayName} is back online`,
-          emailData: {
-            providerName: displayName,
-            restoredAt: new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
-            appUrl: appConfig.frontendUrl,
-          },
-          suppressionKey: `integration-restored:${orgId}:${providerName}`,
-          suppressionWindowMs: 3_600_000,
-        }).catch((error) => log.error({ error: String(error) }, 'Failed to send integration restored notification'));
-      }).catch((error) => log.error({ error: String(error) }, 'Integration restored notification pipeline error'));
-    }
+          provider: providerName,
+          fromHealthy: false,
+          toHealthy: true,
+          trigger: previousHealthOverride !== undefined ? 'manual' : 'automatic',
+          notificationSent: true,
+        }).catch((err) => log.error({ error: String(err), orgId, provider: providerName }, 'Failed to write health transition log'));
+        void Promise.resolve().then(async () => {
+          this.notificationsService.notify({
+            orgId,
+            category: 'integration_issues',
+            title: `${displayName} reconnected`,
+            body: `Your ${displayName} integration is back online. All dependent rules will resume.`,
+            actionUrl: '/integrations',
+            resourceType: 'integration',
+            resourceId: `${orgId}:${providerName}`,
+            severity: 'success',
+            recipients: await this.recipientResolver.resolve(orgId, 'integration_issues'),
+            emailTemplateId: 'integration-restored',
+            emailSubject: `${displayName} is back online`,
+            emailData: {
+              providerName: displayName,
+              restoredAt: new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
+              appUrl: appConfig.frontendUrl,
+            },
+            suppressionKey: `integration-restored:${orgId}:${providerName}`,
+            suppressionWindowMs: 3_600_000,
+          }).catch((error) => log.error({ error: String(error) }, 'Failed to send integration restored notification'));
+        }).catch((error) => log.error({ error: String(error) }, 'Integration restored notification pipeline error'));
+      }
 
-    return { healthy, checkedAt };
+      if ((wasHealthy === true && !healthy) || (wasHealthy === false && healthy)) {
+        const currentKey = healthy
+          ? `notif-sent:integration-restored:${orgId}:${providerName}`
+          : `notif-sent:integration-issue:${orgId}:${providerName}`;
+        await this.redis?.set(currentKey, Date.now().toString(), 'PX', 600_000).catch(() => {});
+
+        const oppositeKey = healthy
+          ? `notif-sent:integration-issue:${orgId}:${providerName}`
+          : `notif-sent:integration-restored:${orgId}:${providerName}`;
+        const recentOpposite = await this.redis?.call('GETDEL', oppositeKey) as string | null;
+        const oppositeTs = recentOpposite ? parseInt(recentOpposite, 10) : NaN;
+        if (!Number.isNaN(oppositeTs) && Date.now() - oppositeTs < 300_000) {
+          void this.notificationsService.notify({
+            orgId,
+            category: 'integration_issues',
+            title: `${displayName} is stable now`,
+            body: 'The connection briefly dropped but reconnected automatically. No action needed.',
+            actionUrl: '/integrations',
+            resourceType: 'integration',
+            resourceId: `flap-correction:${orgId}:${providerName}`,
+            severity: 'info',
+            recipients: await this.recipientResolver.resolve(orgId, 'integration_issues'),
+          }).catch(err => log.error({ err, orgId }, 'Failed to send flap correction'));
+        }
+      }
+
+      return { healthy, checkedAt };
+    } catch (err) {
+      log.error({ err, orgId, providerName }, 'Unexpected error in health check');
+      return { healthy: false, checkedAt: Date.now() };
+    }
   }
 
   private async getCachedHealth(cacheKey: string): Promise<{

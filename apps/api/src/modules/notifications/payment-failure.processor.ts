@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm';
 import { PLAN_PRICING } from '@tinyops/shared';
 import { NotificationsService } from './notifications.service';
 import { RecipientResolver } from './recipient-resolver';
+import { ProcessorHeartbeatService } from './processor-heartbeat.service';
 import { logger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
 
@@ -24,6 +25,7 @@ export class PaymentFailureProcessor extends WorkerHost {
   constructor(
     private readonly notificationsService: NotificationsService,
     private readonly recipientResolver: RecipientResolver,
+    private readonly heartbeat: ProcessorHeartbeatService,
   ) {
     super();
   }
@@ -102,5 +104,6 @@ export class PaymentFailureProcessor extends WorkerHost {
     });
 
     logger.info({ orgId, emailType, severity }, 'Payment failure notification sent');
+    await this.heartbeat.beat('payment-failure-emails');
   }
 }

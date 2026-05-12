@@ -72,7 +72,7 @@ describe('EmailProcessor', () => {
     updatedSets = [];
     mockSendTemplateEmail.mockReset();
     mockRedis = { incr: vi.fn().mockResolvedValue(1), expire: vi.fn() };
-    processor = new EmailProcessor(mockRedis as never);
+    processor = new EmailProcessor(mockRedis as never, { beat: vi.fn() } as never);
   });
 
   it('sends email and updates notification on success', async () => {
@@ -176,7 +176,7 @@ describe('EmailProcessor', () => {
   });
 
   it('skips rate limiting when Redis is null', async () => {
-    const noRedisProcessor = new EmailProcessor(null as never);
+    const noRedisProcessor = new EmailProcessor(null as never, { beat: vi.fn() } as never);
     queryResults = [
       [{ emailBouncedAt: null }],
     ];
