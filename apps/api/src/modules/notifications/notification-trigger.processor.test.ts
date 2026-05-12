@@ -25,6 +25,7 @@ describe('NotificationTriggerProcessor', () => {
       mockNotifications as never,
       mockResolver as never,
       mockSuppression as never,
+      { beat: vi.fn() } as never,
     );
   });
 

@@ -24,6 +24,7 @@ import { getDb, users, notificationDeliveryLog } from '@tinyops/db';
 import { eq, and, desc } from 'drizzle-orm';
 import { NotificationsService } from './notifications.service';
 import { NotificationTriggerProcessor } from './notification-trigger.processor';
+import { ProcessorHeartbeatService } from './processor-heartbeat.service';
 import { appConfig } from '../../common/app-config';
 import { validate } from '../../common/validate';
 import { userNotificationPreferenceSchema, quietHoursSchema, markReadSchema, limitOffsetSchema, NOTIFICATION_UPDATE_SOURCES } from '@tinyops/shared';
@@ -35,6 +36,7 @@ export class NotificationsController implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly notificationsService: NotificationsService,
     private readonly triggerProcessor: NotificationTriggerProcessor,
+    private readonly heartbeatService: ProcessorHeartbeatService,
     @Inject('REDIS') private readonly redis: IORedis | null,
   ) {}
 
@@ -345,5 +347,43 @@ export class NotificationsController implements OnModuleInit, OnModuleDestroy {
     const { orgId, userId } = req.user;
     await this.triggerProcessor.processTestTrigger(orgId, userId, body.category);
     return { sent: true };
+  }
+
+  @Get('processor-health')
+  async getProcessorHealth() {
+    const raw = await this.heartbeatService.getHealth();
+    const result: Record<string, { status: 'healthy' | 'stale'; lastBeatAt: string | null }> = {};
+    for (const [name, entry] of Object.entries(raw)) {
+      result[name] = {
+        status: entry.stale ? 'stale' : 'healthy',
+        lastBeatAt: entry.lastBeat ? new Date(entry.lastBeat).toISOString() : null,
+      };
+    }
+    return result;
+  }
+
+  @Get('delivery-stats')
+  async getDeliveryStats(@Req() req: AuthenticatedRequest) {
+    return this.notificationsService.getDeliveryStats(req.user.orgId);
+  }
+
+  @Get('audit-trail')
+  async getAuditTrail(@Req() req: AuthenticatedRequest) {
+    const db = getDb();
+    const entries = await db
+      .select({
+        id: notificationDeliveryLog.id,
+        category: notificationDeliveryLog.category,
+        title: notificationDeliveryLog.title,
+        status: notificationDeliveryLog.status,
+        createdAt: notificationDeliveryLog.createdAt,
+        recipientCount: notificationDeliveryLog.recipientCount,
+      })
+      .from(notificationDeliveryLog)
+      .where(eq(notificationDeliveryLog.orgId, req.user.orgId))
+      .orderBy(desc(notificationDeliveryLog.createdAt))
+      .limit(20);
+
+    return { entries };
   }
 }

@@ -396,6 +396,13 @@ export const apiClient = {
       };
       rulesRestored: { restoredCount: number; byMode: Record<string, number> } | null;
       rulesRestorationFailedAt: string | null;
+      recoveryTimeline: {
+        paymentFailedAt: string | null;
+        paymentRecoveredAt: string | null;
+        rulesRestoringAt: string | null;
+        rulesRestoredAt: string | null;
+        failedAt: string | null;
+      } | null;
     }>('/api/billing/status'),
 
   restoreRules: () =>
@@ -1224,4 +1231,33 @@ export const apiClient = {
 
   dismissFailedOperation: (id: string) =>
     request<Record<string, unknown>>(`/api/operations-health/${id}/dismiss`, { method: 'POST' }),
+
+  getIntegrationHealthTimeline: (provider: string, days?: number) =>
+    request<{ segments: Array<'healthy' | 'degraded' | 'unknown'>; uptimePercent: number; lastIncidentAt: string | null }>(
+      `/api/integrations/${provider}/health-timeline${days ? `?days=${days}` : ''}`,
+    ),
+
+  retryPrHealthRecovery: () =>
+    request<{ status: 'success' | 'failed' | 'checking'; nextRetryAt?: string }>('/api/pr-health/retry-recovery', { method: 'POST' }),
+
+  getCombinedHealth: () =>
+    request<{
+      status: string;
+      webhooks: { acceptRate: number; queueDepth: number };
+      billing: { lastEventAt: string | null; syncStatus: string };
+      notifications: { sendRate: number | null; pending: number };
+      prHealth: { monitoringStatus: string };
+      github: { rateRemaining: number; status: string };
+      infrastructure: { redis: string; database: string; rateLimiter: string };
+      processorHealth: Record<string, { status: string; lastBeatAt: string | null }>;
+    }>('/api/system/health/combined'),
+
+  getDeliveryStats: () =>
+    request<{ attemptedCount: number; sentCount: number; sendRate: number | null; period: string }>('/api/notifications/delivery-stats'),
+
+  getProcessorHealth: () =>
+    request<Record<string, { status: 'healthy' | 'stale'; lastBeatAt: string | null }>>('/api/notifications/processor-health'),
+
+  getNotificationAuditTrail: () =>
+    request<{ entries: { id: string; category: string; title: string; status: string; createdAt: string; recipientCount: number | null }[] }>('/api/notifications/audit-trail'),
 };

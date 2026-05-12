@@ -7,6 +7,7 @@ import { eq, and, gte, gt, sql } from 'drizzle-orm';
 import { PLAN_LIMITS, type PlanType } from '@tinyops/shared';
 import { NotificationsService } from './notifications.service';
 import { RecipientResolver } from './recipient-resolver';
+import { ProcessorHeartbeatService } from './processor-heartbeat.service';
 import { logger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
 
@@ -22,6 +23,7 @@ export class UsageLimitProcessor extends WorkerHost {
     private readonly notificationsService: NotificationsService,
     private readonly recipientResolver: RecipientResolver,
     @Inject('REDIS') private readonly redis: IORedis | null,
+    private readonly heartbeat: ProcessorHeartbeatService,
   ) {
     super();
   }
@@ -89,6 +91,7 @@ export class UsageLimitProcessor extends WorkerHost {
       { totalProcessed, timedOut, durationMs: Date.now() - startTime },
       timedOut ? 'Usage limit check stopped at timeout' : 'Usage limit check completed',
     );
+    await this.heartbeat.beat('usage-limit');
   }
 
   private async checkOrgUsage(org: { id: string; plan: string | null; name: string }) {

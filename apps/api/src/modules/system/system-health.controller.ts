@@ -8,6 +8,7 @@ import { WebhookRateLimiter } from '../webhooks/webhook-rate-limiter';
 import { WebhookDeliveriesService } from '../webhooks/webhook-deliveries.service';
 import { PolicyWebhookService } from '../policies/policy-webhook.service';
 import { SystemHealthService } from './system-health.service';
+import { ProcessorHeartbeatService } from '../notifications/processor-heartbeat.service';
 import { SessionService } from '../auth/session.service';
 import { getDb, getPoolStats, rules, executions, policyWebhookDeliveries, approvals } from '@tinyops/db';
 import { eq, and, ne, gte, lt, inArray, sql } from 'drizzle-orm';
@@ -25,6 +26,7 @@ export class SystemHealthController {
     private readonly policyWebhookService: PolicyWebhookService,
     private readonly systemHealthService: SystemHealthService,
     private readonly sessionService: SessionService,
+    private readonly heartbeatService: ProcessorHeartbeatService,
   ) {}
 
   @Get('health')
@@ -177,6 +179,19 @@ export class SystemHealthController {
   @Roles('owner', 'admin')
   async getCriticalAlerts(@Req() req: AuthenticatedRequest) {
     return this.systemHealthService.getCriticalAlerts(req.user.orgId);
+  }
+
+  @Get('health/combined')
+  @UseGuards(JwtGuard, OrgGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  async getCombinedHealth(@Req() req: AuthenticatedRequest) {
+    const [systemResult, processorResult] = await Promise.allSettled([
+      this.systemHealthService.getHealthDetail(req.user.orgId),
+      this.heartbeatService.getHealth(),
+    ]);
+    const systemDetail = systemResult.status === 'fulfilled' ? systemResult.value : { overall: 'unknown', services: [], recentEvents: [] };
+    const processorHealth = processorResult.status === 'fulfilled' ? processorResult.value : {};
+    return { ...systemDetail, processorHealth };
   }
 
   private async checkRedis(): Promise<ComponentHealth> {

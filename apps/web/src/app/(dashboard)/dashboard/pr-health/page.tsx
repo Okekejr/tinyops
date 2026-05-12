@@ -23,6 +23,7 @@ import { RepoSwitcher } from '@/components/pr-health/repo-switcher';
 import { UpgradeModal } from '@/components/pr-health/upgrade-modal';
 import { TeamInvitePrompt } from '@/components/pr-health/team-invite-prompt';
 import { MonitoringDegradedBanner } from '@/components/pr-health/monitoring-degraded-banner';
+import { DegradedTimeline } from '@/components/pr-health/degraded-timeline';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
 import { showErrorToast } from '@/lib/error-toast';
@@ -476,7 +477,7 @@ export default function PrHealthPage() {
 
       {/* Monitoring Degraded Banner */}
       {packStatus?.monitoringStatus === 'broken' && (
-        <MonitoringDegradedBanner
+        <DegradedTimeline
           degradedAt={packStatus.degradedAt}
           degradedReason={packStatus.degradedReason}
           recoveryAttempts={packStatus.recoveryAttempts}

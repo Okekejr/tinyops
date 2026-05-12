@@ -18,6 +18,8 @@ import { UsageLimitProcessor } from './usage-limit.processor';
 import { InvitationReminderScheduler } from './invitation-reminder.scheduler';
 import { InvitationReminderProcessor } from './invitation-reminder.processor';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
+import { ProcessorHeartbeatService } from './processor-heartbeat.service';
+import { SystemEventListener } from './system-event.listener';
 
 @Module({
   imports: [
@@ -48,7 +50,9 @@ import { AuditWriterService } from '../../common/services/audit-writer.service';
     InvitationReminderScheduler,
     InvitationReminderProcessor,
     AuditWriterService,
+    ProcessorHeartbeatService,
+    SystemEventListener,
   ],
-  exports: [NotificationsService, RecipientResolver, EmailQueueService, SuppressionService],
+  exports: [NotificationsService, RecipientResolver, EmailQueueService, SuppressionService, ProcessorHeartbeatService, SystemEventListener],
 })
 export class NotificationsModule {}

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NotificationsService } from './notifications.service';
 
 vi.mock('../../common/logger', () => ({
-  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
 vi.mock('crypto', () => ({
@@ -89,6 +89,7 @@ describe('NotificationsService', () => {
     mockEmailQueue = { queueEmail: vi.fn().mockResolvedValue(true) };
     const mockAuditWriter = { write: vi.fn().mockResolvedValue(undefined) };
     service = new NotificationsService(
+      null as never,
       mockSuppression as never,
       mockEmailQueue as never,
       mockAuditWriter as never,
@@ -608,6 +609,90 @@ describe('NotificationsService', () => {
       expect(callArgs.data.sections).toHaveLength(2);
       expect(callArgs.data.sections[0].label).toBe('PR Health');
       expect(callArgs.data.sections[0].items[0].detail).toBe('PR #5 is stale');
+    });
+  });
+
+  describe('notify() — idempotency deduplication', () => {
+    const baseParams = {
+      orgId: 'org-1',
+      category: 'rule_alerts',
+      title: 'Test',
+      body: 'Test body',
+      actionUrl: '/test',
+      resourceType: 'rule',
+      resourceId: 'rule-1',
+      severity: 'warning' as const,
+      recipients: [{ userId: 'user-1', email: 'test@example.com', role: 'owner' }],
+    };
+
+    it('deduplicates when same orgId+category+resourceId already sent', async () => {
+      const mockRedis = { set: vi.fn().mockResolvedValue(null) };
+      const mockAuditWriter = { write: vi.fn().mockResolvedValue(undefined) };
+      const svc = new NotificationsService(
+        mockRedis as never,
+        mockSuppression as never,
+        mockEmailQueue as never,
+        mockAuditWriter as never,
+      );
+
+      queryResults = [[{ email: 'test@example.com', emailBouncedAt: null }], []];
+      const result = await svc.notify(baseParams);
+
+      expect(result).toEqual({ sent: 0, failed: 0, failedRecipients: [] });
+    });
+
+    it('does not deduplicate when SET NX succeeds (first caller)', async () => {
+      const mockRedis = { set: vi.fn().mockResolvedValue('OK') };
+      const mockAuditWriter = { write: vi.fn().mockResolvedValue(undefined) };
+      const svc = new NotificationsService(
+        mockRedis as never,
+        mockSuppression as never,
+        mockEmailQueue as never,
+        mockAuditWriter as never,
+      );
+
+      queryResults = [
+        [{ id: 'user-1', email: 'test@example.com', emailBouncedAt: null }],
+        [{ category: 'rule_alerts', frequency: 'realtime', channelEmail: true, channelInApp: true, channelSlack: false }],
+        [],
+        [],
+      ];
+      const result = await svc.notify(baseParams);
+
+      expect(result.sent).toBeGreaterThanOrEqual(1);
+    });
+
+    it('skips idempotency check when resourceId is empty', async () => {
+      const mockRedis = { set: vi.fn() };
+      const mockAuditWriter = { write: vi.fn().mockResolvedValue(undefined) };
+      const svc = new NotificationsService(
+        mockRedis as never,
+        mockSuppression as never,
+        mockEmailQueue as never,
+        mockAuditWriter as never,
+      );
+
+      queryResults = [
+        [{ id: 'user-1', email: 'test@example.com', emailBouncedAt: null }],
+        [{ category: 'rule_alerts', frequency: 'realtime', channelEmail: true, channelInApp: true, channelSlack: false }],
+        [],
+        [],
+      ];
+      await svc.notify({ ...baseParams, resourceId: '' });
+
+      expect(mockRedis.set).not.toHaveBeenCalled();
+    });
+
+    it('proceeds normally when Redis is null', async () => {
+      queryResults = [
+        [{ id: 'user-1', email: 'test@example.com', emailBouncedAt: null }],
+        [{ category: 'rule_alerts', frequency: 'realtime', channelEmail: true, channelInApp: true, channelSlack: false }],
+        [],
+        [],
+      ];
+      const result = await service.notify(baseParams);
+
+      expect(result.sent).toBeGreaterThanOrEqual(1);
     });
   });
 });

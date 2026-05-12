@@ -329,4 +329,16 @@ describe('PrHealthService', () => {
       expect(state.result).toBeTruthy();
     });
   });
+
+  describe('getDegradedOrgs', () => {
+    it('returns result from database query', async () => {
+      const result = await service.getDegradedOrgs();
+
+      expect(result).toEqual([]);
+    });
+
+    it('does not throw on empty result set', async () => {
+      await expect(service.getDegradedOrgs()).resolves.toBeDefined();
+    });
+  });
 });

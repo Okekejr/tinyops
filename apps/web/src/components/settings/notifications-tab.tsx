@@ -15,6 +15,8 @@ import { formatRelative } from '@/lib/format-time';
 import { DigestStatusCard } from './digest-status-card';
 import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import { DeliveryLog } from '@/components/notifications/delivery-log';
+import { DeliveryConfidence } from '@/components/notifications/delivery-confidence';
+import { NotificationAuditTrail } from '@/components/notifications/notification-audit-trail';
 
 interface Preference {
   category: string;
@@ -419,6 +421,11 @@ export function NotificationsTab() {
 
   return (
     <div>
+      <div className="space-y-4 mb-8">
+        <DeliveryConfidence />
+        <NotificationAuditTrail />
+      </div>
+
       <h3 className="text-sm font-medium text-content-primary mb-1">Notification Channels</h3>
       <p className="text-xs text-content-tertiary mb-6">
         Choose how you receive each type of notification.

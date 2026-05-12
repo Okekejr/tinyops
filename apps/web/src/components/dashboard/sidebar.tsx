@@ -26,6 +26,7 @@ import {
   Users,
   BookOpen,
   Sparkles,
+  Activity,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useSession, signOut } from 'next-auth/react';
@@ -90,6 +91,7 @@ const sections: NavSection[] = [
     items: [
       { label: 'Integrations', href: '/integrations', icon: Plug },
       { label: 'Team', href: '/team', icon: Users },
+      { label: 'System Health', href: '/health', icon: Activity },
       { label: 'Settings', href: '/settings', icon: Settings, shortcut: 'G S' },
     ],
   },

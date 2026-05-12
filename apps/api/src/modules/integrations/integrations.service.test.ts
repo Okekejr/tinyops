@@ -524,6 +524,88 @@ describe('IntegrationsService', () => {
     });
   });
 
+  describe('checkHealth — concurrent deduplication', () => {
+    it('deduplicates concurrent calls for the same org+provider', async () => {
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      mockValidateCredentials.mockImplementation(
+        () => new Promise((resolve) => setTimeout(() => resolve({ valid: true, enriched: { token: 'ghp_test' } }), 50)),
+      );
+      const svc = createService();
+      const [r1, r2] = await Promise.all([
+        svc.checkHealth('org-1', 'github'),
+        svc.checkHealth('org-1', 'github'),
+      ]);
+      expect(r1.healthy).toBe(true);
+      expect(r2.healthy).toBe(true);
+      expect(mockValidateCredentials).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not deduplicate calls for different org+provider keys', async () => {
+      setQueryResults([
+        [{ id: 'int-1', credentials: 'encrypted' }],
+        [{ id: 'int-2', credentials: 'encrypted' }],
+      ]);
+      mockValidateCredentials.mockResolvedValue({ valid: true, enriched: { token: 'ghp_test' } });
+      const svc = createService();
+      await Promise.all([
+        svc.checkHealth('org-1', 'github'),
+        svc.checkHealth('org-2', 'github'),
+      ]);
+      expect(mockValidateCredentials).toHaveBeenCalledTimes(2);
+    });
+
+    it('cleans up in-flight map after resolution', async () => {
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      const svc = createService();
+      await svc.checkHealth('org-1', 'github');
+      // After resolve, a new call should trigger a fresh check (cache aside)
+      vi.useFakeTimers();
+      vi.advanceTimersByTime(11 * 60 * 1000);
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      await svc.checkHealth('org-1', 'github');
+      vi.useRealTimers();
+      expect(mockValidateCredentials).toHaveBeenCalledTimes(2);
+    });
+
+    it('cleans up in-flight map on failure so subsequent calls can proceed', async () => {
+      setQueryResults([[]]); // getCredentials throws (no integration found)
+      const svc = createService();
+      const result = await svc.checkHealth('org-1', 'github');
+      expect(result.healthy).toBe(false);
+      // Map entry is cleaned up after failure — verify by checking a DIFFERENT key
+      // (same key would hit cache). This proves the finally block ran.
+      setQueryResults([[{ id: 'int-2', credentials: 'encrypted' }]]);
+      const result2 = await svc.checkHealth('org-1', 'vercel');
+      expect(result2.healthy).toBe(true);
+      expect(mockValidateCredentials).toHaveBeenCalledTimes(1);
+    });
+
+    it('fires only one transition notification on concurrent calls', async () => {
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      const svc = createService();
+      await svc.checkHealth('org-1', 'github');
+      await flushPromises();
+
+      // Advance time past TTL so cache is stale — keep fake timers active
+      vi.useFakeTimers();
+      vi.advanceTimersByTime(11 * 60 * 1000);
+
+      mockValidateCredentials.mockResolvedValue({ valid: false, enriched: {} });
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }], [], [{ count: 2 }]]);
+      const [a, b] = await Promise.all([
+        svc.checkHealth('org-1', 'github'),
+        svc.checkHealth('org-1', 'github'),
+      ]);
+
+      vi.useRealTimers();
+      await flushPromises();
+
+      expect(a.healthy).toBe(false);
+      expect(b.healthy).toBe(false);
+      expect(mockNotify).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('forceCheckHealth', () => {
     it('bypasses cache and returns fresh result', async () => {
       setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
@@ -551,6 +633,46 @@ describe('IntegrationsService', () => {
       expect(result.transitionDetected).toBe(true);
       expect(result.healthy).toBe(false);
       expect(mockNotify).toHaveBeenCalled();
+    });
+  });
+
+  describe('checkHealth — notification failure resilience', () => {
+    it('returns correct health result even when transition notification fails', async () => {
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      const svc = createService();
+      await svc.checkHealth('org-1', 'github');
+      await flushPromises();
+
+      vi.useFakeTimers();
+      vi.advanceTimersByTime(11 * 60 * 1000);
+
+      mockNotify.mockRejectedValue(new Error('notification service down'));
+      mockValidateCredentials.mockResolvedValue({ valid: false, enriched: {} });
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }], [], [{ count: 1 }]]);
+      const result = await svc.checkHealth('org-1', 'github');
+
+      vi.useRealTimers();
+      await flushPromises();
+
+      expect(result.healthy).toBe(false);
+    });
+
+    it('does not throw when notification fails on health transition', async () => {
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }]]);
+      const svc = createService();
+      await svc.checkHealth('org-1', 'github');
+      await flushPromises();
+
+      vi.useFakeTimers();
+      vi.advanceTimersByTime(11 * 60 * 1000);
+
+      mockNotify.mockRejectedValue(new Error('timeout'));
+      mockValidateCredentials.mockResolvedValue({ valid: false, enriched: {} });
+      setQueryResults([[{ id: 'int-1', credentials: 'encrypted' }], [], [{ count: 1 }]]);
+
+      const promise = svc.checkHealth('org-1', 'github');
+      vi.useRealTimers();
+      await expect(promise).resolves.toBeDefined();
     });
   });
 

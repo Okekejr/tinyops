@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StatusPulse } from '@/components/ui/status-pulse';
-import { UptimeBar } from './uptime-bar';
+import { UptimeBarIncident as UptimeBar } from './uptime-bar';
 import { IncidentTimeline } from './incident-timeline';
 
 type HealthOverview = Awaited<ReturnType<typeof apiClient.getIntegrationHealthOverview>>;

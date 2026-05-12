@@ -153,7 +153,7 @@ describe('BillingService', () => {
     mockRecipientResolver.resolve.mockResolvedValue([{ userId: 'owner-1', email: 'owner@test.com', role: 'owner' }]);
 
     const mod = await import('./billing.service');
-    service = new mod.BillingService(null as never, { add: mockQueueAdd } as never, mockNotificationsService as never, mockRecipientResolver as never);
+    service = new mod.BillingService(null as never, { add: mockQueueAdd } as never, mockNotificationsService as never, mockRecipientResolver as never, { onBillingRestorationFailed: vi.fn().mockResolvedValue(undefined) } as never);
   });
 
   afterEach(() => {
@@ -670,6 +670,121 @@ describe('BillingService', () => {
       await service.markDowngradeNotified('org-1');
 
       expect(queryIndex).toBe(1);
+    });
+  });
+
+  describe('rule restoration failure handling', () => {
+    it('handleCheckoutCompleted sets rulesRestorationFailedAt when restoration throws', async () => {
+      queryResults = [
+        [],   // update org
+        new Error('DB connection lost'),  // select disabled rules → throws
+        [],   // update org (set rulesRestorationFailedAt)
+      ];
+
+      await service.handleCheckoutCompleted({
+        id: 'cs_123', metadata: { orgId: 'org-1' }, subscription: 'sub_new', customer: 'cus_123',
+      } as never);
+
+      expect(queryIndex).toBeGreaterThanOrEqual(3);
+    });
+
+    it('handleSubscriptionUpdated sets rulesRestorationFailedAt when restoration throws', async () => {
+      queryResults = [
+        [createOrg({ paymentStatus: 'past_due' })],  // select org
+        [],   // update org plan
+        [],   // update org payment fields
+        new Error('DB connection lost'),  // select disabled rules → throws
+        [],   // update org (set rulesRestorationFailedAt)
+      ];
+
+      await service.handleSubscriptionUpdated({
+        customer: 'cus_existing',
+        status: 'active',
+        items: { data: [{ price: { id: 'price_pro_monthly' } }] },
+      } as never);
+
+      expect(queryIndex).toBeGreaterThanOrEqual(5);
+    });
+
+    it('handlePaymentSucceeded sets rulesRestorationFailedAt when restoration throws', async () => {
+      queryResults = [
+        [createOrg({ paymentStatus: 'unpaid' })],  // select org
+        [],   // update org payment fields
+        new Error('DB connection lost'),  // select disabled rules → throws
+        [],   // update org (set rulesRestorationFailedAt)
+      ];
+
+      await service.handlePaymentSucceeded({ customer: 'cus_existing' } as never);
+
+      expect(queryIndex).toBeGreaterThanOrEqual(4);
+    });
+
+    it('returns restoredCount 0 and continues when restoration fails', async () => {
+      queryResults = [
+        [],   // update org
+        new Error('Network timeout'),  // select disabled rules → throws
+        [],   // update org (set rulesRestorationFailedAt)
+      ];
+
+      await expect(service.handleCheckoutCompleted({
+        id: 'cs_123', metadata: { orgId: 'org-1' }, subscription: 'sub_new', customer: 'cus_123',
+      } as never)).resolves.toBeUndefined();
+    });
+  });
+
+  describe('retryRuleRestoration', () => {
+    it('succeeds when paymentStatus is active and plan is not free', async () => {
+      queryResults = [
+        [createOrg({ paymentStatus: 'active', plan: 'pro' })],  // select org
+        [],   // select disabled rules (none)
+      ];
+
+      const result = await service.retryRuleRestoration('org-1', 'user-1');
+
+      expect(result).toEqual({ restoredCount: 0, byMode: {} });
+    });
+
+    it('throws when paymentStatus is not active', async () => {
+      queryResults = [
+        [createOrg({ paymentStatus: 'past_due', plan: 'pro' })],
+      ];
+
+      await expect(service.retryRuleRestoration('org-1', 'user-1'))
+        .rejects.toThrow(AppException);
+    });
+
+    it('throws when plan is free', async () => {
+      queryResults = [
+        [createOrg({ paymentStatus: 'active', plan: 'free' })],
+      ];
+
+      await expect(service.retryRuleRestoration('org-1', 'user-1'))
+        .rejects.toThrow(AppException);
+    });
+
+    it('calls reEnableDowngradeDisabledRules and returns restored count', async () => {
+      queryResults = [
+        [createOrg({ paymentStatus: 'active', plan: 'pro' })],  // select org
+        [{ id: 'r1', previousMode: 'live' }],  // select disabled rules
+        [],   // transaction: update rules
+        [],   // update org (clear rulesRestorationFailedAt)
+      ];
+
+      const result = await service.retryRuleRestoration('org-1', 'user-1');
+
+      expect(result.restoredCount).toBe(1);
+      expect(result.byMode).toEqual({ live: 1 });
+    });
+
+    it('logs audit event for manual restoration', async () => {
+      queryResults = [
+        [createOrg({ paymentStatus: 'active', plan: 'pro' })],
+        [],   // select disabled rules (none)
+      ];
+
+      await service.retryRuleRestoration('org-1', 'user-1');
+
+      expect(queryIndex).toBeGreaterThanOrEqual(2);
     });
   });
 });

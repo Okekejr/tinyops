@@ -2,6 +2,7 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import { PrHealthService } from './pr-health.service';
 import { FailedOperationsService } from '../system/failed-operations.service';
+import { SystemEventListener } from '../notifications/system-event.listener';
 import { logger } from '../../common/logger';
 import { FAILED_OP_CATEGORIES, FAILED_OP_OPERATIONS } from '@tinyops/shared';
 
@@ -10,6 +11,7 @@ export class PrHealthRecoveryProcessor extends WorkerHost {
   constructor(
     private readonly prHealthService: PrHealthService,
     private readonly failedOperationsService: FailedOperationsService,
+    private readonly systemEventListener: SystemEventListener,
   ) {
     super();
   }
@@ -24,6 +26,8 @@ export class PrHealthRecoveryProcessor extends WorkerHost {
           logger.info({ orgId: org.id }, 'PR Health auto-recovery succeeded');
         } else if (result.reason === 'max_attempts_reached') {
           logger.error({ orgId: org.id }, 'PR Health recovery exhausted all attempts');
+          void this.systemEventListener.onRecoveryStalled(org.id, org.recoveryAttempts ?? 0)
+            .catch(e => logger.error({ error: String(e), orgId: org.id }, 'Failed to send recovery stalled notification'));
         } else if (result.reason !== 'already_recovered') {
           logger.debug({ orgId: org.id, reason: result.reason }, 'PR Health auto-recovery skipped/failed');
         }
@@ -38,7 +42,7 @@ export class PrHealthRecoveryProcessor extends WorkerHost {
           detail: `Auto-recovery threw an unexpected error for org ${org.id}.`,
           context: { error: String(err) },
           retryable: 'no',
-        });
+        }).catch(e => logger.error({ error: String(e), orgId: org.id }, 'Failed to record failed operation'));
       }
     }
   }

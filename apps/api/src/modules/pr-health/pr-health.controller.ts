@@ -227,4 +227,12 @@ export class PrHealthController {
       membersLimitHit,
     };
   }
+
+  @Post('retry-recovery')
+  @UseGuards(RoleFreshnessGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  async retryRecovery(@Req() req: AuthenticatedRequest) {
+    const result = await this.prHealthService.retryRecovery(req.user.orgId);
+    return result;
+  }
 }

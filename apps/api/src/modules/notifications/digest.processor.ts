@@ -13,6 +13,7 @@ import {
 import { eq, and, isNull, desc, inArray, asc, gt, sql } from 'drizzle-orm';
 import { EmailQueueService } from './email-queue.service';
 import { NotificationsService } from './notifications.service';
+import { ProcessorHeartbeatService } from './processor-heartbeat.service';
 import { DEFAULT_PREFERENCES, DIGEST_CATEGORIES, CATEGORY_LABELS } from './constants';
 import { logger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
@@ -33,6 +34,7 @@ export class DigestProcessor extends WorkerHost {
     private readonly emailQueue: EmailQueueService,
     private readonly notificationsService: NotificationsService,
     @Inject('REDIS') private readonly redis: IORedis | null,
+    private readonly heartbeat: ProcessorHeartbeatService,
   ) {
     super();
   }
@@ -95,6 +97,7 @@ export class DigestProcessor extends WorkerHost {
 
     const durationMs = Date.now() - startTime;
     logger.info({ orgsProcessed, digestsSent, durationMs }, 'Digest run completed');
+    await this.heartbeat.beat('digest');
     return { orgsProcessed, digestsSent, durationMs };
   }
 

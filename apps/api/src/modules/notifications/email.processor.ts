@@ -6,10 +6,14 @@ import { getDb, notifications, users } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
 import { logger } from '../../common/logger';
 import type { EmailJobData } from './email-queue.service';
+import { ProcessorHeartbeatService } from './processor-heartbeat.service';
 
 @Processor('email-delivery', { concurrency: 3 })
 export class EmailProcessor extends WorkerHost {
-  constructor(@Inject('REDIS') private readonly redis: IORedis | null) {
+  constructor(
+    @Inject('REDIS') private readonly redis: IORedis | null,
+    private readonly heartbeat: ProcessorHeartbeatService,
+  ) {
     super();
   }
 
@@ -80,6 +84,7 @@ export class EmailProcessor extends WorkerHost {
       }
 
       logger.info({ templateId, to, messageId: result.id }, 'Email sent');
+      await this.heartbeat.beat('email-delivery');
     } catch (error) {
       const err = error as Error & { statusCode?: number };
       const statusCode = err.statusCode ?? 0;

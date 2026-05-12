@@ -18,6 +18,7 @@ import { SystemHealthProvider } from '@/contexts/system-health-context';
 import { OperationsHealthProvider } from '@/contexts/operations-health-context';
 import { ConnectionWiring } from '@/components/providers/connection-wiring';
 import { DegradationBanner } from '@/components/dashboard/degradation-banner';
+import { SystemEventToasts } from '@/components/providers/system-event-toasts';
 import { Providers } from './providers';
 import { Toaster } from 'sonner';
 
@@ -49,6 +50,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </DashboardContent>
         </div>
         <DashboardShortcuts />
+        <SystemEventToasts />
       </SidebarProvider>
       </OperationsHealthProvider>
       </SystemHealthProvider>
@@ -61,6 +63,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         theme="dark"
         position="bottom-right"
         duration={4000}
+        visibleToasts={3}
         toastOptions={{
           style: {
             background: 'rgb(var(--bg-elevated))',

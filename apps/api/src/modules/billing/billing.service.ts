@@ -12,6 +12,7 @@ import { logger as rootLogger } from '../../common/logger';
 import { AppException } from '../../common/app-exception';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RecipientResolver } from '../notifications/recipient-resolver';
+import { SystemEventListener } from '../notifications/system-event.listener';
 import { appConfig } from '../../common/app-config';
 
 const log = rootLogger.child({ service: 'BillingService' });
@@ -69,6 +70,7 @@ export class BillingService implements OnModuleInit {
     @InjectQueue('payment-failure-emails') private readonly paymentFailureQueue: Queue,
     private readonly notificationsService: NotificationsService,
     private readonly recipientResolver: RecipientResolver,
+    private readonly systemEventListener: SystemEventListener,
   ) {}
 
   onModuleInit() {
@@ -242,6 +244,38 @@ export class BillingService implements OnModuleInit {
       }
     }
 
+    const showTimeline = org.paymentStatus !== 'active' || !!org.rulesRestorationFailedAt;
+    let recoveryTimeline: {
+      paymentFailedAt: string | null;
+      paymentRecoveredAt: string | null;
+      rulesRestoringAt: string | null;
+      rulesRestoredAt: string | null;
+      failedAt: string | null;
+    } | null = null;
+
+    if (showTimeline) {
+      let paymentRecoveredAt: string | null = null;
+      if (org.paymentStatus === 'active' && org.paymentFailedAt) {
+        const [recoveryEvent] = await db.select({ createdAt: billingEvents.createdAt })
+          .from(billingEvents)
+          .where(and(
+            eq(billingEvents.orgId, orgId),
+            eq(billingEvents.eventType, 'payment.succeeded'),
+          ))
+          .orderBy(desc(billingEvents.createdAt))
+          .limit(1);
+        paymentRecoveredAt = recoveryEvent?.createdAt?.toISOString() ?? null;
+      }
+
+      recoveryTimeline = {
+        paymentFailedAt: org.paymentFailedAt?.toISOString() ?? null,
+        paymentRecoveredAt,
+        rulesRestoringAt: org.paymentStatus === 'active' && !org.rulesRestorationFailedAt && !rulesRestored ? new Date().toISOString() : null,
+        rulesRestoredAt: rulesRestored ? new Date().toISOString() : null,
+        failedAt: org.rulesRestorationFailedAt?.toISOString() ?? null,
+      };
+    }
+
     return {
       orgId,
       plan: (org.plan ?? 'free') as PlanType,
@@ -257,6 +291,7 @@ export class BillingService implements OnModuleInit {
       usage,
       rulesRestored,
       rulesRestorationFailedAt: org.rulesRestorationFailedAt?.toISOString() ?? null,
+      recoveryTimeline,
     };
   }
 
@@ -323,14 +358,7 @@ export class BillingService implements OnModuleInit {
     }).where(eq(organizations.id, orgId));
 
     await this.logBillingEvent(orgId, 'checkout.completed', `Plan upgraded to ${newPlan}`);
-    const restoreResult = await this.reEnableDowngradeDisabledRules(orgId).catch(async (err) => {
-      log.error({ error: String(err), orgId }, 'Rule restoration failed after checkout');
-      const db2 = getDb();
-      await db2.update(organizations)
-        .set({ rulesRestorationFailedAt: new Date(), updatedAt: new Date() })
-        .where(eq(organizations.id, orgId));
-      return { restoredCount: 0, byMode: {} };
-    });
+    const restoreResult = await this.tryRestoreRules(orgId, 'checkout');
     if (restoreResult.restoredCount > 0 && this.redis) {
       await this.redis.set(`rules-restored:${orgId}`, JSON.stringify(restoreResult), 'EX', 300).catch((e) => log.debug({ error: String(e) }, 'Redis set best-effort'));
     }
@@ -368,13 +396,7 @@ export class BillingService implements OnModuleInit {
         })
         .where(eq(organizations.id, org.id));
 
-      const restoreResult = await this.reEnableDowngradeDisabledRules(org.id).catch(async (err) => {
-        log.error({ error: String(err), orgId: org.id }, 'Rule restoration failed after subscription update');
-        await db.update(organizations)
-          .set({ rulesRestorationFailedAt: new Date(), updatedAt: new Date() })
-          .where(eq(organizations.id, org.id));
-        return { restoredCount: 0, byMode: {} };
-      });
+      const restoreResult = await this.tryRestoreRules(org.id, 'subscription update');
       if (restoreResult.restoredCount > 0 && this.redis) {
         await this.redis.set(`rules-restored:${org.id}`, JSON.stringify(restoreResult), 'EX', 300).catch((e) => log.debug({ error: String(e) }, 'Redis set best-effort'));
       }
@@ -609,13 +631,7 @@ export class BillingService implements OnModuleInit {
       .where(eq(organizations.id, org.id));
 
     if (org.paymentStatus === 'unpaid' || org.paymentStatus === 'past_due') {
-      const restoreResult = await this.reEnableDowngradeDisabledRules(org.id).catch(async (err) => {
-        log.error({ error: String(err), orgId: org.id }, 'Rule restoration failed after payment succeeded');
-        await db.update(organizations)
-          .set({ rulesRestorationFailedAt: new Date(), updatedAt: new Date() })
-          .where(eq(organizations.id, org.id));
-        return { restoredCount: 0, byMode: {} };
-      });
+      const restoreResult = await this.tryRestoreRules(org.id, 'payment succeeded');
       if (restoreResult.restoredCount > 0 && this.redis) {
         await this.redis.set(`rules-restored:${org.id}`, JSON.stringify(restoreResult), 'EX', 300).catch((e) => log.debug({ error: String(e) }, 'Redis set best-effort'));
       }
@@ -650,6 +666,42 @@ export class BillingService implements OnModuleInit {
           appUrl: appConfig.frontendUrl,
         },
       }).catch((err) => log.error({ error: String(err), orgId: org.id }, 'Failed to send payment success notification'));
+    }
+  }
+
+  private async tryRestoreRules(
+    orgId: string,
+    context: string,
+  ): Promise<{ restoredCount: number; byMode: Record<string, number> }> {
+    try {
+      return await this.reEnableDowngradeDisabledRules(orgId);
+    } catch (err) {
+      log.error({ error: String(err), orgId }, `Rule restoration failed after ${context}`);
+      const db = getDb();
+      await db.update(organizations)
+        .set({ rulesRestorationFailedAt: new Date(), updatedAt: new Date() })
+        .where(eq(organizations.id, orgId));
+      void this.systemEventListener.onBillingRestorationFailed(orgId)
+        .catch(e => log.error({ error: String(e), orgId }, 'Failed to send restoration failure notification'));
+      void this.recipientResolver.resolve(orgId, 'billing').then(recipients =>
+        this.notificationsService.notify({
+          orgId,
+          category: 'billing',
+          title: 'Some rules could not be restored',
+          body: 'Your subscription is active, but some rules need manual re-enabling.',
+          actionUrl: '/settings?tab=billing',
+          resourceType: 'billing',
+          resourceId: `restore-failed-${orgId}`,
+          severity: 'warning',
+          recipients,
+          emailTemplateId: 'billing-recovery-complete',
+          emailSubject: 'Your subscription is active — some rules need attention',
+          emailData: { restoredCount: 0, byMode: {}, failedCount: -1 },
+          suppressionKey: `billing-recovery:${orgId}`,
+          suppressionWindowMs: 6 * 60 * 60 * 1000,
+        }),
+      ).catch(e => log.error({ error: String(e), orgId }, 'Failed to send partial-failure email'));
+      return { restoredCount: 0, byMode: {} };
     }
   }
 
@@ -699,6 +751,7 @@ export class BillingService implements OnModuleInit {
 
     log.info({ orgId, restoredCount: disabledRules.length, byMode }, 'Downgraded rules restored');
 
+    const recipients = await this.recipientResolver.resolve(orgId, 'billing');
     await this.notificationsService.notify({
       orgId,
       category: 'billing',
@@ -708,7 +761,12 @@ export class BillingService implements OnModuleInit {
       resourceType: 'billing',
       resourceId: `restore-${orgId}`,
       severity: 'success',
-      recipients: await this.recipientResolver.resolve(orgId, 'billing'),
+      recipients,
+      emailTemplateId: 'billing-recovery-complete',
+      emailSubject: 'Welcome back! Your rules are restored',
+      emailData: { restoredCount: disabledRules.length, byMode, failedCount: 0 },
+      suppressionKey: `billing-recovery:${orgId}`,
+      suppressionWindowMs: 6 * 60 * 60 * 1000,
     }).catch((err) => log.error({ error: String(err), orgId }, 'Failed to send rule restore notification'));
 
     return { restoredCount: disabledRules.length, byMode };

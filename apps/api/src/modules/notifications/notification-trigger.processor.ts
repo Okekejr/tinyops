@@ -4,6 +4,7 @@ import { Job } from 'bullmq';
 import { NotificationsService } from './notifications.service';
 import { RecipientResolver } from './recipient-resolver';
 import { SuppressionService } from './suppression.service';
+import { ProcessorHeartbeatService } from './processor-heartbeat.service';
 import { logger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
 import { getDb, executions, rules, notificationDeliveryLog } from '@tinyops/db';
@@ -167,6 +168,7 @@ export class NotificationTriggerProcessor extends WorkerHost {
     private readonly notificationsService: NotificationsService,
     private readonly recipientResolver: RecipientResolver,
     private readonly suppressionService: SuppressionService,
+    private readonly heartbeat: ProcessorHeartbeatService,
   ) {
     super();
   }
@@ -217,6 +219,8 @@ export class NotificationTriggerProcessor extends WorkerHost {
       default:
         logger.warn({ type: (data as any).type }, 'Unknown notification trigger type');
     }
+
+    await this.heartbeat.beat('notification-triggers');
   }
 
   private async handleRuleFailure(data: RuleFailureTrigger): Promise<void> {

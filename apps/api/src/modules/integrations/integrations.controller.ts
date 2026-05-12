@@ -15,7 +15,7 @@ import { connectIntegrationSchema, listReposQuerySchema } from '@tinyops/shared'
 import { ParseProviderPipe } from './pipes/parse-provider.pipe';
 import { logger } from '../../common/logger';
 import { getDb, integrationHealthTransitions } from '@tinyops/db';
-import { eq, and, desc } from 'drizzle-orm';
+import { eq, and, desc, gte, lt } from 'drizzle-orm';
 
 @Controller('api/integrations')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
@@ -209,5 +209,69 @@ export class IntegrationsController {
       )
       .orderBy(desc(integrationHealthTransitions.createdAt))
       .limit(limit);
+  }
+
+  @Get(':provider/health-timeline')
+  async getHealthTimeline(
+    @Param('provider', ParseProviderPipe) provider: string,
+    @Req() req: AuthenticatedRequest,
+    @Query() query: { days?: string },
+  ) {
+    const { orgId } = req.user;
+    const days = Math.min(Number(query.days) || 30, 90);
+    const db = getDb();
+    const since = new Date(Date.now() - days * 24 * 3_600_000);
+
+    const transitions = await db
+      .select({
+        toHealthy: integrationHealthTransitions.toHealthy,
+        createdAt: integrationHealthTransitions.createdAt,
+      })
+      .from(integrationHealthTransitions)
+      .where(and(
+        eq(integrationHealthTransitions.orgId, orgId),
+        eq(integrationHealthTransitions.provider, provider),
+        gte(integrationHealthTransitions.createdAt, since),
+      ))
+      .orderBy(integrationHealthTransitions.createdAt)
+      .limit(1000);
+
+    const [priorTransition] = await db
+      .select({ toHealthy: integrationHealthTransitions.toHealthy })
+      .from(integrationHealthTransitions)
+      .where(and(
+        eq(integrationHealthTransitions.orgId, orgId),
+        eq(integrationHealthTransitions.provider, provider),
+        lt(integrationHealthTransitions.createdAt, since),
+      ))
+      .orderBy(desc(integrationHealthTransitions.createdAt))
+      .limit(1);
+
+    const segmentDuration = 4 * 3_600_000;
+    const segmentCount = Math.ceil((days * 24 * 3_600_000) / segmentDuration);
+    const initialState: 'healthy' | 'degraded' | 'unknown' = priorTransition
+      ? (priorTransition.toHealthy ? 'healthy' : 'degraded')
+      : 'unknown';
+
+    const segments: Array<'healthy' | 'degraded' | 'unknown'> = Array(segmentCount).fill(initialState);
+
+    for (const t of transitions) {
+      const idx = Math.floor((new Date(t.createdAt!).getTime() - since.getTime()) / segmentDuration);
+      if (idx >= 0 && idx < segmentCount) {
+        segments[idx] = t.toHealthy ? 'healthy' : 'degraded';
+      }
+    }
+
+    for (let i = 1; i < segmentCount; i++) {
+      if (segments[i] === initialState && segments[i - 1] !== initialState && segments[i - 1] !== 'unknown') {
+        segments[i] = segments[i - 1];
+      }
+    }
+
+    const healthyCount = segments.filter(s => s === 'healthy').length;
+    const knownCount = segments.filter(s => s !== 'unknown').length;
+    const uptimePercent = knownCount > 0 ? Math.round(healthyCount / knownCount * 1000) / 10 : 100;
+
+    return { segments, uptimePercent, lastIncidentAt: transitions.at(-1)?.createdAt ?? null };
   }
 }
