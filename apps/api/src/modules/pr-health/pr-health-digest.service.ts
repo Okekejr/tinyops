@@ -1,4 +1,6 @@
 import { Injectable, Inject } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
 import type IORedis from 'ioredis';
 import { getDb, rules, findings, organizations, users, orgMembers, notificationPreferences, notificationDeliveryLog, notifications } from '@tinyops/db';
 import { eq, and, gt, desc, sql, inArray } from 'drizzle-orm';
@@ -21,12 +23,24 @@ const RULE_LABELS: Record<string, string> = {
   missing_tests: 'Missing Tests',
 };
 
+const WALL_CLOCK_MAX_MS = 10 * 60 * 1000;
+const ORG_DIGEST_TIMEOUT_MS = 60_000;
+
+function shuffleArray<T>(arr: T[]): T[] {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
 @Injectable()
 export class PrHealthDigestService {
   constructor(
     private readonly notificationsService: NotificationsService,
     @Inject('REDIS') private readonly redis: IORedis | null,
     private readonly failedOpsService: FailedOperationsService,
+    @InjectQueue('pr-health-digest') private readonly digestQueue: Queue,
   ) {}
 
   async sendDigestsForAllOrgs() {
@@ -67,13 +81,29 @@ export class PrHealthDigestService {
     const processed: string[] = [];
     const failed: string[] = [];
 
+    const processingStartTime = Date.now();
+
+    const orgEntries = shuffleArray([...orgRepoMap.entries()]);
+
     for (const orgId of orgRepoMap.keys()) {
       await this.redis?.set(`digest:processing:${orgId}`, Date.now().toString(), 'PX', 600_000);
     }
 
-    const ORG_DIGEST_TIMEOUT_MS = 60_000;
+    for (const [orgId, repo] of orgEntries) {
+      if (Date.now() - processingStartTime > WALL_CLOCK_MAX_MS) {
+        const remaining = orgEntries.length - processed.length - failed.length;
+        const skipped = orgEntries.slice(processed.length + failed.length);
+        logger.warn(
+          { processed: processed.length, failed: failed.length, remaining, elapsed: Date.now() - processingStartTime },
+          'PR Health digest hit wall-clock timeout — stopping and requeueing remaining orgs',
+        );
+        for (const [skippedOrgId] of skipped) {
+          await this.redis?.del(`digest:processing:${skippedOrgId}`);
+        }
+        await this.requeueSkippedOrgs(skipped);
+        break;
+      }
 
-    for (const [orgId, repo] of orgRepoMap) {
       let timer: ReturnType<typeof setTimeout> | null = null;
       try {
         await Promise.race([
@@ -103,10 +133,6 @@ export class PrHealthDigestService {
       { processed: processed.length, failed: failed.length, durationMs },
       'PR Health digest run completed',
     );
-
-    if (durationMs > 600_000) {
-      logger.warn({ durationMs, processed: processed.length, failed: failed.length }, 'PR Health digest job took >10 minutes');
-    }
 
     return { processed: processed.length, failed: failed.length };
   }
@@ -376,6 +402,101 @@ export class PrHealthDigestService {
     }
   }
 
+  async sendDigestsForOrgs(orgEntries: [string, string][]) {
+    const startTime = Date.now();
+    const processed: string[] = [];
+    const failed: string[] = [];
+
+    for (const [orgId] of orgEntries) {
+      await this.redis?.set(`digest:processing:${orgId}`, Date.now().toString(), 'PX', 600_000);
+    }
+
+    for (const [orgId, repo] of orgEntries) {
+      if (Date.now() - startTime > WALL_CLOCK_MAX_MS) {
+        const remaining = orgEntries.length - processed.length - failed.length;
+        const skippedOrgs = orgEntries.slice(processed.length + failed.length);
+        logger.warn(
+          { processed: processed.length, failed: failed.length, remaining, elapsed: Date.now() - startTime },
+          'PR Health digest retry also hit wall-clock timeout — remaining orgs will wait for next daily run',
+        );
+
+        for (const [skippedOrgId] of skippedOrgs) {
+          await this.notifyDigestSkipped(skippedOrgId);
+          await this.redis?.del(`digest:processing:${skippedOrgId}`);
+        }
+        break;
+      }
+
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      try {
+        await Promise.race([
+          this.sendDigestForOrg(orgId, repo),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error('Digest timeout')), ORG_DIGEST_TIMEOUT_MS);
+          }),
+        ]);
+        processed.push(orgId);
+        await this.redis?.del(`digest:processing:${orgId}`);
+      } catch (err) {
+        const isTimeout = err instanceof Error && err.message === 'Digest timeout';
+        logger.error({ orgId, err: String(err), isTimeout }, 'PR Health digest retry failed for org');
+        failed.push(orgId);
+        await this.redis?.del(`digest:processing:${orgId}`);
+        if (isTimeout) {
+          await this.recordDigestTimeout(orgId);
+        }
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+
+    logger.info(
+      { processed: processed.length, failed: failed.length, durationMs: Date.now() - startTime },
+      'PR Health digest retry run completed',
+    );
+
+    return { processed: processed.length, failed: failed.length };
+  }
+
+  private async requeueSkippedOrgs(skipped: [string, string][]): Promise<void> {
+    if (skipped.length === 0) return;
+
+    try {
+      await this.digestQueue.add(
+        'digest-retry',
+        { orgEntries: skipped, isRetry: true },
+        {
+          delay: 2 * 60 * 1000,
+          removeOnComplete: { count: 3 },
+          removeOnFail: { count: 7 },
+          attempts: 1,
+        },
+      );
+      logger.info(
+        { skippedCount: skipped.length, delayMs: 120_000 },
+        'Requeued skipped orgs for retry',
+      );
+    } catch (err) {
+      logger.error({ err: String(err), skippedCount: skipped.length }, 'Failed to requeue skipped orgs');
+
+      const skippedOrgIds = skipped.map(([id]) => id);
+      await this.failedOpsService.record({
+        orgId: skippedOrgIds[0],
+        category: FAILED_OP_CATEGORIES.EMAIL_NOTIFICATION,
+        operation: FAILED_OP_OPERATIONS.SEND_DIGEST_EMAIL,
+        severity: 'critical',
+        title: `PR Health digest skipped for ${skipped.length} org(s) — retry failed`,
+        detail: `Wall-clock timeout skipped ${skipped.length} orgs and the retry job could not be scheduled. These orgs will not receive digests until the next daily run.`,
+        context: { skippedOrgIds },
+        retryable: 'yes',
+      }).catch(e => logger.error({ err: String(e) }, 'Failed to record requeue failure'));
+
+      for (const [orgId] of skipped) {
+        await this.notifyDigestSkipped(orgId);
+      }
+    }
+  }
+
   private async recordDigestTimeout(orgId: string): Promise<void> {
     try {
       await this.failedOpsService.record({
@@ -395,28 +516,32 @@ export class PrHealthDigestService {
   }
 
   private async notifyDigestSkipped(orgId: string): Promise<void> {
-    const db = getDb();
-    const members = await db
-      .select({ userId: orgMembers.userId })
-      .from(orgMembers)
-      .where(and(eq(orgMembers.orgId, orgId), inArray(orgMembers.role, ['admin', 'owner'])))
-      .limit(50);
+    try {
+      const db = getDb();
+      const members = await db
+        .select({ userId: orgMembers.userId })
+        .from(orgMembers)
+        .where(and(eq(orgMembers.orgId, orgId), inArray(orgMembers.role, ['admin', 'owner'])))
+        .limit(50);
 
-    if (members.length === 0) return;
+      if (members.length === 0) return;
 
-    const today = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-    await db.insert(notifications).values(
-      members.map((m) => ({
-        userId: m.userId,
-        orgId,
-        category: 'pr_health' as const,
-        title: 'PR Health digest delayed',
-        body: `Your PR Health digest for ${today} could not be delivered due to a processing delay. It will retry on the next scheduled run. View current findings in the PR Health dashboard.`,
-        actionUrl: '/pr-health',
-        resourceType: 'pr_health_digest' as const,
-        resourceId: orgId,
-        severity: 'info' as const,
-      })),
-    );
+      const today = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      await db.insert(notifications).values(
+        members.map((m) => ({
+          userId: m.userId,
+          orgId,
+          category: 'pr_health' as const,
+          title: 'PR Health digest delayed',
+          body: `Your PR Health digest for ${today} could not be delivered due to a processing delay. It will retry on the next scheduled run. View current findings in the PR Health dashboard.`,
+          actionUrl: '/pr-health',
+          resourceType: 'pr_health_digest' as const,
+          resourceId: orgId,
+          severity: 'info' as const,
+        })),
+      );
+    } catch (err) {
+      logger.error({ orgId, err: String(err) }, 'Failed to notify admins about skipped digest');
+    }
   }
 }
