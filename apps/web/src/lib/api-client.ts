@@ -394,7 +394,8 @@ export const apiClient = {
         integrations: { used: number; limit: number };
         teamMembers: { used: number; limit: number };
       };
-      rulesRestored: { restoredCount: number; byMode: Record<string, number> } | null;
+      rulesRestored: { restoredCount: number; byMode: Record<string, number>; schedulerFailures?: Array<{ id: string; name: string }>; restoredAt?: string } | null;
+      firstExecutionSinceRestore: { ruleName: string } | null;
       rulesRestorationFailedAt: string | null;
       recoveryTimeline: {
         paymentFailedAt: string | null;
@@ -406,7 +407,7 @@ export const apiClient = {
     }>('/api/billing/status'),
 
   restoreRules: () =>
-    request<{ restoredCount: number; byMode: Record<string, number> }>('/api/billing/restore-rules', { method: 'POST' }),
+    request<{ restoredCount: number; byMode: Record<string, number>; schedulerFailures: Array<{ id: string; name: string }> }>('/api/billing/restore-rules', { method: 'POST' }),
 
   getWebhookStatus: () =>
     request<import('@tinyops/shared').BillingWebhookStatus>('/api/billing/webhook-status'),

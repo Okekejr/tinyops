@@ -79,6 +79,7 @@ export class SystemHealthController {
       .select({
         total: sql<number>`count(*)::int`,
         failed: sql<number>`count(*) filter (where ${rules.schedulerStatus} = 'registration_failed')::int`,
+        pending: sql<number>`count(*) filter (where ${rules.schedulerStatus} = 'pending_registration')::int`,
       })
       .from(rules)
       .where(and(eq(rules.orgId, orgId), ne(rules.mode, 'disabled')));
@@ -117,6 +118,7 @@ export class SystemHealthController {
 
     const total = schedulerHealth?.total ?? 0;
     const failed = schedulerHealth?.failed ?? 0;
+    const pending = schedulerHealth?.pending ?? 0;
     const timeouts = execHealth?.timeouts ?? 0;
     const stale = policyHealth?.stale ?? 0;
     const pendingRetries = approvalHealth?.pendingRetries ?? 0;
@@ -144,9 +146,13 @@ export class SystemHealthController {
 
     return {
       scheduler: {
-        status: failed > 0 ? 'failing' : 'healthy',
-        metric: `${total - failed}/${total} registered`,
-        attentionCount: failed,
+        status: failed > 0 ? 'failing' : pending > 0 ? 'degraded' : 'healthy',
+        metric: failed > 0
+          ? `${failed} failed, ${total - failed - pending} active`
+          : pending > 0
+          ? `${pending} activating, ${total - pending} active`
+          : `${total}/${total} active`,
+        attentionCount: failed + pending,
       },
       executions: {
         status: timeouts > 5 ? 'failing' : timeouts > 0 ? 'degraded' : 'healthy',

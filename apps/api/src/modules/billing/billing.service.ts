@@ -13,6 +13,7 @@ import { AppException } from '../../common/app-exception';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RecipientResolver } from '../notifications/recipient-resolver';
 import { SystemEventListener } from '../notifications/system-event.listener';
+import { RulesService } from '../rules/rules.service';
 import { appConfig } from '../../common/app-config';
 
 const log = rootLogger.child({ service: 'BillingService' });
@@ -71,6 +72,7 @@ export class BillingService implements OnModuleInit {
     private readonly notificationsService: NotificationsService,
     private readonly recipientResolver: RecipientResolver,
     private readonly systemEventListener: SystemEventListener,
+    private readonly rulesService: RulesService,
   ) {}
 
   onModuleInit() {
@@ -235,12 +237,39 @@ export class BillingService implements OnModuleInit {
       }
     }
 
-    let rulesRestored: { restoredCount: number; byMode: Record<string, number> } | null = null;
+    let rulesRestored: { restoredCount: number; byMode: Record<string, number>; schedulerFailures?: Array<{ id: string; name: string }>; restoredAt?: string } | null = null;
     if (this.redis) {
       const cached = await this.redis.get(`rules-restored:${orgId}`).catch(() => null);
       if (cached) {
         rulesRestored = JSON.parse(cached);
-        await this.redis.del(`rules-restored:${orgId}`).catch((e) => log.debug({ error: String(e) }, 'Redis del best-effort'));
+      }
+    }
+
+    let firstExecutionSinceRestore: { ruleName: string } | null = null;
+    if (rulesRestored?.restoredAt) {
+      const restoredTime = new Date(rulesRestored.restoredAt);
+      const ageMs = Date.now() - restoredTime.getTime();
+      if (ageMs < 10 * 60 * 1000 && this.redis) {
+        const cachedExec = await this.redis.get(`restore-first-exec:${orgId}`).catch(() => null);
+        if (cachedExec) {
+          firstExecutionSinceRestore = JSON.parse(cachedExec);
+        } else {
+          const [exec] = await db
+            .select({ ruleName: rules.name })
+            .from(executions)
+            .innerJoin(rules, eq(executions.ruleId, rules.id))
+            .where(and(
+              eq(executions.orgId, orgId),
+              eq(executions.status, 'success'),
+              gte(executions.startedAt, restoredTime),
+            ))
+            .orderBy(executions.startedAt)
+            .limit(1);
+          firstExecutionSinceRestore = exec ?? null;
+          if (firstExecutionSinceRestore) {
+            await this.redis.set(`restore-first-exec:${orgId}`, JSON.stringify(firstExecutionSinceRestore), 'EX', 600).catch(() => {});
+          }
+        }
       }
     }
 
@@ -290,6 +319,7 @@ export class BillingService implements OnModuleInit {
       billingInterval,
       usage,
       rulesRestored,
+      firstExecutionSinceRestore,
       rulesRestorationFailedAt: org.rulesRestorationFailedAt?.toISOString() ?? null,
       recoveryTimeline,
     };
@@ -303,7 +333,7 @@ export class BillingService implements OnModuleInit {
       .where(eq(organizations.id, orgId));
   }
 
-  async retryRuleRestoration(orgId: string, actorId: string): Promise<{ restoredCount: number; byMode: Record<string, number> }> {
+  async retryRuleRestoration(orgId: string, actorId: string): Promise<{ restoredCount: number; byMode: Record<string, number>; schedulerFailures: Array<{ id: string; name: string }> }> {
     const db = getDb();
     const [org] = await db.select({ paymentStatus: organizations.paymentStatus, plan: organizations.plan })
       .from(organizations).where(eq(organizations.id, orgId)).limit(1);
@@ -314,7 +344,7 @@ export class BillingService implements OnModuleInit {
 
     const result = await this.reEnableDowngradeDisabledRules(orgId);
     if (result.restoredCount > 0 && this.redis) {
-      await this.redis.set(`rules-restored:${orgId}`, JSON.stringify(result), 'EX', 300).catch((e) => log.error({ error: String(e), orgId }, 'Failed to cache manual restoration result'));
+      await this.redis.set(`rules-restored:${orgId}`, JSON.stringify({ ...result, restoredAt: new Date().toISOString() }), 'EX', 600).catch((e) => log.error({ error: String(e), orgId }, 'Failed to cache manual restoration result'));
     }
 
     await this.logBillingEvent(orgId, 'rules.manual_restore', `Manual rule restoration: ${result.restoredCount} rules restored by admin`);
@@ -360,7 +390,7 @@ export class BillingService implements OnModuleInit {
     await this.logBillingEvent(orgId, 'checkout.completed', `Plan upgraded to ${newPlan}`);
     const restoreResult = await this.tryRestoreRules(orgId, 'checkout');
     if (restoreResult.restoredCount > 0 && this.redis) {
-      await this.redis.set(`rules-restored:${orgId}`, JSON.stringify(restoreResult), 'EX', 300).catch((e) => log.debug({ error: String(e) }, 'Redis set best-effort'));
+      await this.redis.set(`rules-restored:${orgId}`, JSON.stringify({ ...restoreResult, restoredAt: new Date().toISOString() }), 'EX', 600).catch((e) => log.debug({ error: String(e) }, 'Redis set best-effort'));
     }
     await this.refreshLastProcessedKey(orgId);
   }
@@ -398,7 +428,7 @@ export class BillingService implements OnModuleInit {
 
       const restoreResult = await this.tryRestoreRules(org.id, 'subscription update');
       if (restoreResult.restoredCount > 0 && this.redis) {
-        await this.redis.set(`rules-restored:${org.id}`, JSON.stringify(restoreResult), 'EX', 300).catch((e) => log.debug({ error: String(e) }, 'Redis set best-effort'));
+        await this.redis.set(`rules-restored:${org.id}`, JSON.stringify({ ...restoreResult, restoredAt: new Date().toISOString() }), 'EX', 600).catch((e) => log.debug({ error: String(e) }, 'Redis set best-effort'));
       }
     }
 
@@ -447,7 +477,7 @@ export class BillingService implements OnModuleInit {
     if (!org) return;
 
     // Atomic: plan downgrade + rule disabling in single transaction
-    const disabledCount = await db.transaction(async (tx) => {
+    const { disabledCount, disabledRuleIds } = await db.transaction(async (tx) => {
       await tx.update(organizations).set({
         plan: 'free',
         paymentStatus: 'unpaid',
@@ -486,8 +516,13 @@ export class BillingService implements OnModuleInit {
         }
       }
 
-      return excessRules.length;
+      return { disabledCount: excessRules.length, disabledRuleIds: excessRules.map(r => r.id) };
     });
+
+    if (disabledRuleIds.length > 0) {
+      void this.rulesService.removeRuleJobs(disabledRuleIds)
+        .catch(err => log.error({ error: String(err), orgId: org.id }, 'Failed to remove scheduler jobs during downgrade'));
+    }
 
     await this.logBillingEvent(org.id, 'subscription.deleted', 'Subscription canceled — downgraded to Free', subscription.id);
     await this.refreshLastProcessedKey(org.id);
@@ -633,7 +668,7 @@ export class BillingService implements OnModuleInit {
     if (org.paymentStatus === 'unpaid' || org.paymentStatus === 'past_due') {
       const restoreResult = await this.tryRestoreRules(org.id, 'payment succeeded');
       if (restoreResult.restoredCount > 0 && this.redis) {
-        await this.redis.set(`rules-restored:${org.id}`, JSON.stringify(restoreResult), 'EX', 300).catch((e) => log.debug({ error: String(e) }, 'Redis set best-effort'));
+        await this.redis.set(`rules-restored:${org.id}`, JSON.stringify({ ...restoreResult, restoredAt: new Date().toISOString() }), 'EX', 600).catch((e) => log.debug({ error: String(e) }, 'Redis set best-effort'));
       }
     }
 
@@ -672,7 +707,7 @@ export class BillingService implements OnModuleInit {
   private async tryRestoreRules(
     orgId: string,
     context: string,
-  ): Promise<{ restoredCount: number; byMode: Record<string, number> }> {
+  ): Promise<{ restoredCount: number; byMode: Record<string, number>; schedulerFailures: Array<{ id: string; name: string }> }> {
     try {
       return await this.reEnableDowngradeDisabledRules(orgId);
     } catch (err) {
@@ -701,75 +736,47 @@ export class BillingService implements OnModuleInit {
           suppressionWindowMs: 6 * 60 * 60 * 1000,
         }),
       ).catch(e => log.error({ error: String(e), orgId }, 'Failed to send partial-failure email'));
-      return { restoredCount: 0, byMode: {} };
+      return { restoredCount: 0, byMode: {}, schedulerFailures: [] };
     }
   }
 
   // ── Rule re-enablement helper ───────────────────────────────────────
 
-  private async reEnableDowngradeDisabledRules(orgId: string): Promise<{ restoredCount: number; byMode: Record<string, number> }> {
+  private async reEnableDowngradeDisabledRules(orgId: string): Promise<{ restoredCount: number; byMode: Record<string, number>; schedulerFailures: Array<{ id: string; name: string }> }> {
+    const result = await this.rulesService.restoreDowngradedRules(orgId);
+
     const db = getDb();
-    const disabledRules = await db
-      .select({ id: rules.id, previousMode: rules.previousMode })
-      .from(rules)
-      .where(and(eq(rules.orgId, orgId), eq(rules.disabledByDowngrade, true)));
-
-    if (disabledRules.length === 0) return { restoredCount: 0, byMode: {} };
-
-    const now = new Date();
-    const byPreviousMode = new Map<string, string[]>();
-    for (const rule of disabledRules) {
-      const mode = rule.previousMode ?? RULE_MODES.SHADOW;
-      const ids = byPreviousMode.get(mode) ?? [];
-      ids.push(rule.id);
-      byPreviousMode.set(mode, ids);
-    }
-
-    await db.transaction(async (tx) => {
-      for (const [mode, ids] of byPreviousMode) {
-        await tx
-          .update(rules)
-          .set({
-            mode,
-            enabled: true,
-            disabledByDowngrade: false,
-            previousMode: null,
-            updatedAt: now,
-          })
-          .where(inArray(rules.id, ids));
-      }
-    });
-
-    const byMode: Record<string, number> = {};
-    for (const [mode, ids] of byPreviousMode) {
-      byMode[mode] = ids.length;
-    }
-
     await db.update(organizations)
       .set({ rulesRestorationFailedAt: null, updatedAt: new Date() })
       .where(eq(organizations.id, orgId));
 
-    log.info({ orgId, restoredCount: disabledRules.length, byMode }, 'Downgraded rules restored');
+    if (result.restoredCount > 0) {
+      const recipients = await this.recipientResolver.resolve(orgId, 'billing');
+      await this.notificationsService.notify({
+        orgId,
+        category: 'billing',
+        title: result.schedulerFailures.length > 0
+          ? `${result.restoredCount} rules restored — ${result.schedulerFailures.length} need attention`
+          : `${result.restoredCount} rules restored after upgrade`,
+        body: result.schedulerFailures.length > 0
+          ? `Rules restored but ${result.schedulerFailures.length} could not be activated. They will retry automatically.`
+          : `Your rules have been restored: ${Object.entries(result.byMode).map(([m, c]) => `${c} → ${m}`).join(', ')}`,
+        actionUrl: '/rules',
+        resourceType: 'billing',
+        resourceId: `restore-${orgId}`,
+        severity: result.schedulerFailures.length > 0 ? 'warning' : 'success',
+        recipients,
+        emailTemplateId: 'billing-recovery-complete',
+        emailSubject: result.schedulerFailures.length > 0
+          ? 'Your rules are restored — some need attention'
+          : 'Welcome back! Your rules are restored',
+        emailData: { restoredCount: result.restoredCount, byMode: result.byMode, failedCount: result.schedulerFailures.length },
+        suppressionKey: `billing-recovery:${orgId}`,
+        suppressionWindowMs: 6 * 60 * 60 * 1000,
+      }).catch((err) => log.error({ error: String(err), orgId }, 'Failed to send rule restore notification'));
+    }
 
-    const recipients = await this.recipientResolver.resolve(orgId, 'billing');
-    await this.notificationsService.notify({
-      orgId,
-      category: 'billing',
-      title: `${disabledRules.length} rules restored after upgrade`,
-      body: `Your rules have been restored: ${Object.entries(byMode).map(([m, c]) => `${c} → ${m}`).join(', ')}`,
-      actionUrl: '/rules',
-      resourceType: 'billing',
-      resourceId: `restore-${orgId}`,
-      severity: 'success',
-      recipients,
-      emailTemplateId: 'billing-recovery-complete',
-      emailSubject: 'Welcome back! Your rules are restored',
-      emailData: { restoredCount: disabledRules.length, byMode, failedCount: 0 },
-      suppressionKey: `billing-recovery:${orgId}`,
-      suppressionWindowMs: 6 * 60 * 60 * 1000,
-    }).catch((err) => log.error({ error: String(err), orgId }, 'Failed to send rule restore notification'));
-
-    return { restoredCount: disabledRules.length, byMode };
+    return result;
   }
 
   // ── Email helpers ───────────────────────────────────────────────────

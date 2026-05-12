@@ -567,6 +567,8 @@ export default function RuleDetailPage() {
                 lastStatus={rule.lastStatus}
                 mode={rule.mode}
                 runCount={rule.runCount ?? 0}
+                schedulerStatus={rule.schedulerStatus}
+                triggerType={rule.triggerType}
               />
             </div>
             {rule.description && (
@@ -832,11 +834,11 @@ export default function RuleDetailPage() {
           <ShadowEmptyState />
         )}
 
-        {rule.triggerType === 'schedule' && rule.schedulerStatus === 'registration_failed' && (
+        {rule.triggerType !== 'webhook' && rule.schedulerStatus === 'registration_failed' && (
           <div className="flex items-center justify-between rounded-xl bg-danger/10 border border-danger/20 px-4 py-3 text-sm text-danger mb-4">
             <div className="flex items-center gap-2">
               <AlertTriangle className="h-4 w-4" />
-              <span>Schedule paused — unable to register this rule&apos;s schedule</span>
+              <span>This rule could not be activated. It will retry automatically within a few minutes.</span>
             </div>
             <Button
               size="sm"
@@ -851,10 +853,10 @@ export default function RuleDetailPage() {
           </div>
         )}
 
-        {rule.triggerType === 'schedule' && rule.schedulerStatus === 'pending_registration' && (
+        {rule.triggerType !== 'webhook' && rule.schedulerStatus === 'pending_registration' && (
           <div className="flex items-center gap-2 rounded-xl bg-warning/10 border border-warning/20 px-4 py-3 text-sm text-warning mb-4">
             <Clock className="h-4 w-4 animate-pulse" />
-            Registering schedule...
+            Activating this rule...
           </div>
         )}
 
