@@ -3,7 +3,7 @@
 **Purpose**: Audit baseline — tracks what was audited, what's fixed, what's accepted, and what's deferred
 **Use When**: Running /audit-codebase — read this FIRST to avoid re-reporting known items
 **Last Clean Audit**: 2026-05-12
-**Last Clean Commit**: f93ca87a
+**Last Clean Commit**: d098065c
 
 ---
 
@@ -27,11 +27,11 @@ These are open GitHub issues from audit findings. They will be fixed. Do not cre
 
 | Issue | Title | Status |
 |-------|-------|--------|
-| #289 | JWT verification missing algorithm specification | Open |
+| #289 | JWT verification missing algorithm specification | Fixed (verified 2026-05-12) |
 | #293 | Rules controller missing role guards and pagination bounds | Open |
 | #298 | N+1 sequential DB updates in billing service | Open |
 | #299 | Deploy-safety rate limiting fails open on Redis error | Fixed (feature/issue-299) |
-| #300 | Stripe webhook dedup fallback ignores TTL | Open |
+| #300 | Stripe webhook dedup fallback ignores TTL | Fixed (uses BoundedMap) |
 | #301 | Unbounded queries load all records into memory | Open |
 | #302 | Integer parsing without NaN validation in controllers | Open |
 | #303 | Input validation and rate limiting gaps | Open |
@@ -81,6 +81,14 @@ These are open GitHub issues from audit findings. They will be fixed. Do not cre
 | #401 | Input validation gaps: ILIKE injection, unvalidated arrays, markdown injection | Open |
 | #402 | Unbounded queries and performance issues (QR-002 violations) | Open |
 | #403 | Type divergences, hardcoded strings, and missing shared constants | Open |
+| #410 | Fire-and-forget promises missing .catch() in pr-health and notification paths | Open |
+| #411 | parseInt without NaN validation in stripe-webhook and approvals (QR-003) | Open |
+| #412 | Unbounded in-memory Sets in pr-health block operations permanently on crash | Open |
+| #413 | Notification suppression cache fails OPEN when full — blocks notifications | Open |
+| #414 | Unsafe JSONB type casts without runtime validation (QR-004) | Open |
+| #415 | Hardcoded timeouts, queue names, and cron patterns not in centralized config (QR-013) | Open |
+| #416 | PR Health digest missing global wall-clock timeout | Open |
+| #417 | Cross-module patterns: duplicated logic, inconsistent logging, missing constants | Open |
 
 ---
 
