@@ -426,7 +426,7 @@ export class IntegrationsService implements IntegrationBridge {
         const currentKey = healthy
           ? `notif-sent:integration-restored:${orgId}:${providerName}`
           : `notif-sent:integration-issue:${orgId}:${providerName}`;
-        await this.redis?.set(currentKey, Date.now().toString(), 'PX', 600_000).catch(() => {});
+        await this.redis?.set(currentKey, Date.now().toString(), 'PX', 600_000).catch(() => void 0);
 
         const oppositeKey = healthy
           ? `notif-sent:integration-issue:${orgId}:${providerName}`
