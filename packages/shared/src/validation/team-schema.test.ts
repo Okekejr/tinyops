@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { acceptInvitationSchema, transferOwnershipSchema, updateApprovalSettingsSchema } from './team-schema';
+import { acceptInvitationSchema, transferOwnershipSchema, updateApprovalSettingsSchema, invitationStatusSchema, activityCategorySchema } from './team-schema';
 
 describe('acceptInvitationSchema', () => {
   const validToken = 'a'.repeat(64);
@@ -85,5 +85,51 @@ describe('updateApprovalSettingsSchema', () => {
       requireApprovalFor: 'enable_production_rule',
     });
     expect(result.success).toBe(false);
+  });
+});
+
+describe('invitationStatusSchema', () => {
+  it('accepts pending', () => {
+    expect(invitationStatusSchema.safeParse('pending').success).toBe(true);
+  });
+
+  it('accepts accepted', () => {
+    expect(invitationStatusSchema.safeParse('accepted').success).toBe(true);
+  });
+
+  it('accepts revoked', () => {
+    expect(invitationStatusSchema.safeParse('revoked').success).toBe(true);
+  });
+
+  it('rejects invalid status', () => {
+    const result = invitationStatusSchema.safeParse('expired');
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues[0].message).toContain('pending, accepted, or revoked');
+    }
+  });
+
+  it('rejects empty string', () => {
+    expect(invitationStatusSchema.safeParse('').success).toBe(false);
+  });
+});
+
+describe('activityCategorySchema', () => {
+  it('accepts all valid categories', () => {
+    for (const cat of ['team', 'policy', 'rule', 'override', 'integration', 'freeze', 'approval']) {
+      expect(activityCategorySchema.safeParse(cat).success).toBe(true);
+    }
+  });
+
+  it('rejects invalid category', () => {
+    const result = activityCategorySchema.safeParse('billing');
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues[0].message).toBe('Invalid activity filter');
+    }
+  });
+
+  it('rejects empty string', () => {
+    expect(activityCategorySchema.safeParse('').success).toBe(false);
   });
 });

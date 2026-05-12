@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import type IORedis from 'ioredis';
 import { AppException } from '../../common/app-exception';
+import { escapeIlike } from '../../common/utils/escape-ilike';
 import { logger } from '../../common/logger';
 
 const log = logger.child({ service: 'TeamService' });
@@ -49,7 +50,7 @@ export class TeamService {
     const conditions: any[] = [eq(orgMembers.orgId, orgId)];
     if (options?.role) conditions.push(eq(orgMembers.role, options.role));
     if (options?.search) {
-      const escaped = options.search.replace(/[%_\\]/g, '\\$&');
+      const escaped = escapeIlike(options.search);
       conditions.push(
         sql`(${users.name} ILIKE ${'%' + escaped + '%'} OR ${users.email} ILIKE ${'%' + escaped + '%'})`,
       );
@@ -783,7 +784,8 @@ export class TeamService {
     }
 
     if (options.filter && options.filter !== 'all') {
-      conditions.push(sql`${auditEvents.action} LIKE ${options.filter + '.%'}`);
+      const escaped = escapeIlike(options.filter);
+      conditions.push(sql`${auditEvents.action} LIKE ${escaped + '.%'}`);
     }
 
     const rows = await db
@@ -833,7 +835,10 @@ export class TeamService {
     if (filters.resourceType) conditions.push(eq(auditEvents.resourceType, filters.resourceType));
     if (filters.from) conditions.push(sql`${auditEvents.createdAt} >= ${filters.from.toISOString()}`);
     if (filters.to) conditions.push(sql`${auditEvents.createdAt} <= ${filters.to.toISOString()}`);
-    if (filters.search) conditions.push(sql`${auditEvents.resourceName} ILIKE ${'%' + filters.search + '%'}`);
+    if (filters.search) {
+      const escaped = escapeIlike(filters.search);
+      conditions.push(sql`${auditEvents.resourceName} ILIKE ${'%' + escaped + '%'}`);
+    }
 
     const offset = (filters.page - 1) * filters.pageSize;
 

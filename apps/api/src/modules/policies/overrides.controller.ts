@@ -15,7 +15,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { Audit } from '../../common/interceptors/audit.interceptor';
 import { OverridesService } from './overrides.service';
 import { validate } from '../../common/validate';
-import { overrideRequestSchema } from '@tinyops/shared';
+import { overrideRequestSchema, overrideDecisionSchema } from '@tinyops/shared';
 
 @Controller('api')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
@@ -47,9 +47,10 @@ export class OverridesController {
   async approve(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
-    @Body() body: { reason?: string },
+    @Body() body: Record<string, unknown>,
   ) {
-    return this.overridesService.approve(id, req.user.orgId, req.user.userId, body.reason);
+    const { reason } = validate(overrideDecisionSchema, body);
+    return this.overridesService.approve(id, req.user.orgId, req.user.userId, reason);
   }
 
   @Post('overrides/:id/deny')
@@ -58,9 +59,10 @@ export class OverridesController {
   async deny(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
-    @Body() body: { reason?: string },
+    @Body() body: Record<string, unknown>,
   ) {
-    return this.overridesService.deny(id, req.user.orgId, req.user.userId, body.reason);
+    const { reason } = validate(overrideDecisionSchema, body);
+    return this.overridesService.deny(id, req.user.orgId, req.user.userId, reason);
   }
 
   @Get('policies/:policyId/overrides')

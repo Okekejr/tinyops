@@ -43,3 +43,17 @@ export const undoTransferSchema = z.object({
 
 export type UpdateApprovalSettingsInput = z.infer<typeof updateApprovalSettingsSchema>;
 export type UndoTransferInput = z.infer<typeof undoTransferSchema>;
+
+export const INVITATION_STATUSES = ['pending', 'accepted', 'revoked'] as const;
+export type InvitationStatus = (typeof INVITATION_STATUSES)[number];
+
+export const invitationStatusSchema = z.enum(INVITATION_STATUSES, {
+  errorMap: () => ({ message: 'Status must be pending, accepted, or revoked' }),
+});
+
+export const ACTIVITY_CATEGORIES = ['team', 'policy', 'rule', 'override', 'integration', 'freeze', 'approval'] as const;
+export type ActivityCategory = (typeof ACTIVITY_CATEGORIES)[number];
+
+export const activityCategorySchema = z.enum(ACTIVITY_CATEGORIES, {
+  errorMap: () => ({ message: 'Invalid activity filter' }),
+});
