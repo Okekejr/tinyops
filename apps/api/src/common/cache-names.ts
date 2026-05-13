@@ -20,4 +20,6 @@ export const CACHE_NAMES = {
   THROTTLE_RESEND_WEBHOOK: 'throttle-resend-webhook',
   THROTTLE_TRANSFER_UNDO: 'throttle-transfer-undo',
   THROTTLE_TRANSFER_UNDO_COOLDOWNS: 'throttle-transfer-undo-cooldowns',
+  PR_HEALTH_SWITCH_LOCK: 'pr-health-switch-lock',
+  PR_HEALTH_SCAN_LOCK: 'pr-health-scan-lock',
 } as const;

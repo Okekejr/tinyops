@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { AlertCircle, Check, Loader2, X } from 'lucide-react';
+import { AlertCircle, Check, Loader2, X, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
@@ -156,6 +156,12 @@ export function RepoSwitchConfirm({
           setUiPhase('complete');
           await new Promise((r) => setTimeout(r, shouldReduceMotion ? 100 : 600));
           onConfirmRef.current();
+          return;
+        }
+
+        if (s.status === 'abandoned') {
+          setError(s.error ?? 'Switch was automatically stopped due to timeout.');
+          setUiPhase('error');
           return;
         }
 
@@ -371,16 +377,40 @@ export function RepoSwitchConfirm({
             initial={shouldReduceMotion ? false : { opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
             transition={{ duration: 0.2 }}
-            className="text-xs text-content-secondary flex items-center gap-2"
+            className="space-y-2"
             aria-live="polite"
           >
-            <span>Taking longer than expected.</span>
-            <button
-              onClick={() => { setStalled(false); lastPhaseChangeRef.current.at = Date.now(); }}
-              className="text-content-secondary hover:text-content-primary font-medium"
-            >
-              Keep waiting
-            </button>
+            <div className="text-xs text-content-secondary flex items-center gap-2">
+              <span>Taking longer than expected.</span>
+              <button
+                onClick={() => { setStalled(false); lastPhaseChangeRef.current.at = Date.now(); }}
+                className="text-content-secondary hover:text-content-primary font-medium"
+              >
+                Keep waiting
+              </button>
+            </div>
+            {serverPhase !== 'validating' && (
+              <div className="space-y-1.5">
+                {(serverPhase === 'deactivating' || serverPhase === 'activating') && (
+                  <p className="text-2xs text-amber-500">
+                    Stopping mid-switch may leave monitoring paused. You can re-activate from the PR Health page.
+                  </p>
+                )}
+                <SwitchCancelButton onCancel={async () => {
+                  try {
+                    const result = await apiClient.forceCancelSwitch();
+                    if (result.rollbackAdvice) {
+                      toast.warning(result.rollbackAdvice);
+                    } else {
+                      toast.success('Switch stopped. You can switch repos again.');
+                    }
+                    handleClose();
+                  } catch {
+                    toast.error('Failed to stop switch. It will auto-clear within 10 minutes.');
+                  }
+                }} />
+              </div>
+            )}
           </motion.div>
         )}
 
@@ -442,5 +472,25 @@ export function RepoSwitchConfirm({
         </Button>
       </div>
     </motion.div>
+  );
+}
+
+function SwitchCancelButton({ onCancel }: { onCancel: () => Promise<void> }) {
+  const [confirm, setConfirm] = useState(false);
+  const [loading, setLoading] = useState(false);
+  return (
+    <Button
+      size="sm"
+      variant={confirm ? 'danger' : 'secondary'}
+      disabled={loading}
+      onClick={async () => {
+        if (!confirm) { setConfirm(true); return; }
+        setLoading(true);
+        try { await onCancel(); } finally { setLoading(false); setConfirm(false); }
+      }}
+    >
+      <XCircle className="h-3 w-3 mr-1.5" />
+      {loading ? 'Stopping...' : confirm ? 'Click again to confirm' : 'Cancel operation'}
+    </Button>
   );
 }

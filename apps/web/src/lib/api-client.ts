@@ -506,6 +506,10 @@ export const apiClient = {
   },
   updateRuleThreshold: (ruleId: string, value: number) =>
     request<{ id: string; threshold: number }>(`/api/pr-health/rules/${ruleId}/threshold`, { method: 'PUT', body: JSON.stringify({ value }) }),
+  forceCancelScan: () =>
+    request<{ cancelled: boolean; wasRunning: boolean }>('/api/pr-health/force-cancel-scan', { method: 'POST' }),
+  forceCancelSwitch: () =>
+    request<{ cancelled: boolean; wasRunning: boolean; rollbackAdvice?: string }>('/api/pr-health/force-cancel-switch', { method: 'POST' }),
 
   // Generic Packs
   listPacks: () => request<unknown[]>('/api/packs'),

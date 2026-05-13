@@ -65,7 +65,7 @@ export class PrHealthController {
   async scan(@Req() req: AuthenticatedRequest, @Body() body: { repo: string }) {
     const parsed = scanSchema.safeParse(body);
     if (!parsed.success) throw new AppException({ code: 'VALIDATION_FAILED', message: 'repo must be a valid owner/repo string', status: HttpStatus.BAD_REQUEST });
-    return await this.prHealthService.startScan(req.user.orgId, parsed.data.repo);
+    return await this.prHealthService.startScan(req.user.orgId, parsed.data.repo, req.user.userId);
   }
 
   @Get('scan-status')
@@ -248,5 +248,19 @@ export class PrHealthController {
   async retryRecovery(@Req() req: AuthenticatedRequest) {
     const result = await this.prHealthService.retryRecovery(req.user.orgId);
     return result;
+  }
+
+  @Post('force-cancel-scan')
+  @UseGuards(RoleFreshnessGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  async forceCancelScan(@Req() req: AuthenticatedRequest) {
+    return this.prHealthService.forceCancelScan(req.user.orgId, req.user.userId);
+  }
+
+  @Post('force-cancel-switch')
+  @UseGuards(RoleFreshnessGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  async forceCancelSwitch(@Req() req: AuthenticatedRequest) {
+    return this.prHealthService.forceCancelSwitch(req.user.orgId, req.user.userId);
   }
 }

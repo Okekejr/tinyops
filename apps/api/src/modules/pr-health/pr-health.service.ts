@@ -28,12 +28,14 @@ import { AppException } from '../../common/app-exception';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
 import { logger } from '../../common/logger';
 import { RedisStateStore } from '../../common/redis-state-store';
+import { BoundedMap } from '../../common/bounded-map';
+import { CACHE_NAMES } from '../../common/cache-names';
 import { QUEUE_NAMES, TIMEOUTS } from '../../common/queue-config';
 
 interface SwitchState {
   switchId: string;
   targetRepo: string;
-  status: 'running' | 'completed' | 'failed';
+  status: 'running' | 'completed' | 'failed' | 'abandoned';
   phase: SwitchPhase;
   progress: SwitchProgress | null;
   result?: ScanResult;
@@ -41,11 +43,14 @@ interface SwitchState {
   completedAt?: number;
   actorId?: string;
   details?: Record<string, unknown>;
+  startedAt: number;
+  abandonedAt?: number;
+  abandonReason?: 'ttl_expired' | 'force_cancelled';
 }
 
 interface ScanState {
   scanId: string;
-  status: 'running' | 'completed' | 'failed';
+  status: 'running' | 'completed' | 'failed' | 'abandoned';
   phase: PrScanPhase;
   progress: PrScanProgress | null;
   result?: ScanResult;
@@ -53,6 +58,10 @@ interface ScanState {
   partial?: boolean;
   partialReason?: string;
   completedAt?: number;
+  startedAt: number;
+  actorId?: string;
+  abandonedAt?: number;
+  abandonReason?: 'ttl_expired' | 'force_cancelled';
 }
 
 interface CooldownEntry {
@@ -66,6 +75,8 @@ export class PrHealthService implements OnModuleDestroy {
   private readonly UNDO_WINDOW_MS = 30 * 1000;
   private readonly SCAN_TIMEOUT_MS = TIMEOUTS.SCAN_HARD_TIMEOUT_MS;
   private readonly SCAN_WAIT_TIMEOUT_MS = TIMEOUTS.CLEANUP_BATCH_MS;
+  private readonly LOCK_TTL_MS = 10 * 60 * 1000;
+  private readonly ZOMBIE_CHECK_INTERVAL_MS = 60_000;
   private static readonly PROGRESS_FLUSH_MS = TIMEOUTS.SCAN_PROGRESS_FLUSH_MS;
   private static readonly MAX_RECOVERY_ATTEMPTS = 3;
 
@@ -73,8 +84,29 @@ export class PrHealthService implements OnModuleDestroy {
   private readonly scanState: RedisStateStore<ScanState>;
   private readonly cooldowns: RedisStateStore<CooldownEntry>;
 
-  private switchInProgress = new Set<string>();
-  private scanInProgress = new Set<string>();
+  private readonly switchInProgress = new BoundedMap<string, number>({
+    maxSize: 500,
+    ttlMs: 10 * 60 * 1000,
+    mode: 'count',
+    name: CACHE_NAMES.PR_HEALTH_SWITCH_LOCK,
+    onPressureWarning: (stats) => {
+      logger.warn({ stats }, 'PR Health switch lock cache approaching capacity');
+    },
+  });
+
+  private readonly scanInProgress = new BoundedMap<string, number>({
+    maxSize: 500,
+    ttlMs: 10 * 60 * 1000,
+    mode: 'count',
+    name: CACHE_NAMES.PR_HEALTH_SCAN_LOCK,
+    onPressureWarning: (stats) => {
+      logger.warn({ stats }, 'PR Health scan lock cache approaching capacity');
+    },
+  });
+
+  private readonly cancelledScans = new Map<string, number>();
+  private readonly cancelledSwitches = new Map<string, number>();
+  private zombieCleanupTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
     @Inject('REDIS') private readonly redis: IORedis | null,
@@ -85,17 +117,21 @@ export class PrHealthService implements OnModuleDestroy {
     private readonly auditWriter: AuditWriterService,
     @InjectQueue(QUEUE_NAMES.NOTIFICATION_TRIGGERS) private readonly notificationTriggersQueue: Queue,
   ) {
-    this.switchState = new RedisStateStore<SwitchState>(redis, 'switch-state', 120);
-    this.scanState = new RedisStateStore<ScanState>(redis, 'scan-state', 120);
+    this.switchState = new RedisStateStore<SwitchState>(redis, 'switch-state', 660);
+    this.scanState = new RedisStateStore<ScanState>(redis, 'scan-state', 660);
     this.cooldowns = new RedisStateStore<CooldownEntry>(redis, 'cooldown', 300);
+    this.zombieCleanupTimer = setInterval(() => this.cleanupZombies(), this.ZOMBIE_CHECK_INTERVAL_MS);
   }
 
   onModuleDestroy(): void {
+    if (this.zombieCleanupTimer) clearInterval(this.zombieCleanupTimer);
     this.switchState.clear();
     this.scanState.clear();
     this.cooldowns.clear();
-    this.switchInProgress.clear();
-    this.scanInProgress.clear();
+    this.switchInProgress.destroy();
+    this.scanInProgress.destroy();
+    this.cancelledScans.clear();
+    this.cancelledSwitches.clear();
   }
 
   // ── Switch-repo: cooldown ──────────────────────────────────────────
@@ -130,10 +166,15 @@ export class PrHealthService implements OnModuleDestroy {
 
   // ── Switch-repo: fire-and-forget ───────────────────────────────────
 
-  async startSwitch(orgId: string, newRepo: string, plan: PlanType, actorId: string): Promise<{ switchId: string; status: 'running'; targetRepo?: string }> {
+  async startSwitch(orgId: string, newRepo: string, plan: PlanType, actorId: string): Promise<{ switchId: string; status: 'running'; targetRepo?: string; startedAt?: string }> {
     if (this.switchInProgress.has(orgId)) {
       const current = await this.switchState.get(orgId);
-      return { switchId: orgId, status: 'running', targetRepo: current?.targetRepo };
+      return {
+        switchId: orgId,
+        status: 'running',
+        targetRepo: current?.targetRepo,
+        startedAt: current?.startedAt ? new Date(current.startedAt).toISOString() : undefined,
+      };
     }
 
     await this.enforceSwitchCooldown(orgId, newRepo);
@@ -142,6 +183,7 @@ export class PrHealthService implements OnModuleDestroy {
       throw new AppException({ code: 'VALIDATION_FAILED', message: 'Invalid repository format. Expected owner/repo.', status: HttpStatus.BAD_REQUEST });
     }
 
+    const now = Date.now();
     await this.switchState.set(orgId, {
       switchId: orgId,
       targetRepo: newRepo,
@@ -149,11 +191,15 @@ export class PrHealthService implements OnModuleDestroy {
       phase: 'validating',
       progress: null,
       actorId,
+      startedAt: now,
     });
-    this.switchInProgress.add(orgId);
+    this.switchInProgress.set(orgId, now);
+    logger.info({ orgId, newRepo, actorId }, 'PR switch started');
 
     this.executeSwitch(orgId, newRepo, plan, actorId)
       .then(async (result) => {
+        const current = await this.switchState.get(orgId);
+        if (current?.status === 'abandoned') return;
         await this.switchState.set(orgId, {
           switchId: orgId,
           targetRepo: newRepo,
@@ -162,10 +208,14 @@ export class PrHealthService implements OnModuleDestroy {
           progress: null,
           result,
           completedAt: Date.now(),
+          startedAt: now,
           actorId,
         });
+        logger.info({ orgId, newRepo, durationMs: Date.now() - now }, 'PR switch completed');
       })
       .catch(async (err) => {
+        const current = await this.switchState.get(orgId);
+        if (current?.status === 'abandoned') return;
         await this.switchState.set(orgId, {
           switchId: orgId,
           targetRepo: newRepo,
@@ -175,9 +225,11 @@ export class PrHealthService implements OnModuleDestroy {
           error: err.message ?? 'Switch failed',
           details: err.errorDetails ?? undefined,
           completedAt: Date.now(),
+          startedAt: now,
           actorId,
         });
         await this.cooldowns.delete(orgId);
+        logger.error({ orgId, newRepo, durationMs: Date.now() - now, err: err.message }, 'PR switch failed');
       })
       .finally(() => {
         this.switchInProgress.delete(orgId);
@@ -191,6 +243,41 @@ export class PrHealthService implements OnModuleDestroy {
     if (!state) {
       return { switchId: '', targetRepo: '', status: 'not_found', phase: 'validating', progress: null };
     }
+
+    if (state.status === 'running' && !this.switchInProgress.has(orgId)) {
+      const abandonedState: SwitchState = {
+        ...state,
+        status: 'abandoned',
+        abandonedAt: Date.now(),
+        abandonReason: 'ttl_expired',
+      };
+      await this.switchState.set(orgId, abandonedState);
+
+      this.eventEmitter.emit('operation.auto-recovered', {
+        orgId,
+        operation: 'pr-switch',
+        startedAt: state.startedAt,
+        abandonedAt: Date.now(),
+        reason: 'ttl_expired',
+      });
+
+      logger.warn({ orgId, startedAt: state.startedAt, elapsed: Date.now() - state.startedAt }, 'PR switch lock expired by TTL — marking abandoned');
+
+      return {
+        switchId: state.switchId,
+        targetRepo: state.targetRepo,
+        status: 'abandoned',
+        phase: state.phase,
+        progress: state.progress,
+        error: 'This operation took too long and was automatically stopped. You can try again.',
+        details: state.details,
+        startedAt: new Date(state.startedAt).toISOString(),
+        ttlExpiresAt: new Date(state.startedAt + this.LOCK_TTL_MS).toISOString(),
+        abandonedAt: new Date().toISOString(),
+        abandonReason: 'ttl_expired',
+      };
+    }
+
     return {
       switchId: state.switchId,
       targetRepo: state.targetRepo,
@@ -200,10 +287,21 @@ export class PrHealthService implements OnModuleDestroy {
       result: state.result,
       error: state.error,
       details: state.details,
+      startedAt: state.startedAt ? new Date(state.startedAt).toISOString() : undefined,
+      ttlExpiresAt: state.startedAt ? new Date(state.startedAt + this.LOCK_TTL_MS).toISOString() : undefined,
+      abandonedAt: state.abandonedAt ? new Date(state.abandonedAt).toISOString() : undefined,
+      abandonReason: state.abandonReason,
     };
   }
 
   private async executeSwitch(orgId: string, newRepo: string, plan: PlanType, actorId: string): Promise<ScanResult> {
+    const checkCancelled = () => {
+      if (this.cancelledSwitches.has(orgId)) {
+        this.cancelledSwitches.delete(orgId);
+        throw new AppException({ code: 'CONFLICT', message: 'Switch cancelled by user', status: HttpStatus.CONFLICT });
+      }
+    };
+
     const updatePhase = async (phase: SwitchPhase) => {
       const state = await this.switchState.get(orgId);
       if (state) {
@@ -223,9 +321,11 @@ export class PrHealthService implements OnModuleDestroy {
       throw new AppException({ code: 'NOT_FOUND', message: `Repository "${newRepo}" not found or not accessible.`, status: HttpStatus.NOT_FOUND, recoverable: false });
     }
 
+    checkCancelled();
     await updatePhase('deactivating');
     await this.deactivatePack(orgId);
 
+    checkCancelled();
     await updatePhase('activating');
     let rollbackSucceeded = false;
     try {
@@ -306,6 +406,7 @@ export class PrHealthService implements OnModuleDestroy {
       } catch { /* proceed with our own scan */ }
     }
 
+    checkCancelled();
     await updatePhase('scanning');
     const state = await this.switchState.get(orgId);
     if (state) {
@@ -355,38 +456,53 @@ export class PrHealthService implements OnModuleDestroy {
 
   // ── Scan: fire-and-forget ──────────────────────────────────────────
 
-  async startScan(orgId: string, repo: string): Promise<{ scanId: string; status: 'running' }> {
+  async startScan(orgId: string, repo: string, actorId?: string): Promise<{ scanId: string; status: 'running'; startedAt?: string }> {
     if (this.scanInProgress.has(orgId)) {
-      return { scanId: orgId, status: 'running' };
+      const current = await this.scanState.get(orgId);
+      return {
+        scanId: orgId,
+        status: 'running',
+        startedAt: current?.startedAt ? new Date(current.startedAt).toISOString() : undefined,
+      };
     }
 
+    const now = Date.now();
     await this.scanState.set(orgId, {
       scanId: orgId,
       status: 'running',
       phase: 'connecting',
       progress: null,
+      startedAt: now,
+      actorId,
     });
-    this.scanInProgress.add(orgId);
+    this.scanInProgress.set(orgId, now);
+    logger.info({ orgId, repo, actorId }, 'PR scan started');
 
     let pendingProgress: PrScanProgress | null = null;
     let lastFlushAt = 0;
 
     const onProgress = (scanned: number, total: number, currentPr?: { number: number; title: string }) => {
       pendingProgress = { scanned, total, currentPr };
-      const now = Date.now();
-      if (now - lastFlushAt >= PrHealthService.PROGRESS_FLUSH_MS) {
-        lastFlushAt = now;
+      const ts = Date.now();
+      if (ts - lastFlushAt >= PrHealthService.PROGRESS_FLUSH_MS) {
+        lastFlushAt = ts;
         this.scanState.set(orgId, {
           scanId: orgId,
           status: 'running',
           phase: 'analyzing',
           progress: pendingProgress,
+          startedAt: now,
+          actorId,
+        }).catch((err) => {
+          logger.error({ err, orgId }, 'Failed to write scan progress state');
         });
       }
     };
 
     this.executeScan(orgId, repo, onProgress)
       .then(async (result) => {
+        const current = await this.scanState.get(orgId);
+        if (current?.status === 'abandoned') return;
         await this.scanState.set(orgId, {
           scanId: orgId,
           status: 'completed',
@@ -396,9 +512,14 @@ export class PrHealthService implements OnModuleDestroy {
           partial: result.partial || undefined,
           partialReason: result.partialReason,
           completedAt: Date.now(),
+          startedAt: now,
+          actorId,
         });
+        logger.info({ orgId, repo, durationMs: Date.now() - now, totalPrs: result.totalPrs, partial: result.partial }, 'PR scan completed');
       })
       .catch(async (err) => {
+        const current = await this.scanState.get(orgId);
+        if (current?.status === 'abandoned') return;
         await this.scanState.set(orgId, {
           scanId: orgId,
           status: 'failed',
@@ -406,7 +527,10 @@ export class PrHealthService implements OnModuleDestroy {
           progress: pendingProgress,
           error: err.message ?? 'Scan failed',
           completedAt: Date.now(),
+          startedAt: now,
+          actorId,
         });
+        logger.error({ orgId, repo, durationMs: Date.now() - now, err: err.message }, 'PR scan failed');
       })
       .finally(() => {
         this.scanInProgress.delete(orgId);
@@ -420,6 +544,41 @@ export class PrHealthService implements OnModuleDestroy {
     if (!state) {
       return { scanId: '', status: 'not_found', phase: 'connecting', progress: null };
     }
+
+    if (state.status === 'running' && !this.scanInProgress.has(orgId)) {
+      const abandonedState: ScanState = {
+        ...state,
+        status: 'abandoned',
+        abandonedAt: Date.now(),
+        abandonReason: 'ttl_expired',
+      };
+      await this.scanState.set(orgId, abandonedState);
+
+      this.eventEmitter.emit('operation.auto-recovered', {
+        orgId,
+        operation: 'pr-scan',
+        startedAt: state.startedAt,
+        abandonedAt: Date.now(),
+        reason: 'ttl_expired',
+      });
+
+      logger.warn({ orgId, startedAt: state.startedAt, elapsed: Date.now() - state.startedAt }, 'PR scan lock expired by TTL — marking abandoned');
+
+      return {
+        scanId: state.scanId,
+        status: 'abandoned',
+        phase: state.phase,
+        progress: state.progress,
+        error: 'This scan took too long and was automatically stopped. Click "Retry" to try again.',
+        partial: state.partial,
+        partialReason: 'Operation abandoned due to timeout',
+        startedAt: new Date(state.startedAt).toISOString(),
+        ttlExpiresAt: new Date(state.startedAt + this.LOCK_TTL_MS).toISOString(),
+        abandonedAt: new Date().toISOString(),
+        abandonReason: 'ttl_expired',
+      };
+    }
+
     return {
       scanId: state.scanId,
       status: state.status,
@@ -429,7 +588,116 @@ export class PrHealthService implements OnModuleDestroy {
       error: state.error,
       partial: state.partial,
       partialReason: state.partialReason,
+      startedAt: state.startedAt ? new Date(state.startedAt).toISOString() : undefined,
+      ttlExpiresAt: state.startedAt ? new Date(state.startedAt + this.LOCK_TTL_MS).toISOString() : undefined,
+      abandonedAt: state.abandonedAt ? new Date(state.abandonedAt).toISOString() : undefined,
+      abandonReason: state.abandonReason,
     };
+  }
+
+  // ── Force-cancel ───────────────────────────────────────────────────
+
+  async forceCancelScan(orgId: string, actorId: string): Promise<{ cancelled: boolean; wasRunning: boolean }> {
+    const wasRunning = this.scanInProgress.has(orgId);
+
+    if (!wasRunning) {
+      return { cancelled: true, wasRunning: false };
+    }
+
+    this.cancelledScans.set(orgId, Date.now());
+    this.scanInProgress.delete(orgId);
+
+    const state = await this.scanState.get(orgId);
+    if (state && state.status === 'running') {
+      await this.scanState.set(orgId, {
+        ...state,
+        status: 'abandoned',
+        abandonedAt: Date.now(),
+        abandonReason: 'force_cancelled',
+      });
+    }
+
+    await this.auditWriter.write({
+      orgId,
+      actorId,
+      action: 'pr-scan.force-cancelled',
+      resourceType: 'pr-health',
+      resourceId: orgId,
+      resourceName: null,
+      metadata: { wasRunning, previousPhase: state?.phase, elapsedMs: state?.startedAt ? Date.now() - state.startedAt : undefined },
+    });
+
+    logger.info({ orgId, wasRunning }, 'PR Health scan force-cancelled');
+    return { cancelled: true, wasRunning };
+  }
+
+  async forceCancelSwitch(orgId: string, actorId: string): Promise<{ cancelled: boolean; wasRunning: boolean; rollbackAdvice?: string }> {
+    const wasRunning = this.switchInProgress.has(orgId);
+
+    if (!wasRunning) {
+      return { cancelled: true, wasRunning: false };
+    }
+
+    this.cancelledSwitches.set(orgId, Date.now());
+    this.switchInProgress.delete(orgId);
+
+    const state = await this.switchState.get(orgId);
+    if (state && state.status === 'running') {
+      await this.switchState.set(orgId, {
+        ...state,
+        status: 'abandoned',
+        abandonedAt: Date.now(),
+        abandonReason: 'force_cancelled',
+      });
+    }
+
+    await this.cooldowns.delete(orgId);
+
+    let rollbackAdvice: string | undefined;
+    if (state?.phase === 'deactivating' || state?.phase === 'activating') {
+      rollbackAdvice = 'Monitoring may need re-activation. Check your PR Health status and re-activate if needed.';
+    }
+
+    await this.auditWriter.write({
+      orgId,
+      actorId,
+      action: 'pr-switch.force-cancelled',
+      resourceType: 'pr-health',
+      resourceId: orgId,
+      resourceName: state?.targetRepo ?? null,
+      metadata: { wasRunning, previousPhase: state?.phase, rollbackAdvice, elapsedMs: state?.startedAt ? Date.now() - state.startedAt : undefined },
+    });
+
+    logger.info({ orgId, wasRunning, phase: state?.phase }, 'PR Health switch force-cancelled');
+    return { cancelled: true, wasRunning, rollbackAdvice };
+  }
+
+  // ── Zombie cleanup (observability) ─────────────────────────────────
+
+  private cleanupZombies(): void {
+    for (const orgId of this.scanInProgress.keys()) {
+      const startTime = this.scanInProgress.get(orgId);
+      if (!startTime) continue;
+      if (Date.now() - startTime > this.LOCK_TTL_MS) {
+        this.scanInProgress.delete(orgId);
+        logger.warn({ orgId, elapsed: Date.now() - startTime }, 'Cleaned zombie scan lock');
+      }
+    }
+    for (const orgId of this.switchInProgress.keys()) {
+      const startTime = this.switchInProgress.get(orgId);
+      if (!startTime) continue;
+      if (Date.now() - startTime > this.LOCK_TTL_MS) {
+        this.switchInProgress.delete(orgId);
+        logger.warn({ orgId, elapsed: Date.now() - startTime }, 'Cleaned zombie switch lock');
+      }
+    }
+    const now = Date.now();
+    for (const [orgId, ts] of this.cancelledScans) {
+      if (now - ts > this.LOCK_TTL_MS) this.cancelledScans.delete(orgId);
+    }
+    for (const [orgId, ts] of this.cancelledSwitches) {
+      if (now - ts > this.LOCK_TTL_MS) this.cancelledSwitches.delete(orgId);
+    }
   }
 
   // ── Scan: core execution ───────────────────────────────────────────
@@ -490,6 +758,10 @@ export class PrHealthService implements OnModuleDestroy {
 
     try {
       for (let i = 0; i < prs.length; i += BATCH_SIZE) {
+        if (this.cancelledScans.has(orgId)) {
+          this.cancelledScans.delete(orgId);
+          break;
+        }
         if (Date.now() - scanStart > this.SCAN_TIMEOUT_MS) {
           break;
         }
@@ -901,6 +1173,11 @@ export class PrHealthService implements OnModuleDestroy {
       monitoringStatus = 'inactive';
     }
 
+    const [lastScanState, lastSwitchState] = await Promise.all([
+      this.scanState.get(orgId),
+      this.switchState.get(orgId),
+    ]);
+
     return {
       activated,
       rules: packRules,
@@ -911,6 +1188,11 @@ export class PrHealthService implements OnModuleDestroy {
       degradedReason: org?.prHealthDegradedReason ?? null,
       recoveryAttempts: org?.prHealthRecoveryAttempts ?? 0,
       lastRecoveryAt: org?.prHealthLastRecoveryAt ?? null,
+      lastScanStatus: lastScanState?.status ?? null,
+      lastScanStartedAt: lastScanState?.startedAt ? new Date(lastScanState.startedAt).toISOString() : null,
+      lastScanCompletedAt: lastScanState?.completedAt ? new Date(lastScanState.completedAt).toISOString() : null,
+      lastSwitchStatus: lastSwitchState?.status ?? null,
+      lastSwitchStartedAt: lastSwitchState?.startedAt ? new Date(lastSwitchState.startedAt).toISOString() : null,
     };
   }
 
