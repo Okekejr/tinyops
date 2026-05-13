@@ -11,6 +11,7 @@ import { SystemHealthService } from './system-health.service';
 import { ProcessorHeartbeatService } from '../notifications/processor-heartbeat.service';
 import { SuppressionService } from '../notifications/suppression.service';
 import { SessionService } from '../auth/session.service';
+import { ExecutionsService } from '../executions/executions.service';
 import { getDb, getPoolStats, rules, executions, policyWebhookDeliveries, approvals } from '@tinyops/db';
 import { eq, and, ne, gte, lt, inArray, sql } from 'drizzle-orm';
 import type { SystemHealthResponse, ComponentHealth, WebhookHealthStats, OpsHealthWithWorkerResponse } from '@tinyops/shared';
@@ -31,6 +32,7 @@ export class SystemHealthController {
     private readonly sessionService: SessionService,
     private readonly heartbeatService: ProcessorHeartbeatService,
     private readonly suppressionService: SuppressionService,
+    private readonly executionsService: ExecutionsService,
   ) {}
 
   @Get('health')
@@ -141,6 +143,8 @@ export class SystemHealthController {
       attentionCount: cleanupHealth.timedOut ? 1 : 0,
     };
 
+    const schedulerConnected = this.systemHealthService.getSchedulerConnected();
+
     if (total === 0) {
       return {
         scheduler: { status: 'healthy', metric: 'No rules yet', attentionCount: 0 },
@@ -149,18 +153,21 @@ export class SystemHealthController {
         approvals: { status: pendingRetries > 0 ? 'degraded' : 'healthy', metric: `${pendingRetries} pending`, attentionCount: pendingRetries },
         sessions: sessionsIndicator,
         worker: workerField,
+        schedulerConnected,
       };
     }
 
     return {
       scheduler: {
-        status: failed > 0 ? 'failing' : pending > 0 ? 'degraded' : 'healthy',
-        metric: failed > 0
+        status: !schedulerConnected ? 'failing' : failed > 0 ? 'failing' : pending > 0 ? 'degraded' : 'healthy',
+        metric: !schedulerConnected
+          ? 'Disconnected — reconnecting'
+          : failed > 0
           ? `${failed} failed, ${total - failed - pending} active`
           : pending > 0
           ? `${pending} activating, ${total - pending} active`
           : `${total}/${total} active`,
-        attentionCount: failed + pending,
+        attentionCount: !schedulerConnected ? total : failed + pending,
       },
       executions: {
         status: timeouts > 5 ? 'failing' : timeouts > 0 ? 'degraded' : 'healthy',
@@ -179,6 +186,7 @@ export class SystemHealthController {
       },
       sessions: sessionsIndicator,
       worker: workerField,
+      schedulerConnected,
     };
   }
 
@@ -200,14 +208,26 @@ export class SystemHealthController {
   @UseGuards(JwtGuard, OrgGuard, RolesGuard)
   @Roles('owner', 'admin')
   async getCombinedHealth(@Req() req: AuthenticatedRequest) {
-    const [systemResult, processorResult] = await Promise.allSettled([
+    const [systemResult, processorResult, reliabilityResult] = await Promise.allSettled([
       this.systemHealthService.getHealthDetail(req.user.orgId),
       this.heartbeatService.getHealth(),
+      this.executionsService.getReliabilityStats(req.user.orgId, 7),
     ]);
     const systemDetail = systemResult.status === 'fulfilled' ? systemResult.value : { overall: 'unknown', services: [], recentEvents: [] };
     const processorHealth = processorResult.status === 'fulfilled' ? processorResult.value : {};
     const suppression = this.suppressionService.getHealthStatus();
-    return { ...systemDetail, processorHealth, suppression };
+    const reliabilityStats = reliabilityResult.status === 'fulfilled' ? reliabilityResult.value : { totalCount: 0, successCount: 0 };
+    const reliability = {
+      score: reliabilityStats.totalCount > 0
+        ? Math.round((reliabilityStats.successCount / reliabilityStats.totalCount) * 10000) / 100
+        : null,
+      successCount: reliabilityStats.successCount,
+      totalCount: reliabilityStats.totalCount,
+      periodDays: 7,
+    };
+    const schedulerConnected = this.systemHealthService.getSchedulerConnected();
+    const reconciliation = this.systemHealthService.getReconciliationStatus();
+    return { ...systemDetail, processorHealth, suppression, reliability, schedulerConnected, reconciliation };
   }
 
   @Get('health/infrastructure')

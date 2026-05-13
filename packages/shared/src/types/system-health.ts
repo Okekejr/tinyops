@@ -58,6 +58,7 @@ export interface WorkerLiveness {
 
 export interface OpsHealthWithWorkerResponse extends OpsHealthResponse {
   worker: WorkerLiveness;
+  schedulerConnected: boolean;
 }
 
 export interface RateLimiterDetail {

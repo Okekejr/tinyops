@@ -95,6 +95,8 @@ export const CRON_PATTERNS = {
 
 // ─── Timeouts (milliseconds) ─────────────────────────────────────────────────
 export const TIMEOUTS = {
+  BILLING_RECONCILIATION_MS: 120_000,
+
   CLEANUP_BATCH_MS: Number(process.env.CLEANUP_TIMEOUT_MS) || 30_000,
 
   DIGEST_PER_ORG_MS: Number(process.env.DIGEST_PER_ORG_TIMEOUT_MS) || 60_000,

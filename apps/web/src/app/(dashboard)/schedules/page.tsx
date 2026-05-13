@@ -2,7 +2,7 @@
 
 import { Suspense, useState, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { CalendarClock, ArrowRight, RefreshCw } from 'lucide-react';
 import { PageTransition } from '@/components/ui/motion';
 import { StatusPulse } from '@/components/ui/status-pulse';
@@ -14,6 +14,7 @@ import { ScheduleTimeline } from '@/components/schedules/schedule-timeline';
 import { PageHeader } from '@/components/ui/page-header';
 import { Button } from '@/components/ui/button';
 import { FeatureCallout } from '@/components/dashboard/feature-callout';
+import { useOperationsHealth } from '@/contexts/operations-health-context';
 import { apiClient } from '@/lib/api-client';
 import type { FreezeWindow } from '@tinyops/shared';
 
@@ -34,6 +35,101 @@ function formatTimeRemaining(dateStr: string | undefined): string {
   if (hours > 24) return `in ${Math.floor(hours / 24)}d ${hours % 24}h`;
   if (hours > 0) return `in ${hours}h ${mins}m`;
   return `in ${mins}m`;
+}
+
+function SchedulerStatusCards({ currentState, timezone }: {
+  currentState: { isBusinessHours: boolean; freezeActive: boolean; freezeName?: string; freezeEndsAt?: string };
+  timezone: string;
+}) {
+  const { data } = useOperationsHealth();
+  const schedulerConnected = data?.schedulerConnected ?? true;
+  const [justRecovered, setJustRecovered] = useState(false);
+  const [wasDisconnected, setWasDisconnected] = useState(false);
+
+  useEffect(() => {
+    if (!schedulerConnected) {
+      setWasDisconnected(true);
+      setJustRecovered(false);
+    } else if (wasDisconnected) {
+      setJustRecovered(true);
+      setWasDisconnected(false);
+      const timer = setTimeout(() => setJustRecovered(false), 30_000);
+      return () => clearTimeout(timer);
+    }
+  }, [schedulerConnected, wasDisconnected]);
+
+  return (
+    <div className="flex flex-col gap-3 mb-6">
+      <AnimatePresence>
+        {!schedulerConnected && (
+          <motion.div
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            className="flex items-center gap-3 rounded-xl border border-status-danger/20 bg-status-danger/[0.03] px-5 py-3"
+            role="status"
+            aria-live="polite"
+          >
+            <StatusPulse status="critical" />
+            <div>
+              <p className="text-sm font-medium text-content-primary">Scheduler Disconnected</p>
+              <p className="text-xs text-content-tertiary">
+                Scheduled and polled rules are not firing. This usually resolves within 2-5 minutes.
+                Webhooks received during this time are queued and will process once restored.
+              </p>
+              <p className="text-2xs text-content-tertiary mt-1">
+                If this persists more than 10 minutes,{' '}
+                <a href="mailto:support@tinyops.cc?subject=Scheduler%20Disconnect%20Persistent" className="underline">
+                  contact support
+                </a>.
+              </p>
+            </div>
+          </motion.div>
+        )}
+        {justRecovered && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="flex items-center gap-3 rounded-xl border border-status-success/20 bg-status-success/[0.03] px-5 py-3"
+            role="status"
+            aria-live="polite"
+          >
+            <StatusPulse status="active" />
+            <div>
+              <p className="text-sm font-medium text-content-primary">Scheduler Recovered</p>
+              <p className="text-xs text-content-tertiary">All scheduled rules are running normally again.</p>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <div className="flex items-center gap-3 rounded-xl border border-edge bg-surface-secondary/30 px-5 py-3">
+        <StatusPulse
+          status={currentState.freezeActive ? 'warning' : currentState.isBusinessHours ? 'active' : 'inactive'}
+        />
+        <div>
+          <p className="text-sm font-medium text-content-primary">
+            {currentState.freezeActive
+              ? `Freeze active: ${currentState.freezeName}`
+              : currentState.isBusinessHours
+                ? 'Within business hours'
+                : 'Outside business hours'}
+          </p>
+          <p className="text-xs text-content-tertiary">
+            {currentState.freezeActive && currentState.freezeEndsAt
+              ? `Ends ${formatTimeRemaining(currentState.freezeEndsAt)}`
+              : currentState.isBusinessHours
+                ? 'Rules with time constraints are active'
+                : 'Time-constrained rules are paused'}
+          </p>
+          <p className="text-2xs text-content-quaternary mt-0.5">
+            Schedule timezone: {timezone}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function SchedulesPageContent() {
@@ -172,30 +268,10 @@ function SchedulesPageContent() {
             className="mb-6"
           />
         ) : currentState && (
-          <div className="flex items-center gap-3 rounded-xl border border-edge bg-surface-secondary/30 px-5 py-3 mb-6">
-            <StatusPulse
-              status={currentState.freezeActive ? 'warning' : currentState.isBusinessHours ? 'active' : 'inactive'}
-            />
-            <div>
-              <p className="text-sm font-medium text-content-primary">
-                {currentState.freezeActive
-                  ? `Freeze active: ${currentState.freezeName}`
-                  : currentState.isBusinessHours
-                    ? 'Within business hours'
-                    : 'Outside business hours'}
-              </p>
-              <p className="text-xs text-content-tertiary">
-                {currentState.freezeActive && currentState.freezeEndsAt
-                  ? `Ends ${formatTimeRemaining(currentState.freezeEndsAt)}`
-                  : currentState.isBusinessHours
-                    ? 'Rules with time constraints are active'
-                    : 'Time-constrained rules are paused'}
-              </p>
-              <p className="text-2xs text-content-quaternary mt-0.5">
-                Schedule timezone: {timezone}
-              </p>
-            </div>
-          </div>
+          <SchedulerStatusCards
+            currentState={currentState}
+            timezone={timezone}
+          />
         )}
 
         <section className="mb-8">

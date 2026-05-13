@@ -12,6 +12,7 @@ import { WebhookModule } from '../webhooks/webhook.module';
 import { PoliciesModule } from '../policies/policies.module';
 import { IntegrationsModule } from '../integrations/integrations.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { ExecutionsModule } from '../executions/executions.module';
 
 @Module({
   imports: [
@@ -19,6 +20,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
     PoliciesModule,
     IntegrationsModule,
     NotificationsModule,
+    ExecutionsModule,
     BullModule.registerQueue({ name: QUEUE_NAMES.SYSTEM_MAINTENANCE }),
   ],
   controllers: [SystemHealthController, OperationsHealthController],

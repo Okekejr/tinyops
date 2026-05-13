@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PageTransition } from '@/components/ui/motion';
 import { formatRelativeTime } from '@/lib/format-relative-time';
+import { ShieldCheck } from 'lucide-react';
 
 interface CombinedHealth {
   status: string;
@@ -21,6 +22,9 @@ interface CombinedHealth {
   infrastructure: { redis: string; database: string; rateLimiter: string };
   processorHealth: Record<string, { status: string; lastBeatAt: string | null }>;
   suppression?: { status: 'healthy' | 'degraded'; cacheStats: { size: number; fillRatio: number } };
+  reliability?: { score: number | null; successCount: number; totalCount: number; periodDays: number };
+  schedulerConnected?: boolean;
+  reconciliation?: { status: string; processedCount: number; totalOrgs: number } | null;
 }
 
 type ServiceStatus = 'healthy' | 'degraded' | 'critical' | 'unknown';
@@ -199,6 +203,42 @@ export default function HealthPage() {
           <div className="rounded-xl border border-amber-500/20 bg-amber-500/[0.02] p-4">
             <p className="text-sm text-amber-400">Could not load health data. Some information may be outdated.</p>
           </div>
+        )}
+
+        {/* Reliability Score */}
+        {health?.reliability && (
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="rounded-xl border border-edge bg-surface-secondary/30 p-5"
+            aria-label={health.reliability.score !== null
+              ? `7-day reliability: ${health.reliability.score} percent. ${health.reliability.totalCount} total executions`
+              : '7-day reliability: no data yet'}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <ShieldCheck className="h-5 w-5 text-content-secondary" />
+                <div>
+                  <p className="text-sm font-medium text-content-primary">7-Day Reliability</p>
+                  <p className="text-2xs text-content-tertiary">
+                    {health.reliability.score === null
+                      ? 'Run your first rule to start tracking'
+                      : `${health.reliability.totalCount.toLocaleString()} executions`}
+                  </p>
+                </div>
+              </div>
+              <div className="text-right">
+                <p className={cn("text-2xl font-bold font-mono", {
+                  'text-emerald-400': health.reliability.score !== null && health.reliability.score >= 99.5,
+                  'text-amber-400': health.reliability.score !== null && health.reliability.score >= 95 && health.reliability.score < 99.5,
+                  'text-red-400': health.reliability.score !== null && health.reliability.score < 95,
+                  'text-content-tertiary': health.reliability.score === null,
+                })}>
+                  {health.reliability.score === null ? '—' : `${health.reliability.score}%`}
+                </p>
+              </div>
+            </div>
+          </motion.div>
         )}
 
         {/* Service Grid */}

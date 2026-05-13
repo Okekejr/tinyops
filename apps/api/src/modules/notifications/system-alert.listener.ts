@@ -17,6 +17,8 @@ const TITLE_MAP: Record<string, string> = {
   'notification-suppression': 'Notification delivery running in degraded mode',
   'policy-enforcement-degraded': 'Policy enforcement partially degraded',
   'notification-delivery-log': 'Notification audit logging interrupted',
+  'scheduler-disconnected': 'Rule scheduler lost connection',
+  'rule-schedule-missed': 'Scheduled rules delayed',
 };
 
 const RECOVERY_TITLE_MAP: Record<string, string> = {
@@ -24,6 +26,7 @@ const RECOVERY_TITLE_MAP: Record<string, string> = {
   'policy-rate-limiter-recovered': 'Policy webhook rate limiting fully restored',
   'notification-suppression-recovered': 'Notification delivery fully restored',
   'notification-delivery-log-recovered': 'Notification audit logging restored',
+  'scheduler-disconnected': 'Rule scheduler reconnected',
 };
 
 const RECOVERY_BODY_MAP: Record<string, string> = {
@@ -31,6 +34,7 @@ const RECOVERY_BODY_MAP: Record<string, string> = {
   'policy-rate-limiter-recovered': 'Policy webhook rate limiting is back to full operation. All policy checks are processing normally.',
   'notification-suppression-recovered': 'Notification deduplication is operating normally. All notifications are being delivered and deduplicated correctly.',
   'notification-delivery-log-recovered': 'Delivery record logging is operating normally. All notifications are being tracked correctly.',
+  'scheduler-disconnected': 'Rule scheduler reconnected successfully. All scheduled and polled rules are running normally again.',
 };
 
 @Injectable()

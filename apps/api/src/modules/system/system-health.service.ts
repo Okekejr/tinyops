@@ -1,18 +1,33 @@
 import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { OnEvent } from '@nestjs/event-emitter';
 import type IORedis from 'ioredis';
+import { getDb, organizations } from '@tinyops/db';
 import { healthRegistry } from '../../common/health-registry';
 import { cacheRegistry } from '../../common/cache-registry';
 import { processMeta } from '../../common/process-meta';
 import { InfraEventBuffer } from '../../common/infra-event-buffer';
 import { PoliciesService } from '../policies/policies.service';
 import { WebhookRateLimiter } from '../webhooks/webhook-rate-limiter';
+import { logger as rootLogger } from '../../common/logger';
 import type { SystemHealthDetailResponse, ServiceHealthEntry, CriticalAlert, HealthEvent, InfraHealthDetail, RateLimiterDetail, CacheHealthEntry } from '@tinyops/shared';
+
+const log = rootLogger.child({ service: 'SystemHealthService' });
 
 @Injectable()
 export class SystemHealthService implements OnModuleInit {
   private recentEvents: HealthEvent[] = [];
   private readonly MAX_EVENTS = 20;
+  private schedulerConnected = true;
+
+  private lastReconciliation: {
+    status: 'complete' | 'partial' | 'issues';
+    processedCount: number;
+    totalOrgs: number;
+    mismatchCount: number;
+    failedCount: number;
+    completedAt: Date;
+  } | null = null;
 
   private static readonly NUMERIC_KEYS_TO_VALIDATE = ['stripe-webhook:fallback-count'];
 
@@ -157,6 +172,62 @@ export class SystemHealthService implements OnModuleInit {
       status: corruptedKeys.length > 0 ? 'degraded' : 'healthy',
       corruptedKeys,
     };
+  }
+
+  @OnEvent('infra.scheduler.disconnected')
+  handleSchedulerDisconnected() {
+    this.schedulerConnected = false;
+    void this.broadcastSchedulerAlert('degraded');
+  }
+
+  @OnEvent('infra.scheduler.recovered')
+  handleSchedulerRecovered() {
+    this.schedulerConnected = true;
+    void this.broadcastSchedulerAlert('recovered');
+  }
+
+  @OnEvent('billing.reconciliation.completed')
+  handleReconciliationCompleted(payload: {
+    status: 'complete' | 'partial' | 'issues';
+    processedCount: number;
+    totalOrgs: number;
+    mismatchCount: number;
+    failedCount: number;
+  }) {
+    this.lastReconciliation = { ...payload, completedAt: new Date() };
+  }
+
+  getSchedulerConnected(): boolean {
+    return this.schedulerConnected;
+  }
+
+  getReconciliationStatus() {
+    return this.lastReconciliation;
+  }
+
+  private async broadcastSchedulerAlert(type: 'degraded' | 'recovered') {
+    try {
+      const db = getDb();
+      const activeOrgs = await db
+        .select({ id: organizations.id })
+        .from(organizations)
+        .limit(500);
+
+      for (const org of activeOrgs) {
+        this.eventEmitter.emit(
+          type === 'degraded' ? 'system.degraded' : 'system.recovered',
+          {
+            orgId: org.id,
+            type: 'scheduler-disconnected',
+            message: type === 'degraded'
+              ? 'Rule scheduler lost Redis connection — scheduling paused'
+              : 'Rule scheduler reconnected — scheduling resumed',
+          },
+        );
+      }
+    } catch (err) {
+      log.error({ err }, 'Failed to broadcast scheduler alert to orgs');
+    }
   }
 
   async getInfrastructureHealth(): Promise<InfraHealthDetail> {
