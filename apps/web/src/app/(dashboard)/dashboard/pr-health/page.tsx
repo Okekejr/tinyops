@@ -81,6 +81,8 @@ export default function PrHealthPage() {
     return false;
   });
   const prevMonitoringStatusRef = useRef<string | undefined>();
+  const pollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollCancelledRef = useRef(false);
 
   const [period, setPeriodState] = useState<Period>(() => {
     const url = searchParams.get('period');
@@ -119,6 +121,15 @@ export default function PrHealthPage() {
 
   useEffect(() => {
     loadData();
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      pollCancelledRef.current = true;
+      if (pollTimeoutRef.current) {
+        clearTimeout(pollTimeoutRef.current);
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -225,23 +236,31 @@ export default function PrHealthPage() {
     if (!packStatus?.repo || refreshing) return;
     setRefreshing(true);
     setScanPartial(false);
+    pollCancelledRef.current = false;
     let pollCount = 0;
     const MAX_POLLS = 45;
     try {
       await apiClient.startPrScan(packStatus.repo);
       const pollUntilDone = async () => {
+        if (pollCancelledRef.current) return;
         pollCount++;
         try {
           const status = await apiClient.getPrScanStatus();
+          if (pollCancelledRef.current) return;
           if (status.status === 'running' && pollCount < MAX_POLLS) {
-            setTimeout(pollUntilDone, 2000);
+            pollTimeoutRef.current = setTimeout(pollUntilDone, 2000);
             return;
+          }
+          if (status.status === 'running' && pollCount >= MAX_POLLS) {
+            setScanPartial(true);
+            toast.info('Scan is taking longer than expected. Results may be incomplete.');
           }
           const [score, activeFindingsRes, snoozedRes] = await Promise.all([
             apiClient.getPrHealthScore(packStatus.repo!) as Promise<HealthScore>,
             apiClient.getPrHealthFindings(packStatus.repo!, { limit: FINDINGS_PAGE_SIZE, offset: 0 }),
             apiClient.getSnoozedFindings().catch(() => ({ data: [] as Finding[], total: 0 })),
           ]);
+          if (pollCancelledRef.current) return;
           setHealthScore(score);
           setFindings(activeFindingsRes.data);
           setFindingsTotal(activeFindingsRes.total);
@@ -250,12 +269,13 @@ export default function PrHealthPage() {
           setSnoozedTotal(snoozedRes.total);
           setScanInProgress(false);
         } catch {
+          if (pollCancelledRef.current) return;
           if (pollCount < 3) {
-            setTimeout(pollUntilDone, 2000);
+            pollTimeoutRef.current = setTimeout(pollUntilDone, 2000);
             return;
           }
         }
-        setRefreshing(false);
+        if (!pollCancelledRef.current) setRefreshing(false);
       };
       pollUntilDone();
     } catch {

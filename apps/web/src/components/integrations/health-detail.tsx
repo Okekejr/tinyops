@@ -1,11 +1,10 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { X, AlertTriangle, CheckCircle, Clock, CloudOff } from 'lucide-react';
+import { X, AlertTriangle, CheckCircle, CloudOff } from 'lucide-react';
 
 import { Skeleton } from '@/components/ui/skeleton';
-import { cn } from '@/lib/utils';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
 import { DependencyMap } from '@/components/integrations/dependency-map';
 import { HealthTransitionHistory } from '@/components/integrations/health-transition-history';
@@ -14,30 +13,24 @@ import { apiClient } from '@/lib/api-client';
 import type { DependencyNode } from './dependency-map';
 import type { ProviderInfo } from '@/lib/integration-providers';
 
-interface HealthEvent {
-  id: string;
-  timestamp: string;
-  eventType: string;
-  status: 'success' | 'failed';
-  responseTime?: number;
-}
-
 interface HealthDetailProps {
   provider: ProviderInfo;
   healthy: boolean | undefined;
   onClose: () => void;
 }
 
-const MOCK_EVENTS: HealthEvent[] = [
-  { id: '1', timestamp: '2 min ago', eventType: 'webhook.received', status: 'success', responseTime: 120 },
-  { id: '2', timestamp: '15 min ago', eventType: 'health.check', status: 'success', responseTime: 85 },
-  { id: '3', timestamp: '1 hour ago', eventType: 'webhook.received', status: 'success', responseTime: 200 },
-  { id: '4', timestamp: '2 hours ago', eventType: 'rule.executed', status: 'success', responseTime: 340 },
-  { id: '5', timestamp: '3 hours ago', eventType: 'webhook.received', status: 'failed', responseTime: 5000 },
-];
-
 export function HealthDetail({ provider, healthy, onClose }: HealthDetailProps) {
-  const [timeRange, setTimeRange] = useState<'24h' | '7d' | '30d'>('7d');
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; });
+
+  useEffect(() => {
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseRef.current();
+    };
+    document.addEventListener('keydown', handleEscape);
+    return () => document.removeEventListener('keydown', handleEscape);
+  }, []);
+
   const [depDetails, setDepDetails] = useState<DependencyNode[] | null>(null);
   const [depError, setDepError] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
@@ -130,22 +123,6 @@ export function HealthDetail({ provider, healthy, onClose }: HealthDetailProps) 
         </div>
 
         <div className="p-6 space-y-6">
-          {/* Time range selector */}
-          <div className="flex items-center gap-1 p-0.5 rounded-lg bg-surface-tertiary/50 w-fit">
-            {(['24h', '7d', '30d'] as const).map((range) => (
-              <button
-                key={range}
-                onClick={() => setTimeRange(range)}
-                className={cn(
-                  'px-3 py-1 text-2xs rounded-md transition-colors',
-                  timeRange === range ? 'bg-surface-primary text-content-primary shadow-sm' : 'text-content-tertiary hover:text-content-secondary',
-                )}
-              >
-                {range}
-              </button>
-            ))}
-          </div>
-
           {/* Status breakdown */}
           {healthy === false && (
             <div className="rounded-lg border border-danger/20 bg-danger/[0.02] p-4 space-y-2">
@@ -196,27 +173,6 @@ export function HealthDetail({ provider, healthy, onClose }: HealthDetailProps) 
             ) : (
               <p className="text-2xs text-content-tertiary">No rules or schedules depend on this integration yet.</p>
             )}
-          </div>
-
-          {/* Recent events */}
-          <div>
-            <div className="flex items-center gap-2 mb-3">
-              <h4 className="text-xs font-medium text-content-primary">Recent Events</h4>
-              <span className="text-2xs text-content-tertiary bg-surface-tertiary/50 px-1.5 py-0.5 rounded">Sample data</span>
-            </div>
-            <div className="space-y-1">
-              {MOCK_EVENTS.map((evt) => (
-                <div key={evt.id} className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-surface-tertiary/50 transition-colors">
-                  <div className={cn('h-1.5 w-1.5 rounded-full', evt.status === 'success' ? 'bg-success' : 'bg-danger')} />
-                  <span className="text-xs text-content-secondary flex-1">{evt.eventType}</span>
-                  <span className="text-2xs text-content-tertiary">{evt.responseTime}ms</span>
-                  <span className="text-2xs text-content-tertiary flex items-center gap-1">
-                    <Clock className="h-2.5 w-2.5" />
-                    {evt.timestamp}
-                  </span>
-                </div>
-              ))}
-            </div>
           </div>
 
           {/* Health transition history */}

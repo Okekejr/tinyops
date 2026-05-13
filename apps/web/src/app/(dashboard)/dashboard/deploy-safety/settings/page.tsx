@@ -18,7 +18,7 @@ import { NotificationPreferences } from '@/components/dashboard/notification-pre
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
 import { showErrorToast } from '@/lib/error-toast';
-import { useSidebar } from '@/contexts/sidebar-context';
+import { StickyActionBar } from '@/components/ui/sticky-action-bar';
 import { cn } from '@/lib/utils';
 
 interface RuleState {
@@ -49,7 +49,6 @@ interface TestResult {
 export default function DeploySafetySettingsPage() {
   const router = useRouter();
   const { canManagePacks } = usePermissions();
-  const { collapsed } = useSidebar();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [ruleStates, setRuleStates] = useState<RuleState[]>([]);
@@ -644,44 +643,29 @@ export default function DeploySafetySettingsPage() {
       </div>
 
       {/* Sticky Save Bar */}
-      <AnimatePresence>
-        {configDirty && canManagePacks && (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 20 }}
-            className={cn(
-              'fixed bottom-0 right-0 border-t border-edge bg-surface-primary/95 backdrop-blur-sm px-6 py-4 flex items-center justify-between z-20',
-              collapsed ? 'lg:left-12' : 'lg:left-[240px]',
-              'max-lg:left-0',
-            )}
-            role="region"
-            aria-label="Unsaved changes"
+      <StickyActionBar visible={configDirty && canManagePacks}>
+        <span className="text-sm text-warning font-medium" aria-live="polite">Unsaved changes</span>
+        <div className="flex items-center gap-3">
+          <Button variant="ghost" size="sm" onClick={() => setShowDiscardConfirm(true)} disabled={saving}>
+            Discard changes
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={handleSaveConfig}
+            disabled={saving || testing || loadError || Object.keys(fieldErrors).length > 0}
           >
-            <span className="text-sm text-warning font-medium" aria-live="polite">Unsaved changes</span>
-            <div className="flex items-center gap-3">
-              <Button variant="ghost" size="sm" onClick={() => setShowDiscardConfirm(true)} disabled={saving}>
-                Discard changes
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={handleSaveConfig}
-                disabled={saving || testing || loadError || Object.keys(fieldErrors).length > 0}
-              >
-                {saving ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    Saving...
-                  </>
-                ) : (
-                  'Save Settings'
-                )}
-              </Button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+            {saving ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Saving...
+              </>
+            ) : (
+              'Save Settings'
+            )}
+          </Button>
+        </div>
+      </StickyActionBar>
 
       {/* Discard confirmation */}
       {showDiscardConfirm && (

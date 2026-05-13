@@ -14,9 +14,14 @@ export function IntegrationHealthWidget() {
   const router = useRouter();
 
   useEffect(() => {
-    apiClient.getIntegrationHealthOverview()
-      .then(setData)
-      .catch(() => { void 0; });
+    const fetchData = () => {
+      apiClient.getIntegrationHealthOverview()
+        .then(setData)
+        .catch((err) => { console.error('IntegrationHealthWidget refresh failed', err); });
+    };
+    fetchData();
+    window.addEventListener('tinyops:integrations-changed', fetchData);
+    return () => window.removeEventListener('tinyops:integrations-changed', fetchData);
   }, []);
 
   if (!data || data.integrations.length === 0) return null;

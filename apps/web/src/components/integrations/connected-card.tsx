@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useId } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { MoreHorizontal, Settings2, KeyRound, Activity, Unplug, RefreshCw } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -35,6 +35,8 @@ interface ConnectedCardProps {
 }
 
 function MiniSparkline({ points, className }: { points: number[]; className?: string }) {
+  const id = useId();
+  const prefersReducedMotion = useReducedMotion();
   if (points.length < 2) return null;
   const max = Math.max(...points);
   const min = Math.min(...points);
@@ -51,9 +53,28 @@ function MiniSparkline({ points, className }: { points: number[]; className?: st
     })
     .join(' ');
 
+  const areaPath = `${path} L${w},${h} L0,${h} Z`;
+
   return (
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className={cn('text-accent', className)}>
-      <path d={path} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      <defs>
+        <linearGradient id={`spark-fill-${id}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="currentColor" stopOpacity="0.12" />
+          <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={areaPath} fill={`url(#spark-fill-${id})`} />
+      <motion.path
+        d={path}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        initial={prefersReducedMotion ? false : { pathLength: 0 }}
+        animate={{ pathLength: 1 }}
+        transition={{ duration: 0.8, ease: [0.25, 0.46, 0.45, 0.94] }}
+      />
     </svg>
   );
 }
@@ -176,11 +197,23 @@ export function ConnectedCard({
       ) : (
         <div className="mb-3 h-8" title="Health trend">
           {healthLoading ? (
-            <Skeleton className="h-8 w-full rounded" />
+            <svg width={120} height={32} className="w-full animate-pulse opacity-30" aria-hidden>
+              <path
+                d="M0,16 Q15,12 30,16 T60,14 T90,18 T120,16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeDasharray="4 4"
+                className="text-content-tertiary"
+              />
+            </svg>
           ) : healthData?.points ? (
             <MiniSparkline points={healthData.points} />
           ) : (
-            <p className="text-2xs text-content-tertiary leading-8">Health data unavailable</p>
+            <div className="h-8 flex items-center gap-2">
+              <div className="flex-1 h-px border-t border-dashed border-content-tertiary/20" />
+              <span className="text-[10px] text-content-tertiary whitespace-nowrap">Awaiting data</span>
+            </div>
           )}
         </div>
       )}

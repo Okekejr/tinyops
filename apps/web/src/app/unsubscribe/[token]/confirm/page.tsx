@@ -366,7 +366,7 @@ function ConfirmFrequencyPageInner() {
                     Log in to manage your notification preferences.
                   </p>
                   <a
-                    href="/login?redirect=/app/settings/notifications"
+                    href={`/login?callbackUrl=${encodeURIComponent('/settings?tab=notifications')}`}
                     className="inline-flex items-center h-11 px-6 rounded-md bg-accent text-white text-sm font-medium hover:bg-accent-hover transition-colors"
                   >
                     Go to settings

@@ -201,7 +201,7 @@ function TransferUndoContent() {
                   </p>
                 </div>
               )}
-              <Button variant="secondary" size="sm" className="mt-4" onClick={() => router.push('/login?redirect=/settings?tab=danger')}>
+              <Button variant="secondary" size="sm" className="mt-4" onClick={() => router.push(`/login?callbackUrl=${encodeURIComponent('/settings?tab=danger')}`)}>
                 Sign in to manage your team
               </Button>
             </div>
@@ -255,7 +255,7 @@ function TransferUndoContent() {
                     If you need to undo this transfer urgently:
                   </p>
                   <ul className="text-xs text-content-secondary mt-1 space-y-1">
-                    <li><a href="/login?redirect=/settings?tab=danger" className="text-accent hover:underline">Sign in to manage this transfer</a></li>
+                    <li><a href={`/login?callbackUrl=${encodeURIComponent('/settings?tab=danger')}`} className="text-accent hover:underline">Sign in to manage this transfer</a></li>
                     <li>Or contact <a href="mailto:hello@tinyops.cc" className="text-accent hover:underline">hello@tinyops.cc</a></li>
                   </ul>
                 </div>
@@ -318,7 +318,18 @@ function TransferUndoContent() {
                   </div>
                 </div>
               )}
-              <Button variant="secondary" size="sm" onClick={() => router.push('/settings?tab=danger')}>
+              <Button variant="secondary" size="sm" onClick={async () => {
+                try {
+                  const session = await getSession();
+                  if (session) {
+                    router.push('/settings?tab=danger');
+                  } else {
+                    router.push(`/login?callbackUrl=${encodeURIComponent('/settings?tab=danger')}`);
+                  }
+                } catch {
+                  router.push(`/login?callbackUrl=${encodeURIComponent('/settings?tab=danger')}`);
+                }
+              }}>
                 Go to Settings
               </Button>
             </div>

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { motion, AnimatePresence } from 'framer-motion';
+import { StickyActionBar } from '@/components/ui/sticky-action-bar';
 import { ArrowLeft, Lock } from 'lucide-react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
@@ -38,9 +38,30 @@ export default function CostGuardSettingsPage() {
   const [hasChanges, setHasChanges] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deactivating, setDeactivating] = useState(false);
+  const [notifPrefs, setNotifPrefs] = useState<{
+    slackEnabled: boolean;
+    slackChannel: string;
+    emailEnabled: boolean;
+    emailRecipients: string[];
+    dashboardOnly: boolean;
+    threshold: 'all' | 'warnings' | 'critical';
+  } | null>(null);
+  const [notifPrefsLoading, setNotifPrefsLoading] = useState(true);
+  const [notifPrefsError, setNotifPrefsError] = useState(false);
 
   useEffect(() => {
     loadSettings();
+  }, []);
+
+  useEffect(() => {
+    apiClient.getPackNotificationPreferences('cost-guard')
+      .then((prefs) => {
+        if (prefs && Object.keys(prefs).length > 0) {
+          setNotifPrefs(prefs as typeof notifPrefs);
+        }
+      })
+      .catch(() => setNotifPrefsError(true))
+      .finally(() => setNotifPrefsLoading(false));
   }, []);
 
   const loadSettings = async () => {
@@ -204,21 +225,37 @@ export default function CostGuardSettingsPage() {
 
       {/* Notifications */}
       <div className="border-t border-edge pt-6">
-        <NotificationPreferences
-          packId="cost-guard"
-          currentPreferences={{
-            slackEnabled: false,
-            slackChannel: '',
-            emailEnabled: false,
-            emailRecipients: [],
-            dashboardOnly: true,
-            threshold: 'warnings',
-          }}
-          onSave={async (prefs) => {
-            await apiClient.updatePackNotificationPreferences('cost-guard', prefs as unknown as Record<string, unknown>);
-          }}
-          readOnly={!canManagePacks}
-        />
+        {notifPrefsLoading ? (
+          <div className="space-y-3 py-4">
+            <Skeleton className="h-4 w-32" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
+        ) : (
+          <>
+            {notifPrefsError && (
+              <p className="text-2xs text-content-tertiary mb-2">
+                Could not load saved preferences. Showing defaults.
+              </p>
+            )}
+            <NotificationPreferences
+              key={notifPrefs ? 'loaded' : 'default'}
+              packId="cost-guard"
+              currentPreferences={notifPrefs ?? {
+                slackEnabled: false,
+                slackChannel: '',
+                emailEnabled: false,
+                emailRecipients: [],
+                dashboardOnly: true,
+                threshold: 'warnings',
+              }}
+              onSave={async (prefs) => {
+                await apiClient.updatePackNotificationPreferences('cost-guard', prefs as unknown as Record<string, unknown>);
+              }}
+              readOnly={!canManagePacks}
+            />
+          </>
+        )}
       </div>
 
       <div className="border-t border-edge pt-6">
@@ -252,23 +289,17 @@ export default function CostGuardSettingsPage() {
         )}
       </div>
 
-      <AnimatePresence>
-        {hasChanges && canManagePacks && (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 20 }}
-            className="fixed bottom-0 left-[240px] right-0 border-t border-edge bg-surface-primary/95 backdrop-blur-sm px-6 py-4 flex items-center justify-end gap-3 z-20"
-          >
-            <Button variant="ghost" size="sm" onClick={handleReset} disabled={!canManagePacks}>
-              Reset to Defaults
-            </Button>
-            <Button size="sm" onClick={handleSave} disabled={saving || !canManagePacks}>
-              {saving ? 'Saving...' : 'Save Changes'}
-            </Button>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <StickyActionBar visible={hasChanges && canManagePacks}>
+        <span className="text-sm text-warning font-medium" aria-live="polite">Unsaved changes</span>
+        <div className="flex items-center gap-3">
+          <Button variant="ghost" size="sm" onClick={handleReset}>
+            Reset to Defaults
+          </Button>
+          <Button size="sm" onClick={handleSave} disabled={saving}>
+            {saving ? 'Saving...' : 'Save Changes'}
+          </Button>
+        </div>
+      </StickyActionBar>
     </PageTransition>
   );
 }

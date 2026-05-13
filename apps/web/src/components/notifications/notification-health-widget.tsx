@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { cn } from '@/lib/utils';
 import { UptimeBarIncident, type Incident } from '@/components/integrations/uptime-bar';
 import { apiClient } from '@/lib/api-client';
 import { Skeleton } from '@/components/ui/skeleton';
+import { formatRelativeFromEpoch } from '@/lib/format-time';
 
 interface ProcessorHealthResponse {
   processors: Record<string, { status: 'healthy' | 'stale'; lastBeatAt: string | null }>;
@@ -24,18 +25,43 @@ export function NotificationHealthWidget() {
   const [health, setHealth] = useState<ProcessorHealthResponse | null>(null);
   const [incidents, setIncidents] = useState<Incident[] | null>(null);
   const [loading, setLoading] = useState(true);
+  const [lastUpdated, setLastUpdated] = useState<number | null>(null);
+  const [fetchError, setFetchError] = useState(false);
+  const [isRevalidating, setIsRevalidating] = useState(false);
+  const initialLoadDone = useRef(false);
+  const fetchHealthRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    Promise.all([
-      apiClient.getProcessorHealth(),
-      apiClient.getDeliveryHealthHistory().catch(() => null),
-    ])
-      .then(([h, history]) => {
-        setHealth(h);
-        if (history) setIncidents(history);
-      })
-      .catch(() => void 0)
-      .finally(() => setLoading(false));
+    const fetchHealth = () => {
+      if (initialLoadDone.current) setIsRevalidating(true);
+      Promise.all([
+        apiClient.getProcessorHealth(),
+        apiClient.getDeliveryHealthHistory().catch(() => null),
+      ])
+        .then(([h, history]) => {
+          setHealth(h);
+          if (history) setIncidents(history);
+          setLastUpdated(Date.now());
+          setFetchError(false);
+          initialLoadDone.current = true;
+        })
+        .catch(() => { setFetchError(true); })
+        .finally(() => { setLoading(false); setIsRevalidating(false); });
+    };
+
+    fetchHealthRef.current = fetchHealth;
+    fetchHealth();
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') fetchHealth();
+    }, 60_000);
+    const handleVisibility = () => { if (!document.hidden) fetchHealth(); };
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('tinyops:integrations-changed', fetchHealth);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('tinyops:integrations-changed', fetchHealth);
+    };
   }, []);
 
   if (loading) {
@@ -45,7 +71,10 @@ export function NotificationHealthWidget() {
   const processors = health?.processors ? Object.entries(health.processors) : [];
 
   return (
-    <div className="rounded-xl border border-edge bg-surface-secondary p-4 space-y-3">
+    <div className={cn(
+      "rounded-xl border bg-surface-secondary p-4 space-y-3 transition-colors duration-300",
+      isRevalidating ? "border-accent/30" : "border-edge"
+    )}>
       <h3 className="text-sm font-medium text-content-primary">Notification Health</h3>
 
       {health?.deliveryLogFailures != null && health.deliveryLogFailures > 0 && (
@@ -91,6 +120,20 @@ export function NotificationHealthWidget() {
             <UptimeBarIncident incidents={incidents} />
           </div>
         </div>
+      )}
+
+      {lastUpdated && (
+        <p className="text-2xs text-content-quaternary mt-2">
+          Updated {formatRelativeFromEpoch(lastUpdated) ?? 'just now'}
+        </p>
+      )}
+      {fetchError && !loading && (
+        <p className="text-2xs text-content-tertiary mt-2">
+          Unable to refresh. Showing last known status.{' '}
+          <button onClick={() => fetchHealthRef.current?.()} className="text-accent hover:text-accent-muted transition-colors">
+            Retry
+          </button>
+        </p>
       )}
     </div>
   );
