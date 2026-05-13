@@ -92,7 +92,7 @@ export default function CostGuardPage() {
           setConfiguredThreshold(budgetRule.conditionConfig.value);
         }
       })
-      .catch(() => {})
+      .catch(() => void 0) // intentional: falls through to "not configured" UI state
       .finally(() => setThresholdLoading(false));
   }, []);
 
