@@ -15,10 +15,12 @@ import { EnforcementGapTracker } from './enforcement-gap-tracker';
 import { logger as rootLogger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
 import { QUEUE_NAMES } from '../../common/queue-config';
+import { githubBatch } from '../../common/utils/github-batch';
 
 const log = rootLogger.child({ service: 'EnforcementService' });
 
 const FETCH_TIMEOUT_MS = 3_000;
+const COMPOSITE_KEY_SEP = '||';
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
@@ -93,14 +95,16 @@ export class EnforcementService {
       const conditions = this.parseConditions(policy, orgId);
       if (!conditions) continue;
       for (const c of conditions.conditions) {
-        uniqueChecks.add(`${c.provider}:${c.check}`);
+        uniqueChecks.add(`${c.provider}${COMPOSITE_KEY_SEP}${c.check}`);
       }
     }
 
     const dataMap = new Map<string, unknown>();
     const dataFetchErrors: Array<{ key: string; error: string; attempts?: number }> = [];
     const fetchPromises = [...uniqueChecks].map(async (key) => {
-      const [provider, check] = key.split(':');
+      const sepIdx = key.indexOf(COMPOSITE_KEY_SEP);
+      const provider = key.slice(0, sepIdx);
+      const check = key.slice(sepIdx + COMPOSITE_KEY_SEP.length);
       let lastError: Error | undefined;
 
       for (let attempt = 0; attempt < FETCH_RETRY_DELAYS_MS.length; attempt++) {
@@ -276,7 +280,7 @@ export class EnforcementService {
             target_url: `${appConfig.frontendUrl}/policies/${policy.id}?tab=health`,
           });
 
-          const policyChecks = conditions.conditions.map((c) => `${c.provider}:${c.check}`);
+          const policyChecks = conditions.conditions.map((c) => `${c.provider}${COMPOSITE_KEY_SEP}${c.check}`);
           const failedForPolicy = dataFetchErrors.filter((e) => policyChecks.includes(e.key));
           results.push({
             policyId: policy.id,
@@ -337,7 +341,7 @@ export class EnforcementService {
           await this.postPrComment(orgId, repo, prNumber, policy, conditionResults);
         }
 
-        const policyChecks = conditions.conditions.map((c) => `${c.provider}:${c.check}`);
+        const policyChecks = conditions.conditions.map((c) => `${c.provider}${COMPOSITE_KEY_SEP}${c.check}`);
         const failedForPolicy = dataFetchErrors.filter((e) => policyChecks.includes(e.key));
 
         const result: EvaluationResult = {
@@ -547,13 +551,15 @@ export class EnforcementService {
       try {
         const uniqueChecks = new Set<string>();
         for (const c of conditions.conditions) {
-          uniqueChecks.add(`${c.provider}:${c.check}`);
+          uniqueChecks.add(`${c.provider}${COMPOSITE_KEY_SEP}${c.check}`);
         }
 
         const dataMap = new Map<string, unknown>();
         const failedFetches: Array<{ key: string; error: string }> = [];
         await Promise.allSettled([...uniqueChecks].map(async (key) => {
-          const [provider, check] = key.split(':');
+          const sepIdx = key.indexOf(COMPOSITE_KEY_SEP);
+          const provider = key.slice(0, sepIdx);
+          const check = key.slice(sepIdx + COMPOSITE_KEY_SEP.length);
           try {
             const data = await withTimeout(
               this.integrationsService.fetchData(orgId, provider, check, { repo: pr.repo, prNumber: pr.number }),
@@ -886,14 +892,37 @@ export class EnforcementService {
 
   async postEvaluationFailedStatuses(orgId: string, repo: string, sha: string): Promise<void> {
     const matchingPolicies = await this.policiesService.findByOrgAndRepo(orgId, repo);
-    for (const policy of matchingPolicies) {
+
+    const result = await githubBatch({
+      items: matchingPolicies,
+      concurrency: appConfig.concurrency.githubStatus,
+      deadlineMs: appConfig.deadlines.githubStatusMs,
+      label: 'postEvaluationFailedStatuses',
+      operation: (policy) =>
+        this.postCommitStatus(orgId, repo, sha, {
+          state: 'error',
+          context: `TinyOps/${policy.slug}`,
+          description: 'Policy check failed after 3 retries. Click Details for next steps.',
+          target_url: `${appConfig.frontendUrl}/policies/${policy.id}`,
+        }),
+    });
+
+    if (result.failed > 0 || result.rateLimited > 0 || result.abortedByDeadline > 0) {
+      log.warn(
+        { orgId, repo, sha, ...result },
+        'Partial failure posting evaluation-failed commit statuses',
+      );
+    }
+
+    if (result.posted < matchingPolicies.length && result.posted > 0) {
+      const missing = matchingPolicies.length - result.posted;
       await this.postCommitStatus(orgId, repo, sha, {
-        state: 'error',
-        context: `TinyOps/${policy.slug}`,
-        description: 'Policy check failed after 3 retries. Click Details for next steps.',
-        target_url: `${appConfig.frontendUrl}/policies/${policy.id}`,
+        state: 'pending',
+        context: 'TinyOps/summary',
+        description: `${result.posted}/${matchingPolicies.length} policies checked — ${missing} pending (retrying)`,
+        target_url: `${appConfig.frontendUrl}/dashboard/operations`,
       }).catch((err) => {
-        log.warn({ err, policySlug: policy.slug }, 'Failed to post evaluation-failed commit status');
+        log.warn({ err, orgId, repo, sha }, 'Failed to post summary commit status');
       });
     }
   }
@@ -906,15 +935,25 @@ export class EnforcementService {
     maxAttempts: number,
   ): Promise<void> {
     const matchingPolicies = await this.policiesService.findByOrgAndRepo(orgId, repo);
-    for (const policy of matchingPolicies) {
-      await this.postCommitStatus(orgId, repo, sha, {
-        state: 'pending',
-        context: `TinyOps/${policy.slug}`,
-        description: `Evaluating (retry ${attempt}/${maxAttempts})...`,
-        target_url: `${appConfig.frontendUrl}/policies/${policy.id}`,
-      }).catch((err) =>
-        log.warn({ err, orgId, repo, sha, policySlug: policy.slug },
-          'Failed to post retry-pending commit status'),
+
+    const result = await githubBatch({
+      items: matchingPolicies,
+      concurrency: appConfig.concurrency.githubStatus,
+      deadlineMs: appConfig.deadlines.githubStatusMs,
+      label: 'postRetryPendingStatuses',
+      operation: (policy) =>
+        this.postCommitStatus(orgId, repo, sha, {
+          state: 'pending',
+          context: `TinyOps/${policy.slug}`,
+          description: `Evaluating (retry ${attempt}/${maxAttempts})...`,
+          target_url: `${appConfig.frontendUrl}/policies/${policy.id}`,
+        }),
+    });
+
+    if (result.rateLimited > 0 || result.abortedByDeadline > 0) {
+      log.warn(
+        { orgId, repo, sha, ...result },
+        'Partial failure posting retry-pending commit statuses',
       );
     }
   }

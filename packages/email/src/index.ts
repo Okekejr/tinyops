@@ -56,6 +56,8 @@ import { AccountDeletionConfirm } from './templates/account-deletion-confirm';
 import { AccountDeletionComplete } from './templates/account-deletion-complete';
 import { OwnershipTransferred } from './templates/ownership-transferred';
 import { SecurityAlert } from './templates/security-alert';
+import { PreferenceChangeAlert } from './templates/preference-change-alert';
+import { UnsubscribeLinkRefresh } from './templates/unsubscribe-link-refresh';
 
 export {
   Welcome, TeamInvitation, ApprovalRequest, PaymentFailed, PlanChange, DailyDigest,
@@ -66,6 +68,8 @@ export {
   ExportReady, ExportFailed, ExportExpiryReminder, TransferUndoReminder,
   OrgDeletionInitiated, OrgDeletionCancelled, OrgDeletionComplete, AccountDeletionConfirm, AccountDeletionComplete, OwnershipTransferred,
   SecurityAlert,
+  PreferenceChangeAlert,
+  UnsubscribeLinkRefresh,
 };
 export type { WelcomeProps } from './templates/welcome';
 export type { TeamInvitationProps } from './templates/team-invitation';
@@ -152,6 +156,8 @@ export const templates: Record<string, TemplateEntry> = {
   'account-deletion-complete': { component: AccountDeletionComplete, from: 'transactional' },
   'ownership-transferred': { component: OwnershipTransferred, from: 'transactional' },
   'security-alert': { component: SecurityAlert, from: 'transactional' },
+  'preference-change-alert': { component: PreferenceChangeAlert, from: 'transactional' },
+  'unsubscribe-link-refresh': { component: UnsubscribeLinkRefresh, from: 'transactional' },
 };
 
 export type TemplateId = keyof typeof templates;

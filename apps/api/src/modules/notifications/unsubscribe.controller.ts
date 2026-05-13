@@ -3,14 +3,16 @@ import {
   Get,
   Post,
   Param,
+  Query,
   Req,
   Res,
+  Inject,
   HttpStatus,
   HttpCode,
-  BadRequestException,
   UseGuards,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import type IORedis from 'ioredis';
 import { getDb, unsubscribeTokens, users } from '@tinyops/db';
 import { eq, and, or, isNull, gte } from 'drizzle-orm';
 import { AppException } from '../../common/app-exception';
@@ -32,16 +34,90 @@ export class UnsubscribeController {
     private readonly notificationsService: NotificationsService,
     private readonly suppressionService: SuppressionService,
     private readonly emailQueueService: EmailQueueService,
+    @Inject('REDIS') private readonly redis: IORedis | null,
   ) {}
 
   @Get(':token')
-  async getPreferences(@Param('token') token: string) {
+  async getPreferences(
+    @Param('token') token: string,
+    @Query('c') category?: string,
+  ) {
     const resolved = await this.resolveToken(token);
     const preferences = await this.notificationsService.getAllPreferences(
       resolved.userId,
       resolved.orgId,
     );
-    return { preferences, expiresAt: resolved.expiresAt };
+
+    if (category) {
+      const scoped = preferences.filter((p) => p.category === category);
+      return { preferences: scoped, category, scopedView: true, expiresAt: resolved.expiresAt };
+    }
+
+    return { preferences, scopedView: false, expiresAt: resolved.expiresAt };
+  }
+
+  @Post(':token/resend')
+  @HttpCode(200)
+  async resendToken(@Param('token') token: string) {
+    if (!/^[a-f0-9]{64}$/.test(token)) {
+      return { sent: true };
+    }
+
+    if (this.redis) {
+      const key = `resend-limit:${token.slice(0, 16)}`;
+      const count = await this.redis.incr(key).catch(() => 0);
+      if (count === 1) await this.redis.expire(key, 300).catch(() => void 0);
+      if (count > 2) {
+        throw new AppException({
+          code: 'RATE_LIMITED',
+          message: 'Too many resend requests',
+          status: HttpStatus.TOO_MANY_REQUESTS,
+          recoverable: true,
+          recoveryHint: 'Try again in a few minutes',
+        });
+      }
+    }
+
+    const db = getDb();
+    const [expired] = await db
+      .select({ userId: unsubscribeTokens.userId, orgId: unsubscribeTokens.orgId })
+      .from(unsubscribeTokens)
+      .where(eq(unsubscribeTokens.token, token))
+      .limit(1);
+
+    if (!expired) {
+      return { sent: true };
+    }
+
+    const [user] = await db
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, expired.userId))
+      .limit(1);
+
+    if (!user?.email) {
+      return { sent: true };
+    }
+
+    await db
+      .delete(unsubscribeTokens)
+      .where(eq(unsubscribeTokens.token, token))
+      .catch(() => void 0);
+
+    const newToken = await this.notificationsService.getOrCreateUnsubscribeToken(
+      expired.userId,
+      expired.orgId,
+    );
+
+    await this.emailQueueService.queueEmail({
+      to: user.email,
+      subject: 'Your new unsubscribe link',
+      templateId: 'unsubscribe-link-refresh',
+      data: { token: newToken, frontendUrl: appConfig.frontendUrl },
+      notificationId: null,
+    });
+
+    return { sent: true };
   }
 
   @Post(':token/category/:category')
@@ -193,17 +269,32 @@ export class UnsubscribeController {
     @Param('frequency') frequency: string,
   ) {
     if (!VALID_FREQUENCIES.includes(frequency as ValidFrequency)) {
-      throw new BadRequestException('invalid_frequency');
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'invalid_frequency',
+        status: HttpStatus.BAD_REQUEST,
+        recoverable: false,
+      });
     }
 
     if (!(category in DEFAULT_PREFERENCES)) {
-      throw new BadRequestException('unknown_category');
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'unknown_category',
+        status: HttpStatus.BAD_REQUEST,
+        recoverable: false,
+      });
     }
 
     const resolved = await this.resolveToken(token);
 
     if (MANDATORY_CATEGORIES.includes(category)) {
-      throw new BadRequestException('mandatory');
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'mandatory',
+        status: HttpStatus.BAD_REQUEST,
+        recoverable: false,
+      });
     }
 
     const currentPref = await this.notificationsService.getEffectivePreference(
@@ -313,15 +404,7 @@ export class UnsubscribeController {
         expiresAt: unsubscribeTokens.expiresAt,
       })
       .from(unsubscribeTokens)
-      .where(
-        and(
-          eq(unsubscribeTokens.token, token),
-          or(
-            isNull(unsubscribeTokens.expiresAt),
-            gte(unsubscribeTokens.expiresAt, new Date()),
-          ),
-        ),
-      )
+      .where(eq(unsubscribeTokens.token, token))
       .limit(1);
 
     if (!record) {
@@ -330,6 +413,16 @@ export class UnsubscribeController {
         message: 'Invalid or expired unsubscribe token',
         status: HttpStatus.NOT_FOUND,
         recoverable: false,
+      });
+    }
+
+    if (record.expiresAt && record.expiresAt < new Date()) {
+      throw new AppException({
+        code: 'GONE',
+        message: 'Token expired',
+        status: HttpStatus.GONE,
+        recoverable: true,
+        recoveryHint: 'Request a new unsubscribe link',
       });
     }
 

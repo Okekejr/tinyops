@@ -537,7 +537,7 @@ export class RulesController {
         rule: { name: rule.name },
         now: new Date().toISOString(),
       };
-      const resolvedParams = this.actionService.resolveTemplates(
+      const { resolved: resolvedParams, unresolvedVars } = this.actionService.resolveTemplates(
         actionConfig.params,
         templateContext,
       );
@@ -560,7 +560,7 @@ export class RulesController {
         steps.push({ type: 'action', label: 'Action failed', status: 'fail', detail: (actionResult as { error?: string }).error, actionDetail: { ...actionDetail, executed: true } });
       }
 
-      return { message: resultData.success ? 'Test passed' : 'Action failed', steps, success: resultData.success };
+      return { message: resultData.success ? 'Test passed' : 'Action failed', steps, success: resultData.success, unresolvedVars };
     } catch (e) {
       steps.push({ type: 'action', label: 'Unexpected error', status: 'fail' as const, detail: (e as Error).message });
       return { message: `Test failed`, steps, success: false };

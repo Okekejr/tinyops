@@ -97,7 +97,7 @@ export function NotificationsTab() {
     hasDigestPreference: boolean;
     pendingItemCount: number;
     orgTimezone: string;
-    history: Array<{ sentAt: string; itemCount: number }>;
+    history: Array<{ sentAt: string; itemCount: number | null }>;
   } | null>(null);
   const [digestStatusLoading, setDigestStatusLoading] = useState(true);
   const [digestStatusError, setDigestStatusError] = useState(false);

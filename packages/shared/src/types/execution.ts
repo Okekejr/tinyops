@@ -22,6 +22,12 @@ export interface Execution {
 export interface ConditionResult {
   passed: boolean;
   actualValue: unknown;
+  typeMismatch?: {
+    actual: string;
+    expected: string;
+    operator: string;
+    message: string;
+  };
 }
 
 export interface ExecutionResult {

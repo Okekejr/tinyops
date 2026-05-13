@@ -7,6 +7,8 @@ import IORedis from 'ioredis';
 import { PackSettingsService, type DeploySafetyConfig } from '../packs/pack-settings.service';
 import { HealthCheckService } from './health-check.service';
 import { IntegrationsService } from '../integrations/integrations.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { RecipientResolver } from '../notifications/recipient-resolver';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
 import { AppException } from '../../common/app-exception';
 import { DEPLOY_SAFETY_PACK_ID, YAML_UNSAFE_PATTERN, RULE_MODES, normalizeSlackChannel, SLACK_CHANNEL_PATTERN } from '@tinyops/shared';
@@ -44,6 +46,8 @@ export class DeploySafetyService {
     private readonly packSettingsService: PackSettingsService,
     private readonly healthCheckService: HealthCheckService,
     private readonly integrationsService: IntegrationsService,
+    private readonly notificationsService: NotificationsService,
+    private readonly recipientResolver: RecipientResolver,
     private readonly auditWriter: AuditWriterService,
     @InjectQueue(QUEUE_NAMES.DEPLOY_HEALTH_CHECKS) private readonly healthQueue: Queue,
     @Inject('REDIS') private readonly redis: IORedis | null,
@@ -89,7 +93,9 @@ export class DeploySafetyService {
       );
       log.info({ orgId: payload.orgId, delayMinutes: config.delayMinutes ?? 5 }, 'Health check enqueued');
     } catch (err) {
-      log.warn({ err, orgId: payload.orgId }, 'Failed to enqueue health check');
+      log.error({ err, orgId: payload.orgId, repo: (repo?.full_name as string) ?? 'unknown' }, 'Failed to enqueue health check — deploy will not be verified');
+      await this.redis?.set(`health-check-skipped:${payload.orgId}`, '1', 'EX', 3600).catch(() => void 0);
+      this.notifyHealthCheckSkipped(payload.orgId, (repo?.full_name as string) ?? 'unknown', (headCommit?.id as string)?.slice(0, 7) ?? 'unknown');
     }
   }
 
@@ -159,7 +165,7 @@ export class DeploySafetyService {
 
     const result = await this.integrationsService.executeAction(orgId, 'vercel', 'rollback', { project });
 
-    await this.auditWriter.write({
+    this.auditWriter.write({
       orgId,
       actorId: userId,
       action: 'rollback',
@@ -167,6 +173,8 @@ export class DeploySafetyService {
       resourceId: project,
       resourceName: project,
       metadata: { result, rateLimitMode: rateLimitResult.mode },
+    }).catch((err) => {
+      log.error({ err, orgId, project }, 'Failed to write audit for rollback — rollback itself succeeded');
     });
 
     if (!result.success) {
@@ -178,8 +186,8 @@ export class DeploySafetyService {
         channel: (await this.getPackConfig(orgId)).slackChannel ?? 'deploys',
         message: `Rollback triggered for ${project} by a team member. Previous version is rebuilding (~2-3 min).`,
       });
-    } catch {
-      log.warn({ orgId }, 'Failed to send rollback Slack notification');
+    } catch (err) {
+      log.error({ err, orgId, project }, 'Failed to send Slack notification for rollback');
     }
 
     const data = result.data as Record<string, unknown> | undefined;
@@ -201,6 +209,74 @@ export class DeploySafetyService {
     bodyPreview?: string;
   }> {
     return this.healthCheckService.check(url, 10_000);
+  }
+
+  async getHealthCheckStatus(orgId: string): Promise<{
+    status: 'healthy' | 'unhealthy' | 'checking' | 'skipped' | 'not_configured';
+    lastCheckedAt: string | null;
+    lastHealthyAt: string | null;
+    responseTimeMs: number | null;
+    statusCode: number | null;
+    endpoint: string | null;
+    failureReason?: string;
+  }> {
+    const config = await this.packSettingsService.getConfig<DeploySafetyConfig>(orgId, DEPLOY_SAFETY_PACK_ID);
+    if (!config.healthUrl) {
+      return { status: 'not_configured', lastCheckedAt: null, lastHealthyAt: null, responseTimeMs: null, statusCode: null, endpoint: null };
+    }
+
+    const skipped = await this.redis?.get(`health-check-skipped:${orgId}`).catch(() => null);
+    if (skipped) {
+      return { status: 'skipped', lastCheckedAt: null, lastHealthyAt: null, responseTimeMs: null, statusCode: null, endpoint: config.healthUrl, failureReason: 'enqueue_failed' };
+    }
+
+    const lastResult = await this.redis?.get(`health-check-result:${orgId}`).catch(() => null);
+    if (!lastResult) {
+      const waiting = await this.healthQueue.getJobCounts('waiting', 'delayed');
+      if ((waiting.waiting ?? 0) + (waiting.delayed ?? 0) > 0) {
+        return { status: 'checking', lastCheckedAt: null, lastHealthyAt: null, responseTimeMs: null, statusCode: null, endpoint: config.healthUrl };
+      }
+      return { status: 'not_configured', lastCheckedAt: null, lastHealthyAt: null, responseTimeMs: null, statusCode: null, endpoint: config.healthUrl };
+    }
+
+    try {
+      const result = JSON.parse(lastResult) as Record<string, unknown>;
+      const healthy = result.healthy === true;
+      return {
+        status: healthy ? 'healthy' : 'unhealthy',
+        lastCheckedAt: typeof result.checkedAt === 'string' ? result.checkedAt : null,
+        lastHealthyAt: healthy
+          ? (typeof result.checkedAt === 'string' ? result.checkedAt : null)
+          : (typeof result.lastHealthyAt === 'string' ? result.lastHealthyAt : null),
+        responseTimeMs: typeof result.responseTimeMs === 'number' ? result.responseTimeMs : null,
+        statusCode: typeof result.statusCode === 'number' ? result.statusCode : null,
+        endpoint: config.healthUrl,
+        ...(healthy ? {} : { failureReason: typeof result.error === 'string' ? result.error : 'unhealthy_response' }),
+      };
+    } catch {
+      log.warn({ orgId }, 'Failed to parse health-check result from Redis — reporting as checking');
+      return { status: 'checking', lastCheckedAt: null, lastHealthyAt: null, responseTimeMs: null, statusCode: null, endpoint: config.healthUrl };
+    }
+  }
+
+  private notifyHealthCheckSkipped(orgId: string, repo: string, commit: string): void {
+    this.recipientResolver.resolve(orgId, 'deploy_safety').then((recipients) => {
+      return this.notificationsService.notify({
+        orgId,
+        category: 'deploy_safety',
+        title: 'Deploy verification was skipped',
+        body: `Your latest deployment to ${repo} (${commit}) went live, but we could not verify it is working correctly. The automatic health check was skipped. Your app may be fine — check your site manually to confirm.`,
+        actionUrl: '/deploy-safety',
+        resourceType: 'deploy_safety',
+        resourceId: `health-skip:${orgId}:${commit}`,
+        severity: 'warning',
+        recipients,
+        suppressionKey: `health-skip:${orgId}:${commit}`,
+        suppressionWindowMs: 30 * 60 * 1000,
+      });
+    }).catch((err) => {
+      log.error({ err, orgId }, 'Failed to send health-check-skipped notification');
+    });
   }
 
   private async checkRollbackRateLimit(orgId: string): Promise<{

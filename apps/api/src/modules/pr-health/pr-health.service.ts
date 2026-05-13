@@ -104,8 +104,25 @@ export class PrHealthService implements OnModuleDestroy {
     },
   });
 
-  private readonly cancelledScans = new Map<string, number>();
-  private readonly cancelledSwitches = new Map<string, number>();
+  private readonly cancelledScans = new BoundedMap<string, number>({
+    maxSize: 500,
+    ttlMs: 10 * 60 * 1000,
+    mode: 'count',
+    name: CACHE_NAMES.PR_HEALTH_CANCELLED_SCANS,
+    onPressureWarning: (stats) => {
+      logger.warn({ stats }, 'PR Health cancelled scans cache approaching capacity');
+    },
+  });
+
+  private readonly cancelledSwitches = new BoundedMap<string, number>({
+    maxSize: 500,
+    ttlMs: 10 * 60 * 1000,
+    mode: 'count',
+    name: CACHE_NAMES.PR_HEALTH_CANCELLED_SWITCHES,
+    onPressureWarning: (stats) => {
+      logger.warn({ stats }, 'PR Health cancelled switches cache approaching capacity');
+    },
+  });
   private zombieCleanupTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
@@ -130,8 +147,8 @@ export class PrHealthService implements OnModuleDestroy {
     this.cooldowns.clear();
     this.switchInProgress.destroy();
     this.scanInProgress.destroy();
-    this.cancelledScans.clear();
-    this.cancelledSwitches.clear();
+    this.cancelledScans.destroy();
+    this.cancelledSwitches.destroy();
   }
 
   // ── Switch-repo: cooldown ──────────────────────────────────────────
@@ -691,13 +708,6 @@ export class PrHealthService implements OnModuleDestroy {
         logger.warn({ orgId, elapsed: Date.now() - startTime }, 'Cleaned zombie switch lock');
       }
     }
-    const now = Date.now();
-    for (const [orgId, ts] of this.cancelledScans) {
-      if (now - ts > this.LOCK_TTL_MS) this.cancelledScans.delete(orgId);
-    }
-    for (const [orgId, ts] of this.cancelledSwitches) {
-      if (now - ts > this.LOCK_TTL_MS) this.cancelledSwitches.delete(orgId);
-    }
   }
 
   // ── Scan: core execution ───────────────────────────────────────────
@@ -1181,7 +1191,7 @@ export class PrHealthService implements OnModuleDestroy {
     return {
       activated,
       rules: packRules,
-      repo: (packRules[0]?.conditionConfig as Record<string, unknown>)?.repo ?? null,
+      repo: this.extractConditionRepo(packRules[0]?.conditionConfig),
       activatedAt: packRules[0]?.createdAt ?? null,
       monitoringStatus,
       degradedAt: org?.prHealthDegradedAt ?? null,
@@ -1194,6 +1204,12 @@ export class PrHealthService implements OnModuleDestroy {
       lastSwitchStatus: lastSwitchState?.status ?? null,
       lastSwitchStartedAt: lastSwitchState?.startedAt ? new Date(lastSwitchState.startedAt).toISOString() : null,
     };
+  }
+
+  private extractConditionRepo(config: unknown): string | null {
+    if (config == null || typeof config !== 'object' || Array.isArray(config)) return null;
+    const repo = (config as Record<string, unknown>).repo;
+    return typeof repo === 'string' ? repo : null;
   }
 
   async getHealthScore(orgId: string, repoFullName: string) {

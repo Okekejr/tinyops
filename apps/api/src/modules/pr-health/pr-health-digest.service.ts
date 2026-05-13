@@ -417,7 +417,7 @@ export class PrHealthDigestService {
     const failed: string[] = [];
 
     for (const [orgId] of orgEntries) {
-      await this.redis?.set(`digest:processing:${orgId}`, Date.now().toString(), 'PX', 600_000);
+      await this.redis?.set(`digest:processing:${orgId}`, Date.now().toString(), 'PX', TIMEOUTS.DIGEST_PROCESSING_TTL_MS);
     }
 
     for (const [orgId, repo] of orgEntries) {

@@ -38,6 +38,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
 import { cn } from '@/lib/utils';
+import { hasTypeMismatch, hasUnresolvedVars } from '@/lib/type-guards';
 
 const statusMeta = {
   success: { icon: CheckCircle2, color: 'text-success', badge: 'success' as const, bg: 'bg-success/5' },
@@ -135,12 +136,29 @@ function ExpandedDetail({ log }: { log: LogEntry }) {
             <p className="text-xs text-content-tertiary">No condition evaluated</p>
           )}
         </div>
+        {hasTypeMismatch(log.conditionData) && (
+          <div className="rounded-lg bg-warning/5 p-3 border border-warning/20 col-span-2 min-w-0">
+            <p className="text-2xs text-warning uppercase tracking-wider mb-2">Type Mismatch</p>
+            <p className="text-xs text-warning/80">{log.conditionData.typeMismatch.message}</p>
+            <p className="text-2xs text-content-tertiary mt-1">
+              Check that your condition uses a numeric field, or change the operator to &quot;contains&quot; for text comparisons.
+            </p>
+          </div>
+        )}
         {log.actionResult != null && (
           <div className="rounded-lg bg-surface-primary p-3 border border-edge col-span-2 min-w-0">
             <p className="text-2xs text-content-tertiary uppercase tracking-wider mb-2">Action Result</p>
             <pre className="text-xs font-mono text-content-secondary leading-relaxed overflow-auto max-h-80 whitespace-pre-wrap break-all">
               {JSON.stringify(log.actionResult, null, 2)}
             </pre>
+          </div>
+        )}
+        {hasUnresolvedVars(log.actionResult) && (
+          <div className="rounded-lg bg-warning/5 p-3 border border-warning/20 col-span-2 min-w-0">
+            <p className="text-2xs text-warning uppercase tracking-wider mb-2">Unresolved Template Variables</p>
+            <p className="text-xs text-warning/80">
+              {log.actionResult._unresolvedVars.length} variable{log.actionResult._unresolvedVars.length > 1 ? 's' : ''} could not be resolved: {log.actionResult._unresolvedVars.join(', ')}
+            </p>
           </div>
         )}
         {log.error && (
@@ -407,6 +425,14 @@ function LogsPageContent() {
                       </Tooltip>
                     ) : isShadow ? (
                       <Badge variant="shadow">shadow</Badge>
+                    ) : log.status === 'skipped' && hasTypeMismatch(log.conditionData) ? (
+                      <Tooltip content="Rule condition has a type mismatch — the data source returned a non-numeric value.">
+                        <span>
+                          <Badge variant="warning" className="gap-1">
+                            type error
+                          </Badge>
+                        </span>
+                      </Tooltip>
                     ) : log.status === 'skipped' && (log.conditionData as Record<string, unknown>)?.timeSkipReason ? (
                       <Tooltip content="Rule was skipped because a schedule constraint prevented execution.">
                         <span>

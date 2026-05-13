@@ -30,6 +30,72 @@ describe('ConditionService', () => {
     });
   });
 
+  describe('NaN guard (typeMismatch)', () => {
+    it('non-numeric string vs number returns false with typeMismatch', () => {
+      const result = service.evaluate(cond('gt', 5), { value: 'hello' });
+      expect(result.passed).toBe(false);
+      expect(result.typeMismatch).toBeDefined();
+      expect(result.typeMismatch!.message).toContain('not a number');
+    });
+
+    it('valid numeric comparison has no typeMismatch', () => {
+      const result = service.evaluate(cond('gt', 10), { value: 42 });
+      expect(result.passed).toBe(true);
+      expect(result.typeMismatch).toBeUndefined();
+    });
+
+    it('string numbers coerce correctly (no mismatch)', () => {
+      const result = service.evaluate(cond('gt', '10'), { value: '42' });
+      expect(result.passed).toBe(true);
+      expect(result.typeMismatch).toBeUndefined();
+    });
+
+    it('NaN actual value returns typeMismatch', () => {
+      const result = service.evaluate(cond('lte', 100), { value: NaN });
+      expect(result.passed).toBe(false);
+      expect(result.typeMismatch).toBeDefined();
+    });
+
+    it('NaN expected value returns typeMismatch', () => {
+      const result = service.evaluate(cond('gte', 'abc'), { value: 50 });
+      expect(result.passed).toBe(false);
+      expect(result.typeMismatch).toBeDefined();
+      expect(result.typeMismatch!.operator).toBe('gte');
+    });
+
+    it('typeMismatch only for numeric operators (not eq/contains)', () => {
+      const result = service.evaluate(cond('contains', 'hello'), { value: 'world' });
+      expect(result.passed).toBe(false);
+      expect(result.typeMismatch).toBeUndefined();
+    });
+
+    it('evaluateGroup propagates typeMismatch in results', () => {
+      const group = {
+        logic: 'and' as const,
+        conditions: [
+          { provider: 'test', check: 'value', operator: 'gt' as const, value: 10 },
+        ],
+      };
+      const dataMap = new Map<string, unknown>([['test:value', 'not-a-number']]);
+      const { passed, results } = service.evaluateGroup(group, dataMap);
+      expect(passed).toBe(false);
+      expect(results[0].typeMismatch).toBeDefined();
+      expect(results[0].message).toContain('Type mismatch');
+    });
+
+    it('evaluateGroup omits typeMismatch when comparison is valid', () => {
+      const group = {
+        logic: 'and' as const,
+        conditions: [
+          { provider: 'test', check: 'value', operator: 'gt' as const, value: 10 },
+        ],
+      };
+      const dataMap = new Map<string, unknown>([['test:value', 20]]);
+      const { results } = service.evaluateGroup(group, dataMap);
+      expect(results[0].typeMismatch).toBeUndefined();
+    });
+  });
+
   describe('equality', () => {
     it('eq: same string', () => {
       expect(service.evaluate(cond('eq', 'active'), { value: 'active' }).passed).toBe(true);
@@ -226,8 +292,8 @@ describe('evaluateGroup()', () => {
         ],
       };
       const dataMap = new Map<string, unknown>([
-        ['github:lines_changed', 200],
-        ['github:approvals', 2],
+        ['github||lines_changed', 200],
+        ['github||approvals', 2],
       ]);
 
       const { passed, results } = service.evaluateGroup(group, dataMap);
@@ -244,8 +310,8 @@ describe('evaluateGroup()', () => {
         ],
       };
       const dataMap = new Map<string, unknown>([
-        ['github:lines_changed', 500],
-        ['github:approvals', 2],
+        ['github||lines_changed', 500],
+        ['github||approvals', 2],
       ]);
 
       const { passed, results } = service.evaluateGroup(group, dataMap);
@@ -263,8 +329,8 @@ describe('evaluateGroup()', () => {
         ],
       };
       const dataMap = new Map<string, unknown>([
-        ['github:lines_changed', 200],
-        ['github:approvals', null],
+        ['github||lines_changed', 200],
+        ['github||approvals', null],
       ]);
 
       const { passed, results } = service.evaluateGroup(group, dataMap);
@@ -282,8 +348,8 @@ describe('evaluateGroup()', () => {
         ],
       };
       const dataMap = new Map<string, unknown>([
-        ['github:approvals', undefined],
-        ['github:lines_changed', 200],
+        ['github||approvals', undefined],
+        ['github||lines_changed', 200],
       ]);
 
       const { passed, results } = service.evaluateGroup(group, dataMap);
@@ -304,8 +370,8 @@ describe('evaluateGroup()', () => {
         ],
       };
       const dataMap = new Map<string, unknown>([
-        ['github:lines_changed', 500],
-        ['github:approvals', 2],
+        ['github||lines_changed', 500],
+        ['github||approvals', 2],
       ]);
 
       const { passed, results } = service.evaluateGroup(group, dataMap);
@@ -321,8 +387,8 @@ describe('evaluateGroup()', () => {
         ],
       };
       const dataMap = new Map<string, unknown>([
-        ['github:lines_changed', 500],
-        ['github:approvals', 2],
+        ['github||lines_changed', 500],
+        ['github||approvals', 2],
       ]);
 
       const { passed } = service.evaluateGroup(group, dataMap);
@@ -339,8 +405,8 @@ describe('evaluateGroup()', () => {
         ],
       };
       const dataMap = new Map<string, unknown>([
-        ['github:approvals', null],
-        ['github:lines_changed', 200],
+        ['github||approvals', null],
+        ['github||lines_changed', 200],
       ]);
 
       const { passed, results } = service.evaluateGroup(group, dataMap);
@@ -360,9 +426,9 @@ describe('evaluateGroup()', () => {
         ],
       };
       const dataMap = new Map<string, unknown>([
-        ['github:approvals', 2],
-        ['github:lines_changed', 500],
-        ['github:reviewers', null],
+        ['github||approvals', 2],
+        ['github||lines_changed', 500],
+        ['github||reviewers', null],
       ]);
 
       const { passed, results } = service.evaluateGroup(group, dataMap);
@@ -382,8 +448,8 @@ describe('evaluateGroup()', () => {
         ],
       };
       const dataMap = new Map<string, unknown>([
-        ['github:approvals', null],
-        ['github:lines_changed', undefined],
+        ['github||approvals', null],
+        ['github||lines_changed', undefined],
       ]);
 
       const { passed, results } = service.evaluateGroup(group, dataMap);
@@ -399,7 +465,7 @@ describe('evaluateGroup()', () => {
         dataUnavailableBehavior: 'fail_closed' as const,
         conditions: [makeCondition('github', 'approvals', 'gte', 1)],
       };
-      const dataMap = new Map<string, unknown>([['github:approvals', null]]);
+      const dataMap = new Map<string, unknown>([['github||approvals', null]]);
 
       const { results } = service.evaluateGroup(group, dataMap);
       expect(results[0].dataUnavailable).toBe(true);
@@ -412,7 +478,7 @@ describe('evaluateGroup()', () => {
         logic: 'and' as const,
         conditions: [makeCondition('github', 'approvals', 'gte', 1)],
       };
-      const dataMap = new Map<string, unknown>([['github:approvals', undefined]]);
+      const dataMap = new Map<string, unknown>([['github||approvals', undefined]]);
 
       const { results } = service.evaluateGroup(group, dataMap);
       expect(results[0].dataUnavailable).toBe(true);
@@ -423,7 +489,7 @@ describe('evaluateGroup()', () => {
         logic: 'and' as const,
         conditions: [makeCondition('github', 'approvals', 'gte', 1)],
       };
-      const dataMap = new Map<string, unknown>([['github:approvals', 3]]);
+      const dataMap = new Map<string, unknown>([['github||approvals', 3]]);
 
       const { results } = service.evaluateGroup(group, dataMap);
       expect(results[0].dataUnavailable).toBeUndefined();
@@ -483,7 +549,7 @@ describe('evaluateGroup — dataUnavailableBehavior', () => {
 
   describe('fail_closed', () => {
     it('AND group + null data → groupPassed = false', () => {
-      const dataMap = new Map<string, unknown>([['github:pr.files', null]]);
+      const dataMap = new Map<string, unknown>([['github||pr.files', null]]);
       const result = service.evaluateGroup(group('and', 'fail_closed'), dataMap);
       expect(result.passed).toBe(false);
       expect(result.results[0].dataUnavailable).toBe(true);
@@ -492,8 +558,8 @@ describe('evaluateGroup — dataUnavailableBehavior', () => {
 
     it('OR group + null data → continues checking (does not auto-fail group)', () => {
       const dataMap = new Map<string, unknown>([
-        ['provider0:check', null],
-        ['provider1:check', { check: 5 }],
+        ['provider0||check', null],
+        ['provider1||check', { check: 5 }],
       ]);
       const result = service.evaluateGroup(multiGroup('or', 'fail_closed'), dataMap);
       expect(result.passed).toBe(true);
@@ -506,8 +572,8 @@ describe('evaluateGroup — dataUnavailableBehavior', () => {
   describe('skip', () => {
     it('AND group + null data → condition skipped, group continues', () => {
       const dataMap = new Map<string, unknown>([
-        ['provider0:check', null],
-        ['provider1:check', { check: 5 }],
+        ['provider0||check', null],
+        ['provider1||check', { check: 5 }],
       ]);
       const result = service.evaluateGroup(multiGroup('and', 'skip'), dataMap);
       expect(result.passed).toBe(true);
@@ -517,8 +583,8 @@ describe('evaluateGroup — dataUnavailableBehavior', () => {
 
     it('OR group + null data → does NOT short-circuit as pass', () => {
       const dataMap = new Map<string, unknown>([
-        ['provider0:check', null],
-        ['provider1:check', { check: 5 }],
+        ['provider0||check', null],
+        ['provider1||check', { check: 5 }],
       ]);
       const result = service.evaluateGroup(multiGroup('or', 'skip'), dataMap);
       expect(result.passed).toBe(true);
@@ -528,8 +594,8 @@ describe('evaluateGroup — dataUnavailableBehavior', () => {
 
     it('OR group + all null → group fails (no explicit pass)', () => {
       const dataMap = new Map<string, unknown>([
-        ['provider0:check', null],
-        ['provider1:check', null],
+        ['provider0||check', null],
+        ['provider1||check', null],
       ]);
       const result = service.evaluateGroup(multiGroup('or', 'skip'), dataMap);
       expect(result.passed).toBe(false);
@@ -537,8 +603,8 @@ describe('evaluateGroup — dataUnavailableBehavior', () => {
 
     it('AND group + all null → group passes vacuously', () => {
       const dataMap = new Map<string, unknown>([
-        ['provider0:check', null],
-        ['provider1:check', null],
+        ['provider0||check', null],
+        ['provider1||check', null],
       ]);
       const result = service.evaluateGroup(multiGroup('and', 'skip'), dataMap);
       expect(result.passed).toBe(true);
@@ -548,8 +614,8 @@ describe('evaluateGroup — dataUnavailableBehavior', () => {
   describe('fail_open (and backward compat)', () => {
     it('AND group + null data → passed: true, continues', () => {
       const dataMap = new Map<string, unknown>([
-        ['provider0:check', null],
-        ['provider1:check', { check: 5 }],
+        ['provider0||check', null],
+        ['provider1||check', { check: 5 }],
       ]);
       const result = service.evaluateGroup(multiGroup('and', 'fail_open'), dataMap);
       expect(result.passed).toBe(true);
@@ -558,7 +624,7 @@ describe('evaluateGroup — dataUnavailableBehavior', () => {
     });
 
     it('OR group + null data → groupPassed = true, breaks', () => {
-      const dataMap = new Map<string, unknown>([['github:pr.files', null]]);
+      const dataMap = new Map<string, unknown>([['github||pr.files', null]]);
       const result = service.evaluateGroup(group('or', 'fail_open'), dataMap);
       expect(result.passed).toBe(true);
       expect(result.results[0].passed).toBe(true);
@@ -566,7 +632,7 @@ describe('evaluateGroup — dataUnavailableBehavior', () => {
     });
 
     it('no field (backward compat) → same as fail_open', () => {
-      const dataMap = new Map<string, unknown>([['github:pr.files', null]]);
+      const dataMap = new Map<string, unknown>([['github||pr.files', null]]);
       const result = service.evaluateGroup(group('and'), dataMap);
       expect(result.passed).toBe(true);
       expect(result.results[0].passed).toBe(true);
@@ -576,7 +642,7 @@ describe('evaluateGroup — dataUnavailableBehavior', () => {
 
   describe('data not configured', () => {
     it('{ skipped: true } always skips regardless of behavior setting', () => {
-      const dataMap = new Map<string, unknown>([['github:pr.files', { skipped: true }]]);
+      const dataMap = new Map<string, unknown>([['github||pr.files', { skipped: true }]]);
       const result = service.evaluateGroup(group('and', 'fail_closed'), dataMap);
       expect(result.passed).toBe(true);
       expect(result.results[0].dataNotConfigured).toBe(true);
@@ -587,8 +653,8 @@ describe('evaluateGroup — dataUnavailableBehavior', () => {
   describe('mixed data scenarios', () => {
     it('AND: some null + some valid → fail_closed blocks on null', () => {
       const dataMap = new Map<string, unknown>([
-        ['provider0:check', null],
-        ['provider1:check', { check: 5 }],
+        ['provider0||check', null],
+        ['provider1||check', { check: 5 }],
       ]);
       const result = service.evaluateGroup(multiGroup('and', 'fail_closed'), dataMap);
       expect(result.passed).toBe(false);
@@ -596,8 +662,8 @@ describe('evaluateGroup — dataUnavailableBehavior', () => {
 
     it('OR: some null + some valid → fail_closed continues to valid', () => {
       const dataMap = new Map<string, unknown>([
-        ['provider0:check', null],
-        ['provider1:check', { check: 5 }],
+        ['provider0||check', null],
+        ['provider1||check', { check: 5 }],
       ]);
       const result = service.evaluateGroup(multiGroup('or', 'fail_closed'), dataMap);
       expect(result.passed).toBe(true);
@@ -606,8 +672,8 @@ describe('evaluateGroup — dataUnavailableBehavior', () => {
 
   describe('retry metadata', () => {
     it('includes retryAttempts from fetchMetadata', () => {
-      const dataMap = new Map<string, unknown>([['github:pr.files', null]]);
-      const fetchMetadata = new Map([['github:pr.files', { attempts: 3, error: 'timeout' }]]);
+      const dataMap = new Map<string, unknown>([['github||pr.files', null]]);
+      const fetchMetadata = new Map([['github||pr.files', { attempts: 3, error: 'timeout' }]]);
       const result = service.evaluateGroup(group('and', 'fail_closed'), dataMap, fetchMetadata);
       expect(result.results[0].retryAttempts).toBe(3);
       expect(result.results[0].message).toContain('3 attempts');

@@ -24,6 +24,10 @@ vi.mock('@tinyops/shared', async (importOriginal) => {
   return { ...actual, billingCheckoutSchema: {} };
 });
 
+vi.mock('../../common/app-config', () => ({
+  appConfig: { isStripeConfigured: true },
+}));
+
 import { BillingController } from './billing.controller';
 import { JwtGuard } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';

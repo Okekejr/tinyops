@@ -14,10 +14,12 @@ const mockUpdateConfig = vi.fn();
 const mockValidateUrl = vi.fn();
 const mockCheck = vi.fn();
 const mockExecuteAction = vi.fn();
+const mockNotify = vi.fn().mockResolvedValue(undefined);
+const mockResolveRecipients = vi.fn().mockResolvedValue(['user-1']);
 const mockAuditWrite = vi.fn();
 const mockQueueAdd = vi.fn();
 const mockEventEmitter = { emit: vi.fn() };
-let mockRedis: { set: ReturnType<typeof vi.fn>; pttl: ReturnType<typeof vi.fn> } | null;
+let mockRedis: { set: ReturnType<typeof vi.fn>; get: ReturnType<typeof vi.fn>; pttl: ReturnType<typeof vi.fn> } | null;
 
 let DeploySafetyService: typeof import('./deploy-safety.service').DeploySafetyService;
 
@@ -26,8 +28,10 @@ function createService() {
     { getConfig: mockGetConfig, updateConfig: mockUpdateConfig } as never,
     { validateUrl: mockValidateUrl, check: mockCheck } as never,
     { executeAction: mockExecuteAction } as never,
+    { notify: mockNotify } as never,
+    { resolve: mockResolveRecipients } as never,
     { write: mockAuditWrite } as never,
-    { add: mockQueueAdd } as never,
+    { add: mockQueueAdd, getJobCounts: vi.fn().mockResolvedValue({ waiting: 0, delayed: 0 }) } as never,
     mockRedis as never,
     mockEventEmitter as never,
   );
@@ -35,12 +39,14 @@ function createService() {
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  mockRedis = { set: vi.fn(), pttl: vi.fn() };
+  mockRedis = { set: vi.fn().mockResolvedValue('OK'), get: vi.fn().mockResolvedValue(null), pttl: vi.fn().mockResolvedValue(-1) };
   const mod = await import('./deploy-safety.service');
   DeploySafetyService = mod.DeploySafetyService;
   mockGetConfig.mockResolvedValue({});
   mockUpdateConfig.mockImplementation((_orgId: string, _packId: string, cfg: unknown) => Promise.resolve(cfg));
   mockExecuteAction.mockResolvedValue({ success: true, data: { deploymentId: 'dpl_1', url: 'https://app.vercel.app', note: 'Rebuilding' } });
+  mockNotify.mockResolvedValue(undefined);
+  mockResolveRecipients.mockResolvedValue(['user-1']);
   mockAuditWrite.mockResolvedValue(undefined);
   mockQueueAdd.mockResolvedValue(undefined);
 });

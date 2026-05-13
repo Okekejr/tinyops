@@ -283,7 +283,7 @@ export class NotificationsService {
     if (recipient.userId) {
       unsubToken = prefetched?.tokenMap.get(recipient.userId)
         ?? await this.getOrCreateUnsubscribeToken(recipient.userId, orgId);
-      unsubscribeUrl = `${appConfig.frontendUrl}/unsubscribe/${unsubToken}`;
+      unsubscribeUrl = `${appConfig.frontendUrl}/unsubscribe/${unsubToken}?c=${category}`;
     }
 
     const isMandatory = MANDATORY_CATEGORIES.includes(category);
@@ -809,7 +809,7 @@ export class NotificationsService {
     hasDigestPreference: boolean;
     pendingItemCount: number;
     orgTimezone: string;
-    history: Array<{ sentAt: string; itemCount: number }>;
+    history: Array<{ sentAt: string; itemCount: number | null }>;
   }> {
     const db = getDb();
 
@@ -903,10 +903,14 @@ export class NotificationsService {
       hasDigestPreference = Number(overrideCount?.count ?? 0) < defaultDigestCategories.length;
     }
 
-    const history = historyRows.map((row) => ({
-      sentAt: row.createdAt.toISOString(),
-      itemCount: parseInt(row.body.match(/(\d+)\s+(?:item|notification|update)/i)?.[1] ?? row.body.match(/^(\d+)/)?.[1] ?? '0', 10) || 0,
-    }));
+    const history = historyRows.map((row) => {
+      const match = row.body.match(/(\d+)\s+(?:item|notification|update)/i)?.[1]
+        ?? row.body.match(/^(\d+)/)?.[1];
+      return {
+        sentAt: row.createdAt.toISOString(),
+        itemCount: match ? parseInt(match, 10) : null,
+      };
+    });
 
     const DIGEST_HOUR = 9;
 
@@ -1215,7 +1219,7 @@ export class NotificationsService {
     if (existing) return existing.token;
 
     const token = randomBytes(32).toString('hex');
-    const expiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
+    const expiresAt = new Date(Date.now() + appConfig.unsubscribeTokenTtlMs);
     try {
       await db.insert(unsubscribeTokens).values({ userId, orgId, token, expiresAt });
     } catch {

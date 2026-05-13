@@ -359,8 +359,8 @@ export class NotificationsController {
     @Query() query: { limit?: string; offset?: string; triggerType?: string },
   ) {
     const { orgId } = req.user;
-    const limit = Math.min(Number(query.limit) || 20, 50);
-    const offset = Math.min(Number(query.offset) || 0, 200);
+    const limit = Math.min(Math.max(Number(query.limit) || 20, 1), 50);
+    const offset = Math.min(Math.max(Number(query.offset) || 0, 0), 200);
     const db = getDb();
 
     const conditions = [eq(notificationDeliveryLog.orgId, orgId)];

@@ -24,6 +24,7 @@ import { randomBytes, createHash } from 'crypto';
 import { PLAN_LIMITS, TIME_MS, type PlanType } from '@tinyops/shared';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { RecipientResolver } from '../notifications/recipient-resolver';
 import { BillingService } from '../billing/billing.service';
 import { clearMembershipCache } from '../auth/guards/role-freshness.guard';
 import { appConfig } from '../../common/app-config';
@@ -38,6 +39,7 @@ export class TeamService {
     @Inject('REDIS') private readonly redis: IORedis | null,
     private readonly auditWriter: AuditWriterService,
     private readonly notificationsService: NotificationsService,
+    private readonly recipientResolver: RecipientResolver,
     private readonly billingService: BillingService,
   ) {}
 
@@ -972,7 +974,71 @@ export class TeamService {
       .from(organizations)
       .where(eq(organizations.id, orgId))
       .limit(1);
-    return (org?.approvalSettings as Record<string, unknown>) ?? null;
+
+    const raw = org?.approvalSettings;
+    if (raw === null || raw === undefined) return null;
+
+    if (typeof raw !== 'object' || Array.isArray(raw)) {
+      log.error({ orgId, raw }, 'approvalSettings JSONB corrupt — falling back to restrictive default');
+      this.notifyApprovalSettingsRepaired(orgId, raw);
+      return { requireApproval: true };
+    }
+
+    const settings = raw as Record<string, unknown>;
+    const validated: Record<string, unknown> = {};
+    let wasRepaired = false;
+
+    if ('requireApproval' in settings) {
+      if (typeof settings.requireApproval === 'boolean') {
+        validated.requireApproval = settings.requireApproval;
+      } else {
+        wasRepaired = true;
+        validated.requireApproval = true;
+      }
+    }
+
+    if ('approvalActions' in settings) {
+      if (Array.isArray(settings.approvalActions) && settings.approvalActions.every((a) => typeof a === 'string')) {
+        validated.approvalActions = settings.approvalActions;
+      } else {
+        wasRepaired = true;
+      }
+    }
+
+    if ('expiryHours' in settings) {
+      if (typeof settings.expiryHours === 'number' && Number.isFinite(settings.expiryHours)) {
+        validated.expiryHours = settings.expiryHours;
+      } else {
+        wasRepaired = true;
+      }
+    }
+
+    if (wasRepaired) {
+      log.error({ orgId, raw, validated }, 'approvalSettings had invalid field types — using validated values');
+      this.notifyApprovalSettingsRepaired(orgId, raw);
+    }
+
+    return Object.keys(validated).length > 0 ? validated : null;
+  }
+
+  private notifyApprovalSettingsRepaired(orgId: string, previousValue: unknown): void {
+    this.recipientResolver.resolve(orgId, 'security').then((recipients) => {
+      return this.notificationsService.notify({
+        orgId,
+        category: 'security',
+        title: 'Approval settings auto-repaired',
+        body: `Your approval workflow configuration contained invalid data. Only the corrupted fields were corrected — valid settings were preserved. This was caused by a data formatting issue, not a security breach. Check Settings to review current values. Previous raw value: ${JSON.stringify(previousValue)}.`,
+        actionUrl: '/settings?tab=team',
+        resourceType: 'approval_settings',
+        resourceId: `approval-repair:${orgId}`,
+        severity: 'warning',
+        recipients,
+        suppressionKey: `approval-repair:${orgId}`,
+        suppressionWindowMs: 24 * 60 * 60 * 1000,
+      });
+    }).catch((err) => {
+      log.error({ err, orgId }, 'Failed to send approval-repair notification');
+    });
   }
 
   async updateApprovalSettings(orgId: string, settings: Record<string, unknown>) {

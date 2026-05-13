@@ -396,6 +396,13 @@ function RulesPageContent() {
 
   useEffect(() => { fetchRules(); }, [fetchRules]);
 
+  const hasRetryingRules = rules.some((r) => r.schedulerStatus === 'registration_failed');
+  useEffect(() => {
+    if (!hasRetryingRules) return;
+    const interval = setInterval(() => fetchRules(), 30_000);
+    return () => clearInterval(interval);
+  }, [hasRetryingRules, fetchRules]);
+
   useEffect(() => {
     window.addEventListener('tinyops:integrations-changed', fetchRules);
     return () => window.removeEventListener('tinyops:integrations-changed', fetchRules);
@@ -942,14 +949,24 @@ function RulesPageContent() {
                         </Tooltip>
                       )}
                       {rule.triggerType !== 'webhook' && rule.schedulerStatus === 'registration_failed' && !rule.disabledByDowngrade && (
-                        <Tooltip content="This rule could not be activated. Open to retry, or it will retry automatically within a few minutes.">
-                          <span aria-label={`Rule ${rule.name} could not be activated`}>
-                            <Badge variant="danger" className="gap-1 text-2xs">
-                              <AlertTriangle className="h-3 w-3" />
-                              Not running
-                            </Badge>
-                          </span>
+                        <Tooltip content="Retrying automatically — usually resolves within 5 minutes">
+                          <button type="button" className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-2xs font-medium text-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50">
+                            <span className="h-1.5 w-1.5 rounded-full bg-amber-400 motion-safe:animate-pulse" />
+                            Retrying
+                          </button>
                         </Tooltip>
+                      )}
+                      {rule.triggerType !== 'webhook' && rule.schedulerStatus === 'permanently_failed' && !rule.disabledByDowngrade && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-red-500/10 px-2 py-0.5 text-2xs font-medium text-red-400">
+                          Activation failed
+                          <button
+                            type="button"
+                            onClick={(e) => { e.preventDefault(); e.stopPropagation(); apiClient.retryRuleRegistration(rule.id).then(() => fetchRules()).catch(() => toast.error('Retry failed')); }}
+                            className="ml-1 underline hover:no-underline focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400/50 rounded"
+                          >
+                            Retry
+                          </button>
+                        </span>
                       )}
                       {rule.triggerType !== 'webhook' && rule.schedulerStatus === 'pending_registration' && !rule.disabledByDowngrade && (
                         <span role="status" aria-label={`Rule ${rule.name} is being activated`}>
