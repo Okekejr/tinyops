@@ -96,6 +96,14 @@ These are open GitHub issues from audit findings. They will be fixed. Do not cre
 | #432 | Rate limiting and caching gaps that fail open in multi-instance deployments | Open |
 | #433 | JSONB access without validation, fire-and-forget at wrong log level, info disclosure | Open |
 | #434 | Remaining architectural gaps: config inconsistency, state-store race, scheduling pollution | Open |
+| #441 | Broken interactions: dead buttons, missing confirmations, wrong routes (frontend) | Open |
+| #442 | React hydration mismatches, missing Suspense boundaries, SVG ID collisions | Open |
+| #443 | Silent error swallowing and missing user feedback across settings/dashboard | Open |
+| #444 | Stale data after integration connect/disconnect and missing revalidation | Open |
+| #445 | UX issues: missing feedback, broken layouts, stale states | Open |
+| #446 | Security and validation gaps in auth flows and token handling | Open |
+| #447 | Design system violations, type safety, and cross-module patterns (frontend) | Open |
+| #448 | Performance issues and missing test coverage in frontend | Open |
 
 ---
 

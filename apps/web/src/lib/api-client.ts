@@ -33,8 +33,45 @@ export function getWebhookUrl(ruleId: string): string {
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 
+const SESSION_CACHE_TTL_MS = 5_000;
+
+type SessionResult = Awaited<ReturnType<typeof getSession>>;
+
+let sessionCache: { session: SessionResult; expiresAt: number } | null = null;
+let pendingSessionPromise: Promise<SessionResult> | null = null;
+let cacheGeneration = 0;
+
+async function getCachedSession(): Promise<SessionResult> {
+  if (sessionCache && Date.now() < sessionCache.expiresAt) {
+    return sessionCache.session;
+  }
+  if (pendingSessionPromise) {
+    return pendingSessionPromise;
+  }
+  const gen = cacheGeneration;
+  pendingSessionPromise = getSession()
+    .then((session) => {
+      if (cacheGeneration === gen) {
+        sessionCache = { session, expiresAt: Date.now() + SESSION_CACHE_TTL_MS };
+      }
+      pendingSessionPromise = null;
+      return session;
+    })
+    .catch((err) => {
+      pendingSessionPromise = null;
+      throw err;
+    });
+  return pendingSessionPromise;
+}
+
+export function invalidateSessionCache() {
+  sessionCache = null;
+  pendingSessionPromise = null;
+  cacheGeneration++;
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const session = await getSession();
+  const session = await getCachedSession();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...(options.headers as Record<string, string>),
@@ -70,6 +107,9 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (!res.ok) {
     if (res.status >= 500) connectionListener?.onFailure();
     else connectionListener?.onSuccess();
+    if (res.status === 401) {
+      invalidateSessionCache();
+    }
     const data = await res.json().catch(() => ({ message: res.statusText }));
     throw new ApiError(
       data.message ?? `Request failed: ${res.status}`,
