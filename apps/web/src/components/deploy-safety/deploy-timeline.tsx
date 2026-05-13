@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
-import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatRelative } from '@/lib/format-time';
 import { CheckCircle2, XCircle, AlertTriangle, ChevronDown } from 'lucide-react';
 
 export interface DeployEvent {
@@ -62,7 +62,7 @@ function TimelineItem({ event }: { event: DeployEvent }) {
           </div>
           <div className="flex items-center gap-1 shrink-0">
             <span className="text-2xs text-content-tertiary">
-              {formatRelativeTime(event.triggeredAt)}
+              {formatRelative(event.triggeredAt)}
             </span>
             <ChevronDown className={cn('h-3 w-3 text-content-tertiary transition-transform', expanded && 'rotate-180')} />
           </div>

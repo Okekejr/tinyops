@@ -1,0 +1,98 @@
+'use client';
+
+import { AlertTriangle, XCircle, CloudOff, Info, X } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { useCallback, useEffect, useState } from 'react';
+
+type Severity = 'critical' | 'warning' | 'degraded' | 'info';
+
+interface InlineStatusBannerProps {
+  severity: Severity;
+  title: string;
+  detail?: string;
+  actions?: Array<{ label: string; onClick?: () => void; href?: string }>;
+  dismissible?: boolean;
+  dismissKey?: string;
+  dismissTtlMs?: number;
+  onDismiss?: () => void;
+}
+
+const severityConfig: Record<Severity, { bg: string; border: string; icon: typeof AlertTriangle; iconColor: string; role: 'alert' | 'status' }> = {
+  critical: { bg: 'bg-danger/5', border: 'border-danger/20', icon: XCircle, iconColor: 'text-danger', role: 'alert' },
+  warning: { bg: 'bg-warning/5', border: 'border-warning/20', icon: AlertTriangle, iconColor: 'text-warning', role: 'alert' },
+  degraded: { bg: 'bg-surface-tertiary/50', border: 'border-edge', icon: CloudOff, iconColor: 'text-content-tertiary', role: 'status' },
+  info: { bg: 'bg-accent/5', border: 'border-accent/20', icon: Info, iconColor: 'text-accent', role: 'status' },
+};
+
+export function InlineStatusBanner({ severity, title, detail, actions, dismissible, dismissKey, dismissTtlMs = 3600000, onDismiss }: InlineStatusBannerProps) {
+  const shouldReduceMotion = useReducedMotion();
+  const [dismissed, setDismissed] = useState(false);
+
+  useEffect(() => {
+    if (!dismissKey || typeof window === 'undefined') return;
+    const stored = localStorage.getItem(`banner-dismissed:${dismissKey}`);
+    if (stored && Date.now() < Number(stored)) {
+      setDismissed(true);
+    }
+  }, [dismissKey]);
+
+  const config = severityConfig[severity];
+  const Icon = config.icon;
+
+  const handleDismiss = useCallback(() => {
+    setDismissed(true);
+    if (dismissKey) {
+      localStorage.setItem(`banner-dismissed:${dismissKey}`, String(Date.now() + dismissTtlMs));
+    }
+    onDismiss?.();
+  }, [dismissKey, dismissTtlMs, onDismiss]);
+
+  if (dismissed) return null;
+
+  return (
+    <AnimatePresence>
+      <motion.div
+        role={config.role}
+        aria-live={config.role === 'alert' ? 'assertive' : 'polite'}
+        initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
+        className={`rounded-lg border ${config.border} ${config.bg} p-4`}
+      >
+        <div className="flex items-start gap-3">
+          <span className="mt-0.5 shrink-0" aria-hidden="true">
+            <Icon className={`w-4 h-4 ${config.iconColor}`} />
+          </span>
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-medium text-content-primary">{title}</p>
+            {detail && <p className="text-xs text-content-secondary mt-1">{detail}</p>}
+            {actions && actions.length > 0 && (
+              <div className="flex items-center gap-3 mt-2">
+                {actions.map((action) =>
+                  action.href ? (
+                    <a key={action.label} href={action.href} className="text-xs text-accent hover:underline font-medium">
+                      {action.label}
+                    </a>
+                  ) : (
+                    <button key={action.label} onClick={action.onClick} className="text-xs text-accent hover:underline font-medium">
+                      {action.label}
+                    </button>
+                  ),
+                )}
+              </div>
+            )}
+          </div>
+          {dismissible && (
+            <button
+              onClick={handleDismiss}
+              aria-label="Dismiss notification"
+              className="shrink-0 text-content-tertiary hover:text-content-secondary"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </motion.div>
+    </AnimatePresence>
+  );
+}

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatRelative } from '@/lib/format-time';
 
 interface Incident {
   provider: string;
@@ -84,7 +84,7 @@ export function IncidentTimeline({ incidents }: IncidentTimelineProps) {
                 {providerName} {isRecovery ? 'recovered' : 'went unhealthy'}
               </span>
               <span className="text-2xs text-content-tertiary flex flex-wrap items-center gap-1.5">
-                <span>{formatRelativeTime(incident.createdAt)}</span>
+                <span>{formatRelative(incident.createdAt)}</span>
                 {duration && !isRecovery && (
                   <span className="px-1 py-0.5 rounded bg-surface-tertiary text-content-tertiary text-[10px] whitespace-nowrap">
                     {duration < 3600000

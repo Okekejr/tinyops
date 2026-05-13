@@ -22,9 +22,20 @@ function formatDuration(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
+const STORAGE_KEY = 'tinyops-period';
+
 export default function AnalyticsPage() {
   const { activeRepo } = useRepoContext();
-  const [period, setPeriod] = useState<'7d' | '30d'>('7d');
+  const [period, setPeriodState] = useState<Period>(() => {
+    if (typeof window === 'undefined') return '7d';
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (stored === '24h' || stored === '7d' || stored === '30d') return stored as Period;
+    return '7d';
+  });
+  const setPeriod = useCallback((p: Period) => {
+    setPeriodState(p);
+    localStorage.setItem(STORAGE_KEY, p);
+  }, []);
   const [data, setData] = useState<DashboardAnalytics | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
@@ -141,7 +152,7 @@ export default function AnalyticsPage() {
             <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
             Refresh
           </Button>
-          <PeriodToggle value={period} onChange={(v) => setPeriod(v as '7d' | '30d')} periods={['7d', '30d']} />
+          <PeriodToggle value={period} onChange={setPeriod} />
         </div>
       </div>
 

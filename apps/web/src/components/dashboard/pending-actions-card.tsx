@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, CheckCircle2, RotateCw, ArrowRight } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
-import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatRelative } from '@/lib/format-time';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { ApprovalSummary } from '@tinyops/shared';
 
@@ -93,7 +93,7 @@ export function PendingActionsCard() {
                   </p>
                   <p className="text-2xs text-content-tertiary truncate">
                     {approval.ruleSnapshot?.name ?? 'Rule approval'} &middot;{' '}
-                    {approval.createdAt ? formatRelativeTime(approval.createdAt) : ''}
+                    {approval.createdAt ? formatRelative(approval.createdAt) : ''}
                   </p>
                 </div>
                 <ArrowRight className="h-3.5 w-3.5 text-content-tertiary shrink-0" />

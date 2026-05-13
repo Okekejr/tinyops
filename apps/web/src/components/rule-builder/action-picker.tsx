@@ -6,7 +6,7 @@ import { Link2 } from 'lucide-react';
 import Link from 'next/link';
 import { RepoPickerCombobox } from './repo-picker';
 import { TemplateVarPill } from './template-var-pill';
-import { InlineStatusBanner } from '@/components/ui/inline-error';
+import { InlineStatusBanner } from '@/components/ui/status-banner';
 import { templateVariables } from '@/lib/template-variables';
 
 const BLOCKED_TEMPLATE_PATTERNS = /\{\{[^}]*(?:__proto__|constructor|prototype|__defineGetter__|__defineSetter__|__lookupGetter__|__lookupSetter__|toString|valueOf)[^}]*\}\}/gi;

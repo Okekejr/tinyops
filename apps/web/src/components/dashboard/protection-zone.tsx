@@ -10,7 +10,7 @@ import { MiniSparkline } from '@/components/ui/mini-sparkline';
 import { TrendDelta } from '@/components/ui/trend-delta';
 import { StatusPulse } from '@/components/ui/status-pulse';
 import { cn } from '@/lib/utils';
-import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatRelative } from '@/lib/format-time';
 
 interface ProtectionZoneProps {
   packId: string;
@@ -158,7 +158,7 @@ export function ProtectionZone({
 
         <div className="flex items-center gap-3 text-xs text-content-tertiary">
           {lastActivity && (
-            <span>Last check: {formatRelativeTime(lastActivity)}</span>
+            <span>Last check: {formatRelative(lastActivity)}</span>
           )}
           {recentEvent && (
             <>

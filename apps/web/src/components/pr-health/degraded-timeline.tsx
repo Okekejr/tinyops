@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
-import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatRelative } from '@/lib/format-time';
 
 interface DegradedTimelineProps {
   degradedAt: string | null;
@@ -62,7 +62,7 @@ export function DegradedTimeline({ degradedAt, degradedReason, recoveryAttempts,
             {stalled ? 'Recovery stalled' : 'PR Health is degraded'}
           </p>
           <p className="text-xs text-content-tertiary">
-            Since {formatRelativeTime(degradedAt)}
+            Since {formatRelative(degradedAt)}
             {degradedReason && ` — ${degradedReason}`}
           </p>
           <p className="text-xs text-content-tertiary">

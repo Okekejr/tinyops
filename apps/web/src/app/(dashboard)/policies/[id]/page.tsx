@@ -1137,7 +1137,6 @@ export default function PolicyDetailPage() {
         <SimulationPanel
           open={showSimulation}
           onClose={() => setShowSimulation(false)}
-          policyId={id}
           policyName={policy.name}
           enforcementLevel={policy.enforcementLevel}
           repos={repos}

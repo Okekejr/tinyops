@@ -9,7 +9,7 @@ import { ContextualInfo } from '@/components/dashboard/contextual-tooltips';
 import { TrendDelta } from '@/components/ui/trend-delta';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '@/lib/utils';
-import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatRelative } from '@/lib/format-time';
 import type { PackCategory, ScoreFactor, ScoreImprovement, ScoreMeta, ScoreFactorId } from '@tinyops/shared';
 
 interface Zone {
@@ -350,7 +350,7 @@ export function ProtectionScore({
                 <>
                   <span className="text-edge">&middot;</span>
                   <span className="text-xs text-content-tertiary font-mono">
-                    Updated {formatRelativeTime(lastSuccessAt)}
+                    Updated {formatRelative(lastSuccessAt)}
                   </span>
                 </>
               )}

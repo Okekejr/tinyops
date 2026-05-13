@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, X, Clock, SkipForward, Activity } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
-import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatRelative } from '@/lib/format-time';
 import { Skeleton } from '@/components/ui/skeleton';
 import { InlineError } from '@/components/ui/inline-error';
 import { formatErrorForUser } from '@/lib/format-error';
@@ -179,7 +179,7 @@ export function RecentActivity({ ruleNames }: RecentActivityProps) {
                         </Link>
                         {exec.startedAt && (
                           <span className="text-2xs text-content-tertiary shrink-0">
-                            {formatRelativeTime(exec.startedAt)}
+                            {formatRelative(exec.startedAt)}
                           </span>
                         )}
                       </motion.div>

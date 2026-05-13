@@ -938,8 +938,11 @@ export const apiClient = {
         body: string;
         actionUrl: string | null;
         resourceType: string | null;
+        resourceId: string | null;
         severity: string;
         readAt: string | null;
+        emailSentAt: string | null;
+        reason: string | null;
         createdAt: string;
       }>;
       total: number;
