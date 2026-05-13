@@ -18,12 +18,15 @@ export interface Notification {
   createdAt: string;
 }
 
+export type DeliveryHealth = 'healthy' | 'degraded' | 'unknown';
+
 interface UseNotificationsResult {
   unreadCount: number;
   notifications: Notification[];
   total: number;
   loading: boolean;
   error: boolean;
+  deliveryHealth: DeliveryHealth;
   fetchNotifications: (filters?: {
     unreadOnly?: boolean;
     category?: string;
@@ -37,6 +40,8 @@ interface UseNotificationsResult {
 }
 
 const UNREAD_POLL_INTERVAL = 15_000;
+const DELIVERY_HEALTH_POLL_INTERVAL_MS = 60_000;
+const DELIVERY_DEGRADED_THRESHOLD_PERCENT = 90;
 
 export function useNotifications(): UseNotificationsResult {
   const [unreadCount, setUnreadCount] = useState(0);
@@ -44,6 +49,7 @@ export function useNotifications(): UseNotificationsResult {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [deliveryHealth, setDeliveryHealth] = useState<DeliveryHealth>('unknown');
   const previouslyUnread = useRef<string[]>([]);
 
   const fetchUnreadCount = useCallback(async () => {
@@ -157,12 +163,29 @@ export function useNotifications(): UseNotificationsResult {
     return () => document.removeEventListener('visibilitychange', handleVisibility);
   }, [fetchUnreadCount]);
 
+  useEffect(() => {
+    const check = async () => {
+      try {
+        const stats = await apiClient.getDeliveryStats();
+        setDeliveryHealth(
+          stats.sendRate !== null && stats.sendRate < DELIVERY_DEGRADED_THRESHOLD_PERCENT ? 'degraded' : 'healthy'
+        );
+      } catch {
+        // Don't change state on fetch failure — keep last known
+      }
+    };
+    check();
+    const timer = setInterval(check, DELIVERY_HEALTH_POLL_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, []);
+
   return {
     unreadCount,
     notifications,
     total,
     loading,
     error,
+    deliveryHealth,
     fetchNotifications,
     markRead,
     markAllRead,

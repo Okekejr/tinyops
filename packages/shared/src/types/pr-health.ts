@@ -36,12 +36,14 @@ export type PrScanPhase = 'connecting' | 'fetching_prs' | 'analyzing' | 'complet
 export interface SwitchProgress {
   phase: SwitchPhase;
   scanProgress?: { scanned: number; total: number };
+  progressStale?: boolean;
 }
 
 export interface PrScanProgress {
   scanned: number;
   total: number;
   currentPr?: { number: number; title: string };
+  progressStale?: boolean;
 }
 
 export interface SwitchStatusResponse {

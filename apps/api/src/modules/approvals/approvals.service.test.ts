@@ -800,4 +800,71 @@ describe('ApprovalsService', () => {
       expect(result.status).toBe(APPROVAL_STATUS.APPROVED_EXECUTION_FAILED);
     });
   });
+
+  // ── resendNotification — parseInt NaN validation ──
+
+  describe('resendNotification — NaN suppression timestamp', () => {
+    it('returns retryAfter: null when Redis suppression value is non-numeric', async () => {
+      const mockRedis = { get: vi.fn().mockResolvedValue('corrupted-value'), set: vi.fn().mockResolvedValue('OK') };
+      const mod = await import('./approvals.service');
+      const svc = new mod.ApprovalsService(
+        mockRulesService as never,
+        mockAuditWriter as never,
+        mockNotificationsService as never,
+        mockRecipientResolver as never,
+        mockRedis as never,
+      );
+
+      queryResults = [
+        [buildApproval({ status: APPROVAL_STATUS.PENDING })],
+      ];
+
+      const result = await svc.resendNotification('approval-1', 'org-1');
+      expect(result.suppressed).toBe(true);
+      expect(result.retryAfter).toBeNull();
+    });
+
+    it('returns valid ISO retryAfter when Redis suppression value is valid timestamp', async () => {
+      const now = Date.now();
+      const mockRedis = { get: vi.fn().mockResolvedValue(String(now)), set: vi.fn().mockResolvedValue('OK') };
+      const mod = await import('./approvals.service');
+      const svc = new mod.ApprovalsService(
+        mockRulesService as never,
+        mockAuditWriter as never,
+        mockNotificationsService as never,
+        mockRecipientResolver as never,
+        mockRedis as never,
+      );
+
+      queryResults = [
+        [buildApproval({ status: APPROVAL_STATUS.PENDING })],
+      ];
+
+      const result = await svc.resendNotification('approval-1', 'org-1');
+      expect(result.suppressed).toBe(true);
+      expect(result.retryAfter).toBe(new Date(now + 4 * 60 * 60 * 1000).toISOString());
+    });
+
+    it('proceeds with send when no suppression key exists', async () => {
+      mockNotificationsService.notify.mockResolvedValue({ sent: 1, failed: 0, failedRecipients: [] });
+      const mockRedis = { get: vi.fn().mockResolvedValue(null), set: vi.fn().mockResolvedValue('OK') };
+      const mod = await import('./approvals.service');
+      const svc = new mod.ApprovalsService(
+        mockRulesService as never,
+        mockAuditWriter as never,
+        mockNotificationsService as never,
+        mockRecipientResolver as never,
+        mockRedis as never,
+      );
+
+      queryResults = [
+        [buildApproval({ status: APPROVAL_STATUS.PENDING })],
+        [], // db.update
+      ];
+
+      const result = await svc.resendNotification('approval-1', 'org-1');
+      expect(result.suppressed).toBeUndefined();
+      expect(result.delivered).toBe(1);
+    });
+  });
 });

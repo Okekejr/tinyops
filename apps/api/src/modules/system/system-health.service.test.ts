@@ -13,6 +13,7 @@ describe('SystemHealthService', () => {
   let service: SystemHealthService;
   let mockPoliciesService: PoliciesService;
   let mockRateLimiter: WebhookRateLimiter;
+  let mockEventEmitter: { on: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -25,7 +26,9 @@ describe('SystemHealthService', () => {
       getMode: vi.fn(),
     } as unknown as WebhookRateLimiter;
 
-    service = new SystemHealthService(mockPoliciesService, mockRateLimiter);
+    mockEventEmitter = { on: vi.fn() };
+
+    service = new SystemHealthService(null, mockPoliciesService, mockRateLimiter, mockEventEmitter as never);
   });
 
   describe('getHealthDetail', () => {
@@ -300,6 +303,54 @@ describe('SystemHealthService', () => {
       const result = await service.getCriticalAlerts('org-1');
 
       expect(result.alerts).toEqual([]);
+    });
+  });
+
+  describe('checkRedisDataIntegrity', () => {
+    it('returns healthy when all keys are valid numbers', async () => {
+      const mockRedis = { get: vi.fn().mockResolvedValue('42') };
+      const svc = new SystemHealthService(mockRedis as never, mockPoliciesService, mockRateLimiter, mockEventEmitter as never);
+
+      const result = await svc.checkRedisDataIntegrity();
+      expect(result).toEqual({ status: 'healthy', corruptedKeys: [] });
+    });
+
+    it('returns healthy when key does not exist (null)', async () => {
+      const mockRedis = { get: vi.fn().mockResolvedValue(null) };
+      const svc = new SystemHealthService(mockRedis as never, mockPoliciesService, mockRateLimiter, mockEventEmitter as never);
+
+      const result = await svc.checkRedisDataIntegrity();
+      expect(result).toEqual({ status: 'healthy', corruptedKeys: [] });
+    });
+
+    it('returns degraded with key list when value is non-numeric', async () => {
+      const mockRedis = { get: vi.fn().mockResolvedValue('not-a-number') };
+      const svc = new SystemHealthService(mockRedis as never, mockPoliciesService, mockRateLimiter, mockEventEmitter as never);
+
+      const result = await svc.checkRedisDataIntegrity();
+      expect(result.status).toBe('degraded');
+      expect(result.corruptedKeys).toContain('stripe-webhook:fallback-count');
+    });
+
+    it('returns healthy when Redis is null (not configured)', async () => {
+      const result = await service.checkRedisDataIntegrity();
+      expect(result).toEqual({ status: 'healthy', corruptedKeys: [] });
+    });
+
+    it('returns healthy when Redis GET throws', async () => {
+      const mockRedis = { get: vi.fn().mockRejectedValue(new Error('connection refused')) };
+      const svc = new SystemHealthService(mockRedis as never, mockPoliciesService, mockRateLimiter, mockEventEmitter as never);
+
+      const result = await svc.checkRedisDataIntegrity();
+      expect(result).toEqual({ status: 'healthy', corruptedKeys: [] });
+    });
+
+    it('returns healthy for value "0" (valid number)', async () => {
+      const mockRedis = { get: vi.fn().mockResolvedValue('0') };
+      const svc = new SystemHealthService(mockRedis as never, mockPoliciesService, mockRateLimiter, mockEventEmitter as never);
+
+      const result = await svc.checkRedisDataIntegrity();
+      expect(result).toEqual({ status: 'healthy', corruptedKeys: [] });
     });
   });
 });

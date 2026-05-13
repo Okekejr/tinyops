@@ -21,7 +21,7 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import type { AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { AppException } from '../../common/app-exception';
 import { getDb, users, notificationDeliveryLog } from '@tinyops/db';
-import { eq, and, desc } from 'drizzle-orm';
+import { eq, and, desc, gte, sql } from 'drizzle-orm';
 import { NotificationsService } from './notifications.service';
 import { NotificationTriggerProcessor } from './notification-trigger.processor';
 import { ProcessorHeartbeatService } from './processor-heartbeat.service';
@@ -357,16 +357,17 @@ export class NotificationsController implements OnModuleInit, OnModuleDestroy {
   }
 
   @Get('processor-health')
-  async getProcessorHealth() {
+  async getProcessorHealth(@Req() req: AuthenticatedRequest) {
     const raw = await this.heartbeatService.getHealth();
-    const result: Record<string, { status: 'healthy' | 'stale'; lastBeatAt: string | null }> = {};
+    const deliveryLogFailures = await this.heartbeatService.getDeliveryLogFailures(req.user.orgId);
+    const processors: Record<string, { status: 'healthy' | 'stale'; lastBeatAt: string | null }> = {};
     for (const [name, entry] of Object.entries(raw)) {
-      result[name] = {
+      processors[name] = {
         status: entry.stale ? 'stale' : 'healthy',
         lastBeatAt: entry.lastBeat ? new Date(entry.lastBeat).toISOString() : null,
       };
     }
-    return result;
+    return { processors, deliveryLogFailures };
   }
 
   @Get('delivery-stats')
@@ -392,5 +393,33 @@ export class NotificationsController implements OnModuleInit, OnModuleDestroy {
       .limit(20);
 
     return { entries };
+  }
+
+  @Get('delivery-health-history')
+  async getDeliveryHealthHistory(@Req() req: AuthenticatedRequest) {
+    const db = getDb();
+    const history = await db
+      .select({
+        date: sql<string>`DATE(${notificationDeliveryLog.createdAt})`,
+        total: sql<number>`COUNT(*)::int`,
+        failed: sql<number>`SUM(CASE WHEN ${notificationDeliveryLog.status} = 'failed' THEN 1 ELSE 0 END)::int`,
+      })
+      .from(notificationDeliveryLog)
+      .where(and(
+        eq(notificationDeliveryLog.orgId, req.user.orgId),
+        gte(notificationDeliveryLog.createdAt, sql`NOW() - INTERVAL '30 days'`),
+      ))
+      .groupBy(sql`DATE(${notificationDeliveryLog.createdAt})`)
+      .orderBy(sql`DATE(${notificationDeliveryLog.createdAt})`)
+      .limit(30);
+
+    return history.map((day) => ({
+      date: day.date,
+      fromHealthy: day.failed === 0,
+      toHealthy: day.failed === 0,
+      createdAt: day.date,
+      trigger: 'automatic',
+      provider: 'notifications',
+    }));
   }
 }

@@ -16,18 +16,21 @@ const TITLE_MAP: Record<string, string> = {
   'policy-rate-limiter-degraded': 'Policy rate limiting temporarily adjusted (no action needed)',
   'notification-suppression': 'Notification delivery running in degraded mode',
   'policy-enforcement-degraded': 'Policy enforcement partially degraded',
+  'notification-delivery-log': 'Notification audit logging interrupted',
 };
 
 const RECOVERY_TITLE_MAP: Record<string, string> = {
   'webhook-rate-limiter-recovered': 'Webhook rate limiting fully restored',
   'policy-rate-limiter-recovered': 'Policy webhook rate limiting fully restored',
   'notification-suppression-recovered': 'Notification delivery fully restored',
+  'notification-delivery-log-recovered': 'Notification audit logging restored',
 };
 
 const RECOVERY_BODY_MAP: Record<string, string> = {
   'webhook-rate-limiter-recovered': 'Rate limiting is back to full operation. All your webhook integrations are processing normally.',
   'policy-rate-limiter-recovered': 'Policy webhook rate limiting is back to full operation. All policy checks are processing normally.',
   'notification-suppression-recovered': 'Notification deduplication is operating normally. All notifications are being delivered and deduplicated correctly.',
+  'notification-delivery-log-recovered': 'Delivery record logging is operating normally. All notifications are being tracked correctly.',
 };
 
 @Injectable()

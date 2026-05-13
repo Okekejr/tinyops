@@ -16,6 +16,7 @@ import { DigestStatusCard } from './digest-status-card';
 import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import { DeliveryLog } from '@/components/notifications/delivery-log';
 import { DeliveryConfidence } from '@/components/notifications/delivery-confidence';
+import { NotificationHealthWidget } from '@/components/notifications/notification-health-widget';
 import { NotificationAuditTrail } from '@/components/notifications/notification-audit-trail';
 import { CATEGORY_LABELS } from '@tinyops/shared';
 
@@ -410,6 +411,7 @@ export function NotificationsTab() {
   return (
     <div>
       <div className="space-y-4 mb-8">
+        <NotificationHealthWidget />
         <DeliveryConfidence />
         <NotificationAuditTrail />
       </div>

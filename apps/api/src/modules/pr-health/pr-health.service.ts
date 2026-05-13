@@ -415,6 +415,8 @@ export class PrHealthService implements OnModuleDestroy {
     }
 
     let lastSwitchFlush = 0;
+    let progressStaleFlag = false;
+
     const onProgress = (scanned: number, total: number) => {
       const now = Date.now();
       if (now - lastSwitchFlush >= PrHealthService.PROGRESS_FLUSH_MS) {
@@ -422,9 +424,17 @@ export class PrHealthService implements OnModuleDestroy {
         this.switchState.get(orgId).then((s) => {
           if (s?.progress) {
             s.progress.scanProgress = { scanned, total };
-            this.switchState.set(orgId, s).catch(() => void 0);
+            s.progress.progressStale = progressStaleFlag;
+            progressStaleFlag = false;
+            this.switchState.set(orgId, s).catch((err) => {
+              logger.error({ err, orgId }, 'Failed to write scan progress state');
+              progressStaleFlag = true;
+            });
           }
-        }).catch(() => void 0);
+        }).catch((err) => {
+          logger.error({ err, orgId }, 'Failed to read scan progress state');
+          progressStaleFlag = true;
+        });
       }
     };
 
@@ -483,7 +493,9 @@ export class PrHealthService implements OnModuleDestroy {
           progress: pendingProgress,
           startedAt: now,
           actorId,
-        }).catch(() => void 0);
+        }).catch((err) => {
+          logger.error({ err, orgId }, 'Failed to write scan progress state');
+        });
       }
     };
 

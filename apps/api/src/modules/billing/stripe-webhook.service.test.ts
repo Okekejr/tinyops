@@ -391,5 +391,102 @@ describe('StripeWebhookService', () => {
       const result = await service.getLastProcessedAt('org-1');
       expect(result.lastProcessedAt).toBeNull();
     });
+
+    it('returns null when Redis value is non-numeric string', async () => {
+      const mockRedis = {
+        get: vi.fn().mockResolvedValue('not-a-number'),
+        set: vi.fn().mockResolvedValue('OK'),
+      };
+      const mod = await import('./stripe-webhook.service');
+      const svc = new mod.StripeWebhookService(billing as never, mockRedis as never, emitter as never, mockQueue());
+
+      const result = await svc.getLastProcessedAt('org-1');
+      expect(result.lastProcessedAt).toBeNull();
+    });
+
+    it('returns null when Redis value is empty string', async () => {
+      const mockRedis = {
+        get: vi.fn().mockResolvedValue(''),
+        set: vi.fn().mockResolvedValue('OK'),
+      };
+      const mod = await import('./stripe-webhook.service');
+      const svc = new mod.StripeWebhookService(billing as never, mockRedis as never, emitter as never, mockQueue());
+
+      const result = await svc.getLastProcessedAt('org-1');
+      expect(result.lastProcessedAt).toBeNull();
+    });
+
+    it('returns null when Redis throws', async () => {
+      const mockRedis = {
+        get: vi.fn().mockRejectedValue(new Error('timeout')),
+        set: vi.fn().mockResolvedValue('OK'),
+      };
+      const mod = await import('./stripe-webhook.service');
+      const svc = new mod.StripeWebhookService(billing as never, mockRedis as never, emitter as never, mockQueue());
+
+      const result = await svc.getLastProcessedAt('org-1');
+      expect(result.lastProcessedAt).toBeNull();
+    });
+  });
+
+  describe('getFallbackCount — NaN validation', () => {
+    it('returns 0 when Redis value is null', async () => {
+      const mockRedis = {
+        get: vi.fn().mockResolvedValue(null),
+        set: vi.fn().mockResolvedValue('OK'),
+      };
+      const mod = await import('./stripe-webhook.service');
+      const svc = new mod.StripeWebhookService(billing as never, mockRedis as never, emitter as never, mockQueue());
+
+      expect(await svc.getFallbackCount()).toBe(0);
+    });
+
+    it('returns 0 when Redis value is empty string', async () => {
+      const mockRedis = {
+        get: vi.fn().mockResolvedValue(''),
+        set: vi.fn().mockResolvedValue('OK'),
+      };
+      const mod = await import('./stripe-webhook.service');
+      const svc = new mod.StripeWebhookService(billing as never, mockRedis as never, emitter as never, mockQueue());
+
+      expect(await svc.getFallbackCount()).toBe(0);
+    });
+
+    it('returns correct number when Redis value is valid', async () => {
+      const mockRedis = {
+        get: vi.fn().mockResolvedValue('5'),
+        set: vi.fn().mockResolvedValue('OK'),
+      };
+      const mod = await import('./stripe-webhook.service');
+      const svc = new mod.StripeWebhookService(billing as never, mockRedis as never, emitter as never, mockQueue());
+
+      expect(await svc.getFallbackCount()).toBe(5);
+    });
+
+    it('returns 0 when Redis value is non-numeric string', async () => {
+      const mockRedis = {
+        get: vi.fn().mockResolvedValue('error'),
+        set: vi.fn().mockResolvedValue('OK'),
+      };
+      const mod = await import('./stripe-webhook.service');
+      const svc = new mod.StripeWebhookService(billing as never, mockRedis as never, emitter as never, mockQueue());
+
+      expect(await svc.getFallbackCount()).toBe(0);
+    });
+
+    it('returns 0 when Redis is null (not configured)', async () => {
+      expect(await service.getFallbackCount()).toBe(0);
+    });
+
+    it('returns 0 when Redis throws', async () => {
+      const mockRedis = {
+        get: vi.fn().mockRejectedValue(new Error('connection lost')),
+        set: vi.fn().mockResolvedValue('OK'),
+      };
+      const mod = await import('./stripe-webhook.service');
+      const svc = new mod.StripeWebhookService(billing as never, mockRedis as never, emitter as never, mockQueue());
+
+      expect(await svc.getFallbackCount()).toBe(0);
+    });
   });
 });
