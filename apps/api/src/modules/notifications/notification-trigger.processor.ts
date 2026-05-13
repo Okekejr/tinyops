@@ -11,6 +11,7 @@ import { getDb, executions, rules, notificationDeliveryLog } from '@tinyops/db';
 import { eq, and, gte, sql } from 'drizzle-orm';
 import { AppException } from '../../common/app-exception';
 import { NOTIFICATION_CATEGORIES } from '@tinyops/shared';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
 interface RuleFailureTrigger {
   type: 'rule_failure';
@@ -166,7 +167,7 @@ type TriggerData =
 const DELIVERY_LOG_DEGRADATION_THRESHOLD_MS = 300_000;
 const DEGRADATION_THROTTLE_MS = 60_000;
 
-@Processor('notification-triggers', { concurrency: 5 })
+@Processor(QUEUE_NAMES.NOTIFICATION_TRIGGERS, { concurrency: 5 })
 export class NotificationTriggerProcessor extends WorkerHost {
   private readonly degradationThrottleMap = new Map<string, number>();
 
@@ -234,7 +235,7 @@ export class NotificationTriggerProcessor extends WorkerHost {
         logger.warn({ type: (data as any).type }, 'Unknown notification trigger type');
     }
 
-    await this.heartbeat.beat('notification-triggers');
+    await this.heartbeat.beat(QUEUE_NAMES.NOTIFICATION_TRIGGERS);
   }
 
   private async handleRuleFailure(data: RuleFailureTrigger): Promise<void> {

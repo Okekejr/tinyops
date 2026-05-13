@@ -4,6 +4,7 @@ import IORedis from 'ioredis';
 import { z } from 'zod';
 import { logger } from './common/logger';
 import { appConfig } from './common/app-config';
+import { QUEUE_NAMES, CRON_PATTERNS, BATCH_SIZES } from './common/queue-config';
 import { cacheRegistry } from './common/cache-registry';
 import { getDb, rules, executions, integrations, webhookDeliveries, businessHours, organizations, freezeWindows, notifications, orgMembers } from '@tinyops/db';
 import { eq, ne, and, isNull, lt, gt, sql, inArray } from 'drizzle-orm';
@@ -83,8 +84,8 @@ const connection = new IORedis(redisUrl, { maxRetriesPerRequest: null });
 
 logger.info({ redisUrl: redisUrl.replace(/\/\/.*@/, '//***@') }, 'Worker starting');
 
-const rulesQueue = new Queue('rules', { connection });
-const notificationTriggersQueue = new Queue('notification-triggers', { connection });
+const rulesQueue = new Queue(QUEUE_NAMES.RULES, { connection });
+const notificationTriggersQueue = new Queue(QUEUE_NAMES.NOTIFICATION_TRIGGERS, { connection });
 
 const providers = new Map<string, BaseProvider>();
 [new GitHubProvider(), new VercelProvider(), new SupabaseProvider(), new SlackProvider(), new EmailProvider()]
@@ -167,7 +168,7 @@ function resolveTemplates(
 
 async function registerAllRulesFromDb() {
   const db = getDb();
-  const BATCH_SIZE = 500;
+  const BATCH_SIZE = BATCH_SIZES.RULES_PAGE;
   let lastId: string | null = null;
   let totalRegistered = 0;
   let totalSkipped = 0;
@@ -222,7 +223,7 @@ async function registerAllRulesFromDb() {
 }
 
 const ruleWorker = new Worker(
-  'rules',
+  QUEUE_NAMES.RULES,
   async (job) => {
     const { ruleId, triggerData, idempotencyKey } = job.data;
     logger.info({ ruleId, jobId: job.id }, 'Processing rule execution');
@@ -543,7 +544,7 @@ async function cleanupStaleExecutions(): Promise<void> {
 }
 
 const cleanupWorker = new Worker(
-  'cleanup',
+  QUEUE_NAMES.CLEANUP,
   async () => {
     await cleanupStaleExecutions();
 
@@ -558,8 +559,8 @@ const cleanupWorker = new Worker(
   { connection },
 );
 
-const cleanupQueue = new Queue('cleanup', { connection });
-cleanupQueue.add('stale-check', {}, { repeat: { every: 5 * 60 * 1000 } })
+const cleanupQueue = new Queue(QUEUE_NAMES.CLEANUP, { connection });
+cleanupQueue.add('stale-check', {}, { repeat: { every: CRON_PATTERNS.CLEANUP_INTERVAL_MS } })
   .catch((error) => logger.error({ error: String(error) }, 'Failed to register stale-check cleanup job'));
 
 import { createAvatarCleanup } from './workers/avatar-cleanup.worker';

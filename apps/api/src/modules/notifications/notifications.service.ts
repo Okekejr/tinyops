@@ -20,6 +20,7 @@ import { logger } from '../../common/logger';
 import { AppException } from '../../common/app-exception';
 import { appConfig } from '../../common/app-config';
 import { MANDATORY_CATEGORIES, DEFAULT_PREFERENCES, QUIET_HOURS_EXEMPT_CATEGORIES, DIGEST_CATEGORIES, CATEGORY_LABELS, VALID_FREQUENCIES, ValidFrequency } from './constants';
+import { TIMEOUTS } from '../../common/queue-config';
 
 export interface NotifyResult {
   sent: number;
@@ -286,7 +287,7 @@ export class NotificationsService {
     }
 
     const isMandatory = MANDATORY_CATEGORIES.includes(category);
-    const readInAppDelay = isMandatory ? 0 : 60_000;
+    const readInAppDelay = isMandatory ? 0 : TIMEOUTS.READ_IN_APP_DELAY_MS;
     const quietHoursDelay = recipient.userId
       ? await this.computeQuietHoursDelay(recipient.userId, orgId, category)
       : undefined;

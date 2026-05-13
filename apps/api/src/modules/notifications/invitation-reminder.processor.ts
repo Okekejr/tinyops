@@ -6,8 +6,9 @@ import { NotificationsService } from './notifications.service';
 import { ProcessorHeartbeatService } from './processor-heartbeat.service';
 import { logger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
-@Processor('invitation-reminders', { concurrency: 1 })
+@Processor(QUEUE_NAMES.INVITATION_REMINDERS, { concurrency: 1 })
 export class InvitationReminderProcessor extends WorkerHost {
   constructor(
     private readonly notificationsService: NotificationsService,
@@ -69,7 +70,7 @@ export class InvitationReminderProcessor extends WorkerHost {
     }
 
     logger.info({ count: totalProcessed }, 'Invitation reminder check complete');
-    await this.heartbeat.beat('invitation-reminders');
+    await this.heartbeat.beat(QUEUE_NAMES.INVITATION_REMINDERS);
   }
 
   private async sendReminder(

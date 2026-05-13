@@ -10,6 +10,7 @@ import { RuleParserService } from './rule-parser.service';
 import { RuleValidatorService } from './rule-validator.service';
 import { SchedulerService } from '../scheduler/scheduler.service';
 import { logger } from '../../common/logger';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
 @Injectable()
 export class RulesService implements OnModuleInit, OnModuleDestroy {
@@ -19,7 +20,7 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
     private readonly parser: RuleParserService,
     private readonly validator: RuleValidatorService,
     private readonly scheduler: SchedulerService,
-    @InjectQueue('scheduler-retries') private readonly retryQueue: Queue,
+    @InjectQueue(QUEUE_NAMES.SCHEDULER_RETRIES) private readonly retryQueue: Queue,
   ) {}
 
   async onModuleInit(): Promise<void> {

@@ -10,8 +10,9 @@ import { RecipientResolver } from './recipient-resolver';
 import { ProcessorHeartbeatService } from './processor-heartbeat.service';
 import { logger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
-@Processor('usage-limit', { concurrency: 1, lockDuration: 300_000, stalledInterval: 60_000 })
+@Processor(QUEUE_NAMES.USAGE_LIMIT, { concurrency: 1, lockDuration: 300_000, stalledInterval: 60_000 })
 export class UsageLimitProcessor extends WorkerHost {
   private static readonly JOB_TIMEOUT_MS = 240_000;
   private static readonly PAGE_SIZE = 1000;
@@ -91,7 +92,7 @@ export class UsageLimitProcessor extends WorkerHost {
       { totalProcessed, timedOut, durationMs: Date.now() - startTime },
       timedOut ? 'Usage limit check stopped at timeout' : 'Usage limit check completed',
     );
-    await this.heartbeat.beat('usage-limit');
+    await this.heartbeat.beat(QUEUE_NAMES.USAGE_LIMIT);
   }
 
   private async checkOrgUsage(org: { id: string; plan: string | null; name: string }) {

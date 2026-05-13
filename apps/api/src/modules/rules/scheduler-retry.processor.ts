@@ -5,15 +5,16 @@ import { SchedulerService } from '../scheduler/scheduler.service';
 import { getDb, rules } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
 import { logger } from '../../common/logger';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
 const log = logger.child({ service: 'SchedulerRetryProcessor' });
 
-@Processor('scheduler-retries', { concurrency: 3 })
+@Processor(QUEUE_NAMES.SCHEDULER_RETRIES, { concurrency: 3 })
 export class SchedulerRetryProcessor extends WorkerHost {
   constructor(
     private readonly scheduler: SchedulerService,
-    @InjectQueue('scheduler-retries') private readonly retryQueue: Queue,
-    @InjectQueue('notification-triggers') private readonly triggerQueue: Queue,
+    @InjectQueue(QUEUE_NAMES.SCHEDULER_RETRIES) private readonly retryQueue: Queue,
+    @InjectQueue(QUEUE_NAMES.NOTIFICATION_TRIGGERS) private readonly triggerQueue: Queue,
   ) {
     super();
   }

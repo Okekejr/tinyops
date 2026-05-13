@@ -1,10 +1,11 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
+import { QUEUE_NAMES, CRON_PATTERNS, JOB_RETENTION } from '../../common/queue-config';
 
 @Injectable()
 export class FailedOperationsCleanupScheduler implements OnModuleInit {
-  constructor(@InjectQueue('system-maintenance') private readonly queue: Queue) {}
+  constructor(@InjectQueue(QUEUE_NAMES.SYSTEM_MAINTENANCE) private readonly queue: Queue) {}
 
   async onModuleInit(): Promise<void> {
     const existing = await this.queue.getRepeatableJobs();
@@ -14,9 +15,9 @@ export class FailedOperationsCleanupScheduler implements OnModuleInit {
       }
     }
     await this.queue.add('cleanup-failed-operations', {}, {
-      repeat: { pattern: '0 3 * * *' },
-      removeOnComplete: { count: 7 },
-      removeOnFail: { count: 14 },
+      repeat: { pattern: CRON_PATTERNS.FAILED_OPS_CLEANUP },
+      removeOnComplete: { count: JOB_RETENTION.SHORT_COMPLETE },
+      removeOnFail: { count: JOB_RETENTION.SHORT_FAIL },
     });
   }
 }

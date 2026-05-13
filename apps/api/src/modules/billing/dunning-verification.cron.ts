@@ -7,6 +7,7 @@ import { getDb, organizations } from '@tinyops/db';
 import { eq, and, isNotNull, asc } from 'drizzle-orm';
 import { TIME_MS, DUNNING_SCHEDULE } from '@tinyops/shared';
 import { logger as rootLogger } from '../../common/logger';
+import { QUEUE_NAMES, CRON_PATTERNS } from '../../common/queue-config';
 
 const log = rootLogger.child({ service: 'DunningVerificationCron' });
 
@@ -16,11 +17,11 @@ export class DunningVerificationCron {
   private readonly sentThisSweep = new Set<string>();
 
   constructor(
-    @InjectQueue('payment-failure-emails') private readonly paymentFailureQueue: Queue,
+    @InjectQueue(QUEUE_NAMES.PAYMENT_FAILURE_EMAILS) private readonly paymentFailureQueue: Queue,
     @Inject('REDIS') private readonly redis: IORedis | null,
   ) {}
 
-  @Cron('0 */6 * * *')
+  @Cron(CRON_PATTERNS.DUNNING_VERIFICATION)
   async verify() {
     if (this.sweepInProgress) {
       log.info('Dunning verification: previous sweep still running, skipping');

@@ -2,12 +2,13 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import { PolicyWebhookService } from './policy-webhook.service';
 import { logger as rootLogger } from '../../common/logger';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
 const log = rootLogger.child({ service: 'PolicyWebhookRetentionProcessor' });
 
 const RETENTION_DAYS = 90;
 
-@Processor('policy-webhook-retention', { concurrency: 1, lockDuration: 300_000 })
+@Processor(QUEUE_NAMES.POLICY_WEBHOOK_RETENTION, { concurrency: 1, lockDuration: 300_000 })
 export class PolicyWebhookRetentionProcessor extends WorkerHost {
   constructor(private readonly policyWebhookService: PolicyWebhookService) {
     super();

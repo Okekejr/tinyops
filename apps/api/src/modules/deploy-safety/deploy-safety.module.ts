@@ -7,10 +7,11 @@ import { HealthCheckService } from './health-check.service';
 import { PacksModule } from '../packs/packs.module';
 import { IntegrationsModule } from '../integrations/integrations.module';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
 @Module({
   imports: [
-    BullModule.registerQueue({ name: 'deploy-health-checks' }),
+    BullModule.registerQueue({ name: QUEUE_NAMES.DEPLOY_HEALTH_CHECKS }),
     PacksModule,
     IntegrationsModule,
   ],

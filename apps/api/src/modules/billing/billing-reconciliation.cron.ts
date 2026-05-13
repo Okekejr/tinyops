@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { Cron } from '@nestjs/schedule';
 import { getDb, organizations } from '@tinyops/db';
 import { isNotNull } from 'drizzle-orm';
 import { BillingService } from './billing.service';
 import { logger as rootLogger } from '../../common/logger';
+import { CRON_PATTERNS } from '../../common/queue-config';
 
 const log = rootLogger.child({ service: 'BillingReconciliationCron' });
 
@@ -11,7 +12,7 @@ const log = rootLogger.child({ service: 'BillingReconciliationCron' });
 export class BillingReconciliationCron {
   constructor(private readonly billingService: BillingService) {}
 
-  @Cron(CronExpression.EVERY_DAY_AT_3AM)
+  @Cron(CRON_PATTERNS.BILLING_RECONCILIATION)
   async reconcile() {
     log.info('Running daily billing reconciliation');
 
