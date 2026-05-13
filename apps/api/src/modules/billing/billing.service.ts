@@ -242,7 +242,12 @@ export class BillingService implements OnModuleInit {
     if (this.redis) {
       const cached = await this.redis.get(`rules-restored:${orgId}`).catch(() => null);
       if (cached) {
-        rulesRestored = JSON.parse(cached);
+        try {
+          rulesRestored = JSON.parse(cached);
+        } catch (err) {
+          log.error({ err, orgId, key: `rules-restored:${orgId}` }, 'Corrupted JSON in Redis cache — deleting key');
+          await this.redis.del(`rules-restored:${orgId}`).catch(() => void 0);
+        }
       }
     }
 
@@ -253,8 +258,13 @@ export class BillingService implements OnModuleInit {
       if (ageMs < 10 * 60 * 1000 && this.redis) {
         const cachedExec = await this.redis.get(`restore-first-exec:${orgId}`).catch(() => null);
         if (cachedExec) {
-          firstExecutionSinceRestore = JSON.parse(cachedExec);
-        } else {
+          try {
+            firstExecutionSinceRestore = JSON.parse(cachedExec);
+          } catch (err) {
+            log.error({ err, orgId, key: `restore-first-exec:${orgId}` }, 'Corrupted JSON in Redis cache — deleting key');
+            await this.redis.del(`restore-first-exec:${orgId}`).catch(() => void 0);
+          }
+        } if (!firstExecutionSinceRestore) {
           const [exec] = await db
             .select({ ruleName: rules.name })
             .from(executions)

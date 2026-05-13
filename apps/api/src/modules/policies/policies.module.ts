@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
 import { PoliciesController } from './policies.controller';
 import { PolicyWebhookController } from './policy-webhook.controller';
@@ -18,12 +18,14 @@ import { PolicyWebhookRetentionProcessor } from './policy-webhook-retention.proc
 import { EnforcementGapTracker } from './enforcement-gap-tracker';
 import { IntegrationsModule } from '../integrations/integrations.module';
 import { EngineModule } from '../engine/engine.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { QUEUE_NAMES } from '../../common/queue-config';
 
 @Module({
   imports: [
     IntegrationsModule,
     EngineModule,
+    forwardRef(() => NotificationsModule),
     BullModule.registerQueue(
       { name: QUEUE_NAMES.POLICY_EVALUATIONS },
       { name: QUEUE_NAMES.NOTIFICATION_TRIGGERS },

@@ -283,7 +283,7 @@ export class NotificationsService {
     if (recipient.userId) {
       unsubToken = prefetched?.tokenMap.get(recipient.userId)
         ?? await this.getOrCreateUnsubscribeToken(recipient.userId, orgId);
-      unsubscribeUrl = `${appConfig.frontendUrl}/unsubscribe/${unsubToken}`;
+      unsubscribeUrl = `${appConfig.frontendUrl}/unsubscribe/${unsubToken}?c=${category}`;
     }
 
     const isMandatory = MANDATORY_CATEGORIES.includes(category);
@@ -1215,7 +1215,7 @@ export class NotificationsService {
     if (existing) return existing.token;
 
     const token = randomBytes(32).toString('hex');
-    const expiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
+    const expiresAt = new Date(Date.now() + appConfig.unsubscribeTokenTtlMs);
     try {
       await db.insert(unsubscribeTokens).values({ userId, orgId, token, expiresAt });
     } catch {

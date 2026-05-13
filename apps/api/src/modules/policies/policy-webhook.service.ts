@@ -6,6 +6,8 @@ import { eq, sql, desc, and, gte, lt, inArray } from 'drizzle-orm';
 import { getDb, organizations, policyWebhookDeliveries } from '@tinyops/db';
 import type { EvaluationAttempt } from '@tinyops/shared';
 import { encrypt, decrypt } from '../integrations/credential-encryption';
+import { NotificationsService } from '../notifications/notifications.service';
+import { RecipientResolver } from '../notifications/recipient-resolver';
 import { logger as rootLogger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
 
@@ -69,6 +71,8 @@ export class PolicyWebhookService implements OnModuleDestroy {
   constructor(
     @Inject('REDIS') private readonly redis: IORedis | null,
     private readonly eventEmitter: EventEmitter2,
+    private readonly notificationsService: NotificationsService,
+    private readonly recipientResolver: RecipientResolver,
   ) {
     this.fallbackCleanupInterval = setInterval(
       () => this.cleanupFallbackCounters(),
@@ -493,13 +497,56 @@ export class PolicyWebhookService implements OnModuleDestroy {
     commitStatusOnFailure: boolean;
     escalationThreshold: number;
   }> {
+    const defaults = { failureThreshold: 3, commitStatusOnFailure: true, escalationThreshold: 5 };
     const db = getDb();
     const [row] = await db
       .select({ config: organizations.policyAlertConfig })
       .from(organizations)
       .where(eq(organizations.id, orgId))
       .limit(1);
-    return row?.config ?? { failureThreshold: 3, commitStatusOnFailure: true, escalationThreshold: 5 };
+
+    const raw = row?.config;
+    if (!raw || typeof raw !== 'object') return defaults;
+
+    const config = raw as Record<string, unknown>;
+    const failureThreshold = typeof config.failureThreshold === 'number' && Number.isFinite(config.failureThreshold)
+      ? Math.max(1, Math.min(config.failureThreshold, 100))
+      : defaults.failureThreshold;
+    const commitStatusOnFailure = typeof config.commitStatusOnFailure === 'boolean'
+      ? config.commitStatusOnFailure
+      : defaults.commitStatusOnFailure;
+    const escalationThreshold = typeof config.escalationThreshold === 'number' && Number.isFinite(config.escalationThreshold)
+      ? Math.max(1, Math.min(config.escalationThreshold, 100))
+      : defaults.escalationThreshold;
+
+    const validated = { failureThreshold, commitStatusOnFailure, escalationThreshold };
+
+    const wasRepaired = failureThreshold !== config.failureThreshold
+      || commitStatusOnFailure !== config.commitStatusOnFailure
+      || escalationThreshold !== config.escalationThreshold;
+
+    if (wasRepaired) {
+      log.error({ orgId, raw, validated }, 'policyAlertConfig contained invalid fields — using validated values');
+      this.recipientResolver.resolve(orgId, 'system_alerts').then((recipients) => {
+        return this.notificationsService.notify({
+          orgId,
+          category: 'system_alerts',
+          title: 'Policy alert configuration corrected',
+          body: `Your policy alert settings contained invalid values (e.g., non-numeric thresholds) and were corrected to safe defaults. This was caused by a data formatting issue, not a security breach. Previous: ${JSON.stringify(raw)}. Current: ${JSON.stringify(validated)}.`,
+          actionUrl: '/settings?tab=policies',
+          resourceType: 'policy_config',
+          resourceId: `alert-config:${orgId}`,
+          severity: 'warning',
+          recipients,
+          suppressionKey: `alert-config-repair:${orgId}`,
+          suppressionWindowMs: 24 * 60 * 60 * 1000,
+        });
+      }).catch((err) => {
+        log.error({ err, orgId }, 'Failed to send alert-config-repair notification');
+      });
+    }
+
+    return validated;
   }
 
   async updateAlertConfig(

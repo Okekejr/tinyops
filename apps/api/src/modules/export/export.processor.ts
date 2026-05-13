@@ -84,7 +84,14 @@ export class ExportProcessor extends WorkerHost {
 
     const fileKey = `exports/${orgId}/${exportId}.zip`;
     const uploadPromise = this.storage.uploadStream(fileKey, passThrough, 'application/zip')
-      .catch((err) => { log.debug({ err, exportId }, 'Upload stream rejected (expected during cancellation)'); });
+      .catch(async (err) => {
+        const cancelled = await this.isCancelled(exportId).catch(() => false);
+        if (cancelled) {
+          log.debug({ err, exportId }, 'Upload stream rejected during cancellation');
+        } else {
+          log.error({ err, exportId, fileKey }, 'R2 upload stream failed — export will not be downloadable');
+        }
+      });
 
     const fileSizes: Record<string, number> = {};
     const truncations: TruncationInfo[] = [];

@@ -1181,7 +1181,7 @@ export class PrHealthService implements OnModuleDestroy {
     return {
       activated,
       rules: packRules,
-      repo: (packRules[0]?.conditionConfig as Record<string, unknown>)?.repo ?? null,
+      repo: this.extractConditionRepo(packRules[0]?.conditionConfig),
       activatedAt: packRules[0]?.createdAt ?? null,
       monitoringStatus,
       degradedAt: org?.prHealthDegradedAt ?? null,
@@ -1194,6 +1194,12 @@ export class PrHealthService implements OnModuleDestroy {
       lastSwitchStatus: lastSwitchState?.status ?? null,
       lastSwitchStartedAt: lastSwitchState?.startedAt ? new Date(lastSwitchState.startedAt).toISOString() : null,
     };
+  }
+
+  private extractConditionRepo(config: unknown): string | null {
+    if (config == null || typeof config !== 'object' || Array.isArray(config)) return null;
+    const repo = (config as Record<string, unknown>).repo;
+    return typeof repo === 'string' ? repo : null;
   }
 
   async getHealthScore(orgId: string, repoFullName: string) {

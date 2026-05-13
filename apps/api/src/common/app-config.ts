@@ -119,6 +119,9 @@ export const appConfig = {
     const parsed = parseInt(raw, 10);
     return Number.isNaN(parsed) ? 512 : parsed;
   },
+  get unsubscribeTokenTtlMs(): number {
+    return 30 * 24 * 60 * 60 * 1000; // 30 days
+  },
   http: Object.freeze({
     defaultTimeoutMs: 10_000,
     healthCheckTimeoutMs: 3_000,
