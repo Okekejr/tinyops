@@ -237,7 +237,7 @@ describe('RulesController — Authorization', () => {
         actionConfig: { provider: 'slack', method: 'send', params: { channel: 'test', message: 'hi' } },
       });
       mockIntegrationsService.executeAction.mockResolvedValue({ success: true, data: { channel: '#test' } });
-      mockActionService.resolveTemplates.mockReturnValue({ channel: 'test', message: 'hi' });
+      mockActionService.resolveTemplates.mockReturnValue({ resolved: { channel: 'test', message: 'hi' }, unresolvedVars: [] });
       mockOrganizationsService.findById.mockResolvedValue({ plan: 'pro', owner: { email: 'test@test.com' } });
 
       const result = await controller.test(makeReq('member'), 'rule-1');

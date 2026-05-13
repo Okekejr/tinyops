@@ -64,6 +64,12 @@ export interface ConditionEvalResult {
   skipped?: boolean;
   retryAttempts?: number;
   dataNotConfigured?: boolean;
+  typeMismatch?: {
+    actual: string;
+    expected: string;
+    operator: string;
+    message: string;
+  };
 }
 
 export interface DryRunResult {

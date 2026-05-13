@@ -232,7 +232,10 @@ export class ExecutorService {
           now: new Date().toISOString(),
         };
 
-        const resolvedParams = this.actionService.resolveTemplates(actionParams, templateContext);
+        const { resolved: resolvedParams, unresolvedVars } = this.actionService.resolveTemplates(actionParams, templateContext);
+        if (unresolvedVars.length > 0) {
+          log.warn({ ruleId: actualRule.id, unresolvedVars }, 'Template variables could not be resolved');
+        }
 
         let actionResult: ActionResult;
         if (this.integrationBridge) {
@@ -250,11 +253,15 @@ export class ExecutorService {
           );
         }
 
-        outerActionResult = actionResult as unknown as Record<string, unknown>;
+        const actionResultToStore = unresolvedVars.length > 0
+          ? { ...(typeof actionResult === 'object' && actionResult != null ? actionResult : { result: actionResult }), _unresolvedVars: unresolvedVars }
+          : actionResult;
+
+        outerActionResult = actionResultToStore as unknown as Record<string, unknown>;
         await this.executionsService.complete(execution.id, 'success', {
           conditionResult: true,
           conditionData: conditionData,
-          actionResult,
+          actionResult: actionResultToStore,
         });
       }, { timeoutMs: 30_000 });
     } catch (error) {

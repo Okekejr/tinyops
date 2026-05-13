@@ -20,15 +20,26 @@ export class ActionService {
   resolveTemplates(
     params: Record<string, unknown>,
     context: TemplateContext,
+  ): { resolved: Record<string, unknown>; unresolvedVars: string[] } {
+    const unresolvedVars: string[] = [];
+    const resolved = this.resolveObject(params, context, unresolvedVars);
+    return { resolved, unresolvedVars };
+  }
+
+  private resolveObject(
+    params: Record<string, unknown>,
+    context: TemplateContext,
+    unresolvedVars: string[],
   ): Record<string, unknown> {
     const resolved: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(params)) {
       if (typeof value === 'string') {
-        resolved[key] = this.resolveString(value, context);
+        resolved[key] = this.resolveString(value, context, unresolvedVars);
       } else if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-        resolved[key] = this.resolveTemplates(
+        resolved[key] = this.resolveObject(
           value as Record<string, unknown>,
           context,
+          unresolvedVars,
         );
       } else {
         resolved[key] = value;
@@ -37,10 +48,17 @@ export class ActionService {
     return resolved;
   }
 
-  private resolveString(template: string, context: TemplateContext): string {
-    return template.replace(/\{\{([^}]+)\}\}/g, (match, path: string) => {
+  private resolveString(
+    template: string,
+    context: TemplateContext,
+    unresolvedVars: string[],
+  ): string {
+    return template.replace(/\{\{([^}]+)\}\}/g, (_match, path: string) => {
       const value = this.getContextValue(path.trim(), context);
-      if (value === undefined) return match;
+      if (value === undefined) {
+        unresolvedVars.push(path.trim());
+        return '[unavailable]';
+      }
       return String(value);
     });
   }
@@ -55,5 +73,4 @@ export class ActionService {
     }
     return current;
   }
-
 }
