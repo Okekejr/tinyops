@@ -29,7 +29,7 @@ export class ConditionService {
     const behavior: DataUnavailableBehavior = group.dataUnavailableBehavior ?? 'fail_open';
 
     for (const condition of group.conditions) {
-      const key = `${condition.provider}:${condition.check}`;
+      const key = `${condition.provider}||${condition.check}`;
       const data = dataMap.get(key);
 
       if (data === undefined || data === null) {

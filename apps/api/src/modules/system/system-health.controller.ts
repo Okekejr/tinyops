@@ -16,6 +16,7 @@ import { eq, and, ne, gte, lt, inArray, sql } from 'drizzle-orm';
 import type { SystemHealthResponse, ComponentHealth, WebhookHealthStats, OpsHealthWithWorkerResponse } from '@tinyops/shared';
 import { healthRegistry } from '../../common/health-registry';
 import { cacheRegistry } from '../../common/cache-registry';
+import { appConfig, getConfigValidation } from '../../common/app-config';
 
 const DB_PROBE_TIMEOUT_MS = 3_000;
 
@@ -214,6 +215,41 @@ export class SystemHealthController {
   @Roles('owner', 'admin')
   getCacheStats() {
     return cacheRegistry.getAllStats();
+  }
+
+  @Get('health/config')
+  @UseGuards(JwtGuard, OrgGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  async getConfigHealth() {
+    return {
+      billing: {
+        configured: appConfig.isStripeConfigured,
+        checks: [
+          { name: 'STRIPE_SECRET_KEY', status: appConfig.isStripeConfigured ? 'valid' : 'missing' },
+          { name: 'STRIPE_WEBHOOK_SECRET', status: appConfig.isStripeConfigured ? 'valid' : 'missing' },
+        ],
+      },
+      email: {
+        configured: appConfig.isEmailConfigured,
+        checks: [
+          { name: 'Email provider', status: appConfig.isEmailConfigured ? 'valid' : 'missing' },
+        ],
+      },
+      storage: {
+        configured: appConfig.isStorageConfigured,
+        checks: [
+          { name: 'R2 storage', status: appConfig.isStorageConfigured ? 'valid' : 'missing' },
+        ],
+      },
+      redis: {
+        configured: !!appConfig.redisUrl,
+        checks: [
+          { name: 'REDIS_URL', status: appConfig.redisUrl ? 'valid' : 'missing' },
+        ],
+      },
+      warnings: getConfigValidation().warnings,
+      validatedAt: new Date().toISOString(),
+    };
   }
 
   private async checkRedis(): Promise<ComponentHealth> {

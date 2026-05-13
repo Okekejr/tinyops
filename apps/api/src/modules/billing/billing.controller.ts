@@ -13,6 +13,7 @@ import {
   RawBodyRequest,
   BadRequestException,
   HttpStatus,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
@@ -28,6 +29,7 @@ import { WebhookRateLimiter } from '../webhooks/webhook-rate-limiter';
 import { AppException } from '../../common/app-exception';
 import { Public } from '../auth/decorators/public.decorator';
 import { logger as rootLogger } from '../../common/logger';
+import { appConfig } from '../../common/app-config';
 
 const log = rootLogger.child({ service: 'BillingController' });
 
@@ -50,6 +52,13 @@ export class BillingController {
     @Req() req: AuthenticatedRequest,
     @Body() body: { priceId: string },
   ) {
+    if (!appConfig.isStripeConfigured) {
+      throw new ServiceUnavailableException({
+        error: 'billing_unavailable',
+        message: 'Billing features are temporarily unavailable. Please contact your administrator.',
+        retryAfter: null,
+      });
+    }
     if (!body.priceId) throw new AppException({ code: 'VALIDATION_FAILED', message: 'priceId is required', status: HttpStatus.BAD_REQUEST });
     return this.billingService.createCheckoutSession(req.user.orgId, body.priceId);
   }
@@ -58,6 +67,13 @@ export class BillingController {
   @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
   @Roles('owner', 'admin')
   async createPortal(@Req() req: AuthenticatedRequest) {
+    if (!appConfig.isStripeConfigured) {
+      throw new ServiceUnavailableException({
+        error: 'billing_unavailable',
+        message: 'Billing features are temporarily unavailable. Please contact your administrator.',
+        retryAfter: null,
+      });
+    }
     return this.billingService.createPortalSession(req.user.orgId);
   }
 

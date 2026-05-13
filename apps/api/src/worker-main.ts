@@ -3,7 +3,7 @@ import { Worker, Queue } from 'bullmq';
 import IORedis from 'ioredis';
 import { z } from 'zod';
 import { logger } from './common/logger';
-import { appConfig } from './common/app-config';
+import { appConfig, validateRequiredConfig } from './common/app-config';
 import { QUEUE_NAMES, CRON_PATTERNS, BATCH_SIZES } from './common/queue-config';
 import { cacheRegistry } from './common/cache-registry';
 import { getDb, rules, executions, integrations, webhookDeliveries, businessHours, organizations, freezeWindows, notifications, orgMembers } from '@tinyops/db';
@@ -47,6 +47,12 @@ const RecurrenceRuleSchema = z.object({
 });
 
 validateEncryptionKey();
+
+const workerConfigResult = validateRequiredConfig();
+if (!workerConfigResult.valid) {
+  console.error(`Worker cannot start: missing ${workerConfigResult.missing.join(', ')}`);
+  process.exit(1);
+}
 
 let workerPressureInterval: NodeJS.Timeout | null = null;
 function startWorkerMemoryMonitor(): void {
@@ -239,17 +245,6 @@ const ruleWorker = new Worker(
       await db.update(rules).set({ lastScheduledAt: new Date() }).where(eq(rules.id, rule.id));
     }
 
-    const [execution] = await db.insert(executions).values({
-      orgId: rule.orgId,
-      ruleId: rule.id,
-      status: EXECUTION_STATUS.RUNNING,
-      mode: rule.mode === RULE_MODES.SHADOW ? EXECUTION_MODES.SHADOW : EXECUTION_MODES.LIVE,
-      triggerData: triggerData ?? undefined,
-      idempotencyKey: idempotencyKey ?? undefined,
-    }).returning();
-
-    const startTime = Date.now();
-
     const scheduleGuard = rule.scheduleGuard as ScheduleGuard | null;
     if (scheduleGuard) {
       const [bh] = await db.select().from(businessHours).where(eq(businessHours.orgId, rule.orgId)).limit(1);
@@ -286,24 +281,26 @@ const ruleWorker = new Worker(
 
       const guardResult = evaluateScheduleGuard(scheduleGuard, schedule, timezone, new Date(), activeFreezeWindow);
       if (!guardResult.allowed) {
-        await db.update(executions).set({
-          status: EXECUTION_STATUS.SKIPPED,
-          conditionResult: false,
-          conditionData: { timeSkipReason: guardResult.reason },
-          completedAt: new Date(),
-          durationMs: Date.now() - startTime,
-        }).where(and(eq(executions.id, execution.id), isNull(executions.completedAt)));
-
         await db.update(rules).set({
           lastRunAt: new Date(),
           lastStatus: EXECUTION_STATUS.SKIPPED,
-          runCount: sql`run_count + 1`,
         }).where(eq(rules.id, rule.id));
 
-        logger.info({ ruleId, executionId: execution.id, reason: guardResult.reason }, 'Schedule guard blocked — execution skipped');
+        logger.info({ ruleId, reason: guardResult.reason }, 'Schedule guard blocked — no execution created');
         return;
       }
     }
+
+    const [execution] = await db.insert(executions).values({
+      orgId: rule.orgId,
+      ruleId: rule.id,
+      status: EXECUTION_STATUS.RUNNING,
+      mode: rule.mode === RULE_MODES.SHADOW ? EXECUTION_MODES.SHADOW : EXECUTION_MODES.LIVE,
+      triggerData: triggerData ?? undefined,
+      idempotencyKey: idempotencyKey ?? undefined,
+    }).returning();
+
+    const startTime = Date.now();
 
     try {
       const condParsed = ConditionConfigSchema.safeParse(rule.conditionConfig);
@@ -543,18 +540,41 @@ async function cleanupStaleExecutions(): Promise<void> {
   }
 }
 
+async function purgeExpiredWebhookDeliveries(): Promise<number> {
+  const db = getDb();
+  const retentionThreshold = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  const PURGE_BATCH_SIZE = 5000;
+  const MAX_ITERATIONS = 50;
+
+  async function purgeBatch(iterationsLeft: number, totalPurged: number): Promise<number> {
+    if (iterationsLeft <= 0) return totalPurged;
+
+    const batch = await db
+      .select({ id: webhookDeliveries.id })
+      .from(webhookDeliveries)
+      .where(lt(webhookDeliveries.receivedAt, retentionThreshold))
+      .limit(PURGE_BATCH_SIZE);
+
+    if (batch.length === 0) return totalPurged;
+
+    await db.delete(webhookDeliveries).where(
+      inArray(webhookDeliveries.id, batch.map((r) => r.id)),
+    );
+
+    if (batch.length < PURGE_BATCH_SIZE) return totalPurged + batch.length;
+    return purgeBatch(iterationsLeft - 1, totalPurged + batch.length);
+  }
+
+  return purgeBatch(MAX_ITERATIONS, 0);
+}
+
 const cleanupWorker = new Worker(
   QUEUE_NAMES.CLEANUP,
   async () => {
     await cleanupStaleExecutions();
 
-    const db = getDb();
-    const retentionThreshold = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-    const purgeResult = await db.delete(webhookDeliveries).where(
-      lt(webhookDeliveries.receivedAt, retentionThreshold),
-    );
-    const purged = (purgeResult as { count: number }).count ?? 0;
-    if (purged > 0) logger.info({ purged }, 'Purged old webhook deliveries');
+    const totalPurged = await purgeExpiredWebhookDeliveries();
+    if (totalPurged > 0) logger.info({ purged: totalPurged }, 'Purged old webhook deliveries');
   },
   { connection },
 );
@@ -600,12 +620,24 @@ void writeHeartbeat();
 const heartbeatInterval = setInterval(() => void writeHeartbeat(), HEARTBEAT_INTERVAL_MS);
 heartbeatInterval.unref();
 
+const SHUTDOWN_DEADLINE_MS = 8_000;
+
 process.on('SIGTERM', async () => {
   logger.info('SIGTERM received, shutting down workers');
+
+  const forceExit = setTimeout(() => {
+    logger.error('Graceful shutdown timed out after 8s, forcing exit');
+    process.exit(1);
+  }, SHUTDOWN_DEADLINE_MS);
+  forceExit.unref();
+
   clearInterval(heartbeatInterval);
   if (workerPressureInterval) clearInterval(workerPressureInterval);
   await ruleWorker.close();
   await cleanupWorker.close();
   await avatarCleanupHandle?.worker.close();
+  await connection.quit();
+  clearTimeout(forceExit);
+  logger.info('Redis connection closed, exiting gracefully');
   process.exit(0);
 });

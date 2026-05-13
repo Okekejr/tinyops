@@ -9,10 +9,25 @@ import { GlobalExceptionFilter } from './common/exception-filter';
 import { SchedulerService } from './modules/scheduler/scheduler.service';
 import { WebhookService } from './modules/webhooks/webhook.service';
 import { logger } from './common/logger';
-import { appConfig } from './common/app-config';
+import { appConfig, validateRequiredConfig } from './common/app-config';
 import { QUEUE_NAMES } from './common/queue-config';
 
 async function bootstrap() {
+  const configResult = validateRequiredConfig();
+  if (!configResult.valid) {
+    console.error(
+      `Missing required environment variables: ${configResult.missing.join(', ')}. ` +
+      'The application cannot start without these. Check your .env file or deployment config.',
+    );
+    process.exit(1);
+  }
+  if (configResult.warnings.length > 0) {
+    console.warn(
+      `[config] Optional env vars missing: ${configResult.warnings.join(', ')}. ` +
+      'Related features will return 503 until configured.',
+    );
+  }
+
   const app = await NestFactory.create(AppModule, {
     rawBody: true,
   });

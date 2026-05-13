@@ -9,17 +9,17 @@ import { logger } from './logger';
  * Dual-write: set() always writes to both Redis and fallback so a transient Redis GET
  * failure still returns data from the fallback.
  *
- * TTL invariant: org-scan state TTL (300s) must exceed expected wall time for 100-repo
- * scans (~3 min). Heartbeat writes in gap phases ensure TTL refreshes during longer scans.
- * Each SETEX refreshes the TTL from the time of write.
- * Note: get() deletes the fallback when Redis returns null (TTL expired). The fallback
- * only protects against Redis connection failures, not TTL expiry. Service-layer
- * inProgress fallback provides the TTL-expiry safety net.
+ * TTL invariant: get() only deletes fallback on Redis null when the connection has been
+ * stable for 30s. During Redis flapping (recent connection failures), fallback is preserved
+ * to protect in-flight state. The fallback still expires naturally via its own expiresAt
+ * check in getFallback(), so stale data cannot leak beyond the original TTL.
  */
 export class RedisStateStore<T> {
   private readonly fallback = new Map<string, { data: T; expiresAt: number }>();
   private fallbackLoggedAt = 0;
+  private lastFailureAt = 0;
   private static readonly MAX_FALLBACK_SIZE = 500;
+  private static readonly FLAP_WINDOW_MS = 30_000;
 
   constructor(
     private readonly redis: IORedis | null,
@@ -50,11 +50,15 @@ export class RedisStateStore<T> {
     try {
       const raw = await this.redis.get(`${this.prefix}:${key}`);
       if (!raw) {
-        this.fallback.delete(key);
+        const isStable = Date.now() - this.lastFailureAt > RedisStateStore.FLAP_WINDOW_MS;
+        if (isStable) {
+          this.fallback.delete(key);
+        }
         return null;
       }
       return JSON.parse(raw) as T;
     } catch {
+      this.lastFailureAt = Date.now();
       this.logFallbackOnce(`Redis GET failed for ${this.prefix} — using in-memory fallback`);
       return this.getFallback(key);
     }
