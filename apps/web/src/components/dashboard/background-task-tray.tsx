@@ -9,7 +9,12 @@ export interface BackgroundTask {
   label: string;
   status: 'running' | 'stalled' | 'failed' | 'completed';
   progress?: { current: number; total: number };
+  failureReason?: string;
+  onRetry?: () => void;
+  retryCount?: number;
 }
+
+const MAX_TASK_RETRIES = 3;
 
 interface BackgroundTaskTrayProps {
   tasks: BackgroundTask[];
@@ -152,6 +157,24 @@ function TaskItem({ task, onDismiss }: { task: BackgroundTask; onDismiss?: (id: 
       )}
       {task.status === 'stalled' && (
         <p className="text-2xs text-warning">Taking longer than expected</p>
+      )}
+      {task.status === 'failed' && (
+        <div className="flex flex-col gap-1 mt-1 sm:flex-row sm:items-center sm:gap-2">
+          <p className="text-2xs text-danger flex-1 truncate">
+            {task.failureReason ?? 'Operation failed'}
+          </p>
+          {task.onRetry && (task.retryCount ?? 0) < MAX_TASK_RETRIES && (
+            <button
+              onClick={() => task.onRetry?.()}
+              className="text-2xs text-accent hover:text-accent/80 font-medium shrink-0 py-1 px-2 -mx-1"
+            >
+              Retry
+            </button>
+          )}
+          {(task.retryCount ?? 0) >= MAX_TASK_RETRIES && (
+            <span className="text-2xs text-content-tertiary">Max retries reached</span>
+          )}
+        </div>
       )}
     </motion.div>
   );

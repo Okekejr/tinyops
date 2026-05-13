@@ -372,17 +372,23 @@ export class IntegrationsService implements IntegrationBridge {
       if (wasHealthy === true && !healthy) {
         log.info({ orgId, provider: providerName, transition: 'healthy→unhealthy' }, 'Integration health transition detected');
         const db = getDb();
-        await db.insert(integrationHealthTransitions).values({
+        const transitionResult = await db.insert(integrationHealthTransitions).values({
           orgId,
           provider: providerName,
           fromHealthy: true,
           toHealthy: false,
           trigger: previousHealthOverride !== undefined ? 'manual' : 'automatic',
-          notificationSent: true,
-        }).catch((err) => log.error({ error: String(err), orgId, provider: providerName }, 'Failed to write health transition log'));
+          notificationSent: false,
+        }).returning({ id: integrationHealthTransitions.id })
+          .catch((err) => {
+            log.error({ error: String(err), orgId, provider: providerName }, 'Failed to write health transition log');
+            return [] as { id: string }[];
+          });
+        const transitionId = transitionResult[0]?.id ?? null;
+
         void Promise.resolve().then(async () => {
           const affectedRuleCount = await this.countAffectedRules(orgId, providerName);
-          this.notificationsService.notify({
+          await this.notificationsService.notify({
             orgId,
             category: 'integration_issues',
             title: `${displayName} disconnected`,
@@ -402,20 +408,33 @@ export class IntegrationsService implements IntegrationBridge {
             },
             suppressionKey: `integration-issue:${orgId}:${providerName}`,
             suppressionWindowMs: 3_600_000,
-          }).catch((error) => log.error({ error: String(error) }, 'Failed to send integration issue notification'));
-        }).catch((error) => log.error({ error: String(error) }, 'Integration issue notification pipeline error'));
+          });
+          if (transitionId) {
+            await db.update(integrationHealthTransitions)
+              .set({ notificationSent: true })
+              .where(eq(integrationHealthTransitions.id, transitionId))
+              .catch((err) => log.error({ error: String(err), orgId, provider: providerName }, 'Failed to mark transition notification sent'));
+          }
+        }).catch((error) => log.error({ error: String(error), orgId, provider: providerName }, 'Integration issue notification pipeline error'));
       } else if (wasHealthy === false && healthy) {
         log.info({ orgId, provider: providerName, transition: 'unhealthy→healthy' }, 'Integration health transition detected');
-        await getDb().insert(integrationHealthTransitions).values({
+        const db = getDb();
+        const transitionResult = await db.insert(integrationHealthTransitions).values({
           orgId,
           provider: providerName,
           fromHealthy: false,
           toHealthy: true,
           trigger: previousHealthOverride !== undefined ? 'manual' : 'automatic',
-          notificationSent: true,
-        }).catch((err) => log.error({ error: String(err), orgId, provider: providerName }, 'Failed to write health transition log'));
+          notificationSent: false,
+        }).returning({ id: integrationHealthTransitions.id })
+          .catch((err) => {
+            log.error({ error: String(err), orgId, provider: providerName }, 'Failed to write health transition log');
+            return [] as { id: string }[];
+          });
+        const transitionId = transitionResult[0]?.id ?? null;
+
         void Promise.resolve().then(async () => {
-          this.notificationsService.notify({
+          await this.notificationsService.notify({
             orgId,
             category: 'integration_issues',
             title: `${displayName} reconnected`,
@@ -434,8 +453,14 @@ export class IntegrationsService implements IntegrationBridge {
             },
             suppressionKey: `integration-restored:${orgId}:${providerName}`,
             suppressionWindowMs: 3_600_000,
-          }).catch((error) => log.error({ error: String(error) }, 'Failed to send integration restored notification'));
-        }).catch((error) => log.error({ error: String(error) }, 'Integration restored notification pipeline error'));
+          });
+          if (transitionId) {
+            await db.update(integrationHealthTransitions)
+              .set({ notificationSent: true })
+              .where(eq(integrationHealthTransitions.id, transitionId))
+              .catch((err) => log.error({ error: String(err), orgId, provider: providerName }, 'Failed to mark transition notification sent'));
+          }
+        }).catch((error) => log.error({ error: String(error), orgId, provider: providerName }, 'Integration restored notification pipeline error'));
       }
 
       if ((wasHealthy === true && !healthy) || (wasHealthy === false && healthy)) {

@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Tooltip } from '@/components/ui/tooltip';
 import { getScoreLabel, getScoreColor } from '@/lib/pr-health';
+import type { StallLevel } from '@/hooks/use-pr-scan-polling';
 
 interface HealthScoreGaugeProps {
   score: number;
@@ -14,13 +15,16 @@ interface HealthScoreGaugeProps {
   totalCount?: number;
   skippedRepos?: string[];
   onRescan?: () => void;
+  scanInProgress?: boolean;
+  stallLevel?: StallLevel;
+  scanFailed?: boolean;
 }
 
 const sizes = { sm: 48, md: 80, lg: 120 };
 const strokeWidths = { sm: 4, md: 6, lg: 8 };
 const fontSizes = { sm: 'text-xs', md: 'text-lg', lg: 'text-2xl' };
 
-export function HealthScoreGauge({ score, size = 'md', scanPartial, scannedCount, totalCount, skippedRepos, onRescan }: HealthScoreGaugeProps) {
+export function HealthScoreGauge({ score, size = 'md', scanPartial, scannedCount, totalCount, skippedRepos, onRescan, scanInProgress, stallLevel = 'none', scanFailed }: HealthScoreGaugeProps) {
   const dim = sizes[size];
   const stroke = strokeWidths[size];
   const radius = (dim - stroke) / 2;
@@ -106,6 +110,52 @@ export function HealthScoreGauge({ score, size = 'md', scanPartial, scannedCount
               animate={{ opacity: 1 }}
               transition={{ delay: 0.8, duration: 0.4 }}
             />
+          )}
+          {scanInProgress && !shouldReduceMotion && (
+            <motion.circle
+              cx={cx}
+              cy={cy}
+              r={radius + 6}
+              fill="none"
+              stroke={
+                stallLevel === 'stuck' ? 'rgb(var(--danger))' :
+                stallLevel === 'stalled' ? 'rgb(var(--warning))' :
+                'rgb(var(--accent-base))'
+              }
+              strokeWidth={1}
+              style={{ transformOrigin: `${cx}px ${cy}px` }}
+              initial={{ opacity: 0.4, scale: 1 }}
+              animate={{
+                scale: [1, 1.15, 1],
+                opacity: [0.4, 0.15, 0.4],
+              }}
+              transition={{
+                duration: stallLevel === 'stalled' ? 4 : 2.5,
+                repeat: Infinity,
+                ease: "easeInOut",
+              }}
+            />
+          )}
+          {scanInProgress && shouldReduceMotion && (
+            <circle
+              cx={cx}
+              cy={cy}
+              r={radius + 6}
+              fill="none"
+              stroke={
+                stallLevel === 'stuck' ? 'rgb(var(--danger))' :
+                stallLevel === 'stalled' ? 'rgb(var(--warning))' :
+                'rgb(var(--accent-base))'
+              }
+              strokeWidth={1}
+              opacity={0.3}
+            />
+          )}
+          {scanFailed && (
+            <g>
+              <circle cx={cx + radius - 4} cy={cy - radius + 4} r={4} fill="rgb(var(--danger))" />
+              <title>Last scan incomplete</title>
+            </g>
           )}
         </svg>
         <span className={`absolute inset-0 flex items-center justify-center ${fontSizes[size]} font-bold font-mono tabular-nums tracking-tight ${color}`}>

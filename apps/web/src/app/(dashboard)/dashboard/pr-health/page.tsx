@@ -37,7 +37,7 @@ import type { PackStatus, HealthScore, Finding } from '@/lib/pr-health';
 import type { PackAnalytics } from '@tinyops/shared';
 import { FeedbackLink } from '@/components/dashboard/feedback-link';
 import { formatRelativeTime } from '@/lib/format-relative-time';
-import { RefreshCw, Settings, AlertCircle, Moon, ChevronDown } from 'lucide-react';
+import { RefreshCw, Settings, AlertCircle, AlertTriangle, Moon, ChevronDown } from 'lucide-react';
 
 const STORAGE_KEY = 'tinyops-period';
 const PR_HEALTH_PACK_ID = 'pr-health';
@@ -514,6 +514,25 @@ export default function PrHealthPage() {
         </div>
       )}
 
+      {/* Stale Data Banner (>24h since last scan) */}
+      {!scanInProgress && healthScore?.scannedAt && (Date.now() - new Date(healthScore.scannedAt).getTime()) > 24 * 60 * 60 * 1000 && (
+        <motion.div
+          initial={{ opacity: 0, y: -4 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="flex items-center gap-2 px-3 py-2 rounded-lg bg-warning/5 border border-warning/10"
+        >
+          <AlertTriangle className="w-3.5 h-3.5 text-warning shrink-0" />
+          <span className="text-xs text-content-secondary">Your health score may be outdated</span>
+          <button
+            onClick={handleRefresh}
+            disabled={refreshing || !canManagePacks}
+            className="text-xs text-accent hover:text-accent/80 font-medium ml-auto disabled:opacity-50"
+          >
+            Refresh now
+          </button>
+        </motion.div>
+      )}
+
       {/* Switch Success Banner */}
       <AnimatePresence>
         {switchedRepo && (
@@ -542,6 +561,7 @@ export default function PrHealthPage() {
               scannedCount={scanScannedCount}
               totalCount={scanTotalCount}
               onRescan={handleRefresh}
+              scanInProgress={scanInProgress}
             />
             {packAnalytics && packAnalytics.previousSuccessRate > 0 && (
               <div className="mt-2">

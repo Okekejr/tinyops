@@ -2,9 +2,11 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import { Check, AlertTriangle, ShieldCheck, AlertCircle } from 'lucide-react';
+import { Check, AlertTriangle, ShieldCheck, AlertCircle, RefreshCw } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { usePrScanPolling } from '@/hooks/use-pr-scan-polling';
+import { apiClient } from '@/lib/api-client';
 import type { ScanResult, Finding } from '@tinyops/shared';
 
 interface ScanRevealProps {
@@ -40,6 +42,12 @@ export function ScanReveal({ repo, onComplete }: ScanRevealProps) {
   const shouldReduceMotion = useReducedMotion();
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
+
+  const [retrying, setRetrying] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [recoveryChecked, setRecoveryChecked] = useState(false);
+  const progressBarRef = useRef<HTMLDivElement>(null);
+  const retryButtonRef = useRef<HTMLButtonElement>(null);
 
   const polling = usePrScanPolling({
     onComplete: (result) => {
@@ -91,6 +99,26 @@ export function ScanReveal({ repo, onComplete }: ScanRevealProps) {
 
   const statusMessage = getPhaseMessage(polling.phase, polling.progress);
 
+  useEffect(() => {
+    if (polling.interrupted && polling.lastSnapshot && !recoveryChecked) {
+      apiClient.getPrScanStatus().then((s) => {
+        if (s?.status === 'running') {
+          polling.reconnect();
+        }
+        setRecoveryChecked(true);
+      }).catch(() => setRecoveryChecked(true));
+    }
+  }, [polling.interrupted, polling.lastSnapshot, recoveryChecked]);
+
+  const handleRetry = () => {
+    setRetrying(true);
+    polling.start(repo);
+    requestAnimationFrame(() => {
+      progressBarRef.current?.focus();
+      setRetrying(false);
+    });
+  };
+
   if (polling.error) {
     return (
       <div className="text-center py-12">
@@ -107,8 +135,50 @@ export function ScanReveal({ repo, onComplete }: ScanRevealProps) {
           <Button variant="secondary" size="sm" onClick={() => polling.start(repo)}>
             Rescan all
           </Button>
+          {polling.error.includes('Connection lost') && (
+            <button
+              onClick={async () => {
+                setChecking(true);
+                await polling.checkOnce();
+                setChecking(false);
+              }}
+              disabled={checking}
+              className="text-xs text-accent hover:text-accent/80 font-medium disabled:opacity-50 py-1 px-2"
+            >
+              {checking ? 'Checking...' : 'Check if results are ready'}
+            </button>
+          )}
         </div>
       </div>
+    );
+  }
+
+  if (polling.interrupted && polling.lastSnapshot && recoveryChecked) {
+    return (
+      <motion.div
+        initial={shouldReduceMotion ? false : { opacity: 0 }}
+        animate={{ opacity: 1 }}
+        className="rounded-xl border border-edge/50 bg-surface-secondary/50 p-5 text-center space-y-3"
+      >
+        <div className="w-10 h-10 rounded-xl bg-warning/10 flex items-center justify-center mx-auto">
+          <RefreshCw className="w-5 h-5 text-warning" />
+        </div>
+        <div>
+          <p className="text-sm font-medium text-content-primary">Previous scan was interrupted</p>
+          <p className="text-xs text-content-tertiary mt-1">
+            Got to {polling.lastSnapshot.scanned}/{polling.lastSnapshot.total} PRs before losing connection.
+            A new scan will start from the beginning.
+          </p>
+        </div>
+        <div className="flex gap-3 justify-center">
+          <Button size="sm" onClick={() => polling.start(repo)}>
+            Start new scan
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => polling.dismissInterrupted()}>
+            Dismiss
+          </Button>
+        </div>
+      </motion.div>
     );
   }
 
@@ -137,27 +207,72 @@ export function ScanReveal({ repo, onComplete }: ScanRevealProps) {
         <div className="space-y-2">
           <div className="text-sm font-medium text-content-primary">Scanning {repo}</div>
           <div
-            className="h-1 rounded-full bg-surface-tertiary overflow-hidden"
+            className={cn(
+              "h-1 rounded-full overflow-hidden transition-colors duration-300",
+              polling.stallLevel === 'stuck' && "bg-danger/10",
+              polling.stallLevel === 'stalled' && "bg-warning/10",
+              (polling.stallLevel === 'slow' || polling.stallLevel === 'none') && "bg-surface-tertiary",
+            )}
+            ref={progressBarRef}
+            tabIndex={-1}
             role="progressbar"
             aria-valuenow={Math.round(Math.min(progressPct, 90))}
             aria-valuemin={0}
             aria-valuemax={100}
-            aria-valuetext={`${Math.round(Math.min(progressPct, 90))}% — ${statusMessage}`}
+            aria-valuetext={
+              polling.progress?.progressStale ? `Progress reporting degraded, approximately ${Math.round(progressPct)}%` :
+              polling.stallLevel === 'stuck' ? `Stalled at ${Math.round(progressPct)}%` :
+              polling.stallLevel === 'stalled' ? `Slow progress at ${Math.round(progressPct)}%` :
+              `${Math.round(Math.min(progressPct, 90))}% complete`
+            }
           >
             <motion.div
-              className="h-full bg-accent rounded-full"
-              animate={{ width: `${Math.min(progressPct, 90)}%` }}
-              transition={{ duration: 0.5, ease: 'linear' }}
+              className={cn(
+                "h-full rounded-full",
+                polling.stallLevel === 'stuck' && "bg-danger/80",
+                polling.stallLevel === 'stalled' && "bg-gradient-to-r from-warning/80 to-warning/60",
+                (polling.stallLevel === 'slow' || polling.stallLevel === 'none') && "bg-accent",
+              )}
+              animate={{
+                width: `${Math.min(progressPct, 90)}%`,
+                ...(polling.stallLevel === 'stalled' && !shouldReduceMotion && { opacity: [1, 0.6, 1] }),
+              }}
+              transition={
+                polling.stallLevel === 'stalled' && !shouldReduceMotion
+                  ? { opacity: { duration: 2, repeat: Infinity } }
+                  : { duration: 0.5, ease: 'linear' }
+              }
             />
           </div>
-          <p className="text-xs text-content-tertiary" aria-live="polite">
+          <p className="text-xs text-content-tertiary">
             {statusMessage}
           </p>
-          {polling.stalled && (
-            <p className="text-xs text-content-secondary" aria-live="polite">
-              Taking longer than expected...
-            </p>
-          )}
+          <div aria-live="polite" aria-atomic="true" className="min-h-[20px]">
+            {polling.stallLevel === 'slow' && (
+              <p className="text-xs text-content-tertiary">Processing...</p>
+            )}
+            {polling.stallLevel === 'stalled' && (
+              <p className="text-xs text-warning">Taking longer than usual</p>
+            )}
+            {polling.stallLevel === 'stuck' && (
+              <motion.div
+                initial={shouldReduceMotion ? false : { opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="flex items-center gap-2"
+              >
+                <div className="w-1.5 h-1.5 rounded-full bg-danger" />
+                <span className="text-xs text-danger">Scan appears stuck</span>
+                <button
+                  ref={retryButtonRef}
+                  onClick={handleRetry}
+                  disabled={retrying}
+                  className="text-xs text-accent hover:text-accent/80 font-medium ml-auto disabled:opacity-50"
+                >
+                  {retrying ? 'Retrying...' : 'Retry scan'}
+                </button>
+              </motion.div>
+            )}
+          </div>
         </div>
       )}
 
