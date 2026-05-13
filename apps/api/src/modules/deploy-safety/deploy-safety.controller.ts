@@ -96,18 +96,22 @@ export class DeploySafetyController {
   @Get('deploy-status')
   async getDeployStatus(@Req() req: AuthenticatedRequest) {
     try {
-      const data = await this.integrationsService.fetchData(
-        req.user.orgId,
-        'vercel',
-        'deployment.latest',
-      ) as Record<string, unknown> | null;
+      const [data, healthCheck] = await Promise.all([
+        this.integrationsService.fetchData(
+          req.user.orgId,
+          'vercel',
+          'deployment.latest',
+        ) as Promise<Record<string, unknown> | null>,
+        this.deploySafetyService.getHealthCheckStatus(req.user.orgId),
+      ]);
 
       return {
         latestDeploy: data ?? null,
         vercelConnected: true,
+        healthCheck,
       };
     } catch {
-      return { latestDeploy: null, vercelConnected: false };
+      return { latestDeploy: null, vercelConnected: false, healthCheck: null };
     }
   }
 

@@ -10,6 +10,13 @@ export interface TemplateContext {
 
 @Injectable()
 export class ActionService {
+  private static readonly BLOCKED_SEGMENTS = new Set([
+    '__proto__', 'constructor', 'prototype',
+    '__definegetter__', '__definesetter__',
+    '__lookupgetter__', '__lookupsetter__',
+    'tostring', 'valueof',
+  ]);
+
   resolveTemplates(
     params: Record<string, unknown>,
     context: TemplateContext,
@@ -42,6 +49,7 @@ export class ActionService {
     const keys = path.split('.');
     let current: unknown = context;
     for (const key of keys) {
+      if (ActionService.BLOCKED_SEGMENTS.has(key.toLowerCase())) return undefined;
       if (current == null || typeof current !== 'object') return undefined;
       current = (current as Record<string, unknown>)[key];
     }

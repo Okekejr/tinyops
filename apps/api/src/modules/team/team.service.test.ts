@@ -88,6 +88,7 @@ vi.stubEnv('EMAIL_FROM', 'noreply@tinyops.cc');
 
 const mockAuditWriter = { write: vi.fn().mockResolvedValue(undefined) };
 const mockNotificationsService = { notify: vi.fn().mockResolvedValue(undefined) };
+const mockRecipientResolver = { resolve: vi.fn().mockResolvedValue(['user-1']) };
 const mockBillingService = { updateCustomerEmail: vi.fn().mockResolvedValue(undefined) };
 
 describe('TeamService', () => {
@@ -104,7 +105,7 @@ describe('TeamService', () => {
     fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
 
     const mod = await import('./team.service');
-    service = new mod.TeamService(null as never, mockAuditWriter as never, mockNotificationsService as never, mockBillingService as never);
+    service = new mod.TeamService(null as never, mockAuditWriter as never, mockNotificationsService as never, mockRecipientResolver as never, mockBillingService as never);
   });
 
   afterEach(() => {
@@ -297,7 +298,7 @@ describe('TeamService', () => {
       ];
 
       const mod = await import('./team.service');
-      const svc = new mod.TeamService(null as never, mockAuditWriter as never, mockNotificationsService as never, mockBillingService as never);
+      const svc = new mod.TeamService(null as never, mockAuditWriter as never, mockNotificationsService as never, mockRecipientResolver as never, mockBillingService as never);
 
       const result = await svc.sendInvitation('org-1', 'new@test.com', 'member', 'user-1', 'pro');
 
@@ -826,8 +827,17 @@ describe('TeamService', () => {
   });
 
   describe('getApprovalSettings / updateApprovalSettings', () => {
-    it('returns approval settings for org', async () => {
+    it('returns validated approval settings for org (strips unknown fields)', async () => {
       const settings = { requireApproval: true, minApprovers: 2 };
+      queryResults = [[{ approvalSettings: settings }]];
+
+      const result = await service.getApprovalSettings('org-1');
+
+      expect(result).toEqual({ requireApproval: true });
+    });
+
+    it('returns valid approval settings with all known fields', async () => {
+      const settings = { requireApproval: true, approvalActions: ['merge'], expiryHours: 24 };
       queryResults = [[{ approvalSettings: settings }]];
 
       const result = await service.getApprovalSettings('org-1');
@@ -836,7 +846,7 @@ describe('TeamService', () => {
     });
 
     it('updates approval settings with new timestamp', async () => {
-      const newSettings = { requireApproval: false, minApprovers: 1 };
+      const newSettings = { requireApproval: false };
       queryResults = [[]]; // update
 
       const result = await service.updateApprovalSettings('org-1', newSettings);

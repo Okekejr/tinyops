@@ -6,7 +6,21 @@ import { Link2 } from 'lucide-react';
 import Link from 'next/link';
 import { RepoPickerCombobox } from './repo-picker';
 import { TemplateVarPill } from './template-var-pill';
+import { InlineStatusBanner } from '@/components/ui/inline-error';
 import { templateVariables } from '@/lib/template-variables';
+
+const BLOCKED_TEMPLATE_PATTERNS = /\{\{[^}]*(?:__proto__|constructor|prototype|__defineGetter__|__defineSetter__|__lookupGetter__|__lookupSetter__|toString|valueOf)[^}]*\}\}/gi;
+
+function validateTemplateString(template: string): Array<{ path: string; position: number }> {
+  const warnings: Array<{ path: string; position: number }> = [];
+  let match: RegExpExecArray | null;
+  BLOCKED_TEMPLATE_PATTERNS.lastIndex = 0;
+  while ((match = BLOCKED_TEMPLATE_PATTERNS.exec(template)) !== null) {
+    const path = match[0].replace(/\{\{|\}\}/g, '').trim();
+    warnings.push({ path, position: match.index });
+  }
+  return warnings;
+}
 
 const providers = ['github', 'vercel', 'slack', 'email'];
 
@@ -89,6 +103,8 @@ export function ActionPicker({ action, onChange }: ActionPickerProps) {
 
   const lastFocusedInputRef = useRef<HTMLInputElement | null>(null);
   const [showPreview, setShowPreview] = useState(false);
+  const [templateWarnings, setTemplateWarnings] = useState<Array<{ path: string; position: number }>>([]);
+  const validateTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   const messageFields = fields.filter((f) => ['message', 'body'].includes(f.name));
   const hasMessageFields = messageFields.length > 0;
@@ -182,13 +198,32 @@ export function ActionPicker({ action, onChange }: ActionPickerProps) {
                 value={action.params[field.name] ?? ''}
                 data-field-name={field.name}
                 onFocus={(e) => { lastFocusedInputRef.current = e.currentTarget; }}
-                onChange={(e) =>
-                  onChange({ ...action, params: { ...action.params, [field.name]: e.target.value } })
-                }
+                onChange={(e) => {
+                  const value = e.target.value;
+                  onChange({ ...action, params: { ...action.params, [field.name]: value } });
+                  if (validateTimeoutRef.current) clearTimeout(validateTimeoutRef.current);
+                  validateTimeoutRef.current = setTimeout(() => {
+                    const allValues = Object.values({ ...action.params, [field.name]: value }).join(' ');
+                    setTemplateWarnings(validateTemplateString(allValues));
+                  }, 500);
+                }}
+                onBlur={() => {
+                  if (validateTimeoutRef.current) clearTimeout(validateTimeoutRef.current);
+                  const allValues = Object.values(action.params).join(' ');
+                  setTemplateWarnings(validateTemplateString(allValues));
+                }}
                 className={inputClass}
               />
             </div>
           ))}
+          {templateWarnings.length > 0 && (
+            <InlineStatusBanner
+              severity="warning"
+              title={`"${templateWarnings[0].path}" is not a valid template variable`}
+              detail="Available paths: event.*, repo.*, org.*, user.*, condition.*"
+              dismissible
+            />
+          )}
         </div>
       )}
 

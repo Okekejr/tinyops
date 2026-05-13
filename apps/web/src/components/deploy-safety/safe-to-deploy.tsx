@@ -6,6 +6,17 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { formatRelativeTime } from '@/lib/format-relative-time';
 import { StatusPulse } from '@/components/ui/status-pulse';
+import { InlineStatusBanner } from '@/components/ui/inline-error';
+
+export interface HealthCheckStatus {
+  status: 'healthy' | 'unhealthy' | 'checking' | 'skipped' | 'not_configured';
+  lastCheckedAt: string | null;
+  lastHealthyAt: string | null;
+  responseTimeMs: number | null;
+  statusCode: number | null;
+  endpoint: string | null;
+  failureReason?: string;
+}
 
 interface SafeToDeployProps {
   safetyStatus: 'safe' | 'caution' | 'warning';
@@ -18,6 +29,10 @@ interface SafeToDeployProps {
   ciStatus?: 'success' | 'failure' | 'pending' | 'unknown';
   latestDeployUrl?: string | null;
   vercelConnected?: boolean;
+  healthCheck?: HealthCheckStatus | null;
+  onRollback?: () => void;
+  onManualCheck?: () => void;
+  vercelDeployUrl?: string | null;
   children?: ReactNode;
 }
 
@@ -57,6 +72,50 @@ const ciStatusConfig = {
   pending: { pulseStatus: 'warning' as const, label: 'CI running' },
 } as const;
 
+function HealthCheckPill({ healthCheck, onToggleDetails, detailsOpen }: {
+  healthCheck: HealthCheckStatus | null;
+  onToggleDetails: () => void;
+  detailsOpen: boolean;
+}) {
+  if (!healthCheck) return null;
+
+  if (healthCheck.status === 'not_configured') {
+    return (
+      <a
+        href="/deploy-safety/settings"
+        className="flex items-center gap-1.5 rounded-md bg-surface-tertiary/30 px-2.5 py-1.5 text-xs text-content-tertiary hover:text-accent transition-colors"
+      >
+        Set up health checks
+      </a>
+    );
+  }
+
+  const statusMap = {
+    healthy: { pulse: 'active' as const, label: 'Health: passing', color: 'text-success' },
+    unhealthy: { pulse: 'critical' as const, label: 'Health: failing', color: 'text-danger' },
+    checking: { pulse: 'warning' as const, label: 'Health: checking...', color: 'text-warning' },
+    skipped: { pulse: 'inactive' as const, label: 'Health: not checked', color: 'text-content-tertiary' },
+  } as const;
+
+  const config = statusMap[healthCheck.status];
+  const hasDetails = healthCheck.status === 'unhealthy' || healthCheck.status === 'skipped';
+
+  return (
+    <div aria-live="polite" aria-atomic="true">
+      <button
+        onClick={hasDetails ? onToggleDetails : undefined}
+        aria-expanded={hasDetails ? detailsOpen : undefined}
+        disabled={!hasDetails}
+        className="flex items-center gap-1.5 rounded-md bg-surface-tertiary/50 px-2.5 py-1.5 disabled:cursor-default hover:bg-surface-tertiary/70 transition-colors"
+      >
+        <StatusPulse status={config.pulse} />
+        <span className={`text-xs ${config.color}`}>{config.label}</span>
+        {hasDetails && <ChevronDown className={cn('w-3 h-3 text-content-tertiary transition-transform', detailsOpen && 'rotate-180')} />}
+      </button>
+    </div>
+  );
+}
+
 export function SafeToDeployBanner({
   safetyStatus,
   reasons,
@@ -68,9 +127,14 @@ export function SafeToDeployBanner({
   ciStatus,
   latestDeployUrl,
   vercelConnected,
+  healthCheck,
+  onRollback,
+  onManualCheck,
+  vercelDeployUrl,
   children,
 }: SafeToDeployProps) {
   const [showWhy, setShowWhy] = useState(false);
+  const [healthDetailsOpen, setHealthDetailsOpen] = useState(false);
   const shouldReduceMotion = useReducedMotion();
   const config = statusConfig[safetyStatus];
   const Icon = config.icon;
@@ -118,6 +182,11 @@ export function SafeToDeployBanner({
                   </motion.div>
                 )}
               </AnimatePresence>
+              <HealthCheckPill
+                healthCheck={healthCheck ?? null}
+                onToggleDetails={() => setHealthDetailsOpen((o) => !o)}
+                detailsOpen={healthDetailsOpen}
+              />
             </div>
             {vercelConnected && latestDeployUrl && (
               <a
@@ -156,6 +225,56 @@ export function SafeToDeployBanner({
           <div className="mt-2 ml-16 rounded-lg bg-surface-secondary/50 px-3 py-2 text-xs text-content-tertiary">
             <p>Based on: {reasons.length > 0 ? reasons.join('. ') + '.' : 'All checks passing.'}</p>
             {timezone && <p className="mt-0.5">Timezone: {timezone}</p>}
+          </div>
+        )}
+
+        {(healthCheck?.status === 'unhealthy' || healthCheck?.status === 'skipped') && healthDetailsOpen && (
+          <div className="mt-3 ml-16 rounded-lg bg-surface-tertiary/30 border border-edge/50 p-4 space-y-2">
+            {healthCheck.endpoint && (
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-content-tertiary">Endpoint:</span>
+                <code className="text-xs font-mono text-content-secondary truncate">{healthCheck.endpoint}</code>
+              </div>
+            )}
+            {healthCheck.statusCode && (
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-content-tertiary">Status:</span>
+                <span className="text-xs text-content-secondary">{healthCheck.statusCode}</span>
+              </div>
+            )}
+            {healthCheck.lastHealthyAt && (
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-content-tertiary">Last healthy:</span>
+                <span className="text-xs text-content-secondary">{formatRelativeTime(healthCheck.lastHealthyAt)}</span>
+              </div>
+            )}
+
+            {healthCheck.status === 'skipped' && (
+              <InlineStatusBanner
+                severity="degraded"
+                title="Post-deploy health check did not run"
+                detail="This does NOT mean your deploy failed. It means our automatic verification did not run. You can check manually below."
+                dismissKey={`health-skipped:${healthCheck.endpoint}`}
+                dismissTtlMs={3600000}
+                actions={[
+                  ...(healthCheck.endpoint ? [{ label: 'Check my site now', href: healthCheck.endpoint }] : []),
+                  { label: 'Configure health checks', href: '/deploy-safety/settings' },
+                ]}
+              />
+            )}
+
+            {healthCheck.status === 'unhealthy' && (
+              <InlineStatusBanner
+                severity="warning"
+                title="Health check is failing"
+                detail={`Endpoint returned ${healthCheck.statusCode ?? 'no response'}. Your app may be experiencing issues.`}
+                actions={[
+                  ...(onRollback ? [{ label: 'Rollback to last healthy deploy', onClick: onRollback }] : []),
+                  ...(vercelDeployUrl ? [{ label: 'View deployment logs', href: vercelDeployUrl }] : []),
+                  ...(onManualCheck ? [{ label: 'Re-run health check', onClick: onManualCheck }] : []),
+                ]}
+              />
+            )}
           </div>
         )}
       </div>

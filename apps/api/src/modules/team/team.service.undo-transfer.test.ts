@@ -76,6 +76,7 @@ vi.mock('@tinyops/db', () => {
 });
 
 const mockNotificationsService = { notify: vi.fn().mockResolvedValue(undefined) };
+const mockRecipientResolver = { resolve: vi.fn().mockResolvedValue(['user-1']) };
 const mockBillingService = { updateCustomerEmail: vi.fn().mockResolvedValue(undefined) };
 const mockAuditWriter = { write: vi.fn().mockResolvedValue(undefined) };
 const mockRedis = {
@@ -102,6 +103,7 @@ describe('TeamService — undoTransfer()', () => {
       mockRedis as never,
       mockAuditWriter as never,
       mockNotificationsService as never,
+      mockRecipientResolver as never,
       mockBillingService as never,
     );
   });

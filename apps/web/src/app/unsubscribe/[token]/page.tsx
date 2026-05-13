@@ -24,15 +24,22 @@ function UnsubscribePageInner() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const [preferences, setPreferences] = useState<Preference[]>([]);
+  const [scopedView, setScopedView] = useState(false);
+  const [scopedCategory, setScopedCategory] = useState<string | null>(null);
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [tokenExpired, setTokenExpired] = useState(false);
   const [saving, setSaving] = useState<Record<string, 'saving' | 'saved' | 'error'>>({});
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [isRateLimited, setIsRateLimited] = useState(false);
   const [bulkSuccess, setBulkSuccess] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resent, setResent] = useState(false);
+  const [resendError, setResendError] = useState<string | null>(null);
   const cooldownRef = useRef<NodeJS.Timeout | null>(null);
 
+  const categoryParam = searchParams.get('c');
   const updatedParam = searchParams.get('updated');
   const errorParam = searchParams.get('error');
   const hasShownFeedback = useRef(false);
@@ -56,8 +63,8 @@ function UnsubscribePageInner() {
       toast.error('Something went wrong. You can manage your preferences below.', { duration: 6000 });
     }
 
-    router.replace(`/unsubscribe/${token}`, { scroll: false });
-  }, [updatedParam, errorParam, router, token]);
+    router.replace(`/unsubscribe/${token}${categoryParam ? `?c=${categoryParam}` : ''}`, { scroll: false });
+  }, [updatedParam, errorParam, router, token, categoryParam]);
 
   const fetchPreferences = useCallback(async () => {
     if (!/^[a-f0-9]{64}$/i.test(token)) {
@@ -66,7 +73,12 @@ function UnsubscribePageInner() {
       return;
     }
     try {
-      const res = await fetch(`${API_URL}/api/unsubscribe/${token}`);
+      const res = await fetch(`${API_URL}/api/unsubscribe/${token}${categoryParam ? `?c=${categoryParam}` : ''}`);
+      if (res.status === 410) {
+        setTokenExpired(true);
+        setLoading(false);
+        return;
+      }
       if (!res.ok) {
         if (res.status === 404) {
           setError('invalid');
@@ -77,13 +89,15 @@ function UnsubscribePageInner() {
       const data = await res.json();
       const prefs = Array.isArray(data) ? data : data.preferences;
       setPreferences(prefs);
+      setScopedView(data.scopedView ?? false);
+      setScopedCategory(data.category ?? null);
       if (data.expiresAt) setExpiresAt(data.expiresAt);
     } catch {
       setError('network');
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, categoryParam]);
 
   useEffect(() => {
     fetchPreferences();
@@ -111,6 +125,25 @@ function UnsubscribePageInner() {
         return s - 1;
       });
     }, 1000);
+  };
+
+  const handleResendLink = async () => {
+    setResending(true);
+    setResendError(null);
+    try {
+      const res = await fetch(`${API_URL}/api/unsubscribe/${token}/resend`, { method: 'POST' });
+      if (res.status === 429) {
+        setResendError('rate_limited');
+      } else if (!res.ok) {
+        setResendError('network');
+      } else {
+        setResent(true);
+      }
+    } catch {
+      setResendError('network');
+    } finally {
+      setResending(false);
+    }
   };
 
   const toggleCategory = async (category: string, currentEnabled: boolean) => {
@@ -177,6 +210,63 @@ function UnsubscribePageInner() {
           {[...Array(5)].map((_, i) => (
             <div key={i} className="h-14 rounded-lg bg-surface-secondary animate-pulse mb-3" />
           ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (tokenExpired) {
+    return (
+      <div className="min-h-screen bg-surface-primary flex items-center justify-center">
+        <div className="w-full max-w-md px-6 text-center">
+          <div className="flex justify-center mb-6">
+            <Logo size="lg" />
+          </div>
+          <div className="mx-auto w-12 h-12 rounded-full bg-warning/10 flex items-center justify-center mb-4">
+            <Clock className="w-6 h-6 text-warning" />
+          </div>
+          <h2 className="text-lg font-medium text-content-primary mb-2">This link is no longer active</h2>
+          <p className="text-sm text-content-secondary mb-6">
+            For your security, unsubscribe links expire periodically.
+          </p>
+
+          {!resent && !resendError && (
+            <button
+              onClick={handleResendLink}
+              disabled={resending}
+              className="px-4 py-2 rounded-lg bg-accent/10 text-accent text-sm font-medium hover:bg-accent/20 transition-colors disabled:opacity-50"
+            >
+              {resending ? 'Sending...' : 'Send me a new link'}
+            </button>
+          )}
+
+          {resent && (
+            <p className="text-sm text-success flex items-center justify-center gap-1.5">
+              <Check className="w-4 h-4" />
+              Done! Check your inbox for a fresh unsubscribe link.
+            </p>
+          )}
+
+          {resendError && (
+            <div className="space-y-2">
+              {resendError === 'rate_limited' ? (
+                <p className="text-xs text-warning">
+                  You can request a new link again in a few minutes.
+                </p>
+              ) : (
+                <p className="text-xs text-danger">
+                  Could not send a new link. Try again in a few minutes, or sign in to manage preferences.
+                </p>
+              )}
+            </div>
+          )}
+
+          <p className="text-xs text-content-tertiary pt-4">
+            Or{' '}
+            <a href="/login?redirect=/settings?tab=notifications" className="text-accent hover:underline">
+              sign in to manage preferences directly
+            </a>
+          </p>
         </div>
       </div>
     );
@@ -265,6 +355,134 @@ function UnsubscribePageInner() {
     );
   }
 
+  // Scoped view: show only the triggering category
+  if (scopedView && scopedCategory && preferences.length > 0) {
+    const focusPref = preferences[0];
+    return (
+      <div className="min-h-screen bg-surface-primary">
+        <div className="w-full max-w-md mx-auto px-6 py-12">
+          <div className="flex justify-center mb-8">
+            <Logo size="lg" />
+          </div>
+
+          <div className="space-y-6">
+            <div className="rounded-xl border border-edge bg-surface-secondary p-6">
+              <h2 className="text-lg font-medium text-content-primary mb-2">
+                {CATEGORY_LABELS[focusPref.category] ?? focusPref.category} emails
+              </h2>
+              <p className="text-sm text-content-secondary mb-4">
+                Currently: {focusPref.emailFrequency === 'immediate' ? 'Sent immediately' : `${focusPref.emailFrequency} digest`}
+              </p>
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => toggleCategory(focusPref.category, true)}
+                  disabled={saving[focusPref.category] === 'saving' || !focusPref.emailEnabled}
+                  className="px-4 py-2 rounded-lg bg-danger/10 text-danger text-sm font-medium hover:bg-danger/20 transition-colors disabled:opacity-50"
+                >
+                  {saving[focusPref.category] === 'saving' ? 'Saving...' : 'Turn off'}
+                </button>
+                <button
+                  onClick={async () => {
+                    setSaving((s) => ({ ...s, [focusPref.category]: 'saving' }));
+                    try {
+                      const res = await fetch(
+                        `${API_URL}/api/unsubscribe/${token}/category/${focusPref.category}/frequency/daily_digest`,
+                        { method: 'POST' },
+                      );
+                      if (!res.ok) throw new Error();
+                      setPreferences((prefs) =>
+                        prefs.map((p) =>
+                          p.category === focusPref.category ? { ...p, emailFrequency: 'daily_digest' } : p,
+                        ),
+                      );
+                      setSaving((s) => ({ ...s, [focusPref.category]: 'saved' }));
+                      toast.success('Switched to daily digest', { duration: 3000 });
+                    } catch {
+                      setSaving((s) => ({ ...s, [focusPref.category]: 'error' }));
+                    }
+                  }}
+                  disabled={saving[focusPref.category] === 'saving' || focusPref.emailFrequency === 'daily_digest'}
+                  className="px-4 py-2 rounded-lg bg-surface-tertiary text-content-secondary text-sm font-medium hover:bg-surface-tertiary/80 transition-colors disabled:opacity-50"
+                >
+                  Get a daily summary instead
+                </button>
+              </div>
+              {saving[focusPref.category] === 'saved' && (
+                <p className="mt-3 text-sm text-success flex items-center gap-1.5">
+                  <Check className="w-4 h-4" /> Done. You can re-enable anytime in Settings.
+                </p>
+              )}
+            </div>
+            <p className="text-xs text-content-tertiary text-center">
+              Want to manage all preferences?{' '}
+              <a href="/login?redirect=/settings?tab=notifications" className="text-accent hover:underline">
+                Sign in to Settings
+              </a>
+            </p>
+          </div>
+        </div>
+        <Toaster
+          theme="dark"
+          position="top-center"
+          toastOptions={{
+            className: 'bg-surface-secondary border-edge text-content-primary text-sm',
+          }}
+        />
+      </div>
+    );
+  }
+
+  // Legacy flow: no ?c= param — one-click unsubscribe-all for CAN-SPAM compliance
+  if (!categoryParam) {
+    return (
+      <div className="min-h-screen bg-surface-primary">
+        <div className="w-full max-w-md mx-auto px-6 py-12">
+          <div className="flex justify-center mb-8">
+            <Logo size="lg" />
+          </div>
+
+          <div className="text-center space-y-6">
+            <div className="rounded-xl border border-edge bg-surface-secondary p-6 space-y-4">
+              <h2 className="text-lg font-medium text-content-primary">
+                Unsubscribe from all emails
+              </h2>
+              <p className="text-sm text-content-secondary">
+                This will turn off all email notifications from TinyOps.
+                You can re-enable them anytime by signing in.
+              </p>
+              <button
+                onClick={unsubscribeAll}
+                disabled={saving._all === 'saving' || bulkSuccess}
+                className="px-4 py-2 rounded-lg bg-danger/10 text-danger text-sm font-medium hover:bg-danger/20 transition-colors disabled:opacity-50"
+              >
+                {saving._all === 'saving' ? 'Processing...' : 'Unsubscribe from all'}
+              </button>
+              {bulkSuccess && (
+                <p className="text-sm text-success flex items-center justify-center gap-1.5">
+                  <Check className="w-4 h-4" /> Done. All email notifications turned off.
+                </p>
+              )}
+            </div>
+            <p className="text-xs text-content-tertiary">
+              Want granular control?{' '}
+              <a href="/login?redirect=/settings?tab=notifications" className="text-accent hover:underline">
+                Sign in for per-category preferences
+              </a>
+            </p>
+          </div>
+        </div>
+        <Toaster
+          theme="dark"
+          position="top-center"
+          toastOptions={{
+            className: 'bg-surface-secondary border-edge text-content-primary text-sm',
+          }}
+        />
+      </div>
+    );
+  }
+
+  // Fallback: scoped view returned but no preferences matched the category
   return (
     <div className="min-h-screen bg-surface-primary">
       <div className="w-full max-w-md mx-auto px-6 py-12">
