@@ -209,6 +209,7 @@ function DisconnectModal({
 }
 
 export default function IntegrationsPage() {
+  const prefersReducedMotion = useReducedMotion();
   const { canManageOrg } = usePermissions();
   const { addTask, updateTask } = useBackgroundTasks();
   const searchParams = useSearchParams();
@@ -270,21 +271,8 @@ export default function IntegrationsPage() {
 
   const healthData = useMemo(() => {
     const data: Record<string, { points: number[]; eventsPerDay: number } | null> = {};
-    for (const [id, entry] of Object.entries(healthStatus)) {
-      if (entry?.healthy === true) {
-        const seed = id.charCodeAt(0);
-        data[id] = {
-          points: Array.from({ length: 14 }, (_, i) => 80 + Math.sin(seed + i * 0.7) * 15 + Math.cos(i * 1.3) * 5),
-          eventsPerDay: 120 + seed * 3,
-        };
-      } else if (entry?.healthy === false) {
-        data[id] = {
-          points: [90, 88, 85, 70, 45, 30, 20, 15, 10, 8, 5, 3, 2, 0],
-          eventsPerDay: 0,
-        };
-      } else {
-        data[id] = null;
-      }
+    for (const [id] of Object.entries(healthStatus)) {
+      data[id] = null;
     }
     return data;
   }, [healthStatus]);
@@ -434,43 +422,48 @@ export default function IntegrationsPage() {
               Connected ({connectedProviders.length})
             </h3>
             <div className="relative flex items-start justify-center py-4">
-              {connectedProviders.map((provider, i) => {
-                const total = connectedProviders.length;
-                const rotations = [-3, 2, -1.5, 3, -2.5];
-                const offsets = [0, 20, -10, 30, -20];
-                const rotation = total === 1 ? 0 : (rotations[i % rotations.length] ?? 0);
-                const xOffset = total === 1 ? 0 : (offsets[i % offsets.length] ?? 0);
-                return (
-                  <StaggerItem
-                    key={provider.id}
-                    className={cn(
-                      'w-full max-w-sm transition-all duration-300 hover:!rotate-0 hover:!translate-x-0 hover:z-30 hover:scale-[1.02]',
-                      total > 1 && i > 0 && '-ml-8 md:-ml-12',
-                    )}
-                    style={{
-                      transform: `rotate(${rotation}deg) translateX(${xOffset}px)`,
-                      zIndex: 10 + i,
-                    } as React.CSSProperties}
-                  >
-                    <ConnectedCard
-                      provider={provider}
-                      healthStatus={healthStatus[provider.id]?.healthy}
-                      healthData={healthData[provider.id]}
-                      healthLoading={healthStatus[provider.id] === undefined && connectedState[provider.id]}
-                      username={(integrationConfigs[provider.id]?.username as string) ?? undefined}
-                      repoCount={integrationConfigs[provider.id]?.repoCount as number | undefined}
-                      canManage={canManageOrg}
-                      checkedAt={healthStatus[provider.id]?.checkedAt}
-                      isRefreshing={refreshingProviders.has(provider.id)}
-                      onConfigure={() => setConfiguringProvider(provider)}
-                      onUpdateCredentials={() => setUpdatingProvider(provider)}
-                      onViewHealth={() => setHealthProvider(provider)}
-                      onCheckNow={() => handleCheckNow(provider.id)}
-                      onDisconnect={() => setDisconnectingProvider(provider)}
-                    />
-                  </StaggerItem>
-                );
-              })}
+              <AnimatePresence mode="popLayout">
+                {connectedProviders.map((provider, i) => {
+                  const total = connectedProviders.length;
+                  const rotations = [-3, 2, -1.5, 3, -2.5];
+                  const offsets = [0, 20, -10, 30, -20];
+                  const rotation = total === 1 ? 0 : (rotations[i % rotations.length] ?? 0);
+                  const xOffset = total === 1 ? 0 : (offsets[i % offsets.length] ?? 0);
+                  return (
+                    <motion.div
+                      key={provider.id}
+                      layout={!prefersReducedMotion}
+                      exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, filter: 'blur(4px)' }}
+                      transition={{ duration: 0.25, ease: [0.25, 0.46, 0.45, 0.94] }}
+                      className={cn(
+                        'w-full max-w-sm transition-all duration-300 hover:!rotate-0 hover:!translate-x-0 hover:z-30 hover:scale-[1.02]',
+                        total > 1 && i > 0 && '-ml-8 md:-ml-12',
+                      )}
+                      style={{
+                        transform: `rotate(${rotation}deg) translateX(${xOffset}px)`,
+                        zIndex: 10 + i,
+                      } as React.CSSProperties}
+                    >
+                      <ConnectedCard
+                        provider={provider}
+                        healthStatus={healthStatus[provider.id]?.healthy}
+                        healthData={healthData[provider.id]}
+                        healthLoading={healthStatus[provider.id] === undefined && connectedState[provider.id]}
+                        username={(integrationConfigs[provider.id]?.username as string) ?? undefined}
+                        repoCount={integrationConfigs[provider.id]?.repoCount as number | undefined}
+                        canManage={canManageOrg}
+                        checkedAt={healthStatus[provider.id]?.checkedAt}
+                        isRefreshing={refreshingProviders.has(provider.id)}
+                        onConfigure={() => setConfiguringProvider(provider)}
+                        onUpdateCredentials={() => setUpdatingProvider(provider)}
+                        onViewHealth={() => setHealthProvider(provider)}
+                        onCheckNow={() => handleCheckNow(provider.id)}
+                        onDisconnect={() => setDisconnectingProvider(provider)}
+                      />
+                    </motion.div>
+                  );
+                })}
+              </AnimatePresence>
             </div>
           </div>
         )}

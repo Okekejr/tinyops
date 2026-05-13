@@ -267,7 +267,7 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
   const [cancelling, setCancelling] = useState(false);
 
   const cancel = useCallback(() => {
-    apiClient.cancelOrgScan().then(({ cancelled }) => {
+    apiClient.forceCancelScan().then(({ cancelled }) => {
       if (!cancelled) {
         cleanup();
         setRunning(false);

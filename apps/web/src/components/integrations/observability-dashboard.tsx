@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { Activity, Shield, RefreshCw, Link2, X } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 import { useSearchParams, useRouter } from 'next/navigation';
@@ -18,6 +18,7 @@ import { IncidentTimeline } from './incident-timeline';
 import { Disclosure } from '@/components/ui/disclosure';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { formatRelativeTime } from '@/lib/format-relative-time';
+import { timing } from '@/components/ui/motion';
 import Link from 'next/link';
 
 type HealthOverview = Awaited<ReturnType<typeof apiClient.getIntegrationHealthOverview>>;
@@ -108,6 +109,15 @@ export function ObservabilityDashboard() {
     return () => clearInterval(interval);
   }, [fetchData]);
 
+  useEffect(() => {
+    const handler = () => {
+      localStorage.removeItem(CACHE_KEY);
+      fetchData();
+    };
+    window.addEventListener('tinyops:integrations-changed', handler);
+    return () => window.removeEventListener('tinyops:integrations-changed', handler);
+  }, [CACHE_KEY, fetchData]);
+
   if (loading && !data) {
     return (
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -162,7 +172,16 @@ export function ObservabilityDashboard() {
   const unverifiedCount = data.integrations.filter(i => i.healthy === null).length;
 
   return (
-    <div className="space-y-4">
+    <div className="relative space-y-4">
+      {isRevalidating && (
+        <div className="absolute inset-x-0 top-0 h-0.5 overflow-hidden rounded-t-xl">
+          <motion.div
+            className="h-full w-full bg-gradient-to-r from-transparent via-accent/40 to-transparent"
+            animate={{ x: ['-100%', '100%'] }}
+            transition={{ duration: 1.5, repeat: Infinity, ease: 'linear' }}
+          />
+        </div>
+      )}
       <ImprovementBanner />
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* System Status */}
@@ -186,14 +205,18 @@ export function ObservabilityDashboard() {
               30-Day System Uptime
               <InfoTooltip text="How often all your integrations were working together. If multiple services went down at the same time, that counts as one disruption period." />
             </span>
-            <motion.span
-              className="text-2xl font-semibold text-content-primary"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.4 }}
-            >
-              {data.uptimePercent30d.toFixed(1)}%
-            </motion.span>
+            <AnimatePresence mode="wait">
+              <motion.span
+                key={data.uptimePercent30d.toFixed(1)}
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 6 }}
+                transition={timing.micro}
+                className="text-2xl font-semibold text-content-primary tabular-nums"
+              >
+                {data.uptimePercent30d.toFixed(1)}%
+              </motion.span>
+            </AnimatePresence>
           </div>
           <UptimeBar incidents={data.recentIncidents} />
           <div className="flex items-center gap-3 mt-2">

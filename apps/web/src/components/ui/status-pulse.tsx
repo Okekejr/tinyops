@@ -34,7 +34,7 @@ export function StatusPulse({ status, size = 'sm', label }: StatusPulseProps) {
     <span className="inline-flex items-center gap-1.5">
       <span
         className={cn(
-          'rounded-full',
+          'rounded-full transition-colors duration-300',
           dotSize,
           statusColors[status],
           status !== 'inactive' && pulseColors[status],
