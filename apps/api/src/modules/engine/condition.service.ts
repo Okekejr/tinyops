@@ -5,9 +5,6 @@ import type { ConditionConfig, Operator, ConditionResult, PolicyConditionGroup, 
 @Injectable()
 export class ConditionService {
   evaluate(condition: ConditionConfig, data: unknown): ConditionResult {
-    // If data is a plain object, try nested path lookup. If lookup fails, fall
-    // back to data itself (provider may have already resolved the value).
-    // Primitives and arrays are used directly — the provider already resolved them.
     let value: unknown;
     if (data != null && typeof data === 'object' && !Array.isArray(data)) {
       const nested = getNestedValue(data, condition.check);
@@ -16,7 +13,10 @@ export class ConditionService {
       value = data;
     }
     const passed = this.compare(value, condition.operator, condition.value);
-    return { passed, actualValue: value };
+    const typeMismatch = !passed
+      ? this.detectTypeMismatch(value, condition.operator, condition.value)
+      : undefined;
+    return { passed, actualValue: value, ...(typeMismatch && { typeMismatch }) };
   }
 
   evaluateGroup(
@@ -92,15 +92,18 @@ export class ConditionService {
       }
 
       const evalResult = this.evaluate(condition, data);
-      const message = evalResult.passed
-        ? `Check passed: ${condition.check} ${condition.operator} ${condition.value ?? ''}`
-        : `Check failed: ${condition.check} is ${JSON.stringify(evalResult.actualValue)}, expected ${condition.operator} ${condition.value ?? ''}`;
+      const message = evalResult.typeMismatch
+        ? `Type mismatch: ${evalResult.typeMismatch.message}`
+        : evalResult.passed
+          ? `Check passed: ${condition.check} ${condition.operator} ${condition.value ?? ''}`
+          : `Check failed: ${condition.check} is ${JSON.stringify(evalResult.actualValue)}, expected ${condition.operator} ${condition.value ?? ''}`;
 
       const result: ConditionEvalResult = {
         condition,
         passed: evalResult.passed,
         actualValue: evalResult.actualValue,
         message,
+        ...(evalResult.typeMismatch && { typeMismatch: evalResult.typeMismatch }),
       };
       results.push(result);
 
@@ -133,17 +136,19 @@ export class ConditionService {
   }
 
   private compare(actual: unknown, operator: Operator, expected: unknown): boolean {
+    const numericOps: Operator[] = ['gt', 'lt', 'gte', 'lte'];
+    if (numericOps.includes(operator)) {
+      const a = Number(actual);
+      const b = Number(expected);
+      if (isNaN(a) || isNaN(b)) return false;
+      if (operator === 'gt') return a > b;
+      if (operator === 'lt') return a < b;
+      if (operator === 'gte') return a >= b;
+      if (operator === 'lte') return a <= b;
+    }
     switch (operator) {
-      case 'gt':
-        return Number(actual) > Number(expected);
-      case 'lt':
-        return Number(actual) < Number(expected);
       case 'eq':
         return this.looseEqual(actual, expected);
-      case 'gte':
-        return Number(actual) >= Number(expected);
-      case 'lte':
-        return Number(actual) <= Number(expected);
       case 'contains':
         return String(actual).includes(String(expected));
       case 'not_contains':
@@ -165,6 +170,28 @@ export class ConditionService {
       default:
         return false;
     }
+  }
+
+  private detectTypeMismatch(
+    actual: unknown,
+    operator: Operator,
+    expected: unknown,
+  ): ConditionResult['typeMismatch'] | undefined {
+    const numericOps: Operator[] = ['gt', 'lt', 'gte', 'lte'];
+    if (!numericOps.includes(operator)) return undefined;
+    const a = Number(actual);
+    const b = Number(expected);
+    if (!isNaN(a) && !isNaN(b)) return undefined;
+
+    const opLabels: Record<string, string> = { gt: 'greater than', lt: 'less than', gte: 'at least', lte: 'at most' };
+    const opLabel = opLabels[operator] ?? operator;
+
+    return {
+      actual: `${String(actual)} (${isNaN(a) ? 'not a number' : 'number'})`,
+      expected: `${String(expected)} (${isNaN(b) ? 'not a number' : 'number'})`,
+      operator,
+      message: `Rule cannot evaluate: the value "${String(actual)}" from your data source is not a number. Expected a numeric value to check if it is ${opLabel} ${String(expected)}.`,
+    };
   }
 
   private looseEqual(a: unknown, b: unknown): boolean {

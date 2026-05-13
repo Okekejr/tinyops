@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { History, ChevronDown, RefreshCw, Loader2 } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
 import { formatRelative } from '@/lib/format-time';
+import { hasTypeMismatch, hasUnresolvedVars } from '@/lib/type-guards';
 import { cn } from '@/lib/utils';
 
 interface EvaluationRow {
@@ -104,13 +105,16 @@ export function EvaluationHistory({ ruleId, triggerType }: { ruleId: string; tri
         <div className="divide-y divide-edge" data-scroll-container>
           {evaluations.map((ev) => {
             const isGracePeriod = ev.status === 'skipped' && (ev.actionResult as Record<string, unknown>)?.gracePeriod === true;
+            const isTypeMismatch = ev.status === 'skipped' && ev.conditionResult === false && hasTypeMismatch(ev.conditionData);
             const rowSummary = isGracePeriod
               ? 'Grace period: would have triggered'
-              : ev.status === 'skipped' && ev.conditionResult === false
-                ? 'Condition not met'
-                : ev.status === 'success'
-                  ? 'Triggered'
-                  : ev.error ?? ev.status;
+              : isTypeMismatch
+                ? 'Type error'
+                : ev.status === 'skipped' && ev.conditionResult === false
+                  ? 'Condition not met'
+                  : ev.status === 'success'
+                    ? 'Triggered'
+                    : ev.error ?? ev.status;
 
             return (
               <div key={ev.id}>
@@ -125,8 +129,9 @@ export function EvaluationHistory({ ruleId, triggerType }: { ruleId: string; tri
                     'h-2 w-2 rounded-full shrink-0',
                     ev.status === 'success' && 'bg-success',
                     ev.status === 'failure' && 'bg-danger',
-                    ev.status === 'skipped' && !isGracePeriod && 'bg-content-tertiary/50',
+                    ev.status === 'skipped' && !isGracePeriod && !isTypeMismatch && 'bg-content-tertiary/50',
                     ev.status === 'skipped' && isGracePeriod && 'bg-warning',
+                    isTypeMismatch && 'bg-warning',
                     ev.status === 'timeout' && 'bg-orange-500',
                   )} />
                   <span className="text-content-secondary font-mono w-24 shrink-0" title={new Date(ev.startedAt).toLocaleString()}>
@@ -145,8 +150,25 @@ export function EvaluationHistory({ ruleId, triggerType }: { ruleId: string; tri
                 {expandedRow === ev.id && (
                   <div className="px-4 py-3 bg-surface-secondary/30 text-2xs font-mono text-content-tertiary border-t border-edge/50">
                     <div className="space-y-1">
-                      {ev.conditionData != null && (
+                      {hasTypeMismatch(ev.conditionData) ? (
+                        <div className="rounded-md bg-warning/5 border border-warning/20 p-3 font-sans">
+                          <p className="font-medium text-warning">{ev.conditionData.typeMismatch.message}</p>
+                          <p className="mt-1 text-content-tertiary">
+                            Check that your condition uses a numeric field, or change the operator to &quot;contains&quot; for text comparisons.
+                          </p>
+                        </div>
+                      ) : ev.conditionData != null ? (
                         <p>Condition data: {JSON.stringify(ev.conditionData)}</p>
+                      ) : null}
+                      {hasUnresolvedVars(ev.actionResult) && (
+                        <div className="rounded-md bg-warning/5 border border-warning/20 p-3 font-sans">
+                          <p className="font-medium text-warning">
+                            {ev.actionResult._unresolvedVars.length} template variable{ev.actionResult._unresolvedVars.length > 1 ? 's' : ''} could not be resolved
+                          </p>
+                          <p className="mt-1 text-content-tertiary">
+                            Variables: {ev.actionResult._unresolvedVars.join(', ')}. The notification was sent with placeholder text. Edit your rule&apos;s action template to fix this.
+                          </p>
+                        </div>
                       )}
                       {ev.error && <p className="text-danger">Error: {ev.error}</p>}
                       {isGracePeriod && (

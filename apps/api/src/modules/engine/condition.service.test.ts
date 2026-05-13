@@ -30,6 +30,72 @@ describe('ConditionService', () => {
     });
   });
 
+  describe('NaN guard (typeMismatch)', () => {
+    it('non-numeric string vs number returns false with typeMismatch', () => {
+      const result = service.evaluate(cond('gt', 5), { value: 'hello' });
+      expect(result.passed).toBe(false);
+      expect(result.typeMismatch).toBeDefined();
+      expect(result.typeMismatch!.message).toContain('not a number');
+    });
+
+    it('valid numeric comparison has no typeMismatch', () => {
+      const result = service.evaluate(cond('gt', 10), { value: 42 });
+      expect(result.passed).toBe(true);
+      expect(result.typeMismatch).toBeUndefined();
+    });
+
+    it('string numbers coerce correctly (no mismatch)', () => {
+      const result = service.evaluate(cond('gt', '10'), { value: '42' });
+      expect(result.passed).toBe(true);
+      expect(result.typeMismatch).toBeUndefined();
+    });
+
+    it('NaN actual value returns typeMismatch', () => {
+      const result = service.evaluate(cond('lte', 100), { value: NaN });
+      expect(result.passed).toBe(false);
+      expect(result.typeMismatch).toBeDefined();
+    });
+
+    it('NaN expected value returns typeMismatch', () => {
+      const result = service.evaluate(cond('gte', 'abc'), { value: 50 });
+      expect(result.passed).toBe(false);
+      expect(result.typeMismatch).toBeDefined();
+      expect(result.typeMismatch!.operator).toBe('gte');
+    });
+
+    it('typeMismatch only for numeric operators (not eq/contains)', () => {
+      const result = service.evaluate(cond('contains', 'hello'), { value: 'world' });
+      expect(result.passed).toBe(false);
+      expect(result.typeMismatch).toBeUndefined();
+    });
+
+    it('evaluateGroup propagates typeMismatch in results', () => {
+      const group = {
+        logic: 'and' as const,
+        conditions: [
+          { provider: 'test', check: 'value', operator: 'gt' as const, value: 10 },
+        ],
+      };
+      const dataMap = new Map<string, unknown>([['test:value', 'not-a-number']]);
+      const { passed, results } = service.evaluateGroup(group, dataMap);
+      expect(passed).toBe(false);
+      expect(results[0].typeMismatch).toBeDefined();
+      expect(results[0].message).toContain('Type mismatch');
+    });
+
+    it('evaluateGroup omits typeMismatch when comparison is valid', () => {
+      const group = {
+        logic: 'and' as const,
+        conditions: [
+          { provider: 'test', check: 'value', operator: 'gt' as const, value: 10 },
+        ],
+      };
+      const dataMap = new Map<string, unknown>([['test:value', 20]]);
+      const { results } = service.evaluateGroup(group, dataMap);
+      expect(results[0].typeMismatch).toBeUndefined();
+    });
+  });
+
   describe('equality', () => {
     it('eq: same string', () => {
       expect(service.evaluate(cond('eq', 'active'), { value: 'active' }).passed).toBe(true);

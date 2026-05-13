@@ -100,10 +100,30 @@ async function getCredentials(orgId: string, providerName: string): Promise<Reco
   return decryptCredentials(integration.credentials as string);
 }
 
+function detectTypeMismatch(
+  actual: unknown,
+  operator: string,
+  expected: unknown,
+): { actual: string; expected: string; operator: string; message: string } | undefined {
+  const numericOps = ['gt', 'lt', 'gte', 'lte'];
+  if (!numericOps.includes(operator)) return undefined;
+  const a = Number(actual);
+  const b = Number(expected);
+  if (!isNaN(a) && !isNaN(b)) return undefined;
+  const opLabels: Record<string, string> = { gt: 'greater than', lt: 'less than', gte: 'at least', lte: 'at most' };
+  const opLabel = opLabels[operator] ?? operator;
+  return {
+    actual: `${String(actual)} (${isNaN(a) ? 'not a number' : 'number'})`,
+    expected: `${String(expected)} (${isNaN(b) ? 'not a number' : 'number'})`,
+    operator,
+    message: `Rule cannot evaluate: the value "${String(actual)}" from your data source is not a number. Expected a numeric value to check if it is ${opLabel} ${String(expected)}.`,
+  };
+}
+
 function evaluateCondition(
   condition: { check: string; operator: string; value: unknown },
   data: unknown,
-): { passed: boolean; actualValue: unknown } {
+): { passed: boolean; actualValue: unknown; typeMismatch?: { actual: string; expected: string; operator: string; message: string } } {
   let value: unknown;
   if (data != null && typeof data === 'object' && !Array.isArray(data)) {
     const nested = getNestedValue(data, condition.check);
@@ -112,7 +132,10 @@ function evaluateCondition(
     value = data;
   }
   const passed = compare(value, condition.operator, condition.value);
-  return { passed, actualValue: value };
+  const typeMismatch = !passed
+    ? detectTypeMismatch(value, condition.operator, condition.value)
+    : undefined;
+  return { passed, actualValue: value, typeMismatch };
 }
 
 function getNestedValue(data: unknown, path: string): unknown {
@@ -127,12 +150,18 @@ function getNestedValue(data: unknown, path: string): unknown {
 }
 
 function compare(actual: unknown, operator: string, expected: unknown): boolean {
+  const numericOps = ['gt', 'lt', 'gte', 'lte'];
+  if (numericOps.includes(operator)) {
+    const a = Number(actual);
+    const b = Number(expected);
+    if (isNaN(a) || isNaN(b)) return false;
+    if (operator === 'gt') return a > b;
+    if (operator === 'lt') return a < b;
+    if (operator === 'gte') return a >= b;
+    if (operator === 'lte') return a <= b;
+  }
   switch (operator) {
-    case 'gt': return Number(actual) > Number(expected);
-    case 'lt': return Number(actual) < Number(expected);
     case 'eq': return String(actual) === String(expected);
-    case 'gte': return Number(actual) >= Number(expected);
-    case 'lte': return Number(actual) <= Number(expected);
     case 'contains': return String(actual).includes(String(expected));
     case 'not_contains': return !String(actual).includes(String(expected));
     case 'is_empty': return actual == null || String(actual).length === 0;
@@ -144,26 +173,36 @@ function compare(actual: unknown, operator: string, expected: unknown): boolean 
 function resolveTemplates(
   params: Record<string, unknown>,
   context: Record<string, unknown>,
-): Record<string, unknown> {
+): { resolved: Record<string, unknown>; unresolvedVars: string[] } {
+  const unresolvedVars: string[] = [];
   const resolved: Record<string, unknown> = {};
   for (const [key, val] of Object.entries(params)) {
     if (typeof val === 'string') {
-      resolved[key] = val.replace(/\{\{([^}]+)\}\}/g, (match, path: string) => {
+      resolved[key] = val.replace(/\{\{([^}]+)\}\}/g, (_match, path: string) => {
         const keys = path.trim().split('.');
         let current: unknown = context;
         for (const k of keys) {
-          if (current == null || typeof current !== 'object') return match;
+          if (current == null || typeof current !== 'object') {
+            unresolvedVars.push(path.trim());
+            return '[unavailable]';
+          }
           current = (current as Record<string, unknown>)[k];
         }
-        return current !== undefined ? String(current) : match;
+        if (current === undefined) {
+          unresolvedVars.push(path.trim());
+          return '[unavailable]';
+        }
+        return String(current);
       });
     } else if (typeof val === 'object' && val !== null && !Array.isArray(val)) {
-      resolved[key] = resolveTemplates(val as Record<string, unknown>, context);
+      const nested = resolveTemplates(val as Record<string, unknown>, context);
+      resolved[key] = nested.resolved;
+      unresolvedVars.push(...nested.unresolvedVars);
     } else {
       resolved[key] = val;
     }
   }
-  return resolved;
+  return { resolved, unresolvedVars };
 }
 
 async function registerAllRulesFromDb() {
@@ -343,11 +382,17 @@ const ruleWorker = new Worker(
         conditionPassed = result.passed;
         logger.info({ ruleId, passed: result.passed, actualValue: result.actualValue }, 'Condition evaluated');
 
+        if (result.typeMismatch) {
+          logger.warn({ ruleId, typeMismatch: result.typeMismatch }, 'Condition type mismatch — rule cannot evaluate correctly');
+        }
+
         if (!conditionPassed) {
           await db.update(executions).set({
             status: EXECUTION_STATUS.SKIPPED,
             conditionResult: false,
-            conditionData: conditionData,
+            conditionData: result.typeMismatch
+              ? { value: conditionData, typeMismatch: result.typeMismatch }
+              : conditionData,
             completedAt: new Date(),
             durationMs: Date.now() - startTime,
           }).where(and(eq(executions.id, execution.id), isNull(executions.completedAt)));
@@ -400,7 +445,10 @@ const ruleWorker = new Worker(
         rule: { name: rule.name },
         now: new Date().toISOString(),
       };
-      const resolvedParams = resolveTemplates(actionConfig.params, templateContext);
+      const { resolved: resolvedParams, unresolvedVars } = resolveTemplates(actionConfig.params, templateContext);
+      if (unresolvedVars.length > 0) {
+        logger.warn({ ruleId, unresolvedVars }, 'Template variables could not be resolved — replaced with [unavailable]');
+      }
       logger.info({ ruleId, provider: actionConfig.provider, method: actionConfig.method, params: resolvedParams }, 'Executing action');
 
       const actionProvider = providers.get(actionConfig.provider);
@@ -410,11 +458,15 @@ const ruleWorker = new Worker(
       const actionResult = await actionProvider.executeAction(actionCreds, actionConfig.method, resolvedParams, actionRepo ? { repo: actionRepo } : undefined);
       logger.info({ ruleId, executionId: execution.id, actionResult }, 'Action executed');
 
+      const actionResultToStore = unresolvedVars.length > 0
+        ? { ...(typeof actionResult === 'object' && actionResult != null ? actionResult : { result: actionResult }), _unresolvedVars: unresolvedVars }
+        : actionResult;
+
       await db.update(executions).set({
         status: EXECUTION_STATUS.SUCCESS,
         conditionResult: conditionPassed,
         conditionData: conditionData,
-        actionResult,
+        actionResult: actionResultToStore,
         completedAt: new Date(),
         durationMs: Date.now() - startTime,
       }).where(and(eq(executions.id, execution.id), isNull(executions.completedAt)));
