@@ -295,6 +295,21 @@ This section MUST be included in every plan. List each relevant rule from `docs/
 
 If ANY rule cannot be satisfied, explain the tradeoff and get explicit user approval before proceeding.
 
+## ESLint Rules Compliance (REQUIRED)
+
+The backend (`apps/api`) enforces QR rules via custom ESLint rules that run in CI. Any new code MUST pass lint without needing `eslint-disable` comments (unless explicitly justified and approved).
+
+| ESLint Rule | Maps To | What It Catches |
+|-------------|---------|-----------------|
+| `tinyops/no-parseint-without-validation` | QR-003 | `parseInt()` in controllers/crons/processors without NaN guard |
+| `tinyops/no-unbounded-query` | QR-002 | `db.select()...from()` chains missing `.limit()` |
+| `tinyops/no-await-in-loop` | QR-001/QR-015 | `await` inside for/while loops in services/crons/processors |
+| `tinyops/no-new-map-without-bounded` | QR-005/QR-010 | Class properties using `new Map()` instead of BoundedMap |
+| `no-restricted-syntax` (process.env) | QR-013 | Direct `process.env.X` access outside config files |
+| `no-restricted-syntax` (empty catch) | QR-009 | Empty `.catch(() => {})` handlers |
+
+**When planning new code**: confirm each of these rules will pass. If a legitimate exception is needed (e.g., retry loops), note it in the plan with the justification for the `eslint-disable` comment.
+
 ## Changelog
 
 **Include entry:** Yes / No

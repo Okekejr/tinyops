@@ -80,6 +80,16 @@ Use this mode when reviewing an implementation plan before code is written. The 
 - If the plan explicitly states how it satisfies relevant QR rules, note compliance in the review
 - If the plan introduces a pattern that would create a NEW quality rule violation, escalate to BLOCKING
 
+#### 6b. ESLint Rules Check (CI will enforce these)
+- The backend (`apps/api`) has custom ESLint rules that fail CI. Plans and code reviews must anticipate these:
+  - **`tinyops/no-await-in-loop`** (QR-001/QR-015): Any `await` inside for/while in services/crons/processors will fail lint. Plan must use `Promise.allSettled` with concurrency or batch operations.
+  - **`tinyops/no-unbounded-query`** (QR-002): Any `db.select()...from()` without `.limit()` will fail lint. Plan must specify limit or pagination.
+  - **`tinyops/no-parseint-without-validation`** (QR-003): Any `parseInt()` in controllers/crons without NaN guard will fail lint. Plan must use Zod coercion or explicit validation.
+  - **`tinyops/no-new-map-without-bounded`** (QR-005/QR-010): Class properties with `new Map()` will fail lint. Plan must use BoundedMap for long-lived caches.
+  - **`no-restricted-syntax` (process.env)** (QR-013): Direct env access will fail lint. Plan must route through `appConfig`.
+  - **`no-restricted-syntax` (empty catch)** (QR-009): Empty `.catch(() => {})` will fail lint. Plan must specify error handling.
+- If a legitimate `eslint-disable` is needed (e.g., retry loops), flag it as a NIT and note the justification.
+
 #### 7. Missing Pieces
 - What does the plan NOT address that it should?
 - Are there implicit assumptions that should be explicit?
