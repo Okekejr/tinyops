@@ -422,9 +422,9 @@ export class PrHealthService implements OnModuleDestroy {
         this.switchState.get(orgId).then((s) => {
           if (s?.progress) {
             s.progress.scanProgress = { scanned, total };
-            this.switchState.set(orgId, s).catch(() => {});
+            this.switchState.set(orgId, s).catch(() => void 0);
           }
-        }).catch(() => {});
+        }).catch(() => void 0);
       }
     };
 
@@ -483,7 +483,7 @@ export class PrHealthService implements OnModuleDestroy {
           progress: pendingProgress,
           startedAt: now,
           actorId,
-        }).catch(() => {});
+        }).catch(() => void 0);
       }
     };
 
