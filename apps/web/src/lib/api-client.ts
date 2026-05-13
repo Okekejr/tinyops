@@ -323,10 +323,11 @@ export const apiClient = {
   },
   getIntegrationHealthOverview: () =>
     request<{
-      overall: 'healthy' | 'degraded' | 'critical';
-      integrations: Array<{ provider: string; healthy: boolean; lastCheckedAt: number | null }>;
+      overall: 'healthy' | 'degraded' | 'critical' | 'unknown';
+      integrations: Array<{ provider: string; healthy: boolean | null; lastCheckedAt: number | null }>;
       recentIncidents: Array<{ provider: string; fromHealthy: boolean; toHealthy: boolean; createdAt: string; trigger: string }>;
       uptimePercent30d: number;
+      perProviderUptime?: Record<string, number>;
     }>('/api/integrations/health/overview'),
   checkIntegrationHealth: (provider: string) =>
     request<{ healthy: boolean; checkedAt: number }>(`/api/integrations/${provider}/health`),
@@ -598,7 +599,7 @@ export const apiClient = {
   quickFreeze: (durationMinutes: number, reason?: string) =>
     request<FreezeWindow>('/api/schedules/freeze-windows/quick', { method: 'POST', body: JSON.stringify({ durationMinutes, reason }) }),
   getFreezeStatus: () =>
-    request<{ frozen: boolean; activeWindow: { id: string; name: string; endsAt: string } | null }>('/api/schedules/freeze-windows/status'),
+    request<{ frozen: boolean; activeWindow: { id: string; name: string; endsAt: string } | null; totalActiveWindows: number; maxWindows: number }>('/api/schedules/freeze-windows/status'),
 
   // Policies
   getPolicies: (opts?: { page?: number; pageSize?: number; filter?: string; search?: string; repo?: string }) => {
@@ -1249,7 +1250,7 @@ export const apiClient = {
     request<Record<string, unknown>>(`/api/operations-health/${id}/dismiss`, { method: 'POST' }),
 
   getIntegrationHealthTimeline: (provider: string, days?: number) =>
-    request<{ segments: Array<'healthy' | 'degraded' | 'unknown'>; uptimePercent: number; lastIncidentAt: string | null }>(
+    request<{ segments: Array<'healthy' | 'degraded' | 'unknown'>; uptimePercent: number; lastIncidentAt: string | null; lastRecoveryAt: string | null }>(
       `/api/integrations/${provider}/health-timeline${days ? `?days=${days}` : ''}`,
     ),
 

@@ -56,6 +56,7 @@ export function FreezeWindowList({ initialShowForm }: { initialShowForm?: boolea
   const [endingEarly, setEndingEarly] = useState(false);
   const [endEarlyReason, setEndEarlyReason] = useState('');
   const [orgTimezone, setOrgTimezone] = useState('UTC');
+  const [windowCount, setWindowCount] = useState<{ total: number; max: number } | null>(null);
 
   const { canManageOrg } = usePermissions();
   const { ruleMap } = useRulesData();
@@ -66,12 +67,16 @@ export function FreezeWindowList({ initialShowForm }: { initialShowForm?: boolea
 
   const refresh = async () => {
     try {
-      const [data, tz] = await Promise.all([
+      const [data, tz, status] = await Promise.all([
         apiClient.getFreezeWindows(),
         apiClient.getTimezone(),
+        apiClient.getFreezeStatus(),
       ]);
       setWindows(data);
       setOrgTimezone(tz.timezone);
+      if (status.totalActiveWindows !== undefined) {
+        setWindowCount({ total: status.totalActiveWindows, max: status.maxWindows });
+      }
     } catch { /* ignore */ } finally {
       setLoading(false);
     }
@@ -170,6 +175,15 @@ export function FreezeWindowList({ initialShowForm }: { initialShowForm?: boolea
         </div>
       ) : (
         <p className="text-2xs text-content-tertiary">Only admins and owners can manage freeze windows.</p>
+      )}
+
+      {windowCount && (
+        <p className="text-2xs text-content-tertiary">
+          {windowCount.total} of {windowCount.max} freeze windows used
+          {windowCount.total >= windowCount.max * 0.8 && (
+            <span className="text-warning ml-1">&middot; Approaching limit</span>
+          )}
+        </p>
       )}
 
       {windows.length === 0 ? (
@@ -357,6 +371,7 @@ export function FreezeWindowList({ initialShowForm }: { initialShowForm?: boolea
           onClose={() => { setShowForm(false); setEditTarget(null); }}
           onCreated={() => { setShowForm(false); setEditTarget(null); refresh(); }}
           editWindow={editTarget}
+          windowCount={windowCount}
         />
       )}
     </div>

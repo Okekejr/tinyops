@@ -22,7 +22,7 @@ export function IntegrationHealthWidget() {
   if (!data || data.integrations.length === 0) return null;
 
   const providers = data.integrations.map(i => i.provider.charAt(0).toUpperCase() + i.provider.slice(1));
-  const unhealthy = data.integrations.filter(i => !i.healthy);
+  const unhealthy = data.integrations.filter(i => i.healthy === false);
 
   const lastCheckedAt = data.integrations
     .map(i => i.lastCheckedAt)
@@ -31,14 +31,21 @@ export function IntegrationHealthWidget() {
 
   const minutesAgo = lastCheckedAt ? Math.round((Date.now() - lastCheckedAt) / 60000) : null;
 
-  let statusText: string;
-  if (data.overall === 'healthy') {
-    statusText = `${providers.join(', ')} — all connected`;
-  } else if (unhealthy.length === 1) {
-    statusText = `${unhealthy[0].provider.charAt(0).toUpperCase() + unhealthy[0].provider.slice(1)} connection is slow`;
-  } else {
-    statusText = `${unhealthy.length} integrations need attention`;
-  }
+  const statusText = data.overall === 'healthy'
+    ? `${providers.join(', ')} — all connected`
+    : data.overall === 'unknown'
+      ? 'Pending verification'
+      : data.overall === 'degraded'
+        ? `${unhealthy[0]?.provider ? unhealthy[0].provider.charAt(0).toUpperCase() + unhealthy[0].provider.slice(1) : 'Integration'} needs attention`
+        : `${unhealthy.length} integrations need attention`;
+
+  const pulseStatus = data.overall === 'healthy'
+    ? 'active' as const
+    : data.overall === 'unknown'
+      ? 'inactive' as const
+      : data.overall === 'critical'
+        ? 'critical' as const
+        : 'warning' as const;
 
   return (
     <Card
@@ -48,10 +55,7 @@ export function IntegrationHealthWidget() {
       onClick={() => router.push('/integrations?tab=health')}
     >
       <div className="flex items-center gap-3">
-        <StatusPulse
-          status={data.overall === 'healthy' ? 'success' : data.overall === 'degraded' ? 'warning' : 'critical'}
-          size="sm"
-        />
+        <StatusPulse status={pulseStatus} size="sm" />
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
             <Activity className="h-3.5 w-3.5 text-content-tertiary" />

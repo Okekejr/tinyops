@@ -691,10 +691,11 @@ export class IntegrationsService implements IntegrationBridge {
   }
 
   async getHealthOverview(orgId: string): Promise<{
-    overall: 'healthy' | 'degraded' | 'critical';
-    integrations: Array<{ provider: string; healthy: boolean; lastCheckedAt: number | null }>;
+    overall: 'healthy' | 'degraded' | 'critical' | 'unknown';
+    integrations: Array<{ provider: string; healthy: boolean | null; lastCheckedAt: number | null }>;
     recentIncidents: Array<{ provider: string; fromHealthy: boolean; toHealthy: boolean; createdAt: Date; trigger: string }>;
     uptimePercent30d: number;
+    perProviderUptime: Record<string, number>;
   }> {
     const db = getDb();
 
@@ -707,7 +708,7 @@ export class IntegrationsService implements IntegrationBridge {
     const integrationStatuses = await Promise.all(
       connected.map(async ({ provider }) => {
         const cached = await this.getCachedHealth(`${orgId}:${provider}`);
-        return { provider, healthy: cached?.healthy ?? true, lastCheckedAt: cached?.checkedAt ?? null };
+        return { provider, healthy: cached?.healthy ?? null, lastCheckedAt: cached?.checkedAt ?? null };
       }),
     );
 
@@ -728,28 +729,89 @@ export class IntegrationsService implements IntegrationBridge {
       .orderBy(desc(integrationHealthTransitions.createdAt))
       .limit(50);
 
+    // Separate uncapped query for uptime calculation (distinct from display query above)
+    const uptimeTransitions = await db
+      .select({
+        provider: integrationHealthTransitions.provider,
+        toHealthy: integrationHealthTransitions.toHealthy,
+        createdAt: integrationHealthTransitions.createdAt,
+      })
+      .from(integrationHealthTransitions)
+      .where(and(
+        eq(integrationHealthTransitions.orgId, orgId),
+        gte(integrationHealthTransitions.createdAt, thirtyDaysAgo),
+      ))
+      .orderBy(integrationHealthTransitions.createdAt)
+      .limit(500);
+
     const totalMinutes = 30 * 24 * 60;
-    let unhealthyMinutes = 0;
-    const unhealthyTransitions = recentIncidents.filter(t => !t.toHealthy);
-    const recoveryTransitions = recentIncidents
+    const unhealthyTransitions = uptimeTransitions.filter(t => !t.toHealthy);
+    const recoveryTransitions = uptimeTransitions
       .filter(t => t.toHealthy)
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
 
+    // Build raw downtime intervals (provider-agnostic for overlap merging)
+    const intervals: Array<{ start: number; end: number }> = [];
     for (const incident of unhealthyTransitions) {
       const recovery = recoveryTransitions.find(r =>
         r.provider === incident.provider && r.createdAt.getTime() > incident.createdAt.getTime()
       );
-      const downEnd = recovery ? recovery.createdAt.getTime() : Date.now();
-      const downStart = incident.createdAt.getTime();
-      unhealthyMinutes += (downEnd - downStart) / 60000;
+      intervals.push({
+        start: incident.createdAt.getTime(),
+        end: recovery ? recovery.createdAt.getTime() : Date.now(),
+      });
     }
 
+    // Merge overlapping intervals
+    intervals.sort((a, b) => a.start - b.start);
+    const merged: Array<{ start: number; end: number }> = [];
+    for (const interval of intervals) {
+      const last = merged[merged.length - 1];
+      if (last && interval.start <= last.end) {
+        last.end = Math.max(last.end, interval.end);
+      } else {
+        merged.push({ ...interval });
+      }
+    }
+
+    const unhealthyMinutes = merged.reduce((sum, i) => sum + (i.end - i.start) / 60000, 0);
     const uptimePercent30d = Math.max(0, Math.min(100, ((totalMinutes - unhealthyMinutes) / totalMinutes) * 100));
 
-    const unhealthyCount = integrationStatuses.filter(i => !i.healthy).length;
-    const overall = unhealthyCount === 0 ? 'healthy' : unhealthyCount >= 2 ? 'critical' : 'degraded';
+    // Pre-index recoveries by provider for O(1) lookup per provider
+    const recoveryByProvider = new Map<string, Array<{ createdAt: Date }>>();
+    for (const r of recoveryTransitions) {
+      const key = r.provider;
+      if (!recoveryByProvider.has(key)) recoveryByProvider.set(key, []);
+      recoveryByProvider.get(key)!.push(r);
+    }
 
-    return { overall, integrations: integrationStatuses, recentIncidents, uptimePercent30d };
+    // Per-provider uptime (no cross-provider merging needed)
+    const perProviderUptime: Record<string, number> = {};
+    for (const { provider } of connected) {
+      const providerIncidents = unhealthyTransitions.filter(t => t.provider === provider);
+      const providerRecoveries = recoveryByProvider.get(provider) ?? [];
+      let providerDownMinutes = 0;
+      for (const incident of providerIncidents) {
+        const recovery = providerRecoveries.find(r =>
+          r.createdAt.getTime() > incident.createdAt.getTime()
+        );
+        const downEnd = recovery ? recovery.createdAt.getTime() : Date.now();
+        providerDownMinutes += (downEnd - incident.createdAt.getTime()) / 60000;
+      }
+      perProviderUptime[provider] = Math.max(0, Math.min(100, ((totalMinutes - providerDownMinutes) / totalMinutes) * 100));
+    }
+
+    const unhealthyCount = integrationStatuses.filter(i => i.healthy === false).length;
+    const unknownCount = integrationStatuses.filter(i => i.healthy === null).length;
+    const overall = unhealthyCount >= 2
+      ? 'critical'
+      : unhealthyCount === 1
+        ? 'degraded'
+        : unknownCount > 0 && unhealthyCount === 0
+          ? 'unknown'
+          : 'healthy';
+
+    return { overall, integrations: integrationStatuses, recentIncidents, uptimePercent30d, perProviderUptime };
   }
 
   private async enforceIntegrationLimit(orgId: string) {
@@ -842,6 +904,13 @@ export class IntegrationsService implements IntegrationBridge {
     const knownCount = segments.filter(s => s !== 'unknown').length;
     const uptimePercent = knownCount > 0 ? Math.round(healthyCount / knownCount * 1000) / 10 : 100;
 
-    return { segments, uptimePercent, lastIncidentAt: transitions.at(-1)?.createdAt ?? null };
+    const unhealthyOnly = transitions.filter(t => !t.toHealthy);
+    const recoveryOnly = transitions.filter(t => t.toHealthy);
+    return {
+      segments,
+      uptimePercent,
+      lastIncidentAt: unhealthyOnly.at(-1)?.createdAt ?? null,
+      lastRecoveryAt: recoveryOnly.at(-1)?.createdAt ?? null,
+    };
   }
 }

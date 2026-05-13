@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { StatusPulse } from '@/components/ui/status-pulse';
 
 interface SystemDegradationBannerProps {
-  overall: 'healthy' | 'degraded' | 'critical';
+  overall: 'healthy' | 'degraded' | 'critical' | 'unknown';
   primaryMessage: string;
   ctaLabel: string;
   onAction: () => void;
@@ -18,7 +18,7 @@ export function SystemDegradationBanner({
 }: SystemDegradationBannerProps) {
   const [dismissed, setDismissed] = useState(false);
 
-  if (overall === 'healthy' || dismissed) return null;
+  if (overall === 'healthy' || overall === 'unknown' || dismissed) return null;
 
   const isCritical = overall === 'critical';
   const borderColor = isCritical ? 'border-danger/20' : 'border-warning/20';

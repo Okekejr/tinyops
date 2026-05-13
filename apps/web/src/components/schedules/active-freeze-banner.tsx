@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CalendarOff } from 'lucide-react';
+import { CalendarOff, ShieldCheck } from 'lucide-react';
 import { usePoll } from '@/hooks/use-poll';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
@@ -59,7 +59,10 @@ export function ActiveFreezeBanner() {
         className="border-b border-warning/20 bg-warning/10 px-8 py-2.5"
       >
         <div className="flex items-center gap-3">
-          <CalendarOff className="h-4 w-4 text-warning flex-shrink-0" />
+          <div className="flex items-center gap-1 flex-shrink-0">
+            <CalendarOff className="h-4 w-4 text-warning" />
+            <ShieldCheck className="h-3 w-3 text-success" aria-label="Freeze window is actively enforcing" />
+          </div>
           <span className="text-xs text-warning">
             Freeze window active: <span className="font-medium">&quot;{activeWindow.name}&quot;</span>
             {' '}(ends in {timeUntil(activeWindow.endsAt)})

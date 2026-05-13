@@ -32,6 +32,17 @@ export function IncidentTimeline({ incidents }: IncidentTimelineProps) {
 
   const displayIncidents = incidents.slice(0, 10);
 
+  if (displayIncidents.length === 0) {
+    return (
+      <div className="py-6 text-center">
+        <p className="text-xs text-content-secondary">No disruptions recorded</p>
+        <p className="text-2xs text-content-tertiary mt-1">
+          All integrations have been operating normally during this period.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="relative pl-4" role="list">
       <div className="absolute left-[7px] top-2 bottom-2 w-px bg-edge" />
@@ -39,6 +50,19 @@ export function IncidentTimeline({ incidents }: IncidentTimelineProps) {
         const isExpanded = expanded.has(i);
         const isRecovery = incident.toHealthy;
         const providerName = incident.provider.charAt(0).toUpperCase() + incident.provider.slice(1);
+
+        // displayIncidents is sorted newest-first (desc). j > i = earlier in time.
+        const pairedEvent = isRecovery
+          ? displayIncidents.find((other, j) =>
+              j > i && !other.toHealthy && other.provider === incident.provider
+            )
+          : displayIncidents.find((other, j) =>
+              j < i && other.toHealthy && other.provider === incident.provider
+            );
+
+        const duration = pairedEvent
+          ? Math.abs(new Date(incident.createdAt).getTime() - new Date(pairedEvent.createdAt).getTime())
+          : null;
 
         return (
           <div key={i} className="relative pb-4 last:pb-0" role="listitem">
@@ -59,8 +83,16 @@ export function IncidentTimeline({ incidents }: IncidentTimelineProps) {
               <span className="text-xs text-content-primary flex-1">
                 {providerName} {isRecovery ? 'recovered' : 'went unhealthy'}
               </span>
-              <span className="text-2xs text-content-tertiary">
-                {formatRelativeTime(incident.createdAt)}
+              <span className="text-2xs text-content-tertiary flex flex-wrap items-center gap-1.5">
+                <span>{formatRelativeTime(incident.createdAt)}</span>
+                {duration && !isRecovery && (
+                  <span className="px-1 py-0.5 rounded bg-surface-tertiary text-content-tertiary text-[10px] whitespace-nowrap">
+                    {duration < 3600000
+                      ? `${Math.round(duration / 60000)}m`
+                      : `${Math.round(duration / 3600000)}h ${Math.round((duration % 3600000) / 60000)}m`
+                    }
+                  </span>
+                )}
               </span>
             </button>
             <AnimatePresence>

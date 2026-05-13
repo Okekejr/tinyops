@@ -29,9 +29,10 @@ interface Props {
   onClose: () => void;
   onCreated: () => void;
   editWindow?: FreezeWindow | null;
+  windowCount?: { total: number; max: number } | null;
 }
 
-export function FreezeWindowForm({ onClose, onCreated, editWindow }: Props) {
+export function FreezeWindowForm({ onClose, onCreated, editWindow, windowCount }: Props) {
   const [name, setName] = useState(editWindow?.name ?? '');
   const [description, setDescription] = useState(editWindow?.description ?? '');
   const [type, setType] = useState<'one-time' | 'recurring'>(editWindow?.isRecurring ? 'recurring' : 'one-time');
@@ -384,9 +385,19 @@ export function FreezeWindowForm({ onClose, onCreated, editWindow }: Props) {
           </p>
         )}
 
+        {!editWindow && windowCount && windowCount.total >= windowCount.max * 0.9 && (
+          <div className="rounded-lg bg-warning/5 border border-warning/20 p-2.5 mt-3">
+            <p className="text-2xs text-warning">
+              {windowCount.total >= windowCount.max
+                ? 'You have reached the maximum number of freeze windows. Delete an existing window to create a new one.'
+                : `You're approaching the freeze window limit (${windowCount.total}/${windowCount.max}).`}
+            </p>
+          </div>
+        )}
+
         <div className="flex justify-end gap-2 mt-6">
           <Button ref={cancelRef} variant="ghost" size="sm" onClick={stableHandleClose}>Cancel</Button>
-          <Button size="sm" onClick={handleSubmit} disabled={!isValid || creating}>
+          <Button size="sm" onClick={handleSubmit} disabled={!isValid || creating || (!editWindow && !!windowCount && windowCount.total >= windowCount.max)}>
             {creating
               ? (editWindow ? 'Saving...' : 'Creating...')
               : (editWindow ? 'Save Changes' : 'Create Freeze Window')}

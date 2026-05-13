@@ -183,6 +183,7 @@ export class FreezeWindowService {
       .limit(1);
     const timezone = org?.timezone ?? 'UTC';
 
+    // eslint-disable-next-line tinyops/no-unbounded-query -- Intentional: bounded by MAX_WINDOWS_PER_ORG creation limit. The previous .limit(100) was bug #428.
     const activeWindows = await db
       .select({
         id: freezeWindows.id,
@@ -193,17 +194,18 @@ export class FreezeWindowService {
         recurrenceRule: freezeWindows.recurrenceRule,
       })
       .from(freezeWindows)
-      .where(and(eq(freezeWindows.orgId, orgId), eq(freezeWindows.isActive, true)))
-      .limit(100);
+      .where(and(eq(freezeWindows.orgId, orgId), eq(freezeWindows.isActive, true)));
 
     for (const w of activeWindows) {
       if (w.isRecurring && w.recurrenceRule) {
         const rule = w.recurrenceRule as RecurrenceRule;
         if (isInRecurringFreezeWindow(rule, timezone, now)) {
+          logger.info({ orgId, windowId: w.id, windowName: w.name }, 'Rule execution blocked by freeze window');
           return { frozen: true, activeWindow: { id: w.id, name: w.name, endsAt: w.endsAt } };
         }
       } else {
         if (now >= w.startsAt && now < w.endsAt) {
+          logger.info({ orgId, windowId: w.id, windowName: w.name }, 'Rule execution blocked by freeze window');
           return { frozen: true, activeWindow: { id: w.id, name: w.name, endsAt: w.endsAt } };
         }
       }
@@ -213,8 +215,21 @@ export class FreezeWindowService {
   }
 
   async getFreezeStatus(orgId: string) {
+    const db = getDb();
     const { frozen, activeWindow } = await this.isCurrentlyFrozen(orgId);
-    return { frozen, activeWindow: activeWindow ?? null };
+
+    const [{ count }] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(freezeWindows)
+      .where(and(eq(freezeWindows.orgId, orgId), eq(freezeWindows.isActive, true)))
+      .limit(1);
+
+    return {
+      frozen,
+      activeWindow: activeWindow ?? null,
+      totalActiveWindows: count,
+      maxWindows: this.MAX_WINDOWS_PER_ORG,
+    };
   }
 
   private async findByIdAndOrg(id: string, orgId: string) {
