@@ -125,7 +125,7 @@ export default function DashboardPage() {
     refresh: refreshHeartbeat,
   } = usePoll(heartbeatFn, 60_000);
 
-  const loading = summaryLoading && analyticsLoading && heartbeatLoading;
+  const loading = summaryLoading || analyticsLoading || heartbeatLoading;
   const error = summaryError || analyticsError;
   const isStale = summaryStale || analyticsStale;
   const lastSuccessAt: Date | null = (() => {

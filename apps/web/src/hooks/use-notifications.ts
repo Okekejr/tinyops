@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { toast } from 'sonner';
 import { apiClient } from '@/lib/api-client';
 
 export interface Notification {
@@ -119,6 +120,16 @@ export function useNotifications(): UseNotificationsResult {
       await apiClient.markAllNotificationsRead();
     } catch {
       setUnreadCount(prevCount);
+      setNotifications((prev) =>
+        prev.map((n) =>
+          previouslyUnread.current.includes(n.id)
+            ? { ...n, readAt: null }
+            : n,
+        ),
+      );
+      toast.error('Failed to mark notifications as read', {
+        action: { label: 'Retry', onClick: () => markAllRead() },
+      });
     }
   }, [notifications, unreadCount]);
 

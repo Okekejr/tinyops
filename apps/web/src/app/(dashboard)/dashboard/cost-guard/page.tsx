@@ -50,6 +50,8 @@ export default function CostGuardPage() {
   const [loading, setLoading] = useState(true);
   const [packStatus, setPackStatus] = useState<PackStatusResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [configuredThreshold, setConfiguredThreshold] = useState<number | null>(null);
+  const [thresholdLoading, setThresholdLoading] = useState(true);
 
   const [period, setPeriodState] = useState<Period>(() => {
     const url = searchParams.get('period');
@@ -80,6 +82,19 @@ export default function CostGuardPage() {
   };
 
   useEffect(() => { loadPackStatus(); }, []);
+
+  useEffect(() => {
+    apiClient.getPackRules(COST_GUARD_PACK_ID)
+      .then((rules) => {
+        const budgetRule = (rules as Array<{ name: string; conditionConfig?: { value?: number } }>)
+          .find(r => r.name === COST_GUARD_RULES.vercelBudgetAlert.name);
+        if (budgetRule?.conditionConfig?.value != null) {
+          setConfiguredThreshold(budgetRule.conditionConfig.value);
+        }
+      })
+      .catch(() => {})
+      .finally(() => setThresholdLoading(false));
+  }, []);
 
   const { activeRepo } = useRepoContext();
   const repoArg = activeRepo ?? undefined;
@@ -225,8 +240,8 @@ export default function CostGuardPage() {
   const alertCount = failedEvents.length;
   const totalExecs = analytics?.totalExecutions ?? 0;
   const trendValues = analytics?.trend.map((t) => t.total) ?? [];
-  const alertThreshold = 10;
-  const percentUsed = alertThreshold > 0 ? alertCount / alertThreshold : 0;
+  const alertThreshold = configuredThreshold;
+  const percentUsed = alertThreshold !== null && alertThreshold > 0 ? alertCount / alertThreshold : 0;
 
   return (
     <PageTransition className="space-y-6">
@@ -256,18 +271,29 @@ export default function CostGuardPage() {
         <div className="lg:col-span-8">
           <WidgetErrorBoundary>
             <div className="rounded-xl border border-edge bg-surface-secondary p-5">
-              <BudgetBar
-                current={alertCount}
-                limit={alertThreshold}
-                label="Cost Alerts This Period"
-                unit="alerts"
-                showAmount
-                statusLabel={
-                  percentUsed < 0.5 ? 'All clear — no cost alerts.'
-                  : percentUsed < 0.8 ? 'Some cost alerts detected. Review below.'
-                  : 'Approaching your alert threshold.'
-                }
-              />
+              {thresholdLoading ? (
+                <Skeleton className="h-8 w-full" />
+              ) : alertThreshold === null ? (
+                <div className="text-xs text-content-tertiary">
+                  No budget threshold configured.{' '}
+                  <Link href="/dashboard/cost-guard/settings" className="text-accent hover:underline">
+                    Configure in settings
+                  </Link>
+                </div>
+              ) : (
+                <BudgetBar
+                  current={alertCount}
+                  limit={alertThreshold}
+                  label="Cost Alerts This Period"
+                  unit="alerts"
+                  showAmount
+                  statusLabel={
+                    percentUsed < 0.5 ? 'All clear — no cost alerts.'
+                    : percentUsed < 0.8 ? 'Some cost alerts detected. Review below.'
+                    : 'Approaching your alert threshold.'
+                  }
+                />
+              )}
             </div>
           </WidgetErrorBoundary>
         </div>
