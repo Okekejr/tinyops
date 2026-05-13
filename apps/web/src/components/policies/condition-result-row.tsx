@@ -1,4 +1,4 @@
-import { Check, X, AlertTriangle } from 'lucide-react';
+import { Check, X, AlertTriangle, AlertCircle } from 'lucide-react';
 import type { ConditionEvalResult } from '@tinyops/shared';
 
 interface ConditionResultRowProps {
@@ -6,6 +6,23 @@ interface ConditionResultRowProps {
 }
 
 export function ConditionResultRow({ result }: ConditionResultRowProps) {
+  if (result.typeMismatch) {
+    return (
+      <div className="flex items-start gap-2 rounded-md bg-warning/5 px-3 py-2">
+        <AlertCircle className="h-3.5 w-3.5 text-warning shrink-0 mt-0.5" aria-label="Type mismatch error" />
+        <div className="min-w-0">
+          <p className="text-xs text-content-primary">
+            {result.condition.provider}:{result.condition.check}
+            <span className="ml-2 text-content-tertiary">type mismatch</span>
+          </p>
+          <p className="text-2xs text-content-tertiary mt-0.5">
+            {result.typeMismatch.message}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   if (result.dataUnavailable) {
     return (
       <div className="flex items-start gap-2 rounded-md bg-warning/5 px-3 py-2">

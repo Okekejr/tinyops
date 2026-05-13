@@ -24,4 +24,8 @@ export const CACHE_NAMES = {
   PR_HEALTH_SCAN_LOCK: 'pr-health-scan-lock',
   PR_HEALTH_CANCELLED_SCANS: 'pr-health-cancelled-scans',
   PR_HEALTH_CANCELLED_SWITCHES: 'pr-health-cancelled-switches',
+  THROTTLE_POLICY_RETRY: 'throttle-policy-retry',
+  THROTTLE_TEST_DIGEST: 'throttle-test-digest',
+  THROTTLE_PLAN_REFRESH: 'throttle-plan-refresh',
+  EXECUTOR_ORG_PLAN: 'executor-org-plan',
 } as const;

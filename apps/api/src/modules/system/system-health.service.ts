@@ -4,11 +4,13 @@ import { OnEvent } from '@nestjs/event-emitter';
 import type IORedis from 'ioredis';
 import { getDb, organizations } from '@tinyops/db';
 import { healthRegistry } from '../../common/health-registry';
+import { cacheRegistry } from '../../common/cache-registry';
 import { processMeta } from '../../common/process-meta';
+import { InfraEventBuffer } from '../../common/infra-event-buffer';
 import { PoliciesService } from '../policies/policies.service';
 import { WebhookRateLimiter } from '../webhooks/webhook-rate-limiter';
 import { logger as rootLogger } from '../../common/logger';
-import type { SystemHealthDetailResponse, ServiceHealthEntry, CriticalAlert, HealthEvent } from '@tinyops/shared';
+import type { SystemHealthDetailResponse, ServiceHealthEntry, CriticalAlert, HealthEvent, InfraHealthDetail, RateLimiterDetail, CacheHealthEntry } from '@tinyops/shared';
 
 const log = rootLogger.child({ service: 'SystemHealthService' });
 
@@ -34,6 +36,7 @@ export class SystemHealthService implements OnModuleInit {
     private readonly policiesService: PoliciesService,
     private readonly rateLimiter: WebhookRateLimiter,
     private readonly eventEmitter: EventEmitter2,
+    private readonly infraEventBuffer: InfraEventBuffer,
   ) {}
 
   onModuleInit() {
@@ -225,6 +228,108 @@ export class SystemHealthService implements OnModuleInit {
     } catch (err) {
       log.error({ err }, 'Failed to broadcast scheduler alert to orgs');
     }
+  }
+
+  async getInfrastructureHealth(): Promise<InfraHealthDetail> {
+    const redisConnected = !!this.redis;
+    let redisLatencyMs: number | null = null;
+
+    if (this.redis) {
+      const start = Date.now();
+      try {
+        await this.redis.ping();
+        redisLatencyMs = Date.now() - start;
+      } catch {
+        redisLatencyMs = null;
+      }
+    }
+
+    const allStats = cacheRegistry.getAllStats();
+    const caches: CacheHealthEntry[] = allStats.map(s => ({
+      name: s.name,
+      capacity: s.maxSize,
+      currentSize: s.entries,
+      fillRatio: s.fillRatio,
+      evictionCount: s.evictions,
+      ttlMs: s.ttlMs,
+      hitRate: s.hitRate,
+    }));
+
+    const rateLimiterMode = this.rateLimiter.getMode();
+    const dedupResult = healthRegistry.get('stripe-dedup');
+    const policyRateLimiterMode = (dedupResult?.mode ?? 'redis') as 'redis' | 'memory-fallback';
+
+    const rateLimiters: RateLimiterDetail[] = [
+      {
+        name: 'webhook',
+        mode: rateLimiterMode,
+        transitionedAt: null,
+        currentLoad: 0,
+        limit: 60,
+        windowMs: 60_000,
+      },
+      {
+        name: 'policy',
+        mode: policyRateLimiterMode,
+        transitionedAt: null,
+        currentLoad: 0,
+        limit: 1,
+        windowMs: 30_000,
+      },
+      {
+        name: 'global',
+        mode: redisConnected ? 'redis' : 'memory-fallback',
+        transitionedAt: null,
+        currentLoad: 0,
+        limit: 1000,
+        windowMs: 60_000,
+      },
+    ];
+
+    const confidence = this.calculateInfraConfidence(redisConnected, caches, rateLimiters);
+    const events = this.infraEventBuffer.getRecent(50);
+
+    return {
+      infraConfidence: confidence.score,
+      infraConfidenceLabel: confidence.label,
+      rateLimiters,
+      caches,
+      events,
+      instanceCount: 1,
+      redisConnected,
+      redisLatencyMs,
+    };
+  }
+
+  private calculateInfraConfidence(
+    redisConnected: boolean,
+    caches: CacheHealthEntry[],
+    rateLimiters: RateLimiterDetail[],
+  ): { score: number; label: string } {
+    let score = 100;
+
+    if (!redisConnected) {
+      score -= 30;
+    } else {
+      const fallbackCount = rateLimiters.filter(r => r.mode === 'memory-fallback').length;
+      score -= fallbackCount * 10;
+    }
+
+    const highFillCaches = caches.filter(c => c.fillRatio > 0.9);
+    score -= highFillCaches.length * 5;
+
+    const criticalCaches = caches.filter(c => c.fillRatio > 0.95);
+    score -= criticalCaches.length * 10;
+
+    score = Math.max(0, Math.min(100, score));
+
+    const label = score >= 80
+      ? 'All protections active'
+      : score >= 50
+        ? 'Some protections using temporary mode'
+        : 'Multiple protections degraded';
+
+    return { score, label };
   }
 
   private getInfraHealth() {

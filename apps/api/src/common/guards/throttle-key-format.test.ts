@@ -5,10 +5,11 @@ import { PreviewCheckThrottleGuard } from './preview-check-throttle.guard';
 import { SlugCheckThrottleGuard } from './simple-throttle.guard';
 import { AccountDeletionThrottleGuard } from './account-deletion-throttle.guard';
 
-function mockContext(overrides: { ip?: string; userId?: string } = {}): ExecutionContext {
+function mockContext(overrides: { ip?: string; userId?: string; headers?: Record<string, string> } = {}): ExecutionContext {
   const request = {
     ip: overrides.ip ?? '192.168.1.1',
     socket: { remoteAddress: overrides.ip ?? '192.168.1.1' },
+    headers: overrides.headers ?? {},
     user: overrides.userId ? { userId: overrides.userId } : undefined,
   };
   return {

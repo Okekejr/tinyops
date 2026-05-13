@@ -60,3 +60,41 @@ export interface OpsHealthWithWorkerResponse extends OpsHealthResponse {
   worker: WorkerLiveness;
   schedulerConnected: boolean;
 }
+
+export interface RateLimiterDetail {
+  name: string;
+  mode: RateLimitMode;
+  transitionedAt: string | null;
+  currentLoad: number;
+  limit: number;
+  windowMs: number;
+}
+
+export interface CacheHealthEntry {
+  name: string;
+  capacity: number;
+  currentSize: number;
+  fillRatio: number;
+  evictionCount: number;
+  ttlMs: number;
+  hitRate: number;
+}
+
+export interface InfraEvent {
+  timestamp: string;
+  type: 'transition' | 'eviction' | 'pressure' | 'recovery';
+  component: string;
+  detail: string;
+  severity: 'info' | 'warning' | 'danger';
+}
+
+export interface InfraHealthDetail {
+  infraConfidence: number;
+  infraConfidenceLabel: string;
+  rateLimiters: RateLimiterDetail[];
+  caches: CacheHealthEntry[];
+  events: InfraEvent[];
+  instanceCount: number;
+  redisConnected: boolean;
+  redisLatencyMs: number | null;
+}

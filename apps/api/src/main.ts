@@ -50,7 +50,9 @@ async function bootstrap() {
       legacyHeaders: false,
       keyGenerator: (req) => {
         const orgId = (req as unknown as { user?: { orgId?: string } }).user?.orgId;
-        return orgId ?? req.ip ?? 'anonymous';
+        if (orgId) return orgId;
+        if (req.ip) return req.ip;
+        return `anon:${req.socket.remoteAddress ?? 'unknown'}`;
       },
     }),
   );

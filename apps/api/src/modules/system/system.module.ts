@@ -7,6 +7,7 @@ import { OperationsHealthController } from './operations-health.controller';
 import { OperationsRetryService } from './operations-retry.service';
 import { FailedOperationsCleanupScheduler } from './failed-operations-cleanup.scheduler';
 import { FailedOperationsCleanupProcessor } from './failed-operations-cleanup.processor';
+import { InfraEventBuffer } from '../../common/infra-event-buffer';
 import { WebhookModule } from '../webhooks/webhook.module';
 import { PoliciesModule } from '../policies/policies.module';
 import { IntegrationsModule } from '../integrations/integrations.module';
@@ -25,6 +26,7 @@ import { ExecutionsModule } from '../executions/executions.module';
   controllers: [SystemHealthController, OperationsHealthController],
   providers: [
     SystemHealthService,
+    InfraEventBuffer,
     OperationsRetryService,
     FailedOperationsCleanupScheduler,
     FailedOperationsCleanupProcessor,

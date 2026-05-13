@@ -66,7 +66,20 @@ export class AccountController {
     @Query('period') period?: string,
   ) {
     const limit = Math.min(Math.max(Number(limitParam) || 20, 1), 50);
-    const before = beforeParam ? new Date(beforeParam) : undefined;
+    let before: Date | undefined;
+    if (beforeParam) {
+      const parsed = new Date(beforeParam);
+      if (isNaN(parsed.getTime())) {
+        throw new AppException({
+          code: 'VALIDATION_FAILED',
+          message: 'The date provided could not be understood. Use a format like 2026-01-15 or 2026-01-15T00:00:00Z.',
+          status: HttpStatus.BAD_REQUEST,
+          details: { field: 'before', value: beforeParam },
+          recoveryHint: 'Try refreshing the page. If the problem persists, clear your browser URL and reload.',
+        });
+      }
+      before = parsed;
+    }
     return this.accountService.getSecurityEvents(
       req.user.userId,
       req.user.orgId,

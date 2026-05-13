@@ -48,6 +48,25 @@ const CODE_MESSAGES: Partial<Record<ErrorCode, (error: ApiError) => FormattedErr
   GONE: (e) => ({ message: e.message || 'This resource is no longer available.' }),
   RATE_LIMITED: (e) => {
     const retryMs = e.details?.retryAfterMs;
+    const resource = e.details?.resource as string | undefined;
+    const hint = e.recoveryHint;
+
+    if (hint) {
+      return { message: hint };
+    }
+    const RESOURCE_LABELS: Record<string, string> = {
+      'policy-retry': 'policy check',
+      'test-digest': 'test email',
+      'webhook-ingestion': 'webhook delivery',
+      'slug-check': 'checking availability',
+      'resend-webhook': 'email webhook',
+      'account-deletion': 'account deletion',
+      'unsubscribe': 'unsubscribe',
+    };
+    const label = resource ? (RESOURCE_LABELS[resource] ?? resource) : null;
+    if (typeof retryMs === 'number' && label) {
+      return { message: `Rate limit reached for ${label}. Try again in ${Math.ceil(retryMs / 1000)}s.` };
+    }
     if (typeof retryMs === 'number') {
       return { message: `Rate limit reached. Try again in ${Math.ceil(retryMs / 1000)}s.` };
     }

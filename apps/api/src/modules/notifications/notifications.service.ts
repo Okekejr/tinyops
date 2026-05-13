@@ -810,7 +810,7 @@ export class NotificationsService {
     hasDigestPreference: boolean;
     pendingItemCount: number;
     orgTimezone: string;
-    history: Array<{ sentAt: string; itemCount: number }>;
+    history: Array<{ sentAt: string; itemCount: number | null }>;
   }> {
     const db = getDb();
 
@@ -904,10 +904,14 @@ export class NotificationsService {
       hasDigestPreference = Number(overrideCount?.count ?? 0) < defaultDigestCategories.length;
     }
 
-    const history = historyRows.map((row) => ({
-      sentAt: row.createdAt.toISOString(),
-      itemCount: parseInt(row.body.match(/(\d+)\s+(?:item|notification|update)/i)?.[1] ?? row.body.match(/^(\d+)/)?.[1] ?? '0', 10) || 0,
-    }));
+    const history = historyRows.map((row) => {
+      const match = row.body.match(/(\d+)\s+(?:item|notification|update)/i)?.[1]
+        ?? row.body.match(/^(\d+)/)?.[1];
+      return {
+        sentAt: row.createdAt.toISOString(),
+        itemCount: match ? parseInt(match, 10) : null,
+      };
+    });
 
     const DIGEST_HOUR = 9;
 

@@ -32,40 +32,61 @@ export class IntegrationsPublicThrottleGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request>();
-    const ip = request.ip ?? request.socket.remoteAddress ?? 'unknown';
-    const key = `throttle:integrations-public:${ip}`;
+    const headers = request.headers;
+
+    const installationTarget = headers['x-github-hook-installation-target-id'] as string | undefined;
+    const sourceKey = installationTarget
+      ? `github-install:${installationTarget}`
+      : null;
+
+    const ip = (headers['x-forwarded-for'] as string)?.split(',')[0]?.trim()
+      ?? request.ip
+      ?? request.socket.remoteAddress
+      ?? 'unknown';
+
+    const identifier = sourceKey ?? ip;
+    const key = `throttle:integrations-public:${identifier}`;
 
     if (this.redis) {
-      return this.checkRedis(key, ip);
+      return this.checkRedis(key, identifier);
     }
-    return this.checkFallback(key, ip);
+    return this.checkFallback(key, identifier);
   }
 
-  private async checkRedis(key: string, ip: string): Promise<boolean> {
+  private async checkRedis(key: string, source: string): Promise<boolean> {
     try {
       const count = await this.redis!.eval(THROTTLE_INCR_SCRIPT, 1, key, String(WINDOW_S)) as number;
       if (count > MAX_HITS) {
         const ttl = await this.redis!.ttl(key);
         const retryAfter = Math.max(ttl, 1);
-        log.warn({ ip, count }, 'Integrations public rate limit enforced');
+        log.warn({ source, count }, 'Integrations public rate limit enforced');
         throw new AppException({
           code: ErrorCode.RATE_LIMITED,
-          message: 'Too many requests. Please wait before trying again.',
+          message: 'Too many webhook requests from this source.',
           status: HttpStatus.TOO_MANY_REQUESTS,
-          details: { retryAfter, retryAfterMs: retryAfter * 1000, retryAt: new Date(Date.now() + retryAfter * 1000).toISOString() },
+          details: {
+            retryAfter,
+            retryAfterMs: retryAfter * 1000,
+            retryAt: new Date(Date.now() + retryAfter * 1000).toISOString(),
+            source,
+            resource: 'webhook-ingestion',
+            current: count,
+            limit: MAX_HITS,
+            window: `${WINDOW_S} seconds`,
+          },
           recoverable: true,
-          recoveryHint: `Try again in ${retryAfter} seconds.`,
+          recoveryHint: `Source "${source}" exceeded ${MAX_HITS} requests per ${WINDOW_S}s. Try again in ${retryAfter} seconds.`,
         });
       }
       return true;
     } catch (err) {
       if (err instanceof AppException) throw err;
-      log.warn({ err, ip }, 'Redis failed, using fallback');
-      return this.checkFallback(key, ip);
+      log.warn({ err, source }, 'Redis failed, using fallback');
+      return this.checkFallback(key, source);
     }
   }
 
-  private checkFallback(key: string, ip: string): boolean {
+  private checkFallback(key: string, source: string): boolean {
     const now = Date.now();
     const entry = this.fallbackHits.get(key);
     if (!entry || now > entry.resetAt) {
@@ -75,14 +96,23 @@ export class IntegrationsPublicThrottleGuard implements CanActivate {
 
     if (entry.count >= MAX_HITS) {
       const retryAfter = Math.max(Math.ceil((entry.resetAt - now) / 1000), 1);
-      log.warn({ ip, count: entry.count }, 'Integrations public rate limit enforced');
+      log.warn({ source, count: entry.count }, 'Integrations public rate limit enforced (fallback)');
       throw new AppException({
         code: ErrorCode.RATE_LIMITED,
-        message: 'Too many requests. Please wait before trying again.',
+        message: 'Too many webhook requests from this source.',
         status: HttpStatus.TOO_MANY_REQUESTS,
-        details: { retryAfter, retryAfterMs: retryAfter * 1000, retryAt: new Date(Date.now() + retryAfter * 1000).toISOString() },
+        details: {
+          retryAfter,
+          retryAfterMs: retryAfter * 1000,
+          retryAt: new Date(Date.now() + retryAfter * 1000).toISOString(),
+          source,
+          resource: 'webhook-ingestion',
+          current: entry.count,
+          limit: MAX_HITS,
+          window: `${WINDOW_S} seconds`,
+        },
         recoverable: true,
-        recoveryHint: `Try again in ${retryAfter} seconds.`,
+        recoveryHint: `Source "${source}" exceeded ${MAX_HITS} requests per ${WINDOW_S}s. Try again in ${retryAfter} seconds.`,
       });
     }
 

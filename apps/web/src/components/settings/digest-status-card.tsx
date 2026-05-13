@@ -15,7 +15,7 @@ interface DigestStatusData {
   hasDigestPreference: boolean;
   pendingItemCount: number;
   orgTimezone: string;
-  history: Array<{ sentAt: string; itemCount: number }>;
+  history: Array<{ sentAt: string; itemCount: number | null }>;
 }
 
 interface DigestStatusCardProps {
@@ -265,7 +265,13 @@ export function DigestStatusCard({
                           className="flex items-center justify-between text-2xs text-content-tertiary"
                         >
                           <span>{new Date(entry.sentAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>
-                          <span>{entry.itemCount > 0 ? `${entry.itemCount} ${entry.itemCount === 1 ? 'item' : 'items'}` : 'Sent'}</span>
+                          <span>
+                            {entry.itemCount != null
+                              ? entry.itemCount > 0
+                                ? `${entry.itemCount} ${entry.itemCount === 1 ? 'item' : 'items'}`
+                                : 'Empty'
+                              : 'Sent'}
+                          </span>
                         </div>
                       ))}
                     </div>

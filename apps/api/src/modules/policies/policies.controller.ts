@@ -9,8 +9,11 @@ import {
   Query,
   UseGuards,
   Req,
+  Inject,
   HttpCode,
+  HttpStatus,
 } from '@nestjs/common';
+import type IORedis from 'ioredis';
 import { z } from 'zod';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
@@ -21,10 +24,13 @@ import { Audit } from '../../common/interceptors/audit.interceptor';
 import { validate } from '../../common/validate';
 import { AppException } from '../../common/app-exception';
 import { logger as rootLogger } from '../../common/logger';
+import { BoundedMap } from '../../common/bounded-map';
+import { CACHE_NAMES } from '../../common/cache-names';
+import { THROTTLE_INCR_SCRIPT } from '../../common/redis/throttle-incr-script';
 import { PoliciesService } from './policies.service';
 import { EnforcementService } from './enforcement.service';
 import { PolicyEvaluationQueueService } from './policy-evaluation-queue.service';
-import { POLICY_TEMPLATES, createPolicySchema, updatePolicySchema, policyConditionGroupSchema, paginationSchema, parseConditionConfig, WARNING_REASONS } from '@tinyops/shared';
+import { POLICY_TEMPLATES, ErrorCode, createPolicySchema, updatePolicySchema, policyConditionGroupSchema, paginationSchema, parseConditionConfig, WARNING_REASONS } from '@tinyops/shared';
 import type { ValidationWarning } from '@tinyops/shared';
 import { duplicatePolicySchema } from './dto/duplicate-policy.dto';
 
@@ -33,30 +39,76 @@ const log = rootLogger.child({ service: 'PoliciesController' });
 @Controller('api/policies')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
 export class PoliciesController {
-  private readonly retryTimestamps = new Map<string, number>();
+  private static readonly RETRY_WINDOW_S = 30;
+  private readonly retryFallback = new BoundedMap<string, { count: number; resetAt: number }>({
+    maxSize: 500,
+    ttlMs: 45_000,
+    mode: 'count',
+    name: CACHE_NAMES.THROTTLE_POLICY_RETRY,
+  });
 
   constructor(
+    @Inject('REDIS') private readonly redis: IORedis | null,
     private readonly policiesService: PoliciesService,
     private readonly enforcementService: EnforcementService,
     private readonly evalQueueService: PolicyEvaluationQueueService,
   ) {}
 
-  private checkRateLimit(key: string, windowMs: number): boolean {
-    const now = Date.now();
-    for (const [k, ts] of this.retryTimestamps) {
-      if (now - ts > windowMs) {
-        this.retryTimestamps.delete(k);
+  private async checkRetryRateLimit(orgId: string, key: string): Promise<void> {
+    const redisKey = `throttle:policy-retry:${key}`;
+    if (this.redis) {
+      try {
+        const count = await this.redis.eval(
+          THROTTLE_INCR_SCRIPT, 1, redisKey, String(PoliciesController.RETRY_WINDOW_S),
+        ) as number;
+        if (count > 1) {
+          const ttl = await this.redis.ttl(redisKey);
+          const retryAfter = Math.max(ttl, 1);
+          throw new AppException({
+            code: ErrorCode.RATE_LIMITED,
+            message: 'This policy is still processing. You can check again shortly.',
+            status: HttpStatus.TOO_MANY_REQUESTS,
+            details: {
+              retryAfter,
+              retryAfterMs: retryAfter * 1000,
+              resource: 'policy-retry',
+              limit: 1,
+              window: '30 seconds',
+            },
+            recoverable: true,
+            recoveryHint: `You can retry in ${retryAfter} seconds.`,
+          });
+        }
+        return;
+      } catch (err) {
+        if (err instanceof AppException) throw err;
+        log.error({ err: String(err), orgId }, 'Redis rate limit check failed, using fallback');
       }
     }
-    if (this.retryTimestamps.size > 10_000) {
-      this.retryTimestamps.clear();
+    this.checkRetryFallback(key);
+  }
+
+  private checkRetryFallback(key: string): void {
+    const entry = this.retryFallback.get(key);
+    const now = Date.now();
+    if (entry && now < entry.resetAt) {
+      const retryAfterMs = entry.resetAt - now;
+      throw new AppException({
+        code: ErrorCode.RATE_LIMITED,
+        message: 'This policy is still processing. You can check again shortly.',
+        status: HttpStatus.TOO_MANY_REQUESTS,
+        details: {
+          retryAfter: Math.ceil(retryAfterMs / 1000),
+          retryAfterMs,
+          resource: 'policy-retry',
+          limit: 1,
+          window: '30 seconds',
+        },
+        recoverable: true,
+        recoveryHint: `You can retry in ${Math.ceil(retryAfterMs / 1000)} seconds.`,
+      });
     }
-    const lastRetry = this.retryTimestamps.get(key);
-    if (lastRetry && now - lastRetry < windowMs) {
-      return false;
-    }
-    this.retryTimestamps.set(key, now);
-    return true;
+    this.retryFallback.set(key, { count: 1, resetAt: now + PoliciesController.RETRY_WINDOW_S * 1000 });
   }
 
   @Get('templates')
@@ -347,14 +399,7 @@ export class PoliciesController {
     }
 
     const rateLimitKey = `eval-retry:${orgId}:${evaluation.repo}:${evaluation.prNumber}:${evaluation.sha}`;
-    if (!this.checkRateLimit(rateLimitKey, 30_000)) {
-      throw new AppException({
-        code: 'RATE_LIMITED',
-        message: 'Please wait 30 seconds between retry attempts',
-        status: 429,
-        recoverable: true,
-      });
-    }
+    await this.checkRetryRateLimit(orgId, rateLimitKey);
 
     const batch = await this.enforcementService.evaluatePoliciesForPR(
       orgId,

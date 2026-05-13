@@ -155,7 +155,7 @@ describe('BillingService — Reconciliation', () => {
     mockRulesService.removeRuleJobs.mockResolvedValue(undefined);
 
     const mod = await import('./billing.service');
-    service = new mod.BillingService(null as never, { add: mockQueueAdd } as never, mockNotificationsService as never, mockRecipientResolver as never, { onBillingRestorationFailed: vi.fn().mockResolvedValue(undefined) } as never, mockRulesService as never);
+    service = new mod.BillingService(null as never, { add: mockQueueAdd } as never, { emit: vi.fn() } as never, mockNotificationsService as never, mockRecipientResolver as never, { onBillingRestorationFailed: vi.fn().mockResolvedValue(undefined) } as never, mockRulesService as never);
   });
 
   afterEach(() => {

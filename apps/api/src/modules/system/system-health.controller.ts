@@ -230,6 +230,13 @@ export class SystemHealthController {
     return { ...systemDetail, processorHealth, suppression, reliability, schedulerConnected, reconciliation };
   }
 
+  @Get('health/infrastructure')
+  @UseGuards(JwtGuard, OrgGuard, RolesGuard)
+  @Roles('owner', 'admin')
+  async getInfrastructureHealth() {
+    return this.systemHealthService.getInfrastructureHealth();
+  }
+
   @Get('cache-stats')
   @UseGuards(JwtGuard, OrgGuard, RolesGuard)
   @Roles('owner', 'admin')
