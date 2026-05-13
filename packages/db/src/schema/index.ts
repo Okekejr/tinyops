@@ -28,3 +28,4 @@ export { billingEvents } from './billing-events';
 export { failedOperations } from './failed-operations';
 export { notificationDeliveryLog } from './notification-delivery-log';
 export { integrationHealthTransitions } from './integration-health-transitions';
+export { notifyInterest } from './notify-interest';

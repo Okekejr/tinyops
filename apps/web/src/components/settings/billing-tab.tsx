@@ -22,6 +22,7 @@ import { RuleRestorationCard } from '@/components/billing/rule-restoration-card'
 import { RecoveryTimeline } from '@/components/billing/recovery-timeline';
 import { RuleStateDiff } from '@/components/billing/rule-state-diff';
 import { PaymentRecoveryPanel } from '@/components/billing/payment-recovery-panel';
+import { PLAN_LIMITS } from '@tinyops/shared';
 import type { PlanType } from '@tinyops/shared';
 
 export function UsageMeter({ label, used, limit }: { label: string; used: number; limit: number | string }) {
@@ -236,8 +237,8 @@ export function BillingTab() {
         </div>
         <div className="grid grid-cols-4 gap-3">
           {[
-            { name: 'Free', price: '$0', features: '5 rules, 100/day' },
-            { name: 'Pro', price: '$19/mo', features: '50 rules, 5K/day' },
+            { name: 'Free', price: '$0', features: `${PLAN_LIMITS.free.maxRules} rules, ${PLAN_LIMITS.free.maxExecutionsPerDay}/day` },
+            { name: 'Pro', price: '$19/mo', features: `${PLAN_LIMITS.pro.maxRules} rules, ${(PLAN_LIMITS.pro.maxExecutionsPerDay / 1000).toFixed(0)}K/day` },
             { name: 'Team', price: '$49/mo', features: 'Unlimited rules' },
             { name: 'Business', price: '$99/mo', features: 'Everything + SSO' },
           ].map((p) => {

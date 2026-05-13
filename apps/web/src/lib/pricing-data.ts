@@ -1,4 +1,5 @@
 import type { PlanType } from '@tinyops/shared';
+import { PLAN_LIMITS } from '@tinyops/shared';
 
 export interface PlanCardData {
   id: PlanType;
@@ -18,7 +19,7 @@ export const PLANS: PlanCardData[] = [
     description: 'For solo devs exploring automation.',
     monthly: 0,
     annual: 0,
-    highlights: ['5 rules', '100 executions/day', '2 integrations', 'Community support'],
+    highlights: [`${PLAN_LIMITS.free.maxRules} rules`, `${PLAN_LIMITS.free.maxExecutionsPerDay} executions/day`, `${PLAN_LIMITS.free.integrations} integrations`, 'Community support'],
     cta: 'Get Started',
     highlighted: false,
   },
@@ -28,7 +29,7 @@ export const PLANS: PlanCardData[] = [
     description: 'For developers who ship fast.',
     monthly: 19,
     annual: 190,
-    highlights: ['50 rules', '5,000 executions/day', '10 integrations', '5-min polling'],
+    highlights: [`${PLAN_LIMITS.pro.maxRules} rules`, `${PLAN_LIMITS.pro.maxExecutionsPerDay.toLocaleString()} executions/day`, `${PLAN_LIMITS.pro.integrations} integrations`, `${PLAN_LIMITS.pro.minPollIntervalMin}-min polling`],
     cta: 'Get Started',
     highlighted: true,
   },
@@ -38,7 +39,7 @@ export const PLANS: PlanCardData[] = [
     description: 'For teams that need governance.',
     monthly: 49,
     annual: 490,
-    highlights: ['Unlimited rules', '25,000 executions/day', 'Unlimited integrations', '1-min polling'],
+    highlights: ['Unlimited rules', `${PLAN_LIMITS.team.maxExecutionsPerDay.toLocaleString()} executions/day`, 'Unlimited integrations', `${PLAN_LIMITS.team.minPollIntervalMin}-min polling`],
     cta: 'Get Started',
     highlighted: false,
   },
@@ -56,18 +57,18 @@ export const PLANS: PlanCardData[] = [
 
 export const FEATURES = [
   { category: 'Rules', items: [
-    { name: 'Maximum rules', values: ['5', '50', 'Unlimited', 'Unlimited'] },
+    { name: 'Maximum rules', values: [`${PLAN_LIMITS.free.maxRules}`, `${PLAN_LIMITS.pro.maxRules}`, 'Unlimited', 'Unlimited'] },
     { name: 'Visual rule builder', values: [true, true, true, true] },
     { name: 'YAML editor', values: [true, true, true, true] },
     { name: 'Rule templates', values: [true, true, true, true] },
   ]},
   { category: 'Executions', items: [
-    { name: 'Executions per day', values: ['100', '5,000', '25,000', 'Unlimited'] },
+    { name: 'Executions per day', values: [`${PLAN_LIMITS.free.maxExecutionsPerDay}`, `${PLAN_LIMITS.pro.maxExecutionsPerDay.toLocaleString()}`, `${PLAN_LIMITS.team.maxExecutionsPerDay.toLocaleString()}`, 'Unlimited'] },
     { name: 'Execution log retention', values: ['30 days', '90 days', '90 days', '90 days'] },
-    { name: 'Minimum poll interval', values: ['15 min', '5 min', '1 min', '1 min'] },
+    { name: 'Minimum poll interval', values: [`${PLAN_LIMITS.free.minPollIntervalMin} min`, `${PLAN_LIMITS.pro.minPollIntervalMin} min`, `${PLAN_LIMITS.team.minPollIntervalMin} min`, `${PLAN_LIMITS.business.minPollIntervalMin} min`] },
   ]},
   { category: 'Integrations', items: [
-    { name: 'Connected integrations', values: ['2', '10', 'Unlimited', 'Unlimited'] },
+    { name: 'Connected integrations', values: [`${PLAN_LIMITS.free.integrations}`, `${PLAN_LIMITS.pro.integrations}`, 'Unlimited', 'Unlimited'] },
     { name: 'GitHub', values: [true, true, true, true] },
     { name: 'Vercel', values: [true, true, true, true] },
     { name: 'Supabase', values: [true, true, true, true] },
@@ -75,12 +76,12 @@ export const FEATURES = [
     { name: 'Email', values: [true, true, true, true] },
   ]},
   { category: 'Team', items: [
-    { name: 'Team members', values: ['1', '3', 'Unlimited', 'Unlimited'] },
+    { name: 'Team members', values: [`${PLAN_LIMITS.free.maxTeamMembers}`, `${PLAN_LIMITS.pro.maxTeamMembers}`, 'Unlimited', 'Unlimited'] },
     { name: 'SSO / SAML', values: [false, false, false, 'Coming soon'] },
   ]},
   { category: 'Policies', items: [
-    { name: 'Protected repos', values: ['1', '10', 'Unlimited', 'Unlimited'] },
-    { name: 'Max policies', values: ['2', '20', 'Unlimited', 'Unlimited'] },
+    { name: 'Protected repos', values: [`${PLAN_LIMITS.free.maxProtectedRepos}`, `${PLAN_LIMITS.pro.maxProtectedRepos}`, 'Unlimited', 'Unlimited'] },
+    { name: 'Max policies', values: [`${PLAN_LIMITS.free.maxPolicies}`, `${PLAN_LIMITS.pro.maxPolicies}`, 'Unlimited', 'Unlimited'] },
   ]},
   { category: 'Support', items: [
     { name: 'Community support', values: [true, true, true, true] },

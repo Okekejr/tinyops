@@ -22,11 +22,11 @@ interface UndoInfo {
 type UndoState =
   | { step: 'loading' }
   | { step: 'confirm'; info: UndoInfo }
-  | { step: 'processing' }
+  | { step: 'processing'; expiresAt: string }
   | { step: 'success'; orgName: string; blockedAttempts?: number }
-  | { step: 'error'; title: string; message: string }
-  | { step: 'rate_limited'; retryAfterMs: number; tier: number; windowPausedUntil?: string; retryAction: 'info' | 'undo' }
-  | { step: 'network_error' }
+  | { step: 'error'; title: string; message: string; expiresAt: string | null }
+  | { step: 'rate_limited'; retryAfterMs: number; tier: number; windowPausedUntil?: string; retryAction: 'info' | 'undo'; expiresAt: string | null }
+  | { step: 'network_error'; expiresAt: string | null }
   | { step: 'invalid' };
 
 function formatTime(timestamp: number): string {
@@ -52,7 +52,7 @@ function TransferUndoContent() {
   }, []);
 
   useEffect(() => {
-    if (!token || token.length !== 64) {
+    if (!token || !/^[a-f0-9]{64}$/i.test(token)) {
       setState({ step: 'invalid' });
       return;
     }
@@ -60,9 +60,9 @@ function TransferUndoContent() {
     apiClient.getUndoInfo(token)
       .then((info) => {
         if (info.status === 'undone') {
-          setState({ step: 'error', title: 'Already reversed', message: 'This transfer has already been reversed.' });
+          setState({ step: 'error', title: 'Already reversed', message: 'This transfer has already been reversed.', expiresAt: info.expiresAt });
         } else if (new Date(info.expiresAt) < new Date()) {
-          setState({ step: 'error', title: 'Link expired', message: 'This undo link has expired. The transfer was completed more than 24 hours ago. Contact the new owner to transfer back.' });
+          setState({ step: 'error', title: 'Link expired', message: 'This undo link has expired. The transfer was completed more than 24 hours ago. Contact the new owner to transfer back.', expiresAt: info.expiresAt });
         } else {
           setState({ step: 'confirm', info });
         }
@@ -72,9 +72,9 @@ function TransferUndoContent() {
           const retryAfterMs = typeof err.details?.retryAfterMs === 'number' ? err.details.retryAfterMs : 30000;
           const tier = typeof err.details?.tier === 'number' ? err.details.tier : 2;
           const windowPausedUntil = err.details?.windowPausedUntil as string | undefined;
-          setState({ step: 'rate_limited', retryAfterMs, tier, windowPausedUntil, retryAction: 'info' });
+          setState({ step: 'rate_limited', retryAfterMs, tier, windowPausedUntil, retryAction: 'info', expiresAt: null });
         } else if (!(err instanceof ApiError)) {
-          setState({ step: 'network_error' });
+          setState({ step: 'network_error', expiresAt: null });
         } else {
           setState({ step: 'invalid' });
         }
@@ -89,8 +89,9 @@ function TransferUndoContent() {
 
   async function handleUndo() {
     if (submitting) return;
+    const currentExpiresAt = state.step === 'confirm' ? state.info.expiresAt : (('expiresAt' in state) ? (state as { expiresAt: string | null }).expiresAt : null);
     setSubmitting(true);
-    setState({ step: 'processing' });
+    setState({ step: 'processing', expiresAt: currentExpiresAt ?? '' });
     try {
       const result = await apiClient.undoTransfer(token);
       setLastRetryWas429(false);
@@ -105,19 +106,19 @@ function TransferUndoContent() {
         const tier = typeof err.details?.tier === 'number' ? err.details.tier : 2;
         const windowPausedUntil = err.details?.windowPausedUntil as string | undefined;
         setLastRetryWas429(true);
-        setState({ step: 'rate_limited', retryAfterMs, tier, windowPausedUntil, retryAction: 'undo' });
+        setState({ step: 'rate_limited', retryAfterMs, tier, windowPausedUntil, retryAction: 'undo', expiresAt: currentExpiresAt });
       } else if (!(err instanceof ApiError)) {
         setLastRetryWas429(false);
-        setState({ step: 'network_error' });
+        setState({ step: 'network_error', expiresAt: currentExpiresAt });
       } else {
         setLastRetryWas429(false);
         const message = err.message;
         if (message.includes('CONFLICT') || message.includes('already')) {
-          setState({ step: 'error', title: 'Already reversed', message: 'This transfer has already been reversed.' });
+          setState({ step: 'error', title: 'Already reversed', message: 'This transfer has already been reversed.', expiresAt: currentExpiresAt });
         } else if (message.includes('GONE') || message.includes('expired')) {
-          setState({ step: 'error', title: 'Link expired', message: 'This undo link has expired. Contact the new owner to transfer back.' });
+          setState({ step: 'error', title: 'Link expired', message: 'This undo link has expired. Contact the new owner to transfer back.', expiresAt: currentExpiresAt });
         } else {
-          setState({ step: 'error', title: 'Something went wrong', message });
+          setState({ step: 'error', title: 'Something went wrong', message, expiresAt: currentExpiresAt });
         }
       }
     } finally {
@@ -171,7 +172,7 @@ function TransferUndoContent() {
                 <Clock className="inline h-3 w-3 mr-1" />
                 <ExpiryCountdown
                   expiresAt={state.info.expiresAt}
-                  onExpire={() => setState({ step: 'error', title: 'Link expired', message: 'This undo link has expired.' })}
+                  onExpire={() => setState({ step: 'error', title: 'Link expired', message: 'This undo link has expired.', expiresAt: state.info.expiresAt })}
                 />
               </p>
             </div>
@@ -229,7 +230,7 @@ function TransferUndoContent() {
                     durationMs={state.retryAfterMs + 3000}
                     onComplete={() => {
                       if (retryCount >= 1 && lastRetryWas429) {
-                        setState({ step: 'error', title: 'Still locked', message: 'Please try again in a few minutes or contact hello@tinyops.cc.' });
+                        setState({ step: 'error', title: 'Still locked', message: 'Please try again in a few minutes or contact hello@tinyops.cc.', expiresAt: state.expiresAt });
                         return;
                       }
                       setRetryCount(prev => prev + 1);
@@ -269,10 +270,16 @@ function TransferUndoContent() {
           )}
 
           {state.step === 'network_error' && (
-            <div className="text-center">
+            <div className="text-center" role="alert" aria-live="assertive" aria-atomic="true">
               <AlertTriangle className="h-8 w-8 text-status-warning mx-auto mb-3" />
               <h1 className="text-sm font-semibold text-content-primary mb-2">Connection lost</h1>
-              <p className="text-xs text-content-tertiary mb-4">Could not reach the server. Check your connection.</p>
+              <p className="text-xs text-content-tertiary mb-3">Could not reach the server. Check your connection.</p>
+              {state.expiresAt && new Date(state.expiresAt) > new Date() && (
+                <p className="text-2xs text-content-tertiary mb-3">
+                  <Clock className="inline h-3 w-3 mr-1" />
+                  <ExpiryCountdown expiresAt={state.expiresAt} onExpire={() => {}} />
+                </p>
+              )}
               <Button variant="secondary" size="sm" onClick={() => setState({ step: 'loading' })}>
                 Try Again
               </Button>
@@ -280,10 +287,37 @@ function TransferUndoContent() {
           )}
 
           {state.step === 'error' && (
-            <div className="text-center">
+            <div className="text-center" role="alert" aria-live="assertive" aria-atomic="true">
               <AlertTriangle className="h-8 w-8 text-status-warning mx-auto mb-3" />
               <h1 className="text-sm font-semibold text-content-primary mb-2">{state.title}</h1>
-              <p className="text-xs text-content-tertiary mb-4">{state.message}</p>
+              <p className="text-xs text-content-tertiary mb-3">{state.message}</p>
+              {state.expiresAt && new Date(state.expiresAt) > new Date() && (
+                <p className="text-2xs text-content-tertiary mb-3">
+                  <Clock className="inline h-3 w-3 mr-1" />
+                  <ExpiryCountdown expiresAt={state.expiresAt} onExpire={() => {}} />
+                </p>
+              )}
+              {state.title === 'Something went wrong' && (
+                <div className="rounded-lg border border-edge bg-surface-primary p-3 mb-4 text-left">
+                  <p className="text-xs text-content-secondary mb-2">
+                    The automatic reversal is temporarily unavailable. Your undo window has been extended while we process this.
+                  </p>
+                  <div className="flex flex-col gap-2">
+                    <a
+                      href={`mailto:hello@tinyops.cc?subject=Transfer%20Undo%20Request%20-%20${token.slice(0, 8)}&body=Token%20reference:%20${token.slice(0, 8)}%0A%0APlease%20reverse%20my%20ownership%20transfer.`}
+                      className="inline-flex items-center justify-center gap-2 rounded-lg bg-accent text-white text-xs font-medium px-3 py-2 hover:bg-accent/90 transition-colors"
+                    >
+                      Email support
+                    </a>
+                    <button
+                      onClick={() => { navigator.clipboard.writeText(token.slice(0, 8)); }}
+                      className="text-2xs text-content-tertiary hover:text-content-secondary transition-colors"
+                    >
+                      Copy reference: {token.slice(0, 8)}
+                    </button>
+                  </div>
+                </div>
+              )}
               <Button variant="secondary" size="sm" onClick={async () => {
                 try {
                   const session = await getSession();

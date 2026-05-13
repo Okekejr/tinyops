@@ -402,3 +402,64 @@ html {
 @media (prefers-reduced-motion: reduce) {
   .rate-gauge-fill { transition: none; }
 }
+
+/* API Key Manager — animated border glow */
+@property --border-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+.api-key-card {
+  position: relative;
+}
+
+.api-key-card-border {
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  background: conic-gradient(from var(--border-angle), transparent 40%, rgb(var(--accent)) 50%, transparent 60%);
+  animation: rotate-border 8s linear infinite;
+  z-index: 0;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  padding: 1px;
+  border-radius: 0.75rem;
+}
+
+@keyframes rotate-border { to { --border-angle: 360deg; } }
+
+/* Firefox fallback: @property not supported — use rotating transform */
+@supports not (background: conic-gradient(from var(--border-angle), red, blue)) {
+  .api-key-card-border {
+    background: linear-gradient(90deg, transparent, rgb(var(--accent)), transparent);
+    animation: rotate-border-fallback 8s linear infinite;
+  }
+  @keyframes rotate-border-fallback {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .api-key-card-border { animation: none; opacity: 0.5; }
+}
+
+/* Skeleton shimmer — reusable loading state */
+:root { --skeleton-base: rgb(229 231 235); --skeleton-highlight: rgb(243 244 246); }
+.dark, [data-theme="dark"] { --skeleton-base: rgb(26 26 31); --skeleton-highlight: rgb(35 35 42); }
+
+.skeleton-shimmer {
+  background: linear-gradient(90deg, var(--skeleton-base) 25%, var(--skeleton-highlight) 50%, var(--skeleton-base) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1s linear infinite;
+}
+
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-shimmer { animation: none; background: var(--skeleton-highlight); }
+}

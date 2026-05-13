@@ -24,8 +24,7 @@ export function LoginForm({ githubEnabled }: LoginFormProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const rawCallbackUrl = searchParams.get('callbackUrl');
-  const callbackUrl = sanitizeCallbackUrl(rawCallbackUrl);
+  const callbackUrl = sanitizeCallbackUrl(searchParams.get('callbackUrl'));
 
   const authError = searchParams.get('error');
   useEffect(() => {

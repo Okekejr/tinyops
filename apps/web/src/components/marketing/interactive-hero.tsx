@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import { motion, AnimatePresence, useMotionValue } from 'framer-motion';
 import {
   LayoutDashboard,
@@ -18,14 +19,14 @@ import {
   Maximize2,
   DollarSign,
   CheckCircle,
-  AlertTriangle,
   FolderGit2,
   ChevronDown,
   PanelRightOpen,
   PanelRightClose,
 } from 'lucide-react';
+import { TabSkeletons } from './interactive-hero-views/tab-skeletons';
 
-/* ============================== DASHBOARD VIEWS ============================== */
+/* ============================== TYPES & CONFIG ============================== */
 
 type Tab = 'dashboard' | 'rules' | 'policies' | 'cost-guard';
 
@@ -42,337 +43,29 @@ const sidebarItems: { id: Tab | string; label: string; icon: React.ReactNode; se
 
 const clickableTabs: Tab[] = ['dashboard', 'rules', 'policies', 'cost-guard'];
 
-function DashboardView() {
-  return (
-    <div className="p-5 space-y-4">
-      {/* Heartbeat strip */}
-      <div className="h-8 rounded-lg border border-[rgb(45_45_51/0.5)] bg-[rgb(17_17_21/0.5)] flex items-center px-3 gap-2">
-        <div className="h-1.5 w-1.5 rounded-full bg-[rgb(16_185_129)] animate-pulse" />
-        <span className="text-[10px] text-[rgb(113_113_122)]">Last event: cost-guard triggered</span>
-        <span className="text-[10px] text-[rgb(45_45_51)] mx-1">|</span>
-        <span className="text-[10px] text-[rgb(113_113_122)]">2m ago</span>
-        <div className="flex-1" />
-        {/* Mini timeline dots */}
-        <div className="flex gap-1 items-center">
-          {[true, true, true, false, true, true, true, true].map((ok, i) => (
-            <div key={i} className={`h-1.5 w-3 rounded-sm ${ok ? 'bg-[rgb(16_185_129/0.4)]' : 'bg-amber-400/40'}`} />
-          ))}
-        </div>
-      </div>
+/* ============================== LAZY-LOADED VIEWS ============================== */
 
-      {/* Bento: Score (8col) + Stats (4col) */}
-      <div className="grid grid-cols-12 gap-3">
-        {/* Protection Score */}
-        <div className="col-span-8 rounded-xl border border-[rgb(45_45_51)] bg-[rgb(17_17_21)] p-5">
-          <div className="flex items-start justify-between mb-4">
-            <div>
-              <span className="text-xs text-[rgb(113_113_122)] block mb-1">Protection Score</span>
-              <div className="flex items-baseline gap-2">
-                <span className="text-4xl font-bold text-[rgb(250_250_252)]">94</span>
-                <span className="text-base text-[rgb(113_113_122)]">/100</span>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-[rgb(16_185_129/0.08)]">
-              <TrendingUp className="h-3 w-3 text-[rgb(16_185_129)]" />
-              <span className="text-xs text-[rgb(16_185_129)] font-medium">+2</span>
-            </div>
-          </div>
-          <div className="h-2 rounded-full bg-[rgb(26_26_31)] overflow-hidden mb-4">
-            <div className="h-full w-[94%] rounded-full bg-gradient-to-r from-[rgb(16_185_129)] to-[rgb(52_211_153)]" />
-          </div>
-          <div className="flex gap-4">
-            {['PR Health', 'Cost Guard', 'Deploy Safety'].map((z) => (
-              <div key={z} className="flex items-center gap-1.5">
-                <CheckCircle className="h-3 w-3 text-[rgb(16_185_129)]" />
-                <span className="text-xs text-[rgb(161_161_170)]">{z}</span>
-              </div>
-            ))}
-          </div>
-        </div>
+const DashboardView = dynamic(() => import('./interactive-hero-views/dashboard-view'), {
+  loading: () => <TabSkeletons tab="dashboard" />,
+});
+const RulesView = dynamic(() => import('./interactive-hero-views/rules-view'), {
+  loading: () => <TabSkeletons tab="rules" />,
+});
+const PoliciesView = dynamic(() => import('./interactive-hero-views/policies-view'), {
+  loading: () => <TabSkeletons tab="policies" />,
+});
+const CostGuardView = dynamic(() => import('./interactive-hero-views/cost-guard-view'), {
+  loading: () => <TabSkeletons tab="cost-guard" />,
+});
 
-        {/* Quick Stats */}
-        <div className="col-span-4 rounded-xl border border-[rgb(45_45_51)] bg-[rgb(17_17_21)] p-4 flex flex-col justify-between">
-          {[
-            { label: 'Checks today', value: '127', trend: '+12' },
-            { label: 'Issues caught', value: '3', trend: null },
-            { label: 'Success rate', value: '98.4%', trend: '+0.2%' },
-            { label: 'Active packs', value: '3/3', trend: null },
-          ].map((stat, i) => (
-            <div key={stat.label}>
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] text-[rgb(113_113_122)]">{stat.label}</span>
-                {stat.trend && <span className="text-[10px] text-[rgb(16_185_129)]">{stat.trend}</span>}
-              </div>
-              <span className="text-sm font-semibold text-[rgb(250_250_252)]">{stat.value}</span>
-              {i < 3 && <div className="h-px bg-[rgb(45_45_51/0.4)] my-2" />}
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Protection Zone Cards (3 across) */}
-      <div className="grid grid-cols-3 gap-3">
-        {[
-          { name: 'PR Health', health: 'healthy', rules: 4, last: '2m ago', checks: 42 },
-          { name: 'Cost Guard', health: 'attention', rules: 3, last: '5m ago', checks: 18 },
-          { name: 'Deploy Safety', health: 'healthy', rules: 5, last: '12m ago', checks: 67 },
-        ].map((zone) => (
-          <div key={zone.name} className={`rounded-xl border p-3.5 ${
-            zone.health === 'healthy'
-              ? 'border-[rgb(16_185_129/0.2)] bg-[rgb(16_185_129/0.03)]'
-              : 'border-amber-400/20 bg-amber-400/[0.03]'
-          }`}>
-            <div className="flex items-center justify-between mb-2.5">
-              <div className="flex items-center gap-2">
-                {zone.health === 'healthy'
-                  ? <CheckCircle className="h-3.5 w-3.5 text-[rgb(16_185_129)]" />
-                  : <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
-                }
-                <span className="text-xs font-medium text-[rgb(250_250_252)]">{zone.name}</span>
-              </div>
-              <span className={`text-[10px] font-medium ${zone.health === 'healthy' ? 'text-[rgb(16_185_129)]' : 'text-amber-400'}`}>
-                {zone.health}
-              </span>
-            </div>
-            <div className="flex items-center justify-between text-[10px] text-[rgb(113_113_122)]">
-              <span>{zone.rules} rules · {zone.checks} checks</span>
-              <span>{zone.last}</span>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Activity + Pending (8/4 split) */}
-      <div className="grid grid-cols-12 gap-3">
-        <div className="col-span-8 rounded-xl border border-[rgb(45_45_51)] bg-[rgb(17_17_21)] p-4">
-          <span className="text-xs font-medium text-[rgb(161_161_170)] block mb-3">Team Activity</span>
-          <div className="space-y-2.5">
-            {[
-              { action: 'cost-guard triggered → notify #ops', time: '2m', ok: true },
-              { action: 'pr-health: all checks passed on PR #142', time: '5m', ok: true },
-              { action: 'deploy-safety blocked off-hours deploy', time: '12m', ok: false },
-              { action: 'coverage-gate: 78% below threshold', time: '18m', ok: false },
-            ].map((item) => (
-              <div key={item.action} className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className={`h-2 w-2 rounded-full ${item.ok ? 'bg-[rgb(16_185_129)]' : 'bg-amber-400'}`} />
-                  <span className="text-xs text-[rgb(161_161_170)]">{item.action}</span>
-                </div>
-                <span className="text-[10px] text-[rgb(113_113_122)]">{item.time}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="col-span-4 rounded-xl border border-[rgb(45_45_51)] bg-[rgb(17_17_21)] p-4">
-          <span className="text-xs font-medium text-[rgb(161_161_170)] block mb-3">Pending</span>
-          <div className="space-y-2.5">
-            <div className="flex items-center gap-2">
-              <span className="h-4 min-w-[16px] px-1 rounded bg-amber-500 text-[9px] text-white font-bold flex items-center justify-center">4</span>
-              <span className="text-xs text-[rgb(161_161_170)]">Approvals waiting</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="h-4 min-w-[16px] px-1 rounded bg-red-500 text-[9px] text-white font-bold flex items-center justify-center">1</span>
-              <span className="text-xs text-[rgb(161_161_170)]">Failing rule</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="h-4 min-w-[16px] px-1 rounded bg-amber-500 text-[9px] text-white font-bold flex items-center justify-center">2</span>
-              <span className="text-xs text-[rgb(161_161_170)]">Policies need attention</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function RulesView() {
-  return (
-    <div className="p-5 space-y-4">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <span className="text-sm font-medium text-[rgb(250_250_252)] block">Your rules</span>
-          <span className="text-[10px] text-[rgb(113_113_122)]">6 rules configured · 2 from PR Health</span>
-        </div>
-        <div className="h-7 px-3 rounded-md bg-[rgb(16_185_129/0.1)] border border-[rgb(16_185_129/0.2)] flex items-center">
-          <span className="text-xs text-[rgb(16_185_129)] font-medium">+ New Rule</span>
-        </div>
-      </div>
-
-      {/* Stats row */}
-      <div className="flex gap-4 text-[10px]">
-        <span className="text-[rgb(161_161_170)]">Total: <span className="text-[rgb(250_250_252)] font-medium">6</span></span>
-        <span className="text-red-400">Failing: <span className="font-medium">1</span></span>
-        <span className="text-[rgb(113_113_122)]">Last run: <span className="text-[rgb(161_161_170)]">2m ago</span></span>
-      </div>
-
-      {/* Search + filter */}
-      <div className="flex gap-2">
-        <div className="flex-1 flex items-center gap-1.5 h-7 px-2.5 rounded-md bg-[rgb(17_17_21)] border border-[rgb(45_45_51)] text-[rgb(113_113_122)]">
-          <svg className="h-3 w-3 shrink-0" viewBox="0 0 12 12" fill="none"><circle cx="5" cy="5" r="3.5" stroke="currentColor" strokeWidth="1.2" /><path d="M8 8L10.5 10.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" /></svg>
-          <span className="text-[10px]">Search rules...</span>
-        </div>
-        <div className="flex gap-1">
-          {['All 6', 'PR Health', 'Cost'].map((f, i) => (
-            <div key={f} className={`h-7 px-2 rounded-md text-[10px] flex items-center ${i === 0 ? 'bg-[rgb(16_185_129/0.1)] text-[rgb(16_185_129)] font-medium border border-[rgb(16_185_129/0.2)]' : 'bg-[rgb(17_17_21)] text-[rgb(113_113_122)] border border-[rgb(45_45_51)]'}`}>
-              {f}
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Table */}
-      <div className="space-y-1.5">
-        {[
-          { name: 'cost-guard', trigger: 'schedule', mode: 'live', status: 'success', runs: 48, last: '2m' },
-          { name: 'pr-health-check', trigger: 'webhook', mode: 'live', status: 'success', runs: 124, last: '5m' },
-          { name: 'deploy-safety', trigger: 'event', mode: 'live', status: 'failure', runs: 7, last: '12m' },
-          { name: 'stale-pr-notify', trigger: 'schedule', mode: 'live', status: 'success', runs: 31, last: '1h' },
-          { name: 'coverage-gate', trigger: 'webhook', mode: 'shadow', status: 'success', runs: 12, last: '20m' },
-          { name: 'release-announce', trigger: 'event', mode: 'live', status: 'success', runs: 15, last: '3h' },
-        ].map((rule) => (
-          <div key={rule.name} className="flex items-center gap-3 rounded-lg border border-[rgb(45_45_51)] bg-[rgb(17_17_21)] px-3.5 py-3">
-            <div className={`h-2 w-2 rounded-full ${
-              rule.mode === 'shadow' ? 'bg-purple-400' :
-              rule.status === 'success' ? 'bg-[rgb(16_185_129)]' : 'bg-red-400'
-            }`} />
-            <span className="text-xs font-mono font-medium text-[rgb(250_250_252)] flex-1">{rule.name}</span>
-            <span className={`text-[10px] px-2 py-0.5 rounded font-medium ${
-              rule.mode === 'live' ? 'bg-[rgb(16_185_129/0.1)] text-[rgb(16_185_129)]' :
-              'bg-purple-500/10 text-purple-400'
-            }`}>{rule.mode === 'shadow' ? 'watch' : rule.mode}</span>
-            <span className="text-[10px] text-[rgb(113_113_122)] w-14">{rule.trigger}</span>
-            <span className={`text-[10px] w-12 text-right font-medium ${rule.status === 'failure' ? 'text-red-400' : 'text-[rgb(113_113_122)]'}`}>{rule.status}</span>
-            <span className="text-[10px] text-[rgb(113_113_122)] w-8 text-right">{rule.last}</span>
-            <span className="text-[10px] text-[rgb(113_113_122)] w-12 text-right">{rule.runs} runs</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function PoliciesView() {
-  return (
-    <div className="p-5 space-y-4">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <span className="text-sm font-medium text-[rgb(250_250_252)] block">Policies</span>
-          <span className="text-[10px] text-[rgb(113_113_122)]">Protect your repos with merge requirements</span>
-        </div>
-        <div className="flex gap-2">
-          <div className="h-7 px-3 rounded-md bg-[rgb(17_17_21)] border border-[rgb(45_45_51)] flex items-center">
-            <span className="text-xs text-[rgb(113_113_122)]">Templates</span>
-          </div>
-          <div className="h-7 px-3 rounded-md bg-[rgb(16_185_129/0.1)] border border-[rgb(16_185_129/0.2)] flex items-center">
-            <span className="text-xs text-[rgb(16_185_129)] font-medium">+ Create Policy</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Metrics cards */}
-      <div className="grid grid-cols-3 gap-3">
-        <div className="rounded-lg border border-[rgb(45_45_51)] bg-[rgb(17_17_21)] p-3">
-          <span className="text-[10px] text-[rgb(113_113_122)] block mb-1">Compliance</span>
-          <span className="text-xl font-bold text-[rgb(16_185_129)]">92%</span>
-        </div>
-        <div className="rounded-lg border border-[rgb(45_45_51)] bg-[rgb(17_17_21)] p-3">
-          <span className="text-[10px] text-[rgb(113_113_122)] block mb-1">Active</span>
-          <span className="text-xl font-bold text-[rgb(250_250_252)]">5</span>
-        </div>
-        <div className="rounded-lg border border-amber-400/20 bg-amber-400/[0.03] p-3">
-          <span className="text-[10px] text-[rgb(113_113_122)] block mb-1">Need attention</span>
-          <span className="text-xl font-bold text-amber-400">2</span>
-        </div>
-      </div>
-
-      {/* Filter tabs */}
-      <div className="flex gap-3 border-b border-[rgb(45_45_51/0.5)] pb-2">
-        {[{ label: 'All', count: 5, active: true }, { label: 'Attention', count: 2, active: false }, { label: 'Active', count: 5, active: false }].map((tab) => (
-          <span key={tab.label} className={`text-xs ${tab.active ? 'text-[rgb(16_185_129)] font-medium' : 'text-[rgb(113_113_122)]'}`}>
-            {tab.label} <span className="text-[10px]">({tab.count})</span>
-          </span>
-        ))}
-      </div>
-
-      {/* Policy list */}
-      <div className="space-y-1.5">
-        {[
-          { name: 'Require 2 approvals', enforcement: 'require', rate: 96, status: 'healthy', repo: 3 },
-          { name: 'Coverage > 80%', enforcement: 'warn', rate: 84, status: 'attention', repo: 2 },
-          { name: 'No force push to main', enforcement: 'require', rate: 100, status: 'healthy', repo: 3 },
-          { name: 'Deploy window M-F 9-5', enforcement: 'require', rate: 100, status: 'healthy', repo: 1 },
-          { name: 'PR title format', enforcement: 'observe', rate: 71, status: 'attention', repo: 3 },
-        ].map((p) => (
-          <div key={p.name} className="flex items-center gap-3 rounded-lg border border-[rgb(45_45_51)] bg-[rgb(17_17_21)] px-3.5 py-3">
-            <div className={`h-2 w-2 rounded-full ${p.status === 'healthy' ? 'bg-[rgb(16_185_129)]' : 'bg-amber-400'}`} />
-            <div className="flex-1 min-w-0">
-              <span className="text-xs font-medium text-[rgb(250_250_252)] block">{p.name}</span>
-              <span className="text-[10px] text-[rgb(113_113_122)]">{p.repo} repos</span>
-            </div>
-            <span className={`text-[10px] px-2 py-0.5 rounded font-medium ${
-              p.enforcement === 'require' ? 'bg-red-500/10 text-red-400' :
-              p.enforcement === 'warn' ? 'bg-amber-500/10 text-amber-400' :
-              'bg-[rgb(26_26_31)] text-[rgb(113_113_122)]'
-            }`}>{p.enforcement}</span>
-            {/* Pass rate bar */}
-            <div className="w-16 flex items-center gap-1.5">
-              <div className="flex-1 h-1.5 rounded-full bg-[rgb(26_26_31)] overflow-hidden">
-                <div className={`h-full rounded-full ${p.rate >= 90 ? 'bg-[rgb(16_185_129)]' : 'bg-amber-400'}`} style={{ width: `${p.rate}%` }} />
-              </div>
-              <span className="text-[10px] text-[rgb(113_113_122)] w-7 text-right">{p.rate}%</span>
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function CostGuardView() {
-  return (
-    <div className="p-5 space-y-4">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <span className="text-sm font-medium text-[rgb(250_250_252)] block">Cost Guard</span>
-          <span className="text-[10px] text-[rgb(113_113_122)]">Track spending across your infrastructure</span>
-        </div>
-        <span className="text-xs px-2.5 py-1 rounded-md bg-amber-500/10 text-amber-400 font-medium">1 alert active</span>
-      </div>
-
-      {/* Service cards */}
-      <div className="space-y-3">
-        {[
-          { service: 'Vercel', usage: 87, budget: '$120', spent: '$104.40', status: 'warning' },
-          { service: 'Supabase', usage: 42, budget: '$50', spent: '$21.00', status: 'ok' },
-          { service: 'GitHub Actions', usage: 63, budget: '2000 min', spent: '1260 min', status: 'ok' },
-        ].map((item) => (
-          <div key={item.service} className="rounded-xl border border-[rgb(45_45_51)] bg-[rgb(17_17_21)] p-4">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2">
-                <div className={`h-2 w-2 rounded-full ${item.status === 'warning' ? 'bg-amber-400' : 'bg-[rgb(16_185_129)]'}`} />
-                <span className="text-sm font-medium text-[rgb(250_250_252)]">{item.service}</span>
-              </div>
-              <span className={`text-lg font-bold ${item.status === 'warning' ? 'text-amber-400' : 'text-[rgb(16_185_129)]'}`}>{item.usage}%</span>
-            </div>
-            <div className="h-2 rounded-full bg-[rgb(26_26_31)] overflow-hidden mb-2">
-              <div
-                className={`h-full rounded-full ${item.status === 'warning' ? 'bg-amber-400' : 'bg-[rgb(16_185_129)]'}`}
-                style={{ width: `${item.usage}%` }}
-              />
-            </div>
-            <div className="flex justify-between text-xs text-[rgb(113_113_122)]">
-              <span>{item.spent} used</span>
-              <span>Budget: {item.budget}/mo</span>
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
+const preloadView = (tab: Tab) => {
+  switch (tab) {
+    case 'dashboard': import('./interactive-hero-views/dashboard-view'); break;
+    case 'rules': import('./interactive-hero-views/rules-view'); break;
+    case 'policies': import('./interactive-hero-views/policies-view'); break;
+    case 'cost-guard': import('./interactive-hero-views/cost-guard-view'); break;
+  }
+};
 
 /* ============================== MAIN WINDOW ============================== */
 
@@ -381,7 +74,6 @@ function MainWindow({ activeTab, onTabChange }: { activeTab: Tab; onTabChange: (
     <div className="absolute top-[4%] left-[3%] right-[3%] bottom-[4%] rounded-xl border border-[rgb(45_45_51)] bg-[rgb(8_8_12)] overflow-hidden shadow-2xl shadow-black/60 flex z-10">
       {/* Sidebar */}
       <div className="w-[160px] shrink-0 border-r border-[rgb(45_45_51)] flex flex-col bg-[rgb(8_8_12)]">
-        {/* Logo + switcher */}
         <div className="h-11 flex items-center gap-2 px-3 border-b border-[rgb(45_45_51)]">
           <div className="h-5 w-5 rounded-md bg-[rgb(16_185_129/0.15)] flex items-center justify-center">
             <span className="text-[10px] font-bold text-[rgb(16_185_129)]">T</span>
@@ -390,7 +82,6 @@ function MainWindow({ activeTab, onTabChange }: { activeTab: Tab; onTabChange: (
           <svg className="h-3 w-3 text-[rgb(113_113_122)]" viewBox="0 0 12 12" fill="none"><path d="M3 5L6 8L9 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
         </div>
 
-        {/* Nav */}
         <div className="flex-1 overflow-y-auto py-2 px-2 space-y-0.5">
           {sidebarItems.map((item, i) => {
             const isActive = activeTab === item.id;
@@ -405,8 +96,10 @@ function MainWindow({ activeTab, onTabChange }: { activeTab: Tab; onTabChange: (
                   </div>
                 )}
                 <button
+                  onMouseEnter={() => isClickable && preloadView(item.id as Tab)}
+                  onFocus={() => isClickable && preloadView(item.id as Tab)}
                   onClick={() => isClickable && onTabChange(item.id as Tab)}
-                  className={`relative w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs transition-colors ${
+                  className={`relative w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:ring-offset-1 focus-visible:ring-offset-[rgb(8_8_12)] ${
                     isActive
                       ? 'bg-[rgb(17_17_21)] text-[rgb(250_250_252)] font-medium'
                       : isClickable
@@ -415,12 +108,16 @@ function MainWindow({ activeTab, onTabChange }: { activeTab: Tab; onTabChange: (
                   } ${isClickable ? 'cursor-pointer' : 'cursor-default'}`}
                 >
                   {isActive && (
-                    <div className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-[rgb(16_185_129)]" />
+                    <motion.div
+                      layoutId="hero-tab-indicator"
+                      className="absolute inset-0 rounded-lg bg-white/5"
+                      transition={{ type: 'spring', stiffness: 400, damping: 30 }}
+                    />
                   )}
-                  <span className={isActive ? 'text-[rgb(16_185_129)]' : ''}>{item.icon}</span>
-                  <span className="flex-1 text-left">{item.label}</span>
+                  <span className={`relative z-10 ${isActive ? 'text-[rgb(16_185_129)]' : ''}`}>{item.icon}</span>
+                  <span className="relative z-10 flex-1 text-left">{item.label}</span>
                   {item.badge && (
-                    <span className={`h-4 min-w-[16px] px-1 rounded-full ${item.badge.color} text-[10px] text-white font-bold flex items-center justify-center`}>
+                    <span className={`relative z-10 h-4 min-w-[16px] px-1 rounded-full ${item.badge.color} text-[10px] text-white font-bold flex items-center justify-center`}>
                       {item.badge.count}
                     </span>
                   )}
@@ -430,7 +127,6 @@ function MainWindow({ activeTab, onTabChange }: { activeTab: Tab; onTabChange: (
           })}
         </div>
 
-        {/* User */}
         <div className="border-t border-[rgb(45_45_51)] p-3">
           <div className="flex items-center gap-2">
             <div className="h-7 w-7 rounded-full bg-[rgb(16_185_129/0.2)] flex items-center justify-center">
@@ -446,9 +142,7 @@ function MainWindow({ activeTab, onTabChange }: { activeTab: Tab; onTabChange: (
 
       {/* Content area */}
       <div className="flex-1 overflow-hidden flex flex-col">
-        {/* Top bar */}
         <div className="h-11 flex items-center justify-between px-4 border-b border-[rgb(45_45_51)] shrink-0">
-          {/* Repo switcher */}
           <div className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 border border-[rgb(16_185_129/0.2)] bg-[rgb(16_185_129/0.05)]">
             <FolderGit2 className="h-3.5 w-3.5 text-[rgb(113_113_122)]" />
             <span className="text-xs">
@@ -473,7 +167,6 @@ function MainWindow({ activeTab, onTabChange }: { activeTab: Tab; onTabChange: (
           </div>
         </div>
 
-        {/* Tab content */}
         <div className="flex-1 overflow-y-auto">
           <AnimatePresence mode="wait">
             <motion.div
@@ -491,7 +184,6 @@ function MainWindow({ activeTab, onTabChange }: { activeTab: Tab; onTabChange: (
           </AnimatePresence>
         </div>
 
-        {/* Bottom status bar */}
         <div className="h-7 flex items-center justify-between px-4 border-t border-[rgb(45_45_51)] shrink-0 bg-[rgb(8_8_12)]">
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-1.5">
@@ -679,7 +371,6 @@ function FloatingWindow({
       transition={{ duration: 0.5, delay: 0.8 + Math.random() * 0.3, ease: [0.16, 1, 0.3, 1] }}
       className="absolute rounded-xl border border-[rgb(45_45_51)] bg-[rgb(8_8_12)/0.95] backdrop-blur-xl shadow-xl shadow-black/40 cursor-grab active:cursor-grabbing select-none"
     >
-      {/* Title bar */}
       <div className="flex items-center gap-2.5 px-3.5 py-2.5 border-b border-[rgb(45_45_51/0.6)]">
         <div className="flex gap-1.5">
           <button
@@ -730,7 +421,6 @@ export function InteractiveHero() {
   const [isHovering, setIsHovering] = useState(false);
   const [isOverCard, setIsOverCard] = useState(false);
   const [showCards, setShowCards] = useState(true);
-  const [hasEnteredView, setHasEnteredView] = useState(false);
 
   const bringToFront = useCallback((id: string) => {
     setZOrder((prev) => [...prev.filter((cid) => cid !== id), id]);
@@ -749,7 +439,6 @@ export function InteractiveHero() {
       whileInView={{ scale: 1 }}
       viewport={{ once: true, margin: '-100px' }}
       transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-      onViewportEnter={() => setHasEnteredView(true)}
     >
       <div
         ref={containerRef}
@@ -778,7 +467,7 @@ export function InteractiveHero() {
         {/* Main dashboard window */}
         <MainWindow activeTab={activeTab} onTabChange={setActiveTab} />
 
-        {/* Floating cards at corners */}
+        {/* Floating cards */}
         <AnimatePresence>
           {showCards && floatingCards.map((card) => (
             <FloatingWindow
@@ -792,7 +481,7 @@ export function InteractiveHero() {
           ))}
         </AnimatePresence>
 
-        {/* Custom cursor — only show when NOT over a floating card */}
+        {/* Custom cursor */}
         {isHovering && !isOverCard && (
           <div
             className="absolute pointer-events-none z-50"

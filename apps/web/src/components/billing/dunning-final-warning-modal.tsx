@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { useBillingStatus } from '@/contexts/billing-status-context';
+import { PLAN_LIMITS } from '@tinyops/shared';
 
 const DISMISS_KEY = 'tinyops:dunning-final-dismissed-at';
 const TWENTY_FOUR_HOURS = 24 * 60 * 60 * 1000;
@@ -147,54 +148,56 @@ export function DunningFinalWarningModal() {
                   : `We haven't been able to process your payment. Without a valid payment method, your account will be downgraded in ${daysRemaining} day${daysRemaining !== 1 ? 's' : ''}.`}
               </p>
 
-              {billingStatus.usage && (
-                Math.max(0, billingStatus.usage.rules.used - 3) +
-                Math.max(0, billingStatus.usage.integrations.used - 1) +
-                Math.max(0, billingStatus.usage.teamMembers.used - 1) > 0
-              ) && (
-                <div className="w-full mt-4 p-3 rounded-lg bg-surface-tertiary text-left">
-                  <p className="text-2xs font-medium text-content-secondary uppercase tracking-wider mb-2">
-                    What you&apos;ll lose
-                  </p>
-                  <ul className="space-y-1.5 text-xs text-content-secondary">
-                    {billingStatus.usage.rules.used > 3 && (
-                      <li className="flex justify-between">
-                        <span>Rules beyond free limit</span>
-                        <span className="text-content-tertiary">
-                          {billingStatus.usage.rules.used - 3} rules
-                        </span>
-                      </li>
-                    )}
-                    {billingStatus.usage.integrations.used > 1 && (
-                      <li className="flex justify-between">
-                        <span>Integrations beyond 1</span>
-                        <span className="text-content-tertiary">
-                          {billingStatus.usage.integrations.used - 1} integrations
-                        </span>
-                      </li>
-                    )}
-                    {billingStatus.usage.teamMembers.used > 1 && (
-                      <li className="flex justify-between">
-                        <span>Team members beyond 1</span>
-                        <span className="text-content-tertiary">
-                          {billingStatus.usage.teamMembers.used - 1} members
-                        </span>
-                      </li>
-                    )}
-                  </ul>
-                </div>
-              )}
-              {billingStatus.usage && (
-                Math.max(0, billingStatus.usage.rules.used - 3) +
-                Math.max(0, billingStatus.usage.integrations.used - 1) +
-                Math.max(0, billingStatus.usage.teamMembers.used - 1) === 0
-              ) && (
-                <div className="w-full mt-4 p-3 rounded-lg bg-surface-tertiary text-left">
-                  <p className="text-xs text-content-secondary">
-                    Your account will be limited to free plan features.
-                  </p>
-                </div>
-              )}
+              {billingStatus.usage && (() => {
+                const rulesExcess = Math.max(0, billingStatus.usage.rules.used - PLAN_LIMITS.free.maxRules);
+                const integrationsExcess = Math.max(0, billingStatus.usage.integrations.used - PLAN_LIMITS.free.integrations);
+                const teamMembersExcess = Math.max(0, billingStatus.usage.teamMembers.used - PLAN_LIMITS.free.maxTeamMembers);
+                const totalExcess = rulesExcess + integrationsExcess + teamMembersExcess;
+
+                if (totalExcess > 0) {
+                  return (
+                    <div className="w-full mt-4 p-3 rounded-lg bg-surface-tertiary text-left">
+                      <p className="text-2xs font-medium text-content-secondary uppercase tracking-wider mb-2">
+                        What you&apos;ll lose
+                      </p>
+                      <ul className="space-y-1.5 text-xs text-content-secondary">
+                        {rulesExcess > 0 && (
+                          <li className="flex justify-between">
+                            <span>You have <strong>{billingStatus.usage.rules.used}</strong> rules. Free plan allows <strong>{PLAN_LIMITS.free.maxRules}</strong>.</span>
+                            <span className="text-warning font-medium">
+                              {rulesExcess} {rulesExcess === 1 ? 'rule' : 'rules'} will be paused
+                            </span>
+                          </li>
+                        )}
+                        {integrationsExcess > 0 && (
+                          <li className="flex justify-between">
+                            <span>You have <strong>{billingStatus.usage.integrations.used}</strong> integrations. Free plan allows <strong>{PLAN_LIMITS.free.integrations}</strong>.</span>
+                            <span className="text-warning font-medium">
+                              {integrationsExcess} will be disconnected
+                            </span>
+                          </li>
+                        )}
+                        {teamMembersExcess > 0 && (
+                          <li className="flex justify-between">
+                            <span>You have <strong>{billingStatus.usage.teamMembers.used}</strong> team members. Free plan allows <strong>{PLAN_LIMITS.free.maxTeamMembers}</strong>.</span>
+                            <span className="text-warning font-medium">
+                              {teamMembersExcess} will be removed
+                            </span>
+                          </li>
+                        )}
+                      </ul>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="w-full mt-4 p-3 rounded-lg bg-surface-tertiary text-left">
+                    <p className="text-xs text-content-secondary">
+                      Your current usage is within free plan limits. No rules, integrations, or team members will be affected.
+                    </p>
+                  </div>
+                );
+              })()}
 
               <button
                 data-primary-cta

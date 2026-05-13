@@ -29,6 +29,8 @@ import type { ApprovalSummary, TeamMember } from '@tinyops/shared';
 
 type PollData = { data: ApprovalSummary[]; page: number; pageSize: number; total?: number; totalPages?: number };
 
+const HISTORY_PAGE_SIZE = 25;
+
 export default function ApprovalsPage() {
   const router = useRouter();
   const prefersReducedMotion = useReducedMotion();
@@ -151,11 +153,11 @@ export default function ApprovalsPage() {
     setHistoryLoading(true);
     setHistoryError(false);
     Promise.all([
-      apiClient.getApprovals('approved', { page: historyPage, pageSize: 25 }),
-      apiClient.getApprovals('denied', { page: historyPage, pageSize: 25 }),
-      apiClient.getApprovals('expired', { page: historyPage, pageSize: 25 }),
-      apiClient.getApprovals('approved_execution_failed', { page: historyPage, pageSize: 25 }),
-      apiClient.getApprovals('cancelled', { page: historyPage, pageSize: 25 }),
+      apiClient.getApprovals('approved', { page: historyPage, pageSize: HISTORY_PAGE_SIZE }),
+      apiClient.getApprovals('denied', { page: historyPage, pageSize: HISTORY_PAGE_SIZE }),
+      apiClient.getApprovals('expired', { page: historyPage, pageSize: HISTORY_PAGE_SIZE }),
+      apiClient.getApprovals('approved_execution_failed', { page: historyPage, pageSize: HISTORY_PAGE_SIZE }),
+      apiClient.getApprovals('cancelled', { page: historyPage, pageSize: HISTORY_PAGE_SIZE }),
     ]).then(([approved, denied, expired, executionFailed, cancelled]) => {
       const all = [
         ...(approved.data ?? []),
@@ -175,7 +177,7 @@ export default function ApprovalsPage() {
       sources.forEach((s, i) => { totals[statuses[i]] = s.total ?? null; });
       setHistoryTotals(totals);
       const hasMore = sources.some((s) =>
-        s.totalPages ? historyPage < s.totalPages : s.data.length === 25,
+        s.totalPages ? historyPage < s.totalPages : s.data.length >= HISTORY_PAGE_SIZE,
       );
       setHasMoreHistory(hasMore);
     }).catch(() => setHistoryError(true))

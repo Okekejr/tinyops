@@ -10,6 +10,7 @@ interface RepoError {
 }
 
 const CACHE_TTL = 5 * 60 * 1000;
+const REPOS_PER_PAGE = 30;
 const RECENT_REPOS_KEY = 'tinyops:recent-repos';
 const MAX_RECENT = 5;
 
@@ -67,7 +68,7 @@ export function useGitHubRepos() {
     try {
       const result = await apiClient.getGitHubRepos({
         page,
-        perPage: 30,
+        perPage: REPOS_PER_PAGE,
         search: searchQuery || undefined,
       });
 
@@ -100,7 +101,7 @@ export function useGitHubRepos() {
     const cached = cacheRef.current;
     if (cached && Date.now() - cached.fetchedAt < CACHE_TTL) {
       setRepos(cached.repos);
-      setHasMore(cached.repos.length === 30);
+      setHasMore(cached.repos.length >= REPOS_PER_PAGE);
       return;
     }
     fetchRepos(1);
@@ -113,7 +114,7 @@ export function useGitHubRepos() {
       const cached = cacheRef.current;
       if (cached && Date.now() - cached.fetchedAt < CACHE_TTL) {
         setRepos(cached.repos);
-        setHasMore(cached.repos.length === 30);
+        setHasMore(cached.repos.length >= REPOS_PER_PAGE);
         return;
       }
       pageRef.current = 1;

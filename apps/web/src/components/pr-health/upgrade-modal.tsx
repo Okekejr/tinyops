@@ -3,6 +3,7 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Check, Minus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { PLAN_LIMITS } from '@tinyops/shared';
 
 interface UpgradeModalProps {
   isOpen: boolean;
@@ -15,8 +16,8 @@ const plans = [
     price: '$0/mo',
     current: true,
     features: [
-      { text: '1 repo', included: true },
-      { text: '5 rules', included: true },
+      { text: `${PLAN_LIMITS.free.maxProtectedRepos} repo`, included: true },
+      { text: `${PLAN_LIMITS.free.maxRules} rules`, included: true },
       { text: 'Daily digest only', included: true },
       { text: 'Basic dashboard', included: true },
       { text: 'Real-time alerts', included: false },
@@ -30,8 +31,8 @@ const plans = [
     current: false,
     recommended: true,
     features: [
-      { text: '10 repos', included: true },
-      { text: '50 rules', included: true },
+      { text: `${PLAN_LIMITS.pro.maxProtectedRepos} repos`, included: true },
+      { text: `${PLAN_LIMITS.pro.maxRules} rules`, included: true },
       { text: 'Real-time alerts', included: true },
       { text: 'Advanced trends', included: true },
       { text: 'Review SLA rules', included: true },
@@ -70,7 +71,7 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
             </div>
 
             <p className="text-sm text-content-tertiary mb-6">
-              Your free plan covers 1 repository. Upgrade to Pro to monitor up to 10 repos with advanced rules and faster polling.
+              Your free plan covers {PLAN_LIMITS.free.maxProtectedRepos} repository. Upgrade to Pro to monitor up to {PLAN_LIMITS.pro.maxProtectedRepos} repos with advanced rules and faster polling.
             </p>
 
             <div className="grid grid-cols-2 gap-4 mb-6">
