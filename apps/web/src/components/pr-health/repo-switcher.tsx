@@ -8,6 +8,7 @@ import { RepoPickerCombobox } from '@/components/rule-builder/repo-picker';
 import { RepoSwitchConfirm } from './repo-switch-confirm';
 import { cn } from '@/lib/utils';
 import { apiClient } from '@/lib/api-client';
+import { PLAN_LIMITS } from '@tinyops/shared';
 import { InlineError } from '@/components/ui/inline-error';
 import type { SwitchStatusResponse } from '@tinyops/shared';
 
@@ -423,7 +424,7 @@ export function RepoSwitcher({
                     )}
                     {!cooldownMs && (
                       <span className="text-2xs text-content-tertiary">
-                        Free plan: 1 repo at a time
+                        Free plan: {PLAN_LIMITS.free.maxProtectedRepos} repo at a time
                       </span>
                     )}
                     {onUpgradeClick && (
