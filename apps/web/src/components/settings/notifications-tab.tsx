@@ -345,7 +345,7 @@ export function NotificationsTab() {
           `Test digest sent with ${result.itemCount} items. Check your email (and spam folder) within a few minutes.`,
         );
         setTestDigestCooldown(true);
-        setTimeout(() => setTestDigestCooldown(false), 30000);
+        setTimeout(() => setTestDigestCooldown(false), 300_000);
       } else {
         toast('Digest setup is working', {
           description: 'No new alerts yet. Items will queue as they arrive and send in your next morning digest.',
@@ -353,8 +353,17 @@ export function NotificationsTab() {
         });
       }
       fetchDigestStatus();
-    } catch {
-      toast.error('Could not send test digest. Try again.');
+    } catch (err: unknown) {
+      const retryMs = err && typeof err === 'object' && 'details' in err
+        ? (err as { details?: { retryAfterMs?: number } }).details?.retryAfterMs
+        : undefined;
+      if (typeof retryMs === 'number') {
+        setTestDigestCooldown(true);
+        setTimeout(() => setTestDigestCooldown(false), retryMs);
+        toast.error(`You can send one test digest every 5 minutes. Try again in ${Math.ceil(retryMs / 60000)} minutes.`);
+      } else {
+        toast.error('Could not send test digest. Try again.');
+      }
     } finally {
       setSendingTestDigest(false);
     }

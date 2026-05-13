@@ -76,7 +76,7 @@ describe('ConditionService', () => {
           { provider: 'test', check: 'value', operator: 'gt' as const, value: 10 },
         ],
       };
-      const dataMap = new Map<string, unknown>([['test:value', 'not-a-number']]);
+      const dataMap = new Map<string, unknown>([['test||value', 'not-a-number']]);
       const { passed, results } = service.evaluateGroup(group, dataMap);
       expect(passed).toBe(false);
       expect(results[0].typeMismatch).toBeDefined();
@@ -90,7 +90,7 @@ describe('ConditionService', () => {
           { provider: 'test', check: 'value', operator: 'gt' as const, value: 10 },
         ],
       };
-      const dataMap = new Map<string, unknown>([['test:value', 20]]);
+      const dataMap = new Map<string, unknown>([['test||value', 20]]);
       const { results } = service.evaluateGroup(group, dataMap);
       expect(results[0].typeMismatch).toBeUndefined();
     });

@@ -10,8 +10,6 @@ import {
   Inject,
   UseGuards,
   HttpStatus,
-  type OnModuleInit,
-  type OnModuleDestroy,
 } from '@nestjs/common';
 import type IORedis from 'ioredis';
 import { JwtGuard } from '../auth/guards/jwt.guard';
@@ -20,6 +18,9 @@ import { OrgGuard } from '../auth/guards/org.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import type { AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { AppException } from '../../common/app-exception';
+import { BoundedMap } from '../../common/bounded-map';
+import { CACHE_NAMES } from '../../common/cache-names';
+import { logger as rootLogger } from '../../common/logger';
 import { getDb, users, notificationDeliveryLog } from '@tinyops/db';
 import { eq, and, desc, gte, sql } from 'drizzle-orm';
 import { NotificationsService } from './notifications.service';
@@ -28,12 +29,22 @@ import { ProcessorHeartbeatService } from './processor-heartbeat.service';
 import { SuppressionService } from './suppression.service';
 import { appConfig } from '../../common/app-config';
 import { validate } from '../../common/validate';
-import { userNotificationPreferenceSchema, quietHoursSchema, markReadSchema, limitOffsetSchema, NOTIFICATION_UPDATE_SOURCES } from '@tinyops/shared';
+import { ErrorCode, userNotificationPreferenceSchema, quietHoursSchema, markReadSchema, limitOffsetSchema, NOTIFICATION_UPDATE_SOURCES } from '@tinyops/shared';
 import { DEFAULT_PREFERENCES } from './constants';
+
+const log = rootLogger.child({ service: 'NotificationsController' });
 
 @Controller('api/notifications')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
-export class NotificationsController implements OnModuleInit, OnModuleDestroy {
+export class NotificationsController {
+  private static readonly TEST_DIGEST_WINDOW_S = 300;
+  private readonly testDigestFallback = new BoundedMap<string, number>({
+    maxSize: 200,
+    ttlMs: 450_000,
+    mode: 'count',
+    name: CACHE_NAMES.THROTTLE_TEST_DIGEST,
+  });
+
   constructor(
     private readonly notificationsService: NotificationsService,
     private readonly triggerProcessor: NotificationTriggerProcessor,
@@ -106,45 +117,70 @@ export class NotificationsController implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  private testDigestTimestamps = new Map<string, number>();
-  private readonly TEST_DIGEST_WINDOW_MS = 300_000;
-  private cleanupInterval?: ReturnType<typeof setInterval>;
-
-  onModuleInit() {
-    this.cleanupInterval = setInterval(() => {
-      const now = Date.now();
-      for (const [key, ts] of this.testDigestTimestamps) {
-        if (now - ts > this.TEST_DIGEST_WINDOW_MS) {
-          this.testDigestTimestamps.delete(key);
+  private async checkTestDigestRateLimit(userId: string): Promise<void> {
+    const key = `throttle:test-digest:${userId}`;
+    if (this.redis) {
+      try {
+        const result = await this.redis.set(key, '1', 'EX', NotificationsController.TEST_DIGEST_WINDOW_S, 'NX');
+        if (result === null) {
+          const ttl = await this.redis.ttl(key);
+          const retryAfterMs = Math.max(ttl, 1) * 1000;
+          throw new AppException({
+            code: ErrorCode.RATE_LIMITED,
+            message: 'You can send one test digest every 5 minutes.',
+            status: HttpStatus.TOO_MANY_REQUESTS,
+            details: {
+              retryAfter: Math.max(ttl, 1),
+              retryAfterMs,
+              resource: 'test-digest',
+              limit: 1,
+              window: '5 minutes',
+            },
+            recoverable: true,
+            recoveryHint: `Next test available in ${Math.ceil(retryAfterMs / 60000)} minutes.`,
+          });
         }
+        return;
+      } catch (err) {
+        if (err instanceof AppException) throw err;
+        log.error({ err: String(err), userId }, 'Redis test digest rate limit failed, using fallback');
       }
-    }, 600_000);
+    }
+    this.checkTestDigestFallback(userId);
   }
 
-  onModuleDestroy() {
-    if (this.cleanupInterval) clearInterval(this.cleanupInterval);
+  private checkTestDigestFallback(userId: string): void {
+    const key = `test-digest:${userId}`;
+    const lastSent = this.testDigestFallback.get(key);
+    const now = Date.now();
+    if (lastSent && now - lastSent < NotificationsController.TEST_DIGEST_WINDOW_S * 1000) {
+      const remaining = NotificationsController.TEST_DIGEST_WINDOW_S * 1000 - (now - lastSent);
+      throw new AppException({
+        code: ErrorCode.RATE_LIMITED,
+        message: 'You can send one test digest every 5 minutes.',
+        status: HttpStatus.TOO_MANY_REQUESTS,
+        details: {
+          retryAfter: Math.ceil(remaining / 1000),
+          retryAfterMs: remaining,
+          resource: 'test-digest',
+          limit: 1,
+          window: '5 minutes',
+        },
+        recoverable: true,
+        recoveryHint: `Next test available in ${Math.ceil(remaining / 60000)} minutes.`,
+      });
+    }
+    this.testDigestFallback.set(key, now);
   }
 
   @Post('send-test-digest')
   async sendTestDigest(@Req() req: AuthenticatedRequest) {
-    const cacheKey = `test-digest:${req.user.userId}`;
-    const lastSent = this.testDigestTimestamps.get(cacheKey);
-    if (lastSent && Date.now() - lastSent < this.TEST_DIGEST_WINDOW_MS) {
-      throw new AppException({
-        code: 'RATE_LIMITED',
-        message: 'You can send one test digest every 5 minutes.',
-        status: HttpStatus.TOO_MANY_REQUESTS,
-      });
-    }
+    await this.checkTestDigestRateLimit(req.user.userId);
 
     const result = await this.notificationsService.sendTestDigest(
       req.user.userId,
       req.user.orgId,
     );
-
-    if (result.sent) {
-      this.testDigestTimestamps.set(cacheKey, Date.now());
-    }
 
     return result;
   }

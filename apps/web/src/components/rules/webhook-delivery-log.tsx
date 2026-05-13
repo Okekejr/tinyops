@@ -15,8 +15,8 @@ const statusConfig: Record<string, { icon: typeof CheckCircle; badge: 'success' 
   rejected: { icon: XCircle, badge: 'danger', label: 'Rejected' },
   failed: { icon: XCircle, badge: 'danger', label: 'Failed', helpText: 'The webhook delivery failed. Check the target endpoint is reachable and returning 2xx responses.' },
   pending: { icon: Clock, badge: 'warning', label: 'Pending', helpText: 'This delivery is queued and will be sent shortly.' },
-  rate_limited: { icon: Clock, badge: 'warning', label: 'Rate Limited', helpText: 'This rule is receiving too many webhooks. Consider reducing webhook frequency.' },
-  throttled_degraded: { icon: AlertTriangle, badge: 'warning', label: 'Throttled (System)', helpText: 'This delivery was temporarily slowed due to a brief system update. Your webhook was still received. No action needed — this resolves automatically.' },
+  rate_limited: { icon: Clock, badge: 'warning', label: 'Rate Limited', helpText: 'This delivery was rate-limited. GitHub will automatically retry.' },
+  throttled_degraded: { icon: AlertTriangle, badge: 'warning', label: 'Rate Limited (Temporary)', helpText: 'Rate limiting was enforced using temporary protection (Redis was briefly unavailable). Delivery will retry automatically.' },
   disabled: { icon: MinusCircle, badge: 'default', label: 'Disabled', helpText: 'Enable this rule to start processing webhooks.' },
   duplicate: { icon: Copy, badge: 'default', label: 'Duplicate', helpText: 'This webhook was already processed. Your service may be retrying — TinyOps handled it correctly.' },
 };

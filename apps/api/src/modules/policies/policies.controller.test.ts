@@ -36,8 +36,10 @@ describe('PoliciesController', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     controller = new PoliciesController(
+      null as never,
       mockPoliciesService as never,
       mockEnforcementService as never,
+      {} as never,
     );
   });
 

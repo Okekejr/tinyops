@@ -21,6 +21,7 @@ export interface CacheStats {
   mode: 'count' | 'bytes';
   hitRate: number;
   fillRatio: number;
+  ttlMs: number;
 }
 
 interface Entry<V> {
@@ -185,6 +186,7 @@ export class BoundedMap<K, V> implements BoundedMapBase {
       mode: this.mode,
       hitRate: total === 0 ? 0 : this.hits / total,
       fillRatio: Math.min(1, fillRatio),
+      ttlMs: this.ttlMs,
     };
   }
 

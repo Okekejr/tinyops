@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { OnEvent } from '@nestjs/event-emitter';
 import { ConditionService } from './condition.service';
 import { ActionService, type TemplateContext } from './action.service';
 import { ExecutionGuardService, TimeoutError } from './execution-guard.service';
@@ -11,6 +12,8 @@ import { RecipientResolver } from '../notifications/recipient-resolver';
 import { SuppressionService } from '../notifications/suppression.service';
 import { appConfig } from '../../common/app-config';
 import { FailedOperationsService } from '../system/failed-operations.service';
+import { BoundedMap } from '../../common/bounded-map';
+import { CACHE_NAMES } from '../../common/cache-names';
 import type { ActionResult, ScheduleGuard, IntegrationBridge } from '@tinyops/shared';
 import { PLAN_LIMITS, RULE_MODES, EXECUTION_MODES, type PlanType, FAILED_OP_CATEGORIES, FAILED_OP_OPERATIONS, TIME_MS, parseConditionConfig, parseActionConfig, SKIP_REASONS } from '@tinyops/shared';
 import { getDb, rules, organizations } from '@tinyops/db';
@@ -311,13 +314,21 @@ export class ExecutorService {
     return isFirstTrigger;
   }
 
-  private static readonly MAX_CACHE_SIZE = 1000;
-  private orgPlanCache = new Map<string, { plan: PlanType; fetchedAt: number }>();
-  private static readonly PLAN_CACHE_TTL = 30_000;
+  private readonly orgPlanCache = new BoundedMap<string, { plan: PlanType; fetchedAt: number }>({
+    maxSize: 1000,
+    ttlMs: 30_000,
+    mode: 'count',
+    name: CACHE_NAMES.EXECUTOR_ORG_PLAN,
+  });
+
+  @OnEvent('org.plan-changed')
+  handlePlanChanged(payload: { orgId: string }): void {
+    this.orgPlanCache.delete(payload.orgId);
+  }
 
   private async getOrgPlanCached(orgId: string): Promise<PlanType | null> {
     const cached = this.orgPlanCache.get(orgId);
-    if (cached && Date.now() - cached.fetchedAt < ExecutorService.PLAN_CACHE_TTL) {
+    if (cached) {
       return cached.plan;
     }
 
@@ -332,19 +343,7 @@ export class ExecutorService {
 
     const plan = (org.plan ?? 'free') as PlanType;
     this.orgPlanCache.set(orgId, { plan, fetchedAt: Date.now() });
-    this.evictOldestEntries(this.orgPlanCache, ExecutorService.MAX_CACHE_SIZE);
     return plan;
-  }
-
-  private evictOldestEntries(cache: Map<string, any>, maxSize: number) {
-    if (cache.size <= maxSize) return;
-    const evictCount = Math.floor(maxSize * 0.2);
-    const iterator = cache.keys();
-    for (let i = 0; i < evictCount; i++) {
-      const { value, done } = iterator.next();
-      if (done) break;
-      cache.delete(value);
-    }
   }
 
   private async checkRulePlanCompliance(

@@ -1,6 +1,6 @@
 import { toast } from 'sonner';
 import { formatError } from './format-error';
-import { ApiError } from './api-client';
+import { ApiError, apiClient } from './api-client';
 
 export function isInternalPath(url: string): boolean {
   return url.startsWith('/') && !url.startsWith('//') && !url.includes('://') && !url.includes('\\');
@@ -46,6 +46,31 @@ export function showErrorToast(
       onClick: async () => {
         const { signIn } = await import('next-auth/react');
         signIn(undefined, { callbackUrl: window.location.href });
+      },
+    };
+  } else if (code === 'PLAN_LIMIT_EXCEEDED') {
+    apiClient.refreshOrgPlan()
+      .then(() => {
+        toast.success('Plan data refreshed. Please try your action again.', {
+          id: 'plan-refreshed',
+          duration: 5000,
+        });
+      })
+      .catch(() => {
+        toast.warning('Automatic refresh failed. Use the "Refresh plan" button to try manually.', {
+          id: 'plan-refresh-failed',
+          duration: 8000,
+        });
+      });
+    action = {
+      label: 'Refresh plan',
+      onClick: async () => {
+        try {
+          await apiClient.refreshOrgPlan();
+          toast.success('Plan data refreshed. Please try again.');
+        } catch {
+          toast.error('Could not refresh. Please reload the page.');
+        }
       },
     };
   } else if (status === 402) {
