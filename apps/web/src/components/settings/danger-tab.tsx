@@ -24,10 +24,10 @@ interface DangerTabProps {
 export function DangerTab({ initialExportId }: DangerTabProps) {
   const { data: session } = useSession();
   const router = useRouter();
-  const currentUserRole = (session as { user?: { orgRole?: string } })?.user?.orgRole ?? 'member';
+  const currentUserRole = session?.user?.orgRole ?? 'member';
   const isOwner = currentUserRole === 'owner';
-  const orgSlug = (session as { user?: { orgSlug?: string } })?.user?.orgSlug ?? '';
-  const orgName = (session as { user?: { orgName?: string } })?.user?.orgName ?? 'your organization';
+  const orgSlug = '';
+  const orgName = 'your organization';
 
   const { data: orgProfile } = useApiCall(() => apiClient.getOrgProfile());
   const { data: deletionStatus, setData: setDeletionStatus, loading: deletionStatusLoading, error: deletionStatusError, retry: retryDeletionStatus } = useApiCall(() => apiClient.getOrgDeletionStatus());
@@ -284,7 +284,7 @@ export function DangerTab({ initialExportId }: DangerTabProps) {
         canDelete={accountStatus?.canDelete ?? false}
         blockingOrgs={accountStatus?.blockingOrgs ?? []}
         onStatusChange={() => { setDeleteAccountOpen(false); void retryAccountStatus(); }}
-        userEmail={(session as { user?: { email?: string } })?.user?.email ?? ''}
+        userEmail={session?.user?.email ?? ''}
         hasActiveToken={accountStatus?.hasActiveToken}
       />
     </div>

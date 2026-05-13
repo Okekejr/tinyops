@@ -8,7 +8,7 @@ import { apiClient } from '@/lib/api-client';
 import { Skeleton } from '@/components/ui/skeleton';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { Tooltip } from '@/components/ui/tooltip';
-import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatRelative } from '@/lib/format-time';
 
 interface DeliveryStats {
   attemptedCount: number;
@@ -190,7 +190,7 @@ export function DeliveryConfidence() {
                   <div key={f.id} className="flex items-center gap-2 text-xs">
                     <div className="w-1.5 h-1.5 rounded-full bg-danger" />
                     <span className="text-content-secondary truncate flex-1">{f.title}</span>
-                    <span className="text-content-tertiary text-2xs">{formatRelativeTime(f.createdAt)}</span>
+                    <span className="text-content-tertiary text-2xs">{formatRelative(f.createdAt)}</span>
                   </div>
                 ))}
                 {recentFailures.length > 3 && (

@@ -439,7 +439,12 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
                               placeholder={meta?.placeholder}
                               value={token}
                               onChange={(e) => setToken(e.target.value)}
-                              className="w-full h-9 px-3 rounded-lg bg-surface-primary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
+                              autoComplete="off"
+                              data-1p-ignore
+                              data-lpignore="true"
+                              data-form-type="other"
+                              spellCheck={false}
+                              className="w-full h-9 px-3 rounded-lg bg-surface-primary border border-edge text-sm text-content-primary font-mono placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
                             />
                           </div>
                           {connectError && (

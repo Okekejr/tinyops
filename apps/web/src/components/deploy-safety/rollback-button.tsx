@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import { apiClient } from '@/lib/api-client';
-import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatRelative } from '@/lib/format-time';
 
 interface RollbackButtonProps {
   project: string | null;
@@ -81,11 +81,11 @@ export function RollbackButton({
   };
 
   const currentLabel = latestDeploy
-    ? `${latestDeploy.commitMessage ?? 'Current deployment'} (${latestDeploy.commitSha?.slice(0, 7) ?? '???'}) deployed ${formatRelativeTime(latestDeploy.createdAt)}`
+    ? `${latestDeploy.commitMessage ?? 'Current deployment'} (${latestDeploy.commitSha?.slice(0, 7) ?? '???'}) deployed ${formatRelative(latestDeploy.createdAt)}`
     : 'Current deployment';
 
   const targetLabel = previousDeploy
-    ? `${previousDeploy.commitMessage ?? 'Previous deployment'} (${previousDeploy.commitSha?.slice(0, 7) ?? '???'}) deployed ${formatRelativeTime(previousDeploy.createdAt)}`
+    ? `${previousDeploy.commitMessage ?? 'Previous deployment'} (${previousDeploy.commitSha?.slice(0, 7) ?? '???'}) deployed ${formatRelative(previousDeploy.createdAt)}`
     : 'Previous deployment';
 
   return (

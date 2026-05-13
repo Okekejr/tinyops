@@ -29,7 +29,7 @@ export function SignupForm({ githubEnabled }: SignupFormProps) {
 
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
   const passwordChecks = [
-    { label: '8+ characters', met: password.length >= PASSWORD_MIN_LENGTH },
+    { label: '8-72 characters', met: password.length >= PASSWORD_MIN_LENGTH && password.length <= 72 },
     { label: 'Number', met: /\d/.test(password) },
     { label: 'Uppercase', met: /[A-Z]/.test(password) },
     { label: 'Special character', met: /[^A-Za-z0-9]/.test(password) },
@@ -158,6 +158,7 @@ export function SignupForm({ githubEnabled }: SignupFormProps) {
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Create a password"
               required
+              maxLength={72}
               className="w-full h-11 px-3 pr-10 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
             />
             <button

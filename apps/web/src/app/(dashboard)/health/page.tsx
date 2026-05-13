@@ -9,7 +9,7 @@ import { apiClient } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PageTransition } from '@/components/ui/motion';
-import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatRelative } from '@/lib/format-time';
 import { ShieldCheck } from 'lucide-react';
 
 interface CombinedHealth {
@@ -93,7 +93,7 @@ function buildCards(health: CombinedHealth): ServiceCard[] {
       icon: CreditCard,
       status: health.billing.syncStatus === 'synced' ? 'healthy' : 'degraded',
       metric: health.billing.syncStatus,
-      detail: health.billing.lastEventAt ? `Last: ${formatRelativeTime(health.billing.lastEventAt)}` : 'No events',
+      detail: health.billing.lastEventAt ? `Last: ${formatRelative(health.billing.lastEventAt)}` : 'No events',
     },
     {
       name: 'Notifications',

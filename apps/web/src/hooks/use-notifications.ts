@@ -74,12 +74,7 @@ export function useNotifications(): UseNotificationsResult {
       setError(false);
       try {
         const data = await apiClient.getNotifications(filters);
-        setNotifications(data.items.map((item: Record<string, unknown>) => ({
-          ...item,
-          resourceId: (item.resourceId as string | null) ?? null,
-          emailSentAt: (item.emailSentAt as string | null) ?? null,
-          reason: (item.reason as string | null) ?? null,
-        })) as Notification[]);
+        setNotifications(data.items);
         setTotal(data.total);
       } catch {
         setError(true);

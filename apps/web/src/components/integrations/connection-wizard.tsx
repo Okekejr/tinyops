@@ -154,9 +154,17 @@ export function ConnectionWizard({ provider, onClose, onConnect, initialStep }: 
                       setFieldErrors((prev) => { const next = { ...prev }; delete next[field.name]; return next; });
                       setError('');
                     }}
+                    autoComplete="off"
+                    data-1p-ignore
+                    data-lpignore="true"
+                    data-form-type="other"
+                    spellCheck={false}
                     aria-invalid={!!fieldErrors[field.name]}
                     aria-describedby={fieldErrors[field.name] ? `wizard-${field.name}-error` : undefined}
-                    className="w-full h-9 px-3 rounded-lg bg-surface-primary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
+                    className={cn(
+                      'w-full h-9 px-3 rounded-lg bg-surface-primary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all',
+                      field.type === 'password' && 'font-mono',
+                    )}
                   />
                   {fieldErrors[field.name] && (
                     <p id={`wizard-${field.name}-error`} className="text-2xs text-danger" aria-live="polite">

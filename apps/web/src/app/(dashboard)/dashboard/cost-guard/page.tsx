@@ -28,7 +28,7 @@ import { usePoll } from '@/hooks/use-poll';
 import { Skeleton } from '@/components/ui/skeleton';
 import { FullPageError } from '@/components/ui/full-page-error';
 import { formatErrorForUser } from '@/lib/format-error';
-import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatRelative } from '@/lib/format-time';
 import { FeedbackLink } from '@/components/dashboard/feedback-link';
 import { COST_GUARD_PACK_ID, COST_GUARD_RULES } from '@tinyops/shared';
 import type { PackAnalytics } from '@tinyops/shared';
@@ -252,7 +252,7 @@ export default function CostGuardPage() {
           <h1 className="text-xl font-semibold text-content-primary">Cost Guard</h1>
           <p className="text-sm text-content-tertiary mt-1">
             Data from: Cost Guard rule checks.
-            {analytics?.lastCheckedAt && ` Last synced ${formatRelativeTime(analytics.lastCheckedAt)}.`}
+            {analytics?.lastCheckedAt && ` Last synced ${formatRelative(analytics.lastCheckedAt)}.`}
           </p>
         </div>
         <div className="flex items-center gap-3">

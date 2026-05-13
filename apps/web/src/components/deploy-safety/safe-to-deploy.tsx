@@ -4,9 +4,9 @@ import { useState, type ReactNode } from 'react';
 import { ShieldCheck, AlertTriangle, XCircle, ChevronDown } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { cn } from '@/lib/utils';
-import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatRelative } from '@/lib/format-time';
 import { StatusPulse } from '@/components/ui/status-pulse';
-import { InlineStatusBanner } from '@/components/ui/inline-error';
+import { InlineStatusBanner } from '@/components/ui/status-banner';
 
 export interface HealthCheckStatus {
   status: 'healthy' | 'unhealthy' | 'checking' | 'skipped' | 'not_configured';
@@ -140,8 +140,8 @@ export function SafeToDeployBanner({
   const Icon = config.icon;
 
   const subtitle = [
-    lastDeployAt ? `Last deploy: ${formatRelativeTime(lastDeployAt)}${lastDeployStatus ? `, ${lastDeployStatus}` : ''}.` : null,
-    verifiedAt ? `Verified ${formatRelativeTime(verifiedAt)}.` : null,
+    lastDeployAt ? `Last deploy: ${formatRelative(lastDeployAt)}${lastDeployStatus ? `, ${lastDeployStatus}` : ''}.` : null,
+    verifiedAt ? `Verified ${formatRelative(verifiedAt)}.` : null,
   ].filter(Boolean).join(' ');
 
   const ciConfig = ciStatus && ciStatus !== 'unknown' ? ciStatusConfig[ciStatus] : null;
@@ -245,7 +245,7 @@ export function SafeToDeployBanner({
             {healthCheck.lastHealthyAt && (
               <div className="flex items-center gap-2">
                 <span className="text-xs text-content-tertiary">Last healthy:</span>
-                <span className="text-xs text-content-secondary">{formatRelativeTime(healthCheck.lastHealthyAt)}</span>
+                <span className="text-xs text-content-secondary">{formatRelative(healthCheck.lastHealthyAt)}</span>
               </div>
             )}
 

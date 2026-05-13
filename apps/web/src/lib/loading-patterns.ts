@@ -17,4 +17,4 @@
  * Rule: Never use Tier 3 for what should be Tier 1 or 2.
  * Anti-pattern: Wiping visible data on a background refresh or period change.
  */
-export type LoadingTier = 'silent' | 'inline' | 'structural';
+
