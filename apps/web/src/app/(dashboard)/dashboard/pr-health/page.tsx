@@ -37,6 +37,9 @@ import type { PackStatus, HealthScore, Finding } from '@/lib/pr-health';
 import type { PackAnalytics } from '@tinyops/shared';
 import { FeedbackLink } from '@/components/dashboard/feedback-link';
 import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatDuration } from '@/lib/format-duration';
+import { OperationStuckWarning } from '@/components/pr-health/operation-stuck-warning';
+import { useAutoRecoveryToast } from '@/hooks/use-auto-recovery-toast';
 import { RefreshCw, Settings, AlertCircle, Moon, ChevronDown } from 'lucide-react';
 
 const STORAGE_KEY = 'tinyops-period';
@@ -59,6 +62,11 @@ export default function PrHealthPage() {
   const [scanPartial, setScanPartial] = useState(false);
   const [scanScannedCount, setScanScannedCount] = useState<number | undefined>();
   const [scanTotalCount, setScanTotalCount] = useState<number | undefined>();
+  const [scanStartedAt, setScanStartedAt] = useState<string | null>(null);
+  const [scanTtlExpiresAt, setScanTtlExpiresAt] = useState<string | null>(null);
+  const [scanStalled, setScanStalled] = useState(false);
+  const [scanWasAbandoned, setScanWasAbandoned] = useState(false);
+  const [scanAbandonReason, setScanAbandonReason] = useState<string | null>(null);
   const [recoverySuccess, setRecoverySuccess] = useState(false);
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
   const [snoozedFindings, setSnoozedFindings] = useState<Finding[]>([]);
@@ -121,6 +129,15 @@ export default function PrHealthPage() {
   }, []);
 
   useEffect(() => {
+    if (!scanInProgress || !scanStartedAt) return;
+    const timer = setInterval(() => {
+      const elapsed = Date.now() - new Date(scanStartedAt).getTime();
+      if (elapsed > 15_000) setScanStalled(true);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [scanInProgress, scanStartedAt]);
+
+  useEffect(() => {
     if (prevMonitoringStatusRef.current === 'broken' && packStatus?.monitoringStatus === 'active') {
       setRecoverySuccess(true);
       setTimeout(() => setRecoverySuccess(false), 5000);
@@ -149,6 +166,13 @@ export default function PrHealthPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, packStatus?.activated]);
 
+  useAutoRecoveryToast({
+    wasAbandoned: scanWasAbandoned,
+    abandonReason: scanAbandonReason,
+    operation: 'scan',
+    onRetry: () => handleRefresh(),
+  });
+
   const loadData = async () => {
     try {
       const status = (await apiClient.getPrHealthStatus()) as PackStatus;
@@ -159,6 +183,11 @@ export default function PrHealthPage() {
           const scanStatus = await apiClient.getPrScanStatus();
           if (scanStatus.status === 'running') {
             setScanInProgress(true);
+            if (scanStatus.startedAt) setScanStartedAt(scanStatus.startedAt);
+            if (scanStatus.ttlExpiresAt) setScanTtlExpiresAt(scanStatus.ttlExpiresAt);
+          } else if (scanStatus.status === 'abandoned') {
+            setScanWasAbandoned(true);
+            setScanAbandonReason(scanStatus.abandonReason ?? null);
           } else if (scanStatus.status === 'completed' && scanStatus.result?.partial) {
             setScanPartial(true);
             setScanScannedCount(scanStatus.result.totalPrs);
@@ -506,11 +535,38 @@ export default function PrHealthPage() {
 
       {/* Scan In-Progress Banner */}
       {scanInProgress && (
-        <div className="flex items-center gap-2 rounded-lg bg-accent/5 border border-accent/10 px-4 py-2">
-          <RefreshCw className="h-3.5 w-3.5 text-accent animate-spin" />
-          <span className="text-sm text-content-secondary">
-            Scan in progress... results will appear shortly.
-          </span>
+        <div className="space-y-2">
+          <div className={cn(
+            "flex items-center gap-2 rounded-xl bg-accent/5 border border-accent/10 px-4 py-2",
+            scanStalled && "border-amber-500/20 bg-amber-500/5 animate-pulse"
+          )}>
+            <RefreshCw className={cn("h-3.5 w-3.5 text-accent animate-spin", scanStalled && "text-amber-400")} />
+            <span className="text-sm text-content-secondary">
+              Scan in progress
+              {scanStartedAt && ` — started ${formatRelativeTime(scanStartedAt)}`}
+            </span>
+            {scanTtlExpiresAt && (
+              <span className="ml-auto text-2xs text-content-tertiary truncate">
+                Auto-stops in {formatDuration(Math.max(0, new Date(scanTtlExpiresAt).getTime() - Date.now()))}
+              </span>
+            )}
+          </div>
+
+          {scanStalled && scanStartedAt && (
+            <OperationStuckWarning
+              operation="scan"
+              startedAt={scanStartedAt}
+              ttlExpiresAt={scanTtlExpiresAt}
+              onForceCancel={async () => {
+                await apiClient.forceCancelScan();
+                setScanInProgress(false);
+                setScanStalled(false);
+                setScanStartedAt(null);
+                setScanTtlExpiresAt(null);
+              }}
+              onKeepWaiting={() => setScanStalled(false)}
+            />
+          )}
         </div>
       )}
 

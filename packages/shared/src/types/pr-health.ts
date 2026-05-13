@@ -47,21 +47,29 @@ export interface PrScanProgress {
 export interface SwitchStatusResponse {
   switchId: string;
   targetRepo: string;
-  status: 'running' | 'completed' | 'failed' | 'not_found';
+  status: 'running' | 'completed' | 'failed' | 'not_found' | 'abandoned';
   phase: SwitchPhase;
   progress: SwitchProgress | null;
   result?: ScanResult;
   error?: string;
   details?: Record<string, unknown>;
+  startedAt?: string;
+  ttlExpiresAt?: string;
+  abandonedAt?: string;
+  abandonReason?: 'ttl_expired' | 'force_cancelled';
 }
 
 export interface PrScanStatusResponse {
   scanId: string;
-  status: 'running' | 'completed' | 'failed' | 'not_found';
+  status: 'running' | 'completed' | 'failed' | 'not_found' | 'abandoned';
   phase: PrScanPhase;
   progress: PrScanProgress | null;
   result?: ScanResult;
   error?: string;
   partial?: boolean;
   partialReason?: string;
+  startedAt?: string;
+  ttlExpiresAt?: string;
+  abandonedAt?: string;
+  abandonReason?: 'ttl_expired' | 'force_cancelled';
 }

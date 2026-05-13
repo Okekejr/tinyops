@@ -109,7 +109,8 @@ describe('PrHealthService', () => {
     it('deduplicates — second call while running returns same switchId with targetRepo', async () => {
       await service.startSwitch('org-1', 'owner/new-repo', 'free', 'user-1');
       const second = await service.startSwitch('org-1', 'owner/another', 'free', 'user-1');
-      expect(second).toEqual({ switchId: 'org-1', status: 'running', targetRepo: 'owner/new-repo' });
+      expect(second).toMatchObject({ switchId: 'org-1', status: 'running', targetRepo: 'owner/new-repo' });
+      expect(second.startedAt).toEqual(expect.any(String));
     });
 
     it('validates repo format', async () => {
@@ -301,7 +302,8 @@ describe('PrHealthService', () => {
     it('deduplicates — second call while running returns same scanId', async () => {
       await service.startScan('org-1', 'owner/repo');
       const second = await service.startScan('org-1', 'owner/repo');
-      expect(second).toEqual({ scanId: 'org-1', status: 'running' });
+      expect(second).toMatchObject({ scanId: 'org-1', status: 'running' });
+      expect(second.startedAt).toEqual(expect.any(String));
     });
   });
 

@@ -15,6 +15,8 @@ interface UsePrScanPollingOptions {
 interface UsePrScanPollingReturn {
   start: (repo: string) => void;
   cancel: () => void;
+  reset: () => void;
+  resetStallTimer: () => void;
   phase: PrScanPhase | null;
   progress: PrScanProgress | null;
   result: ScanResult | null;
@@ -26,6 +28,11 @@ interface UsePrScanPollingReturn {
   interrupted: boolean;
   lastSnapshot: ScanSnapshot | null;
   cancelling: boolean;
+  startedAt: string | null;
+  ttlExpiresAt: string | null;
+  wasAbandoned: boolean;
+  abandonReason: string | null;
+  actorId: string | null;
 }
 
 function getPollInterval(elapsedMs: number): number {
@@ -45,6 +52,11 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
   const [running, setRunning] = useState(false);
   const [interrupted, setInterrupted] = useState(false);
   const [lastSnapshot, setLastSnapshot] = useState<ScanSnapshot | null>(null);
+  const [startedAt, setStartedAt] = useState<string | null>(null);
+  const [ttlExpiresAt, setTtlExpiresAt] = useState<string | null>(null);
+  const [wasAbandoned, setWasAbandoned] = useState(false);
+  const [abandonReason, setAbandonReason] = useState<string | null>(null);
+  const [actorId, setActorId] = useState<string | null>(null);
 
   const onCompleteRef = useRef(options.onComplete);
   onCompleteRef.current = options.onComplete;
@@ -113,6 +125,20 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
           return;
         }
         notFoundCountRef.current = 0;
+
+        if (s.startedAt) setStartedAt(s.startedAt);
+        if (s.ttlExpiresAt) setTtlExpiresAt(s.ttlExpiresAt);
+        if ((s as { actorId?: string }).actorId) setActorId((s as { actorId?: string }).actorId!);
+
+        if (s.status === 'abandoned') {
+          clearScanSnapshot('prScan', orgIdRef.current ?? '');
+          setWasAbandoned(true);
+          setAbandonReason(s.abandonReason ?? null);
+          setError(s.error ?? 'Operation was automatically stopped.');
+          setRunning(false);
+          setCancelling(false);
+          return;
+        }
 
         setPhase(s.phase);
         if (s.progress) {
@@ -226,5 +252,31 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
     });
   }, [cleanup]);
 
-  return { start, cancel, phase, progress, result, error, partial, partialReason, stalled, running, interrupted, lastSnapshot, cancelling };
+  const reset = useCallback(() => {
+    cleanup();
+    setRunning(false);
+    setStalled(false);
+    setStartedAt(null);
+    setTtlExpiresAt(null);
+    setWasAbandoned(false);
+    setAbandonReason(null);
+    setActorId(null);
+    setPhase(null);
+    setProgress(null);
+    setResult(null);
+    setError(null);
+    setPartial(false);
+    setPartialReason(null);
+    setInterrupted(false);
+    setLastSnapshot(null);
+    setCancelling(false);
+    lastProgressRef.current = { scanned: 0, at: Date.now() };
+  }, [cleanup]);
+
+  const resetStallTimer = useCallback(() => {
+    setStalled(false);
+    lastProgressRef.current = { scanned: 0, at: Date.now() };
+  }, []);
+
+  return { start, cancel, reset, resetStallTimer, phase, progress, result, error, partial, partialReason, stalled, running, interrupted, lastSnapshot, cancelling, startedAt, ttlExpiresAt, wasAbandoned, abandonReason, actorId };
 }
