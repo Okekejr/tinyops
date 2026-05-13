@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import { Check, Loader2, Lock } from 'lucide-react';
+import { Check, Eye, EyeOff, Loader2, Lock } from 'lucide-react';
+import { PasswordStrength, isPasswordValid } from '@/components/ui/password-strength';
 import { InlineError } from '@/components/ui/inline-error';
 import { useSession } from 'next-auth/react';
 import { toast } from 'sonner';
@@ -30,6 +31,7 @@ export function ProfileTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean)
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPasswordSection, setShowPasswordSection] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
 
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saved'>('idle');
@@ -59,27 +61,13 @@ export function ProfileTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean)
   const nameError = name.trim().length > 0 && name.trim().length < 2
     ? 'Name must be at least 2 characters' : '';
 
-  const getPasswordStrength = (pw: string): { level: number; label: string } => {
-    if (pw.length === 0) return { level: 0, label: '' };
-    let score = 0;
-    if (pw.length >= 8) score++;
-    if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) score++;
-    if (/\d/.test(pw)) score++;
-    if (/[^a-zA-Z0-9]/.test(pw)) score++;
-    const labels = ['Weak', 'Fair', 'Good', 'Strong'];
-    return { level: score, label: labels[Math.min(score, 3)] };
-  };
-  const passwordStrength = getPasswordStrength(newPassword);
-
-  const passwordError = newPassword.length > 0 && newPassword.length < 8
-    ? 'Password must be at least 8 characters'
-    : newPassword.length > 72
-      ? 'Password must be 72 characters or fewer'
-      : '';
+  const passwordError = newPassword.length > 72
+    ? 'Password must be 72 characters or fewer'
+    : '';
   const confirmError = confirmPassword.length > 0 && confirmPassword !== newPassword
     ? 'Passwords do not match' : '';
   const canSave = isDirty && !nameError && !passwordError && !confirmError
-    && (!newPassword || (currentPassword.length > 0 && confirmPassword === newPassword));
+    && (!newPassword || (isPasswordValid(newPassword) && currentPassword.length > 0 && confirmPassword === newPassword));
 
 
   const handleSave = useCallback(async () => {
@@ -101,9 +89,16 @@ export function ProfileTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean)
       setShowPasswordSection(false);
       setSaveStatus('saved');
       setTimeout(() => setSaveStatus('idle'), 2000);
-      toast.success(payload.name ? `Name updated to ${result.name}` : 'Profile updated', {
+      const toastMessage = payload.newPassword && payload.name
+        ? 'Password changed and name updated'
+        : payload.newPassword
+          ? 'Password changed successfully'
+          : payload.name
+            ? `Name updated to ${result.name}`
+            : 'Profile updated';
+      toast.success(toastMessage, {
         duration: 8000,
-        action: payload.name ? {
+        action: payload.name && !payload.newPassword ? {
           label: 'Undo',
           onClick: async () => {
             try {
@@ -283,44 +278,34 @@ export function ProfileTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean)
                   </div>
                   <div className="space-y-1.5">
                     <label htmlFor="profile-new-password" className="text-xs font-medium text-content-secondary">New Password</label>
-                    <input
-                      id="profile-new-password"
-                      type="password"
-                      value={newPassword}
-                      onChange={(e) => {
-                        setNewPassword(e.target.value);
-                        setServerErrors((prev) => { const next = { ...prev }; delete next.newPassword; return next; });
-                      }}
-                      className={inputClass}
-                      placeholder="At least 8 characters"
-                      autoComplete="new-password"
-                    />
-                    {newPassword.length > 0 && (
-                      <div>
-                        <div
-                          className="flex gap-1 mt-1.5"
-                          role="meter"
-                          aria-label="Password strength"
-                          aria-valuenow={passwordStrength.level}
-                          aria-valuemin={0}
-                          aria-valuemax={4}
-                        >
-                          {[1, 2, 3, 4].map((i) => (
-                            <div
-                              key={i}
-                              className={cn(
-                                'h-1 flex-1 rounded-full transition-colors',
-                                passwordStrength.level >= i
-                                  ? i <= 1 ? 'bg-danger' : i <= 2 ? 'bg-warning' : i <= 3 ? 'bg-accent' : 'bg-success'
-                                  : 'bg-surface-tertiary',
-                              )}
-                            />
-                          ))}
-                        </div>
-                        <p className="text-2xs text-content-tertiary mt-1" aria-live="polite">
-                          {passwordStrength.label} — use a mix of letters, numbers, and symbols
-                        </p>
-                      </div>
+                    <div className="relative">
+                      <input
+                        id="profile-new-password"
+                        type={showNewPassword ? 'text' : 'password'}
+                        value={newPassword}
+                        onChange={(e) => {
+                          setNewPassword(e.target.value);
+                          setServerErrors((prev) => { const next = { ...prev }; delete next.newPassword; return next; });
+                        }}
+                        maxLength={72}
+                        className={cn(inputClass, 'pr-10')}
+                        placeholder="At least 8 characters"
+                        autoComplete="new-password"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowNewPassword(!showNewPassword)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-content-tertiary hover:text-content-secondary transition-colors"
+                        aria-label={showNewPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                    <PasswordStrength password={newPassword} />
+                    {newPassword.length > 0 && !isPasswordValid(newPassword) && (
+                      <p className="text-2xs text-content-tertiary mt-1.5">
+                        Meet all requirements above to save your new password.
+                      </p>
                     )}
                     {passwordError && <p className="text-2xs text-danger" role="alert">{passwordError}</p>}
                   </div>
@@ -331,6 +316,7 @@ export function ProfileTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean)
                       type="password"
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
+                      maxLength={72}
                       className={inputClass}
                       placeholder="Confirm new password"
                       autoComplete="new-password"
