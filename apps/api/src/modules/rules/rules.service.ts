@@ -11,6 +11,8 @@ import { RuleValidatorService } from './rule-validator.service';
 import { SchedulerService } from '../scheduler/scheduler.service';
 import { logger } from '../../common/logger';
 import { QUEUE_NAMES } from '../../common/queue-config';
+import { parallelBatch } from '../../common/utils/parallel-batch';
+import { appConfig } from '../../common/app-config';
 
 @Injectable()
 export class RulesService implements OnModuleInit, OnModuleDestroy {
@@ -81,8 +83,12 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
       'Broken rules audit complete',
     );
 
-    for (const rule of allBroken) {
-      try {
+    const auditResult = await parallelBatch({
+      items: allBroken,
+      concurrency: appConfig.concurrency.rulesAudit,
+      deadlineMs: appConfig.deadlines.rulesAuditMs,
+      label: 'auditBrokenRules',
+      operation: async (rule) => {
         await this.scheduler.registerRule({
           id: rule.id,
           trigger: rule.triggerConfig as { type: 'schedule' | 'webhook' | 'poll'; cron?: string; interval?: string },
@@ -91,10 +97,24 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
           schedulerStatus: 'registered',
           schedulerLastVerifiedAt: new Date(),
         }).where(eq(rules.id, rule.id));
-      } catch (error) {
-        logger.error({ error: String(error), ruleId: rule.id }, 'Audit: re-registration failed');
+        return rule.id;
+      },
+    });
+
+    if (auditResult.failed.length > 0) {
+      // eslint-disable-next-line tinyops/no-await-in-loop -- bounded by failed count, sequential status updates
+      for (const { item, error } of auditResult.failed) {
+        const rule = item as { id: string };
+        logger.error({ error, ruleId: rule.id }, 'Audit: re-registration failed');
         await this.updateSchedulerStatus(rule.id, 'registration_failed');
       }
+    }
+
+    if (auditResult.abortedByDeadline > 0) {
+      logger.warn(
+        { aborted: auditResult.abortedByDeadline, registered: auditResult.completed.length },
+        'Audit: hit deadline, remaining rules deferred to next audit cycle',
+      );
     }
   }
 
@@ -494,20 +514,38 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
       });
     }
 
-    for (let i = 0; i < created.length; i++) {
-      const rule = created[i];
-      const { parsed } = parsedRules[i];
-      if (parsed.trigger.type === 'webhook') continue;
-      try {
+    const registrableRules = created
+      .map((rule, i) => ({ rule, parsed: parsedRules[i].parsed }))
+      .filter(({ parsed }) => parsed.trigger.type !== 'webhook');
+
+    const activationResult = await parallelBatch({
+      items: registrableRules,
+      concurrency: appConfig.concurrency.rulesAudit,
+      deadlineMs: appConfig.deadlines.packActivationMs,
+      label: 'activatePack',
+      operation: async ({ rule, parsed }) => {
         await this.scheduler.registerRule({ id: rule.id, trigger: parsed.trigger });
-      } catch (error) {
-        logger.error({ error: String(error), ruleId: rule.id }, 'Failed to register pack rule with scheduler');
-        await this.updateSchedulerStatus(rule.id, 'registration_failed');
-        await this.scheduleRetryRegistration(rule.id, orgId, parsed.trigger, rule.name);
-      }
+        return rule.id;
+      },
+    });
+
+    // eslint-disable-next-line tinyops/no-await-in-loop -- bounded by failed count, sequential for retry dedup
+    for (const { item, error } of activationResult.failed) {
+      const { rule, parsed } = item as { rule: { id: string; name: string }; parsed: { trigger: { type: string; cron?: string; interval?: string } } };
+      logger.error({ error, ruleId: rule.id }, 'Failed to register pack rule with scheduler');
+      await this.updateSchedulerStatus(rule.id, 'registration_failed');
+      await this.scheduleRetryRegistration(rule.id, orgId, parsed.trigger, rule.name);
     }
 
-    return created;
+    return {
+      rules: created,
+      activation: {
+        total: registrableRules.length,
+        registered: activationResult.completed.length,
+        failed: activationResult.failed.length,
+        retrying: activationResult.failed.length,
+      },
+    };
   }
 
   async deactivatePack(orgId: string, packId: string) {

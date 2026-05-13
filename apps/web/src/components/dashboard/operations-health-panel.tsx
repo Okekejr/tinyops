@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Sheet } from '@/components/ui/sheet';
 import { usePoll } from '@/hooks/use-poll';
 import { apiClient } from '@/lib/api-client';
@@ -11,6 +11,7 @@ import { gsap } from 'gsap';
 import { toast } from 'sonner';
 import { formatRelative } from '@/lib/format-time';
 import { OperationGroupCard } from './operation-group-card';
+import { ActiveOperationCard } from './active-operation-card';
 import type { OperationsHealthDetail, FailedOperation } from '@tinyops/shared';
 
 interface Props {
@@ -42,10 +43,16 @@ function groupByCategory(operations: FailedOperation[]) {
 
 export function OperationsHealthPanel({ onClose }: Props) {
   const { data: summary, refresh: refreshSummary } = useOperationsHealth();
+  const [pollInterval, setPollInterval] = useState(60_000);
   const { data: detail, loading, refresh: refreshDetail } = usePoll<OperationsHealthDetail>(
     () => apiClient.getOperationsHealthDetail(),
-    60_000,
+    pollInterval,
   );
+
+  useEffect(() => {
+    const hasActive = (detail?.active?.length ?? 0) > 0;
+    setPollInterval(hasActive ? 10_000 : 60_000);
+  }, [detail?.active?.length]);
   const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -107,6 +114,19 @@ export function OperationsHealthPanel({ onClose }: Props) {
         </div>
       ))}
 
+      {detail?.active && detail.active.length > 0 && (
+        <div className="mb-6">
+          <span className="text-2xs text-content-tertiary uppercase tracking-wider font-medium">
+            Active operations
+          </span>
+          <div className="mt-2 space-y-2">
+            {detail.active.map((op) => (
+              <ActiveOperationCard key={op.id} operation={op} />
+            ))}
+          </div>
+        </div>
+      )}
+
       {loading && !detail && (
         <div className="space-y-3">
           <Skeleton className="h-24 w-full rounded-lg" />
@@ -114,7 +134,7 @@ export function OperationsHealthPanel({ onClose }: Props) {
         </div>
       )}
 
-      {!loading && grouped.length === 0 && (
+      {!loading && grouped.length === 0 && (detail?.active?.length ?? 0) === 0 && (
         <div className="py-8 text-center">
           <p className="text-xs text-content-tertiary">
             All operations are running smoothly.

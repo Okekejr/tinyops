@@ -105,7 +105,11 @@ vi.mock('drizzle-orm', () => ({
 }));
 
 vi.mock('../../common/app-config', () => ({
-  appConfig: { frontendUrl: 'https://app.tinyops.cc' },
+  appConfig: {
+    frontendUrl: 'https://app.tinyops.cc',
+    deadlines: { deletionPerPrefixMs: 120_000 },
+    concurrency: { r2Deletion: 10 },
+  },
 }));
 
 vi.mock('../../common/logger', () => ({
