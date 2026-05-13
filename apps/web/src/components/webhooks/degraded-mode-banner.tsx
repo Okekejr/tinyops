@@ -73,6 +73,7 @@ export function DegradedModeBanner() {
         const duration = degradedAtRef.current
           ? Math.round((Date.now() - degradedAtRef.current) / 1000)
           : null;
+        if (recoveryTimerRef.current) clearTimeout(recoveryTimerRef.current);
         recoveryTimerRef.current = setTimeout(() => {
           setShowRecovery(false);
           degradedAtRef.current = 0;
