@@ -1,5 +1,5 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { OnEvent } from '@nestjs/event-emitter';
+import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { Job } from 'bullmq';
 import { NotificationsService } from './notifications.service';
 import { RecipientResolver } from './recipient-resolver';
@@ -163,15 +163,28 @@ type TriggerData =
   | DataUnavailableWarningTrigger
   | PartialScanTrigger;
 
+const DELIVERY_LOG_DEGRADATION_THRESHOLD_MS = 300_000;
+const DEGRADATION_THROTTLE_MS = 60_000;
+
 @Processor('notification-triggers', { concurrency: 5 })
 export class NotificationTriggerProcessor extends WorkerHost {
+  private readonly degradationThrottleMap = new Map<string, number>();
+
   constructor(
     private readonly notificationsService: NotificationsService,
     private readonly recipientResolver: RecipientResolver,
     private readonly suppressionService: SuppressionService,
     private readonly heartbeat: ProcessorHeartbeatService,
+    private readonly eventEmitter: EventEmitter2,
   ) {
     super();
+  }
+
+  private shouldEmitDegradation(orgId: string): boolean {
+    const lastEmitted = this.degradationThrottleMap.get(orgId) ?? 0;
+    if (Date.now() - lastEmitted < DEGRADATION_THROTTLE_MS) return false;
+    this.degradationThrottleMap.set(orgId, Date.now());
+    return true;
   }
 
   async process(job: Job<TriggerData>): Promise<void> {
@@ -622,7 +635,32 @@ export class NotificationTriggerProcessor extends WorkerHost {
         resourceId: payload.ruleId,
         status: 'sent',
         recipientCount: result.sent,
-      }).catch((logErr) => logger.error({ error: String(logErr), orgId: payload.orgId }, 'Failed to write notification delivery log'));
+      }).then(() => {
+        this.heartbeat.markDeliveryLogHealthy(payload.orgId).catch(() => void 0);
+        if (this.degradationThrottleMap.has(payload.orgId)) {
+          this.degradationThrottleMap.delete(payload.orgId);
+          this.eventEmitter.emit('system.recovered', {
+            orgId: payload.orgId,
+            type: 'notification-delivery-log-recovered',
+          });
+        }
+      }).catch((logErr) => {
+        logger.error({ error: String(logErr), orgId: payload.orgId }, 'Failed to write notification delivery log');
+        this.heartbeat.incrementDeliveryLogFailures(payload.orgId).catch(() => void 0);
+        this.heartbeat.getDeliveryLogLastSuccess(payload.orgId)
+          .then((lastSuccess) => {
+            if (lastSuccess && Date.now() - lastSuccess > DELIVERY_LOG_DEGRADATION_THRESHOLD_MS) {
+              if (this.shouldEmitDegradation(payload.orgId)) {
+                this.eventEmitter.emit('system.degraded', {
+                  orgId: payload.orgId,
+                  type: 'notification-delivery-log',
+                  message: 'Audit logging temporarily interrupted — delivery records may have gaps',
+                });
+              }
+            }
+          })
+          .catch(() => void 0);
+      });
 
       logger.info({ ruleId: payload.ruleId, orgId: payload.orgId }, 'Rule execution notification sent');
     } catch (err) {
@@ -638,7 +676,12 @@ export class NotificationTriggerProcessor extends WorkerHost {
         resourceId: payload.ruleId,
         status: 'failed',
         errorMessage: String(err),
-      }).catch((logErr) => logger.error({ error: String(logErr), orgId: payload.orgId }, 'Failed to write notification delivery log'));
+      }).then(() => {
+        this.heartbeat.markDeliveryLogHealthy(payload.orgId).catch(() => void 0);
+      }).catch((logErr) => {
+        logger.error({ error: String(logErr), orgId: payload.orgId }, 'Failed to write notification delivery log');
+        this.heartbeat.incrementDeliveryLogFailures(payload.orgId).catch(() => void 0);
+      });
     }
   }
 
@@ -680,7 +723,12 @@ export class NotificationTriggerProcessor extends WorkerHost {
       resourceId,
       status: 'sent',
       recipientCount: 1,
-    }).catch((err) => logger.error({ error: String(err), orgId }, 'Failed to write test delivery log'));
+    }).then(() => {
+      this.heartbeat.markDeliveryLogHealthy(orgId).catch(() => void 0);
+    }).catch((err) => {
+      logger.error({ error: String(err), orgId }, 'Failed to write test delivery log');
+      this.heartbeat.incrementDeliveryLogFailures(orgId).catch(() => void 0);
+    });
   }
 
   private buildRuleNotificationBody(

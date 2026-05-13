@@ -12,9 +12,14 @@ interface UsePrScanPollingOptions {
   orgId?: string;
 }
 
+export type StallLevel = 'none' | 'slow' | 'stalled' | 'stuck';
+
 interface UsePrScanPollingReturn {
   start: (repo: string) => void;
   cancel: () => void;
+  checkOnce: () => Promise<void>;
+  dismissInterrupted: () => void;
+  reconnect: () => void;
   phase: PrScanPhase | null;
   progress: PrScanProgress | null;
   result: ScanResult | null;
@@ -22,11 +27,16 @@ interface UsePrScanPollingReturn {
   partial: boolean;
   partialReason: string | null;
   stalled: boolean;
+  stallLevel: StallLevel;
   running: boolean;
   interrupted: boolean;
   lastSnapshot: ScanSnapshot | null;
   cancelling: boolean;
 }
+
+const STALL_TIER_SLOW_MS = 10_000;
+const STALL_TIER_STALLED_MS = 20_000;
+const STALL_TIER_STUCK_MS = 45_000;
 
 function getPollInterval(elapsedMs: number): number {
   if (elapsedMs < 5000) return 1000;
@@ -41,7 +51,8 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
   const [error, setError] = useState<string | null>(null);
   const [partial, setPartial] = useState(false);
   const [partialReason, setPartialReason] = useState<string | null>(null);
-  const [stalled, setStalled] = useState(false);
+  const [stallLevel, setStallLevel] = useState<StallLevel>('none');
+  const stalled = stallLevel !== 'none';
   const [running, setRunning] = useState(false);
   const [interrupted, setInterrupted] = useState(false);
   const [lastSnapshot, setLastSnapshot] = useState<ScanSnapshot | null>(null);
@@ -60,7 +71,10 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
   const pollFailCountRef = useRef(0);
   const notFoundCountRef = useRef(0);
   const phaseRef = useRef<PrScanPhase | null>(null);
+  const runningRef = useRef(false);
   const setPhase = useCallback((p: PrScanPhase | null) => { phaseRef.current = p; _setPhase(p); }, []);
+
+  useEffect(() => { runningRef.current = running; }, [running]);
 
   const cleanup = useCallback(() => {
     cancelledRef.current = true;
@@ -72,9 +86,17 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
   useEffect(() => {
     if (!running) return;
     const handler = () => {
-      if (document.visibilityState === 'visible') {
-        lastProgressRef.current.at = Date.now();
-        setStalled(false);
+      if (document.visibilityState === 'visible' && runningRef.current) {
+        const elapsed = Date.now() - startTimeRef.current;
+        const isAnalyzing = phaseRef.current === 'analyzing';
+        const timeout = options.hardTimeoutMs ?? (isAnalyzing ? 90_000 : 45_000);
+        if (elapsed > timeout) {
+          setError('Scan timed out while this tab was inactive. Check if results are ready or start a new scan.');
+          setRunning(false);
+          return;
+        }
+        lastProgressRef.current = { ...lastProgressRef.current, at: Date.now() };
+        setStallLevel('none');
         apiClient.getPrScanStatus().then((s) => {
           if (s.status !== 'not_found') {
             setPhase(s.phase);
@@ -85,7 +107,7 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
     };
     document.addEventListener('visibilitychange', handler);
     return () => document.removeEventListener('visibilitychange', handler);
-  }, [running]);
+  }, [running, options.hardTimeoutMs]);
 
   const startPolling = useCallback(() => {
     const poll = async () => {
@@ -125,9 +147,16 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
           });
           if (s.progress.scanned !== lastProgressRef.current.scanned) {
             lastProgressRef.current = { scanned: s.progress.scanned, at: Date.now() };
-            setStalled(false);
-          } else if (Date.now() - lastProgressRef.current.at > 15_000) {
-            setStalled(true);
+            setStallLevel('none');
+          } else {
+            const stallDuration = Date.now() - lastProgressRef.current.at;
+            if (stallDuration > STALL_TIER_STUCK_MS) setStallLevel('stuck');
+            else if (stallDuration > STALL_TIER_STALLED_MS) setStallLevel('stalled');
+            else if (stallDuration > STALL_TIER_SLOW_MS) setStallLevel('slow');
+            else setStallLevel('none');
+          }
+          if (s.progress.progressStale) {
+            setStallLevel((prev) => prev === 'none' ? 'slow' : prev);
           }
         }
 
@@ -194,7 +223,7 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
     setError(null);
     setPartial(false);
     setPartialReason(null);
-    setStalled(false);
+    setStallLevel('none');
     setRunning(true);
     setInterrupted(false);
     setLastSnapshot(null);
@@ -226,5 +255,33 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
     });
   }, [cleanup]);
 
-  return { start, cancel, phase, progress, result, error, partial, partialReason, stalled, running, interrupted, lastSnapshot, cancelling };
+  const checkOnce = useCallback(async () => {
+    try {
+      const s = await apiClient.getPrScanStatus();
+      if (s?.status === 'completed' && s.result) {
+        setResult(s.result);
+        setRunning(false);
+        setError(null);
+        onCompleteRef.current?.(s.result);
+      } else if (s?.status === 'running') {
+        setError('Scan is still running — results will appear when complete.');
+      }
+    } catch (err) {
+      console.error('checkOnce failed:', err);
+    }
+  }, []);
+
+  const dismissInterrupted = useCallback(() => {
+    clearScanSnapshot('prScan', orgIdRef.current ?? '');
+    setInterrupted(false);
+  }, []);
+
+  const reconnect = useCallback(() => {
+    cancelledRef.current = false;
+    setInterrupted(false);
+    setRunning(true);
+    startPolling();
+  }, [startPolling]);
+
+  return { start, cancel, checkOnce, dismissInterrupted, reconnect, phase, progress, result, error, partial, partialReason, stalled, stallLevel, running, interrupted, lastSnapshot, cancelling };
 }

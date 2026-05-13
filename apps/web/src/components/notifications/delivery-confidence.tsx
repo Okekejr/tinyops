@@ -1,11 +1,14 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, HelpCircle } from 'lucide-react';
+import { ChevronDown, HelpCircle, AlertCircle, CheckCircle2 } from 'lucide-react';
+import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { apiClient } from '@/lib/api-client';
 import { Skeleton } from '@/components/ui/skeleton';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
+import { Tooltip } from '@/components/ui/tooltip';
+import { formatRelativeTime } from '@/lib/format-relative-time';
 
 interface DeliveryStats {
   attemptedCount: number;
@@ -14,8 +17,16 @@ interface DeliveryStats {
   period: string;
 }
 
-interface ProcessorHealth {
-  [name: string]: { status: 'healthy' | 'stale'; lastBeatAt: string | null };
+interface ProcessorHealthResponse {
+  processors: Record<string, { status: 'healthy' | 'stale'; lastBeatAt: string | null }>;
+  deliveryLogFailures: number;
+}
+
+interface DeliveryLogEntry {
+  id: string;
+  title: string;
+  status: string;
+  createdAt: string;
 }
 
 const PROCESSOR_LABELS: Record<string, string> = {
@@ -41,7 +52,8 @@ function getRateLabel(rate: number): string {
 
 export function DeliveryConfidence() {
   const [stats, setStats] = useState<DeliveryStats | null>(null);
-  const [processorHealth, setProcessorHealth] = useState<ProcessorHealth | null>(null);
+  const [processorHealth, setProcessorHealth] = useState<ProcessorHealthResponse | null>(null);
+  const [recentFailures, setRecentFailures] = useState<DeliveryLogEntry[]>([]);
   const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState(true);
   const animatedRef = useRef(false);
@@ -51,8 +63,14 @@ export function DeliveryConfidence() {
     Promise.all([
       apiClient.getDeliveryStats(),
       apiClient.getProcessorHealth(),
+      apiClient.getDeliveryLog({ limit: 5, triggerType: undefined }).catch(() => []),
     ])
-      .then(([s, p]) => { setStats(s); setProcessorHealth(p); })
+      .then(([s, p, log]) => {
+        setStats(s);
+        setProcessorHealth(p);
+        const failed = (log as DeliveryLogEntry[]).filter((e) => e.status === 'failed');
+        setRecentFailures(failed);
+      })
       .catch(() => void 0)
       .finally(() => setLoading(false));
   }, []);
@@ -80,9 +98,8 @@ export function DeliveryConfidence() {
   if (loading) return <Skeleton className="h-20 rounded-xl" />;
   if (!stats) return null;
 
-  const staleProcessors = processorHealth
-    ? Object.entries(processorHealth).filter(([, v]) => v.status === 'stale')
-    : [];
+  const processors = processorHealth?.processors ?? {};
+  const staleProcessors = Object.entries(processors).filter(([, v]) => v.status === 'stale');
 
   return (
     <div className="rounded-xl border border-edge p-4 space-y-3">
@@ -131,9 +148,19 @@ export function DeliveryConfidence() {
         </p>
       )}
 
-      {expanded && processorHealth && (
+      {expanded && (
         <div className="pt-2 border-t border-edge space-y-2">
-          {Object.entries(processorHealth).map(([name, health]) => (
+          {processorHealth?.deliveryLogFailures != null && processorHealth.deliveryLogFailures > 0 && (
+            <div className="flex items-center gap-1.5 mb-2">
+              <Tooltip content="Notifications were still sent — only the delivery record could not be saved. Your actual notifications are unaffected.">
+                <button className="inline-flex" aria-label="Delivery metric disclaimer">
+                  <AlertCircle className="w-3.5 h-3.5 text-content-secondary cursor-help" />
+                </button>
+              </Tooltip>
+              <span className="text-2xs text-content-tertiary">Metric may be incomplete</span>
+            </div>
+          )}
+          {Object.entries(processors).map(([name, health]) => (
             <div key={name} className="flex items-center gap-2">
               <div className={cn(
                 'w-2 h-2 rounded-full',
@@ -150,6 +177,30 @@ export function DeliveryConfidence() {
               </span>
             </div>
           ))}
+          <div className="pt-2 border-t border-edge space-y-1.5">
+            <span className="text-2xs text-content-tertiary font-medium">Recent deliveries</span>
+            {recentFailures.length === 0 ? (
+              <div className="flex items-center gap-2 text-xs text-emerald-400">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>All notifications delivered successfully</span>
+              </div>
+            ) : (
+              <>
+                {recentFailures.slice(0, 3).map((f) => (
+                  <div key={f.id} className="flex items-center gap-2 text-xs">
+                    <div className="w-1.5 h-1.5 rounded-full bg-danger" />
+                    <span className="text-content-secondary truncate flex-1">{f.title}</span>
+                    <span className="text-content-tertiary text-2xs">{formatRelativeTime(f.createdAt)}</span>
+                  </div>
+                ))}
+                {recentFailures.length > 3 && (
+                  <Link href="/settings?tab=notifications" className="text-2xs text-accent hover:text-accent/80">
+                    View all {recentFailures.length} failures
+                  </Link>
+                )}
+              </>
+            )}
+          </div>
         </div>
       )}
     </div>

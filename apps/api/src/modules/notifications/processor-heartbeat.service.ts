@@ -48,4 +48,37 @@ export class ProcessorHeartbeatService {
     }
     return result;
   }
+
+  async incrementDeliveryLogFailures(orgId: string): Promise<void> {
+    if (!this.redis) return;
+    const key = `metrics:delivery-log-failures:${orgId}`;
+    await this.redis.incr(key).catch(() => void 0);
+    await this.redis.expire(key, 86400).catch(() => void 0);
+  }
+
+  async getDeliveryLogFailures(orgId: string): Promise<number> {
+    if (!this.redis) return 0;
+    const val = await this.redis.get(`metrics:delivery-log-failures:${orgId}`).catch(() => null);
+    if (!val) return 0;
+    const parsed = parseInt(val, 10);
+    return Number.isNaN(parsed) ? 0 : Math.min(parsed, 100_000);
+  }
+
+  async markDeliveryLogHealthy(orgId: string): Promise<void> {
+    if (!this.redis) return;
+    await this.redis.set(
+      `metrics:delivery-log-last-success:${orgId}`,
+      Date.now().toString(),
+      'EX',
+      86400,
+    ).catch(() => void 0);
+  }
+
+  async getDeliveryLogLastSuccess(orgId: string): Promise<number | null> {
+    if (!this.redis) return null;
+    const val = await this.redis.get(`metrics:delivery-log-last-success:${orgId}`).catch(() => null);
+    if (!val) return null;
+    const parsed = parseInt(val, 10);
+    return Number.isNaN(parsed) ? null : parsed;
+  }
 }

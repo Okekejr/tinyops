@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { ChevronDown, Mail, MailX, Bell, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { apiClient } from '@/lib/api-client';
 import { formatRelativeTime } from '@/lib/format-relative-time';
+import { AuditGapMarker } from './audit-gap-marker';
 
 interface AuditEntry {
   id: string;
@@ -28,6 +29,26 @@ function StatusIcon({ status }: { status: string }) {
   }
 }
 
+const AUDIT_GAP_THRESHOLD_MS = 3_600_000;
+
+interface GapInfo {
+  afterIndex: number;
+  gapStart: string;
+  gapEnd: string;
+}
+
+function detectGaps(entries: AuditEntry[]): GapInfo[] {
+  if (entries.length < 2) return [];
+  const gaps: GapInfo[] = [];
+  for (let i = 1; i < entries.length; i++) {
+    const timeDiff = new Date(entries[i - 1].createdAt).getTime() - new Date(entries[i].createdAt).getTime();
+    if (timeDiff > AUDIT_GAP_THRESHOLD_MS) {
+      gaps.push({ afterIndex: i - 1, gapStart: entries[i].createdAt, gapEnd: entries[i - 1].createdAt });
+    }
+  }
+  return gaps;
+}
+
 export function NotificationAuditTrail() {
   const [entries, setEntries] = useState<AuditEntry[]>([]);
   const [expanded, setExpanded] = useState(false);
@@ -42,6 +63,9 @@ export function NotificationAuditTrail() {
       .catch(() => void 0)
       .finally(() => setLoading(false));
   }, [expanded]);
+
+  const gaps = useMemo(() => detectGaps(entries), [entries]);
+  const gapAfterIndices = useMemo(() => new Set(gaps.map(g => g.afterIndex)), [gaps]);
 
   return (
     <div className="rounded-xl border border-edge p-4">
@@ -60,16 +84,22 @@ export function NotificationAuditTrail() {
           ) : entries.length === 0 ? (
             <p className="text-xs text-content-tertiary">No recent notification activity</p>
           ) : (
-            entries.map(entry => (
-              <div key={entry.id} className="flex items-center gap-2.5 py-1.5">
-                <StatusIcon status={entry.status} />
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs text-content-secondary truncate">{entry.title}</p>
-                  <p className="text-2xs text-content-tertiary">{entry.category}</p>
+            entries.map((entry, i) => (
+              <div key={entry.id}>
+                <div className="flex items-center gap-2.5 py-1.5">
+                  <StatusIcon status={entry.status} />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs text-content-secondary truncate">{entry.title}</p>
+                    <p className="text-2xs text-content-tertiary">{entry.category}</p>
+                  </div>
+                  <span className="text-2xs text-content-tertiary whitespace-nowrap">
+                    {formatRelativeTime(entry.createdAt)}
+                  </span>
                 </div>
-                <span className="text-2xs text-content-tertiary whitespace-nowrap">
-                  {formatRelativeTime(entry.createdAt)}
-                </span>
+                {gapAfterIndices.has(i) && (() => {
+                  const gap = gaps.find(g => g.afterIndex === i)!;
+                  return <AuditGapMarker gapStart={gap.gapStart} gapEnd={gap.gapEnd} />;
+                })()}
               </div>
             ))
           )}

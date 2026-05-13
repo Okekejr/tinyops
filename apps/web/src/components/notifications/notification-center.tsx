@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Bell,
@@ -82,6 +83,7 @@ export function NotificationCenter() {
     markAllRead,
     undoMarkAllRead,
     refetch,
+    deliveryHealth,
   } = useNotifications();
 
   useEffect(() => {
@@ -263,6 +265,17 @@ export function NotificationCenter() {
           </motion.div>
         )}
       </button>
+
+      {deliveryHealth === 'degraded' && (
+        <Link
+          href="/settings?tab=notifications"
+          className="absolute -left-1 -bottom-1 flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-warning/10 border border-warning/20 min-h-[28px]"
+          aria-label="Notification delivery issues. Click to view details."
+        >
+          <div className="w-1.5 h-1.5 rounded-full bg-warning" />
+          <span className="text-2xs text-warning font-medium">Issues</span>
+        </Link>
+      )}
 
       <AnimatePresence>
         {isOpen && (

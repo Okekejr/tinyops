@@ -122,7 +122,7 @@ export function UptimeBar({ provider, segments, uptimePercent, lastIncidentAt }:
 
 // --- Incident-based UptimeBar for observability-dashboard (30-day bars from incidents) ---
 
-interface Incident {
+export interface Incident {
   provider: string;
   fromHealthy: boolean;
   toHealthy: boolean;

@@ -1268,7 +1268,10 @@ export const apiClient = {
     request<{ attemptedCount: number; sentCount: number; sendRate: number | null; period: string }>('/api/notifications/delivery-stats'),
 
   getProcessorHealth: () =>
-    request<Record<string, { status: 'healthy' | 'stale'; lastBeatAt: string | null }>>('/api/notifications/processor-health'),
+    request<{ processors: Record<string, { status: 'healthy' | 'stale'; lastBeatAt: string | null }>; deliveryLogFailures: number }>('/api/notifications/processor-health'),
+
+  getDeliveryHealthHistory: () =>
+    request<{ provider: string; fromHealthy: boolean; toHealthy: boolean; createdAt: string; trigger: string }[]>('/api/notifications/delivery-health-history'),
 
   getNotificationAuditTrail: () =>
     request<{ entries: { id: string; category: string; title: string; status: string; createdAt: string; recipientCount: number | null }[] }>('/api/notifications/audit-trail'),
