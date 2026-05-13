@@ -49,6 +49,7 @@ interface NotifyParams {
   emailSubject?: string;
   suppressionKey?: string;
   suppressionWindowMs?: number;
+  metadata?: Record<string, unknown>;
 }
 
 @Injectable()

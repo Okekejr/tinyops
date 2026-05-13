@@ -29,7 +29,7 @@ export function OpsHealthStrip() {
   );
   const prevStatusRef = useRef<string>('healthy');
 
-  const data = rawData ? (() => { const { worker: _w, ...rest } = rawData; return rest; })() : null;
+  const data = rawData ? (() => { const { worker: _w, schedulerConnected: _sc, ...rest } = rawData; return rest; })() : null;
 
   if (loading && !data) {
     return (

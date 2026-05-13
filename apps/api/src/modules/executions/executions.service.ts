@@ -73,12 +73,20 @@ export class ExecutionsService {
     return execution ?? null;
   }
 
+  private static readonly IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
+
   async findByIdempotencyKey(key: string) {
     const db = getDb();
+    const ttlCutoff = new Date(Date.now() - ExecutionsService.IDEMPOTENCY_TTL_MS);
     const [execution] = await db
       .select()
       .from(executions)
-      .where(eq(executions.idempotencyKey, key))
+      .where(
+        and(
+          eq(executions.idempotencyKey, key),
+          gte(executions.startedAt, ttlCutoff),
+        ),
+      )
       .limit(1);
     return execution ?? null;
   }
@@ -222,6 +230,24 @@ export class ExecutionsService {
       map.set(row.rule_id, new Date(row.started_at));
     }
     return map;
+  }
+
+  async getReliabilityStats(orgId: string, days: number) {
+    const db = getDb();
+    const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const [stats] = await db
+      .select({
+        totalCount: sql<number>`count(*)`,
+        successCount: sql<number>`count(*) filter (where ${executions.status} = 'success')`,
+      })
+      .from(executions)
+      .where(
+        and(
+          eq(executions.orgId, orgId),
+          gte(executions.startedAt, cutoff),
+        ),
+      );
+    return { totalCount: Number(stats.totalCount), successCount: Number(stats.successCount) };
   }
 
   private async getStartedAt(id: string): Promise<Date | null> {

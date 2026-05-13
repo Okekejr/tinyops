@@ -14,7 +14,7 @@ import { FailedOperationsService } from '../system/failed-operations.service';
 import type { ActionResult, ScheduleGuard, IntegrationBridge } from '@tinyops/shared';
 import { PLAN_LIMITS, RULE_MODES, EXECUTION_MODES, type PlanType, FAILED_OP_CATEGORIES, FAILED_OP_OPERATIONS, TIME_MS, parseConditionConfig, parseActionConfig, SKIP_REASONS } from '@tinyops/shared';
 import { getDb, rules, organizations } from '@tinyops/db';
-import { eq, sql, and, asc, inArray } from 'drizzle-orm';
+import { eq, sql, and } from 'drizzle-orm';
 import { ProviderCheckUnavailableError } from '../integrations/errors';
 import { logger as rootLogger } from '../../common/logger';
 
@@ -350,75 +350,71 @@ export class ExecutorService {
     const maxRules = PLAN_LIMITS[plan].maxRules;
     if (maxRules === -1) return true;
 
-    const isAllowed = await db.transaction(async (tx) => {
-      const [{ count: activeCount }] = await tx
-        .select({ count: sql<number>`count(*)` })
-        .from(rules)
-        .where(
-          and(
-            eq(rules.orgId, rule.orgId),
-            sql`${rules.mode} != ${RULE_MODES.DISABLED}`,
-          ),
-        );
-
-      if (Number(activeCount) <= maxRules) return true;
-
-      const allowedRules = await tx
-        .select({ id: rules.id })
-        .from(rules)
-        .where(
-          and(
-            eq(rules.orgId, rule.orgId),
-            sql`${rules.mode} != ${RULE_MODES.DISABLED}`,
-          ),
-        )
-        .orderBy(asc(rules.createdAt))
-        .limit(maxRules);
-
-      return allowedRules.some((r) => r.id === rule.id);
-    });
-
-    if (!isAllowed) {
-      const [fullRule] = await db
-        .select({ createdBy: rules.createdBy })
-        .from(rules)
-        .where(eq(rules.id, rule.id))
-        .limit(1);
-
-      await db
-        .update(rules)
-        .set({
-          previousMode: rule.mode,
-          mode: RULE_MODES.DISABLED,
-          enabled: false,
-          disabledByDowngrade: true,
-          updatedAt: new Date(),
-        })
-        .where(eq(rules.id, rule.id));
-
-      log.warn(
-        { ruleId: rule.id, orgId: rule.orgId, plan },
-        'Rule exceeded plan limit at execution time — auto-disabled',
+    return db.transaction(async (tx) => {
+      const activeRuleRows = await tx.execute(
+        sql`SELECT id, created_by FROM ${rules}
+            WHERE ${rules.orgId} = ${rule.orgId}
+            AND ${rules.mode} != ${RULE_MODES.DISABLED}
+            ORDER BY ${rules.createdAt} ASC
+            FOR UPDATE`
       );
 
-      await this.notificationsService.notify({
-        orgId: rule.orgId,
-        category: 'billing',
-        title: `Rule paused: ${rule.name}`,
-        body: `This rule was paused because your organization exceeded its plan limit (${maxRules} active rules on ${plan}).`,
-        actionUrl: `/rules/${rule.id}`,
-        resourceType: 'rule',
-        resourceId: rule.id,
-        severity: 'warning',
-        recipients: fullRule?.createdBy
-          ? [{ userId: fullRule.createdBy, email: '', role: 'author' }]
-          : [],
-      }).catch((err) => log.error({ err }, 'Failed to notify rule author of plan-limit disable'));
+      const rows = (activeRuleRows as unknown as { rows: Array<{ id: string; created_by: string | null }> }).rows;
+      const activeCount = rows.length;
+      if (activeCount <= maxRules) return true;
 
-      return false;
-    }
+      const allowedIds = new Set(
+        rows.slice(0, maxRules).map((r) => r.id),
+      );
 
-    return true;
+      const isAllowed = allowedIds.has(rule.id);
+
+      if (!isAllowed) {
+        const ruleRow = rows.find((r) => r.id === rule.id);
+
+        await tx
+          .update(rules)
+          .set({
+            previousMode: rule.mode,
+            mode: RULE_MODES.DISABLED,
+            enabled: false,
+            disabledByDowngrade: true,
+            updatedAt: new Date(),
+          })
+          .where(eq(rules.id, rule.id));
+
+        log.warn(
+          { ruleId: rule.id, orgId: rule.orgId, plan, activeCount, maxRules },
+          'Rule exceeded plan limit at execution time — auto-disabled (atomic)',
+        );
+
+        const createdBy = ruleRow?.created_by ?? null;
+        setImmediate(() => {
+          void this.notificationsService.notify({
+            orgId: rule.orgId,
+            category: 'billing',
+            title: `Rule paused: ${rule.name}`,
+            body: `Your ${plan} plan allows ${maxRules} active rules. You currently have ${activeCount}. This rule was paused automatically — re-enable it by upgrading or disabling another rule.`,
+            actionUrl: `/rules/${rule.id}`,
+            resourceType: 'rule',
+            resourceId: rule.id,
+            severity: 'warning',
+            recipients: createdBy
+              ? [{ userId: createdBy, email: '', role: 'author' }]
+              : [],
+            metadata: {
+              enforcedAt: new Date().toISOString(),
+              activeCount,
+              planLimit: maxRules,
+              plan,
+              disabledBySystem: true,
+            },
+          }).catch((err) => log.error({ err }, 'Failed to notify rule author of plan-limit disable'));
+        });
+      }
+
+      return isAllowed;
+    });
   }
 
   private async checkExecutionLimit(orgId: string): Promise<boolean> {

@@ -8,6 +8,7 @@ import type { OperationsHealthSummary, WorkerLiveness } from '@tinyops/shared';
 
 interface OperationsHealthData extends OperationsHealthSummary {
   worker: WorkerLiveness | null;
+  schedulerConnected: boolean;
 }
 
 interface OperationsHealthState {
@@ -36,7 +37,7 @@ export function OperationsHealthProvider({ children }: { children: ReactNode }) 
   );
 
   const combined: OperationsHealthData | null = summary
-    ? { ...summary, worker: opsHealth?.worker ?? null }
+    ? { ...summary, worker: opsHealth?.worker ?? null, schedulerConnected: opsHealth?.schedulerConnected ?? true }
     : null;
 
   return (

@@ -81,6 +81,7 @@ vi.mock('drizzle-orm', () => ({
   and: () => 'and',
   isNull: () => 'isNull',
   lt: () => 'lt',
+  gte: () => 'gte',
   desc: () => 'desc',
   inArray: () => 'inArray',
   sql: Object.assign((s: TemplateStringsArray, ..._v: unknown[]) => ({ strings: s }), { raw: (s: string) => s }),

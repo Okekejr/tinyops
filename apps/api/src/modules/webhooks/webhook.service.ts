@@ -256,7 +256,13 @@ export class WebhookService {
       return {
         statusCode: 200,
         headers: {},
-        body: { ok: true, processed: false, reason: 'Duplicate delivery' },
+        body: {
+          ok: true,
+          processed: false,
+          reason: 'Duplicate delivery',
+          dedup_window_hours: 24,
+          hint: 'This request ID was seen within the last 24 hours. Retries after 24h are accepted as new deliveries.',
+        },
       };
     }
 

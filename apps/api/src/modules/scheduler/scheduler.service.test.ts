@@ -8,14 +8,24 @@ function createMockQueue() {
   };
 }
 
+function createMockRedis() {
+  return { on: vi.fn() };
+}
+
+function createMockEventEmitter() {
+  return { emit: vi.fn() };
+}
+
 describe('SchedulerService', () => {
   let scheduler: SchedulerService;
   let mockQueue: ReturnType<typeof createMockQueue>;
+  let mockRedis: ReturnType<typeof createMockRedis>;
 
   beforeEach(() => {
-    scheduler = new SchedulerService();
+    scheduler = new SchedulerService(createMockEventEmitter() as never);
     mockQueue = createMockQueue();
-    scheduler.setQueue(mockQueue as never);
+    mockRedis = createMockRedis();
+    scheduler.setQueue(mockQueue as never, mockRedis as never);
   });
 
   it('registers schedule rule with cron pattern', async () => {
@@ -88,7 +98,7 @@ describe('SchedulerService', () => {
   });
 
   it('handles no queue gracefully', async () => {
-    const noQueueScheduler = new SchedulerService();
+    const noQueueScheduler = new SchedulerService(createMockEventEmitter() as never);
     const rule: SchedulableRule = {
       id: 'r5',
       trigger: { type: 'schedule', cron: '0 9 * * *' },

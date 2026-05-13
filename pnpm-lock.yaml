@@ -89,7 +89,7 @@ importers:
         specifier: ^11.3.6
         version: 11.3.6
       p-limit:
-        specifier: '5'
+        specifier: ^5.0.0
         version: 5.0.0
       pino:
         specifier: ^9.0.0

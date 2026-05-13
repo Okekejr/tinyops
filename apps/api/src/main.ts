@@ -59,16 +59,26 @@ async function bootstrap() {
 
   if (appConfig.redisUrl) {
     try {
-      const redis = new IORedis(appConfig.redisUrl, { maxRetriesPerRequest: null });
+      const redis = new IORedis(appConfig.redisUrl, {
+        maxRetriesPerRequest: null,
+        connectTimeout: 10_000,
+        lazyConnect: true,
+      });
+
+      await redis.connect();
+
       const rulesQueue = new Queue(QUEUE_NAMES.RULES, { connection: redis });
       const scheduler = app.get(SchedulerService);
-      scheduler.setQueue(rulesQueue);
+      scheduler.setQueue(rulesQueue, redis);
       const webhookService = app.get(WebhookService);
       webhookService.setQueue(rulesQueue);
       logger.info('BullMQ scheduler connected to Redis');
     } catch (e) {
-      logger.warn({ error: String(e) }, 'Failed to connect BullMQ — rules will not auto-schedule');
+      logger.error({ error: String(e) }, 'FATAL: Failed to connect to Redis for BullMQ. Exiting to trigger container restart.');
+      process.exit(1);
     }
+  } else {
+    logger.warn('REDIS_URL not configured — scheduling features disabled');
   }
 
   app.enableShutdownHooks();

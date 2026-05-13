@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Queue } from 'bullmq';
+import type IORedis from 'ioredis';
 import { parseIntervalMs } from '@tinyops/shared';
 import { logger as rootLogger } from '../../common/logger';
 
@@ -17,9 +19,33 @@ export interface SchedulableRule {
 @Injectable()
 export class SchedulerService {
   private rulesQueue: Queue | null = null;
+  private redisConnected = false;
 
-  setQueue(queue: Queue) {
+  constructor(private readonly eventEmitter: EventEmitter2) {}
+
+  setQueue(queue: Queue, redis: IORedis) {
     this.rulesQueue = queue;
+    this.redisConnected = true;
+
+    redis.on('close', () => {
+      this.redisConnected = false;
+      this.eventEmitter.emit('infra.scheduler.disconnected', {
+        timestamp: new Date().toISOString(),
+      });
+    });
+
+    redis.on('ready', () => {
+      if (!this.redisConnected) {
+        this.redisConnected = true;
+        this.eventEmitter.emit('infra.scheduler.recovered', {
+          timestamp: new Date().toISOString(),
+        });
+      }
+    });
+  }
+
+  isQueueConnected(): boolean {
+    return this.rulesQueue !== null && this.redisConnected;
   }
 
   async registerRule(rule: SchedulableRule, oldRule?: SchedulableRule | null): Promise<void> {
