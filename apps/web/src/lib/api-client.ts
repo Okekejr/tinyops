@@ -872,7 +872,7 @@ export const apiClient = {
       method: 'POST',
     }),
   resendApprovalNotification: (approvalId: string) =>
-    request<{ delivered: number; failed: number; failedRecipients?: string[]; sentAt: string; suppressed?: boolean; retryAfter?: string }>(`/api/approvals/${approvalId}/resend-notification`, { method: 'POST' }),
+    request<{ delivered: number; failed: number; failedRecipients?: string[]; sentAt: string; suppressed?: boolean; retryAfter?: string | null }>(`/api/approvals/${approvalId}/resend-notification`, { method: 'POST' }),
   getPendingApprovalCount: () =>
     request<{ count: number }>('/api/approvals/pending-count'),
 
