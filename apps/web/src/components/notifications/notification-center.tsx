@@ -16,7 +16,7 @@ import {
 import { toast } from 'sonner';
 import { useNotifications } from '@/hooks/use-notifications';
 import { apiClient } from '@/lib/api-client';
-import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatRelative } from '@/lib/format-time';
 import { formatNextDigest } from '@/lib/format-digest-time';
 import { groupNotifications, groupByDate, type GroupedNotification } from '@/lib/group-notifications';
 
@@ -503,7 +503,7 @@ function NotificationGroupItem({
             </div>
             <p className="text-2xs text-content-tertiary mt-0.5 truncate">{n.body}</p>
             <div className="flex items-center gap-2 mt-0.5">
-              <span className="text-2xs text-content-tertiary">{formatRelativeTime(n.createdAt)}</span>
+              <span className="text-2xs text-content-tertiary">{formatRelative(n.createdAt)}</span>
               {isGrouped && (
                 <span className="text-2xs text-content-tertiary/60">
                   {group.count} in last hour
@@ -531,7 +531,7 @@ function NotificationGroupItem({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-2xs text-content-secondary truncate">{item.title}</span>
-                  <span className="text-2xs text-content-tertiary whitespace-nowrap">{formatRelativeTime(item.createdAt)}</span>
+                  <span className="text-2xs text-content-tertiary whitespace-nowrap">{formatRelative(item.createdAt)}</span>
                 </div>
               </button>
             ))}

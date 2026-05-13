@@ -1,6 +1,6 @@
 import { toast } from 'sonner';
 import { formatError } from './format-error';
-import { ApiError, apiClient } from './api-client';
+import { ApiError, apiClient, invalidateSessionCache } from './api-client';
 
 export function isInternalPath(url: string): boolean {
   return url.startsWith('/') && !url.startsWith('//') && !url.includes('://') && !url.includes('\\');
@@ -37,6 +37,7 @@ export function showErrorToast(
       label: 'Sign out',
       onClick: async () => {
         const { signOut } = await import('next-auth/react');
+        invalidateSessionCache();
         signOut({ callbackUrl: '/' });
       },
     };

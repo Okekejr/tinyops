@@ -1,5 +1,6 @@
 import { getToken } from 'next-auth/jwt';
 import { NextRequest, NextResponse } from 'next/server';
+import { sanitizeCallbackUrl } from '@/lib/sanitize-callback-url';
 
 const AUTH_PAGES = new Set(['/login', '/signup', '/forgot-password', '/reset-password']);
 const PUBLIC_PAGES = new Set(['/', '/pricing', '/docs', '/terms', '/privacy']);
@@ -28,13 +29,10 @@ export async function middleware(request: NextRequest) {
         return NextResponse.next();
       }
 
-      const callbackUrl = request.nextUrl.searchParams.get('callbackUrl');
-      const isSafeCallback =
-        callbackUrl &&
-        callbackUrl.startsWith('/') &&
-        !callbackUrl.startsWith('//') &&
-        !AUTH_PAGES.has(callbackUrl);
-      return NextResponse.redirect(new URL(isSafeCallback ? callbackUrl : '/dashboard', request.url));
+      const rawCallbackUrl = request.nextUrl.searchParams.get('callbackUrl');
+      const callbackUrl = sanitizeCallbackUrl(rawCallbackUrl);
+      const safeCallback = !AUTH_PAGES.has(callbackUrl) ? callbackUrl : '/dashboard';
+      return NextResponse.redirect(new URL(safeCallback, request.url));
     }
   }
 

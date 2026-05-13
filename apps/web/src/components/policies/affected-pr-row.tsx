@@ -3,19 +3,10 @@
 import { ArrowUpRight, ShieldCheck } from 'lucide-react';
 import type { AffectedPR } from '@tinyops/shared';
 import { cn } from '@/lib/utils';
+import { formatRelative } from '@/lib/format-time';
 
 interface AffectedPRRowProps {
   pr: AffectedPR;
-}
-
-function formatRelativeTime(dateStr: string): string {
-  const diff = Date.now() - new Date(dateStr).getTime();
-  const minutes = Math.floor(diff / 60000);
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
 }
 
 export function AffectedPRRow({ pr }: AffectedPRRowProps) {
@@ -51,7 +42,7 @@ export function AffectedPRRow({ pr }: AffectedPRRowProps) {
         ) : (
           <span className="text-xs text-status-warning">Unverified</span>
         )}
-        <span className="text-2xs text-content-tertiary" title={new Date(pr.receivedAt).toISOString()}>{formatRelativeTime(pr.receivedAt)}</span>
+        <span className="text-2xs text-content-tertiary" title={new Date(pr.receivedAt).toISOString()}>{formatRelative(pr.receivedAt)}</span>
         <a href={pr.prUrl} target="_blank" rel="noopener noreferrer" className="text-content-tertiary hover:text-content-primary">
           <ArrowUpRight className="h-3.5 w-3.5" />
         </a>

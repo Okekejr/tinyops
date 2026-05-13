@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { CheckCircle2, XCircle, AlertTriangle, Clock } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
-import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatRelative } from '@/lib/format-time';
 import type { PackEvent } from '@tinyops/shared';
 
 const MAX_VISIBLE = 10;
@@ -59,7 +59,7 @@ export function AlertHistory({ events, loading }: AlertHistoryProps) {
                   <p className="text-2xs text-content-tertiary truncate">{event.detail}</p>
                 </div>
                 <span className="text-2xs text-content-tertiary shrink-0">
-                  {formatRelativeTime(event.triggeredAt)}
+                  {formatRelative(event.triggeredAt)}
                 </span>
               </div>
             );

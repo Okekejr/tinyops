@@ -7,6 +7,7 @@ import { signIn } from 'next-auth/react';
 import { Github, ArrowRight, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AuthErrorAlert } from '../../_components/auth-error-alert';
+import { sanitizeCallbackUrl } from '@/lib/sanitize-callback-url';
 
 interface LoginFormProps {
   githubEnabled: boolean;
@@ -24,7 +25,7 @@ export function LoginForm({ githubEnabled }: LoginFormProps) {
   const searchParams = useSearchParams();
 
   const rawCallbackUrl = searchParams.get('callbackUrl');
-  const callbackUrl = rawCallbackUrl && rawCallbackUrl.startsWith('/') && !rawCallbackUrl.startsWith('//') ? rawCallbackUrl : '/dashboard';
+  const callbackUrl = sanitizeCallbackUrl(rawCallbackUrl);
 
   const authError = searchParams.get('error');
   useEffect(() => {

@@ -5,7 +5,28 @@ const STORAGE_KEY = 'tinyops_onboarding_progress';
 const STORAGE_VERSION = 1;
 const TTL_MS = 72 * 60 * 60 * 1000; // 72 hours — covers Friday-to-Monday gap
 
+const SENSITIVE_KEY_PATTERN = /token|secret|password|credential|apikey|apiSecret/i;
+
 const TERMINAL_STEPS = ['success', 'applying', 'all-clear'];
+
+function stripSensitiveKeys(state: Record<string, unknown>): Record<string, unknown> {
+  const filtered: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(state)) {
+    if (SENSITIVE_KEY_PATTERN.test(k)) continue;
+    if (Array.isArray(v)) {
+      filtered[k] = v.map((item) =>
+        item !== null && typeof item === 'object' && !Array.isArray(item)
+          ? stripSensitiveKeys(item as Record<string, unknown>)
+          : item
+      );
+    } else if (v !== null && typeof v === 'object') {
+      filtered[k] = stripSensitiveKeys(v as Record<string, unknown>);
+    } else {
+      filtered[k] = v;
+    }
+  }
+  return filtered;
+}
 
 type PersistableView = 'pack' | 'custom' | 'scan';
 
@@ -59,6 +80,7 @@ export function saveOnboardingProgress(
 
     const data: OnboardingProgress = {
       ...progress,
+      flowState: stripSensitiveKeys(progress.flowState),
       version: STORAGE_VERSION,
       savedAt: Date.now(),
       orgId,

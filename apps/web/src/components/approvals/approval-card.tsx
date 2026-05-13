@@ -21,6 +21,7 @@ interface ApprovalCardProps {
     expiresAt: string;
     requestedBy: string;
     createdAt: string;
+    ruleId: string;
     ruleSnapshot?: { name: string; mode?: string } | null;
   };
   requesterName?: string;
@@ -180,14 +181,16 @@ export const ApprovalCard = forwardRef<HTMLLIElement, ApprovalCardProps>(
                     {approval.notes && (
                       <p><span className="text-content-tertiary">Note:</span> <span className="text-content-secondary">{approval.notes}</span></p>
                     )}
-                    <Link
-                      href={`/rules/${(approval as unknown as { ruleId?: string }).ruleId ?? ''}`}
-                      target="_blank"
-                      onClick={(e) => e.stopPropagation()}
-                      className="inline-flex items-center gap-1 text-accent hover:text-accent-muted transition-colors mt-1"
-                    >
-                      View rule <ExternalLink className="h-3 w-3" />
-                    </Link>
+                    {approval.ruleId && (
+                      <Link
+                        href={`/rules/${approval.ruleId}`}
+                        target="_blank"
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-1 text-accent hover:text-accent-muted transition-colors mt-1"
+                      >
+                        View rule <ExternalLink className="h-3 w-3" />
+                      </Link>
+                    )}
                   </div>
                 </motion.div>
               )}

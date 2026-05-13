@@ -17,7 +17,7 @@ import { UptimeBarIncident as UptimeBar } from './uptime-bar';
 import { IncidentTimeline } from './incident-timeline';
 import { Disclosure } from '@/components/ui/disclosure';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
-import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatRelative } from '@/lib/format-time';
 import { timing } from '@/components/ui/motion';
 import Link from 'next/link';
 
@@ -254,7 +254,7 @@ export function ObservabilityDashboard() {
               Refresh now
             </button>
             <span className="text-2xs text-content-tertiary">
-              Updated {formatRelativeTime(new Date(lastRefreshed).toISOString())}
+              Updated {formatRelative(new Date(lastRefreshed).toISOString())}
             </span>
           </div>
         </Card>

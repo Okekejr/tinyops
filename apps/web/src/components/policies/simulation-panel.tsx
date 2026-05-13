@@ -15,7 +15,6 @@ import type { DryRunResult, ConditionEvalResult, EnforcementLevel } from '@tinyo
 interface SimulationPanelProps {
   open: boolean;
   onClose: () => void;
-  policyId: string;
   policyName: string;
   enforcementLevel: EnforcementLevel;
   repos: string[];
