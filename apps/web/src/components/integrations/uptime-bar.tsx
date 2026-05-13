@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { formatRelativeTime } from '@/lib/format-relative-time';
 
@@ -12,6 +12,7 @@ interface UptimeBarSegmentProps {
   segments: Array<'healthy' | 'degraded' | 'unknown'>;
   uptimePercent: number;
   lastIncidentAt: string | null;
+  lastRecoveryAt?: string | null;
 }
 
 const SEGMENT_COLORS: Record<string, string> = {
@@ -20,7 +21,7 @@ const SEGMENT_COLORS: Record<string, string> = {
   unknown: 'rgba(255,255,255,0.06)',
 };
 
-export function UptimeBar({ provider, segments, uptimePercent, lastIncidentAt }: UptimeBarSegmentProps) {
+export function UptimeBar({ provider, segments, uptimePercent, lastIncidentAt, lastRecoveryAt }: UptimeBarSegmentProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [tooltip, setTooltip] = useState<{ x: number; text: string } | null>(null);
@@ -43,18 +44,38 @@ export function UptimeBar({ provider, segments, uptimePercent, lastIncidentAt }:
     const segWidth = width / segments.length;
 
     for (let i = 0; i < segments.length; i++) {
-      ctx.fillStyle = SEGMENT_COLORS[segments[i]];
-      ctx.beginPath();
-      ctx.roundRect(i * segWidth, 0, Math.max(segWidth - 0.5, 1), height, 1);
-      ctx.fill();
+      const x = i * segWidth;
+      if (segments[i] === 'unknown') {
+        ctx.fillStyle = 'rgba(255,255,255,0.03)';
+        ctx.fillRect(x, 0, Math.max(segWidth - 0.5, 1), height);
+        ctx.strokeStyle = 'rgba(156,163,175,0.2)';
+        ctx.lineWidth = 0.5;
+        for (let lineX = -height; lineX < segWidth; lineX += 4) {
+          ctx.beginPath();
+          ctx.moveTo(x + lineX, height);
+          ctx.lineTo(x + lineX + height, 0);
+          ctx.stroke();
+        }
+      } else {
+        ctx.fillStyle = SEGMENT_COLORS[segments[i]];
+        ctx.beginPath();
+        ctx.roundRect(x, 0, Math.max(segWidth - 0.5, 1), height, 1);
+        ctx.fill();
+      }
     }
   }, [segments]);
+
+  const prefersReducedMotion = useReducedMotion();
 
   useEffect(() => {
     if (animatedRef.current) return;
     animatedRef.current = true;
     const el = counterRef.current;
     if (!el) return;
+    if (prefersReducedMotion) {
+      el.textContent = `${uptimePercent.toFixed(1)}%`;
+      return;
+    }
     const end = uptimePercent;
     const duration = 800;
     const startTime = performance.now();
@@ -66,7 +87,7 @@ export function UptimeBar({ provider, segments, uptimePercent, lastIncidentAt }:
       if (progress < 1) requestAnimationFrame(animate);
     }
     requestAnimationFrame(animate);
-  }, [uptimePercent]);
+  }, [uptimePercent, prefersReducedMotion]);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -112,9 +133,13 @@ export function UptimeBar({ provider, segments, uptimePercent, lastIncidentAt }:
         )}
       </div>
       <p className="text-2xs text-content-tertiary">
-        {lastIncidentAt
-          ? `Last incident: ${formatRelativeTime(lastIncidentAt)}`
-          : 'No incidents recorded'}
+        {lastIncidentAt && lastRecoveryAt ? (
+          <>Last disruption: {formatRelativeTime(lastIncidentAt)} &middot; Resolved: {formatRelativeTime(lastRecoveryAt)}</>
+        ) : lastIncidentAt && !lastRecoveryAt ? (
+          <>Disrupted since {formatRelativeTime(lastIncidentAt)}</>
+        ) : (
+          'No disruptions recorded'
+        )}
       </p>
     </div>
   );
@@ -170,8 +195,7 @@ export function UptimeBarIncident({ incidents }: UptimeBarIncidentProps) {
     days.push({ date, status: getDayStatus(date, incidents) });
   }
 
-  const prefersReducedMotion = typeof window !== 'undefined'
-    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const prefersReducedMotion = useReducedMotion();
 
   return (
     <div className="flex gap-[2px] items-end overflow-x-auto sm:overflow-visible" role="img" aria-label="30-day uptime history">

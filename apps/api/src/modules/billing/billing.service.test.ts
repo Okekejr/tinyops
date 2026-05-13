@@ -319,6 +319,68 @@ describe('BillingService', () => {
 
       await expect(service.getBillingStatus('org-1', 'user-1')).rejects.toThrow(AppException);
     });
+
+    describe('Redis JSON corruption', () => {
+      it('should handle corrupted JSON in Redis gracefully', async () => {
+        const mockRedis = { get: vi.fn(), del: vi.fn().mockResolvedValue(1) };
+        mockRedis.get.mockResolvedValue('not{valid}json');
+
+        queryResults = [
+          [createOrg({ ownerId: 'user-1' })],
+          [{ role: 'admin' }],
+          [createOrg({ plan: 'pro' })],
+          [{ ruleCount: 0 }],
+          [{ execToday: 0 }],
+          [{ intCount: 0 }],
+          [{ memberCount: 1 }],
+        ];
+
+        const mod = await import('./billing.service');
+        const serviceWithRedis = new mod.BillingService(
+          mockRedis as never,
+          { add: mockQueueAdd } as never,
+          mockNotificationsService as never,
+          mockRecipientResolver as never,
+          { onBillingRestorationFailed: vi.fn().mockResolvedValue(undefined) } as never,
+          mockRulesService as never,
+        );
+
+        const result = await serviceWithRedis.getBillingStatus('org-1', 'user-1');
+
+        expect(result).toBeDefined();
+        expect(result.rulesRestored).toBeNull();
+        expect(mockRedis.del).toHaveBeenCalledWith('rules-restored:org-1');
+      });
+
+      it('should continue with null rulesRestored when Redis returns corrupt data', async () => {
+        const mockRedis = { get: vi.fn(), del: vi.fn().mockResolvedValue(1) };
+        mockRedis.get.mockResolvedValue('{broken');
+
+        queryResults = [
+          [createOrg({ ownerId: 'user-1' })],
+          [{ role: 'admin' }],
+          [createOrg({ plan: 'pro' })],
+          [{ ruleCount: 0 }],
+          [{ execToday: 0 }],
+          [{ intCount: 0 }],
+          [{ memberCount: 1 }],
+        ];
+
+        const mod = await import('./billing.service');
+        const serviceWithRedis = new mod.BillingService(
+          mockRedis as never,
+          { add: mockQueueAdd } as never,
+          mockNotificationsService as never,
+          mockRecipientResolver as never,
+          { onBillingRestorationFailed: vi.fn().mockResolvedValue(undefined) } as never,
+          mockRulesService as never,
+        );
+
+        const result = await serviceWithRedis.getBillingStatus('org-1', 'user-1');
+
+        expect(result.rulesRestored).toBeNull();
+      });
+    });
   });
 
   describe('handleCheckoutCompleted', () => {

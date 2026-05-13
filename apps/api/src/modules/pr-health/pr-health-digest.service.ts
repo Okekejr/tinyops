@@ -271,6 +271,19 @@ export class PrHealthDigestService {
 
     const prefsMap = new Map(memberPrefs.map((p) => [p.userId, p]));
 
+    let accuracyNote: string | null = null;
+    if (this.redis) {
+      try {
+        const notified = await this.redis.get(`health-accuracy-fix-notified:${orgId}`);
+        if (!notified) {
+          accuracyNote = 'Health monitoring accuracy improved. Alert frequency may change as thresholds now reflect true system state.';
+          await this.redis.set(`health-accuracy-fix-notified:${orgId}`, 'true', 'EX', 7776000);
+        }
+      } catch (err) {
+        logger.warn({ orgId, err: String(err) }, 'Failed to check health accuracy fix flag');
+      }
+    }
+
     const EMAIL_BATCH_SIZE = BATCH_SIZES.EMAIL_BATCH;
     const eligibleMembers = members.filter((member) => {
       const pref = prefsMap.get(member.userId);
@@ -328,6 +341,7 @@ export class PrHealthDigestService {
               frequencyOptions: memberFreqOptions,
               orgName: org.name,
               roleName: member.role,
+              accuracyNote,
             },
           });
         }),

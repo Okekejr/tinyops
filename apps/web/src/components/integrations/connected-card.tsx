@@ -9,6 +9,7 @@ import { StatusPulse } from '@/components/ui/status-pulse';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { formatRelativeFromEpoch } from '@/lib/format-time';
+import { deriveHealthState, HEALTH_STATE_CONFIG } from '@/lib/health-state';
 import type { ProviderInfo } from '@/lib/integration-providers';
 
 interface HealthData {
@@ -18,7 +19,7 @@ interface HealthData {
 
 interface ConnectedCardProps {
   provider: ProviderInfo;
-  healthStatus: boolean | undefined;
+  healthStatus: boolean | null | undefined;
   healthData?: HealthData | null;
   healthLoading?: boolean;
   username?: string;
@@ -106,8 +107,8 @@ export function ConnectedCard({
     return () => document.removeEventListener('mousedown', handler);
   }, [menuOpen]);
 
-  const pulseStatus = healthStatus === undefined ? 'inactive' : healthStatus ? 'active' : 'critical';
-  const statusLabel = healthStatus === undefined ? 'Checking...' : healthStatus ? 'Connected' : 'Issue detected';
+  const healthState = deriveHealthState(healthStatus, checkedAt ?? null);
+  const { label: statusLabel, pulseStatus, badge: badgeVariant } = HEALTH_STATE_CONFIG[healthState];
 
   return (
     <motion.div
@@ -130,7 +131,7 @@ export function ConnectedCard({
           </div>
         </div>
         <Badge
-          variant={healthStatus === false ? 'danger' : 'accent'}
+          variant={badgeVariant as any}
           aria-label={`${provider.name} integration status: ${statusLabel}`}
         >
           <StatusPulse status={pulseStatus} size="sm" />
@@ -153,16 +154,36 @@ export function ConnectedCard({
         </motion.p>
       )}
 
-      {/* Health sparkline area */}
-      <div className="mb-3 h-8" title="Trend data is illustrative — real health history coming soon">
-        {healthLoading ? (
-          <Skeleton className="h-8 w-full rounded" />
-        ) : healthData?.points ? (
-          <MiniSparkline points={healthData.points} />
-        ) : (
-          <p className="text-2xs text-content-tertiary leading-8">Health data unavailable</p>
-        )}
-      </div>
+      {healthState === 'unverified' ? (
+        <div className="mb-3 flex items-center gap-2 rounded-lg border border-dashed border-content-tertiary/30 bg-surface-tertiary/30 px-3 py-2.5" role="status" aria-label="Integration not yet verified">
+          <div className="h-2 w-2 rounded-full border-2 border-content-tertiary flex-shrink-0" />
+          <span className="text-2xs text-content-secondary flex-1">
+            Awaiting first connection check
+            <span className="block text-content-tertiary mt-0.5">Runs automatically within 30 minutes.</span>
+          </span>
+          {onCheckNow ? (
+            <button
+              onClick={() => onCheckNow()}
+              disabled={isRefreshing}
+              className="text-2xs font-medium text-accent hover:text-accent/80 transition-colors disabled:opacity-50"
+            >
+              {isRefreshing ? 'Checking...' : 'Verify connection'}
+            </button>
+          ) : (
+            <span className="text-2xs text-content-tertiary italic">Auto-checks in ~30 min</span>
+          )}
+        </div>
+      ) : (
+        <div className="mb-3 h-8" title="Health trend">
+          {healthLoading ? (
+            <Skeleton className="h-8 w-full rounded" />
+          ) : healthData?.points ? (
+            <MiniSparkline points={healthData.points} />
+          ) : (
+            <p className="text-2xs text-content-tertiary leading-8">Health data unavailable</p>
+          )}
+        </div>
+      )}
 
       {/* Metadata */}
       <div className="flex items-center gap-3 mb-4 text-2xs text-content-tertiary">

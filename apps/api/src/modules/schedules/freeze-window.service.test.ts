@@ -498,23 +498,26 @@ describe('FreezeWindowService', () => {
   });
 
   describe('getFreezeStatus()', () => {
-    it('should return frozen status with activeWindow', async () => {
+    it('should return frozen status with activeWindow and window count', async () => {
       const window = createWindow({ isActive: true });
-      queryResults = [[{ timezone: 'UTC' }], [window]];
+      queryResults = [[{ timezone: 'UTC' }], [window], [{ count: 1 }]];
 
       const result = await service.getFreezeStatus('org-1');
 
       expect(result.frozen).toBe(true);
       expect(result.activeWindow).not.toBeNull();
+      expect(result.totalActiveWindows).toBe(1);
+      expect(result.maxWindows).toBe(50);
     });
 
     it('should return activeWindow as null when not frozen', async () => {
-      queryResults = [[{ timezone: 'UTC' }], []];
+      queryResults = [[{ timezone: 'UTC' }], [], [{ count: 0 }]];
 
       const result = await service.getFreezeStatus('org-1');
 
       expect(result.frozen).toBe(false);
       expect(result.activeWindow).toBeNull();
+      expect(result.totalActiveWindows).toBe(0);
     });
   });
 

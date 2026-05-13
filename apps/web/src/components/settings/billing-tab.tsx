@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import Link from 'next/link';
-import { Zap, ExternalLink, Check } from 'lucide-react';
+import { Zap, ExternalLink, Check, AlertCircle, RefreshCw } from 'lucide-react';
 import { showErrorToast } from '@/lib/error-toast';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -68,7 +68,7 @@ function UsageMini({ label, used, limit }: { label: string; used: number; limit:
 export function BillingTab() {
   const [portalLoading, setPortalLoading] = useState(false);
   const [usageCheckStatus, setUsageCheckStatus] = useState<{ lastCheckedAt: string | null } | null>(null);
-  const { billingStatus, loading } = useBillingStatus();
+  const { billingStatus, loading, refresh } = useBillingStatus();
   const { upgrade, loading: upgradeLoading } = useUpgrade();
 
   useEffect(() => {
@@ -89,11 +89,35 @@ export function BillingTab() {
     }
   };
 
-  if (loading || !billingStatus) {
+  if (loading) {
     return (
       <div className="space-y-8">
         <Skeleton className="h-48 rounded-xl" />
         <Skeleton className="h-32 rounded-xl" />
+      </div>
+    );
+  }
+
+  if (!billingStatus) {
+    return (
+      <div className="rounded-xl border border-warning/20 bg-warning/5 p-6 space-y-4">
+        <div className="flex items-start gap-3">
+          <AlertCircle className="h-5 w-5 text-warning flex-shrink-0 mt-0.5" />
+          <div>
+            <h3 className="text-sm font-medium text-content-primary">
+              Billing data temporarily unavailable
+            </h3>
+            <p className="text-xs text-content-secondary mt-1">
+              Your subscription is active. Plan limits and usage tracking are unaffected.
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-3">
+          <Button variant="secondary" size="sm" onClick={() => refresh()}>
+            <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
+            Retry
+          </Button>
+        </div>
       </div>
     );
   }

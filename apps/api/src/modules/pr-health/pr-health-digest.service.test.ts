@@ -549,6 +549,7 @@ describe('PrHealthDigestService', () => {
     });
 
     it(`does NOT set overflow flag when members < MEMBERS_LIMIT`, async () => {
+      mockRedis.get.mockResolvedValue('true');
       const finding = buildFinding({ lastAlertedAt: null });
       queryResults = [
         [finding],
@@ -560,7 +561,9 @@ describe('PrHealthDigestService', () => {
       ];
 
       await service.sendDigestForOrg('org-1', 'owner/repo');
-      expect(mockRedis.set).not.toHaveBeenCalled();
+      expect(mockRedis.set).not.toHaveBeenCalledWith(
+        expect.stringContaining('digest-members-overflow'), expect.anything(), expect.anything(), expect.anything(),
+      );
     });
 
     it('continues sending even when Redis overflow flag write fails', async () => {
