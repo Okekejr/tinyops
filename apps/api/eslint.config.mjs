@@ -1,10 +1,12 @@
 import tseslint from 'typescript-eslint';
+import tinyops from './eslint-rules/index.js';
 
 export default tseslint.config(
-  { ignores: ['dist/**', 'node_modules/**'] },
+  { ignores: ['dist/**', 'node_modules/**', 'eslint-rules/**'] },
   {
     files: ['src/**/*.ts'],
     extends: [tseslint.configs.base],
+    plugins: { tinyops },
     rules: {
       'no-empty': ['error', { allowEmptyCatch: false }],
       'no-restricted-syntax': ['error',
@@ -17,6 +19,10 @@ export default tseslint.config(
           message: 'Use appConfig (common/app-config.ts) instead of process.env. See QR-013.',
         },
       ],
+      'tinyops/no-parseint-without-validation': 'warn',
+      'tinyops/no-unbounded-query': 'warn',
+      'tinyops/no-new-map-without-bounded': 'warn',
+      'tinyops/no-await-in-loop': 'warn',
     },
   },
   {

@@ -29,6 +29,23 @@ jobs:
       - name: Lint
         run: pnpm turbo lint
 
+      - name: Quality Rules (new code only)
+        if: github.event_name == 'pull_request'
+        run: |
+          CHANGED_TS=$(git diff --name-only --diff-filter=ACMR origin/main...HEAD -- 'apps/api/src/**/*.ts' \
+            | grep -v '.test.ts$' | grep -v '.spec.ts$' \
+            | sed 's|^apps/api/||' || true)
+          if [ -z "$CHANGED_TS" ]; then
+            echo "No API source files changed — skipping quality rules check"
+            exit 0
+          fi
+          cd apps/api && echo "$CHANGED_TS" | xargs npx eslint \
+            --rule 'tinyops/no-parseint-without-validation: error' \
+            --rule 'tinyops/no-unbounded-query: error' \
+            --rule 'tinyops/no-new-map-without-bounded: error' \
+            --rule 'tinyops/no-await-in-loop: error' \
+            --max-warnings 0
+
       - name: Type Check
         run: pnpm turbo build
         env:

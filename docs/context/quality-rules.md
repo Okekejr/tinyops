@@ -136,5 +136,17 @@ Before reporting findings, check if the pattern violates a rule listed here. If 
 ### For /senior-review:
 Flag any code that violates these rules as a BLOCKER — these patterns have caused bugs before.
 
+### ESLint Enforcement (CI)
+The following rules are enforced by custom ESLint rules in `apps/api/eslint-rules/`. On PRs, new/changed files are linted at `error` level — violations block merge.
+
+| QR Rule | ESLint Rule | Scope |
+|---------|-------------|-------|
+| QR-001/QR-015 | `tinyops/no-await-in-loop` | .service., .cron., .processor., worker-main |
+| QR-002 | `tinyops/no-unbounded-query` | All source (not tests) |
+| QR-003 | `tinyops/no-parseint-without-validation` | .controller., .cron., .processor. |
+| QR-005/QR-010 | `tinyops/no-new-map-without-bounded` | All source (not tests, not infra) |
+| QR-009 | `no-restricted-syntax` (empty catch) | All source |
+| QR-013 | `no-restricted-syntax` (process.env) | All source (not config files) |
+
 ### Adding New Rules
-After fixing audit findings, extract the pattern into a new QR-XXX rule here. Include: the rule, the alternative, why it matters, and where it applies.
+After fixing audit findings, extract the pattern into a new QR-XXX rule here. Include: the rule, the alternative, why it matters, and where it applies. If the rule is statically detectable, add a corresponding ESLint rule in `apps/api/eslint-rules/`.

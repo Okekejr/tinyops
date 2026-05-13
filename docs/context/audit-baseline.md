@@ -89,6 +89,13 @@ These are open GitHub issues from audit findings. They will be fixed. Do not cre
 | #415 | Hardcoded timeouts, queue names, and cron patterns not in centralized config (QR-013) | Open |
 | #416 | PR Health digest missing global wall-clock timeout | Open |
 | #417 | Cross-module patterns: duplicated logic, inconsistent logging, missing constants | Open |
+| #428 | Logic bugs: incorrect uptime calc, health defaults, Redis parse crash, freeze-window gap | Open |
+| #429 | Concurrency: TOCTOU race, SIGTERM hang, permanent idempotency, startup failure | Open |
+| #430 | Input validation: Invalid Date to DB, negative limits, NaN comparisons, unresolved templates | Open |
+| #431 | Sequential operations without deadline/parallelization across 6 services | Open |
+| #432 | Rate limiting and caching gaps that fail open in multi-instance deployments | Open |
+| #433 | JSONB access without validation, fire-and-forget at wrong log level, info disclosure | Open |
+| #434 | Remaining architectural gaps: config inconsistency, state-store race, scheduling pollution | Open |
 
 ---
 

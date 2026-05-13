@@ -637,7 +637,19 @@ For EACH finding:
    - Consistency/dead code (checklist)
    - Remaining functional gaps (checklist)
    
-   **Completeness check**: Before finishing Step 4, verify: total checklist items across all created issues >= total findings in audit. If not, add the missing findings.
+   **MANDATORY completeness reconciliation (Step 4b)**: After creating all issues, you MUST perform this reconciliation before moving on:
+   
+   a. **Build the master list**: Collect EVERY finding from ALL agent reports into a single numbered list. Include findings you considered "lower priority" — they still need to land somewhere.
+   
+   b. **Cross-check each finding**: For each item in the master list, confirm it appears as a checklist item (`- [ ]`) in one of the created issues. Mark it with the issue number.
+   
+   c. **Identify gaps**: Any finding NOT yet in an issue must be added. Comment on the most relevant existing issue with the missing items using `gh issue comment`.
+   
+   d. **Final count verification**: `total checklist items across all issues (including comments) >= total findings in master list`. If not, you are not done — go back and add the missing ones.
+   
+   e. **Report the reconciliation**: In the audit report, include a line: "Reconciliation: X findings from agents → Y checklist items across Z issues. Delta: [0 or explanation]."
+   
+   **Why this step exists**: Agent findings are often consolidated during issue creation. This consolidation frequently drops "minor" findings that still deserve tracking. The reconciliation catches these drops. Never skip this step.
 
 ---
 
@@ -820,7 +832,7 @@ If Agent A says "this function is unused" and Agent B says "this function is cal
   - 1 issue for consistency/dead code (batched checklist)
   - 1 issue for remaining functional gaps (batched checklist)
   Each grouped issue should use a markdown checklist (`- [ ]`) so items can be checked off as fixed. Include file:line for every item.
-- **Verify completeness before finishing**: After creating all issues, count: total checklist items across all issues must equal total findings in the audit report. If there's a mismatch, you missed findings — go back and add them.
+- **Verify completeness before finishing (NEVER SKIP)**: After creating all issues, perform the Step 4b reconciliation. Go back to every agent's raw output, enumerate every finding line by line, and verify each one exists as a `- [ ]` item in one of the created issues. Findings are frequently lost during the "consolidation into themes" step — this is the #1 failure mode of the audit skill. If any finding is missing, immediately `gh issue comment` it onto the most relevant issue. The audit is NOT complete until delta = 0.
 - **Read baseline first**: Always read `docs/context/audit-baseline.md` before reporting. Never re-report tracked issues or accepted patterns.
 - **Check quality rules**: Always read `docs/context/quality-rules.md`. Any violation of a QR-XXX rule is automatically a finding — reference the rule number.
 - **Update baseline after audit**: After creating issues, add them to the "Tracked Issues" table in `docs/context/audit-baseline.md`.
