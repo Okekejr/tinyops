@@ -15,6 +15,7 @@ import { EnforcementGapTracker } from './enforcement-gap-tracker';
 import { logger as rootLogger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
 import { QUEUE_NAMES } from '../../common/queue-config';
+import { githubBatch } from '../../common/utils/github-batch';
 
 const log = rootLogger.child({ service: 'EnforcementService' });
 
@@ -891,14 +892,37 @@ export class EnforcementService {
 
   async postEvaluationFailedStatuses(orgId: string, repo: string, sha: string): Promise<void> {
     const matchingPolicies = await this.policiesService.findByOrgAndRepo(orgId, repo);
-    for (const policy of matchingPolicies) {
+
+    const result = await githubBatch({
+      items: matchingPolicies,
+      concurrency: appConfig.concurrency.githubStatus,
+      deadlineMs: appConfig.deadlines.githubStatusMs,
+      label: 'postEvaluationFailedStatuses',
+      operation: (policy) =>
+        this.postCommitStatus(orgId, repo, sha, {
+          state: 'error',
+          context: `TinyOps/${policy.slug}`,
+          description: 'Policy check failed after 3 retries. Click Details for next steps.',
+          target_url: `${appConfig.frontendUrl}/policies/${policy.id}`,
+        }),
+    });
+
+    if (result.failed > 0 || result.rateLimited > 0 || result.abortedByDeadline > 0) {
+      log.warn(
+        { orgId, repo, sha, ...result },
+        'Partial failure posting evaluation-failed commit statuses',
+      );
+    }
+
+    if (result.posted < matchingPolicies.length && result.posted > 0) {
+      const missing = matchingPolicies.length - result.posted;
       await this.postCommitStatus(orgId, repo, sha, {
-        state: 'error',
-        context: `TinyOps/${policy.slug}`,
-        description: 'Policy check failed after 3 retries. Click Details for next steps.',
-        target_url: `${appConfig.frontendUrl}/policies/${policy.id}`,
+        state: 'pending',
+        context: 'TinyOps/summary',
+        description: `${result.posted}/${matchingPolicies.length} policies checked — ${missing} pending (retrying)`,
+        target_url: `${appConfig.frontendUrl}/dashboard/operations`,
       }).catch((err) => {
-        log.warn({ err, policySlug: policy.slug }, 'Failed to post evaluation-failed commit status');
+        log.warn({ err, orgId, repo, sha }, 'Failed to post summary commit status');
       });
     }
   }
@@ -911,15 +935,25 @@ export class EnforcementService {
     maxAttempts: number,
   ): Promise<void> {
     const matchingPolicies = await this.policiesService.findByOrgAndRepo(orgId, repo);
-    for (const policy of matchingPolicies) {
-      await this.postCommitStatus(orgId, repo, sha, {
-        state: 'pending',
-        context: `TinyOps/${policy.slug}`,
-        description: `Evaluating (retry ${attempt}/${maxAttempts})...`,
-        target_url: `${appConfig.frontendUrl}/policies/${policy.id}`,
-      }).catch((err) =>
-        log.warn({ err, orgId, repo, sha, policySlug: policy.slug },
-          'Failed to post retry-pending commit status'),
+
+    const result = await githubBatch({
+      items: matchingPolicies,
+      concurrency: appConfig.concurrency.githubStatus,
+      deadlineMs: appConfig.deadlines.githubStatusMs,
+      label: 'postRetryPendingStatuses',
+      operation: (policy) =>
+        this.postCommitStatus(orgId, repo, sha, {
+          state: 'pending',
+          context: `TinyOps/${policy.slug}`,
+          description: `Evaluating (retry ${attempt}/${maxAttempts})...`,
+          target_url: `${appConfig.frontendUrl}/policies/${policy.id}`,
+        }),
+    });
+
+    if (result.rateLimited > 0 || result.abortedByDeadline > 0) {
+      log.warn(
+        { orgId, repo, sha, ...result },
+        'Partial failure posting retry-pending commit statuses',
       );
     }
   }

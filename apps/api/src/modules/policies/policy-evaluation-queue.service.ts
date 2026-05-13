@@ -3,7 +3,7 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Cron } from '@nestjs/schedule';
 import { Queue } from 'bullmq';
 import { getDb, policyWebhookDeliveries, policyEvaluations } from '@tinyops/db';
-import { eq, and, desc, inArray, lt } from 'drizzle-orm';
+import { eq, and, desc, or, inArray, lt, sql } from 'drizzle-orm';
 import { logger } from '../../common/logger';
 import { QUEUE_NAMES, CRON_PATTERNS } from '../../common/queue-config';
 import { PolicyWebhookService } from './policy-webhook.service';
@@ -68,37 +68,81 @@ export class PolicyEvaluationQueueService {
       .where(and(...conditions))
       .limit(50);
 
+    const validDeliveries = failedDeliveries.filter((d) => d.repo && d.prNumber);
+    if (validDeliveries.length === 0) return 0;
+
+    const repoPrPairs = [...new Set(validDeliveries.map((d) => `${d.repo}:${d.prNumber}`))];
+    const latestShas = await this.bulkGetLatestShas(orgId, repoPrPairs);
+
     let queued = 0;
-    for (const d of failedDeliveries) {
-      if (!d.repo || !d.prNumber) continue;
-
-      const [latestEval] = await db
-        .select({ sha: policyEvaluations.sha })
-        .from(policyEvaluations)
-        .where(
-          and(
-            eq(policyEvaluations.orgId, orgId),
-            eq(policyEvaluations.repo, d.repo),
-            eq(policyEvaluations.prNumber, d.prNumber),
-          ),
-        )
-        .orderBy(desc(policyEvaluations.evaluatedAt))
-        .limit(1);
-
-      if (!latestEval?.sha) continue;
+    /* eslint-disable tinyops/no-await-in-loop -- BullMQ queue.add is local, <5ms, needs sequential dedup via jobId */
+    for (const d of validDeliveries) {
+      const sha = latestShas.get(`${d.repo}:${d.prNumber}`);
+      if (!sha) continue;
 
       const success = await this.queueEvaluation({
         orgId,
-        repo: d.repo,
-        prNumber: d.prNumber,
-        sha: latestEval.sha,
+        repo: d.repo!,
+        prNumber: d.prNumber!,
+        sha,
         deliveryId: d.deliveryId ?? '',
         webhookDeliveryDbId: d.id,
       });
       if (success) queued++;
     }
+    /* eslint-enable tinyops/no-await-in-loop */
 
     return queued;
+  }
+
+  private async bulkGetLatestShas(
+    orgId: string,
+    repoPrPairs: string[],
+  ): Promise<Map<string, string>> {
+    if (repoPrPairs.length === 0) return new Map();
+
+    const db = getDb();
+    const pairs = repoPrPairs.map((p) => {
+      const [repo, prStr] = p.split(':');
+      return { repo, prNumber: Number(prStr) };
+    });
+
+    const orConditions = pairs.map((p) =>
+      and(
+        eq(policyEvaluations.repo, p.repo),
+        eq(policyEvaluations.prNumber, p.prNumber),
+      ),
+    );
+
+    const rows = await db
+      .select({
+        repo: policyEvaluations.repo,
+        prNumber: policyEvaluations.prNumber,
+        sha: policyEvaluations.sha,
+      })
+      .from(
+        db
+          .select({
+            repo: policyEvaluations.repo,
+            prNumber: policyEvaluations.prNumber,
+            sha: policyEvaluations.sha,
+            rn: sql<number>`ROW_NUMBER() OVER (PARTITION BY ${policyEvaluations.repo}, ${policyEvaluations.prNumber} ORDER BY ${policyEvaluations.evaluatedAt} DESC)`.as('rn'),
+          })
+          .from(policyEvaluations)
+          .where(and(eq(policyEvaluations.orgId, orgId), or(...orConditions)))
+          .as('ranked'),
+      )
+      .where(eq(sql`rn`, 1))
+      .limit(repoPrPairs.length);
+
+    const result = new Map<string, string>();
+    for (const row of rows) {
+      if (row.repo && row.sha) {
+        result.set(`${row.repo}:${row.prNumber}`, row.sha);
+      }
+    }
+
+    return result;
   }
 
   async getStaleChecks(orgId: string) {

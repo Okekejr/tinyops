@@ -37,7 +37,19 @@ export interface IntegrationHealthEntry {
   status: 'connected' | 'stale' | 'unknown';
 }
 
+export interface ActiveOperation {
+  id: string;
+  type: 'policy-enforcement' | 'pack-activation' | 'deletion-purge' | 'export-expiry' | 'billing-verification';
+  label: string;
+  total: number;
+  completed: number;
+  failed: number;
+  startedAt: string;
+  completedAt?: string;
+}
+
 export interface OperationsHealthDetail {
   open: FailedOperation[];
   recentResolved: FailedOperation[];
+  active: ActiveOperation[];
 }

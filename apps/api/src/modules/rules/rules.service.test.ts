@@ -572,7 +572,8 @@ describe('RulesService', () => {
 
       const result = await service.activatePack('org-1', 'pack-1', ['yaml1', 'yaml2'], 'pro');
 
-      expect(result).toHaveLength(2);
+      expect(result.rules).toHaveLength(2);
+      expect(result.activation.total).toBe(2);
       expect(mockScheduler.registerRule).toHaveBeenCalledTimes(2);
     });
 

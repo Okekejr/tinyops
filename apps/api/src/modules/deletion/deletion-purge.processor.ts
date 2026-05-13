@@ -1,5 +1,7 @@
 import { Processor, WorkerHost, OnWorkerEvent } from '@nestjs/bullmq';
+import { Inject } from '@nestjs/common';
 import { Job } from 'bullmq';
+import IORedis from 'ioredis';
 import { getDb, organizations, users, failedAuditEvents, deletionRequests, ownershipTransfers, dataExports } from '@tinyops/db';
 import { eq, and, lte, sql, inArray, or } from 'drizzle-orm';
 import { DELETION_REQUEST_STATUS } from '@tinyops/shared';
@@ -8,6 +10,7 @@ import { StorageService } from '../../common/services/storage.service';
 import { appConfig } from '../../common/app-config';
 import { logger as rootLogger } from '../../common/logger';
 import { QUEUE_NAMES } from '../../common/queue-config';
+import { parallelBatch } from '../../common/utils/parallel-batch';
 
 const log = rootLogger.child({ service: 'DeletionPurgeProcessor' });
 
@@ -24,6 +27,7 @@ export class DeletionPurgeProcessor extends WorkerHost {
   constructor(
     private readonly emailQueue: EmailQueueService,
     private readonly storage: StorageService,
+    @Inject('REDIS') private readonly redis: IORedis | null,
   ) {
     super();
   }
@@ -66,7 +70,12 @@ export class DeletionPurgeProcessor extends WorkerHost {
           results.storageObjectsDeleted += storageResult.deleted;
           results.storageErrors += storageResult.errors;
           try {
-            await this.sendOrgDeletionCompleteEmail(org, ownerEmail, ownerName);
+            const alreadySent = await this.checkAndSetEmailIdempotency(org.id);
+            if (alreadySent) {
+              log.info({ orgId: org.id }, 'Deletion email already sent, skipping duplicate');
+            } else {
+              await this.sendOrgDeletionCompleteEmail(org, ownerEmail, ownerName);
+            }
           } catch (emailErr) {
             log.error({ orgId: org.id, err: emailErr }, 'Failed to queue org deletion receipt email');
           }
@@ -212,6 +221,14 @@ export class DeletionPurgeProcessor extends WorkerHost {
     return true;
   }
 
+  private async checkAndSetEmailIdempotency(orgId: string): Promise<boolean> {
+    if (!this.redis) return false;
+    const key = `deletion:email-sent:${orgId}`;
+    const TTL_SECONDS = 7 * 24 * 60 * 60;
+    const result = await this.redis.set(key, Date.now().toString(), 'EX', TTL_SECONDS, 'NX');
+    return result === null;
+  }
+
   private async cleanupOrgStorage(orgId: string): Promise<{ deleted: number; errors: number }> {
     if (!this.storage.isConfigured()) {
       return { deleted: 0, errors: 0 };
@@ -222,31 +239,38 @@ export class DeletionPurgeProcessor extends WorkerHost {
     let totalErrors = 0;
 
     for (const prefix of prefixes) {
-      let prefixDeleted = 0;
-      let prefixErrors = 0;
       try {
         const keys = await this.storage.listObjects(prefix);
-        for (const key of keys) {
-          try {
-            await this.storage.deleteObject(key);
-            prefixDeleted++;
-          } catch (err) {
-            prefixErrors++;
-            log.error({ key, orgId, err }, 'Failed to delete storage object');
-          }
+        if (keys.length === 0) continue;
+
+        const result = await parallelBatch({
+          items: keys,
+          concurrency: appConfig.concurrency.r2Deletion,
+          deadlineMs: appConfig.deadlines.deletionPerPrefixMs,
+          label: `cleanupOrgStorage:${prefix}`,
+          operation: (key) => this.storage.deleteObject(key),
+        });
+
+        totalDeleted += result.completed.length;
+        totalErrors += result.failed.length;
+
+        if (result.abortedByDeadline > 0) {
+          log.warn(
+            { prefix, orgId, aborted: result.abortedByDeadline, deleted: result.completed.length },
+            'Storage cleanup hit deadline, remaining objects deferred',
+          );
         }
+
         if (keys.length > 0) {
           log.info(
-            { prefix, attempted: keys.length, succeeded: prefixDeleted, failed: prefixErrors, orgId },
+            { prefix, attempted: keys.length, succeeded: result.completed.length, failed: result.failed.length, orgId },
             'Storage cleanup completed for prefix',
           );
         }
       } catch (err) {
-        prefixErrors++;
+        totalErrors++;
         log.error({ prefix, orgId, err }, 'Failed to list storage objects');
       }
-      totalDeleted += prefixDeleted;
-      totalErrors += prefixErrors;
     }
 
     return { deleted: totalDeleted, errors: totalErrors };

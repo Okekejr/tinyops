@@ -264,6 +264,7 @@ export const apiClient = {
   toggleRule: (id: string) => request<RuleResponse & { warnings?: Array<{ code: string; message: string }> }>(`/api/rules/${id}/toggle`, { method: 'POST' }),
   setRuleMode: (id: string, mode: string) =>
     request<RuleResponse & { warnings?: Array<{ code: string; message: string }> }>(`/api/rules/${id}/state`, { method: 'POST', body: JSON.stringify({ mode }) }),
+  retryRuleRegistration: (id: string) => request<unknown>(`/api/rules/${id}/retry-scheduler`, { method: 'POST' }),
   testRule: (id: string) => request<unknown>(`/api/rules/${id}/test`, { method: 'POST' }),
   testWebhook: (id: string) => request<unknown>(`/api/rules/${id}/test-webhook`, { method: 'POST' }),
   getRuleDeliveries: (ruleId: string, limit = 50, offset = 0) =>
@@ -519,7 +520,10 @@ export const apiClient = {
     ),
   getPackRules: (packId: string) => request<unknown[]>(`/api/packs/${packId}/rules`),
   activatePack: (packId: string, config: Record<string, unknown>) =>
-    request<unknown>(`/api/packs/${packId}/activate`, {
+    request<{
+      rules: Array<{ id: string; name: string }>;
+      activation: { total: number; registered: number; failed: number; retrying: number };
+    }>(`/api/packs/${packId}/activate`, {
       method: 'POST',
       body: JSON.stringify(config),
     }),

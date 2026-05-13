@@ -6,6 +6,8 @@ import type { GapCause, EnforcementGapWindow, GapSummary, GapTimelineResponse, A
 import { logger as rootLogger } from '../../common/logger';
 import { BoundedMap } from '../../common/bounded-map';
 import { CACHE_NAMES } from '../../common/cache-names';
+import { parallelBatch } from '../../common/utils/parallel-batch';
+import { appConfig } from '../../common/app-config';
 
 const log = rootLogger.child({ service: 'EnforcementGapService' });
 
@@ -208,50 +210,63 @@ export class EnforcementGapService {
       }
     }
 
-    const windows: EnforcementGapWindow[] = [];
-
     const gapEndsMap = await this.batchFindGapEnds(orgId, groups);
 
-    for (const group of groups) {
-      const policy = policyMap.get(group.policyId);
-      if (!policy) continue;
+    const windowResults = await parallelBatch({
+      items: groups,
+      concurrency: appConfig.concurrency.gapWindows,
+      deadlineMs: appConfig.deadlines.gapWindowMs,
+      label: 'computeGapWindows',
+      operation: async (group) => {
+        const policy = policyMap.get(group.policyId);
+        if (!policy) return null;
 
-      const gapEndKey = `${group.policyId}:${group.lastFailureAt.toISOString()}`;
-      const endedAt = gapEndsMap.get(gapEndKey) ?? null;
-      const durationMs = endedAt
-        ? endedAt.getTime() - group.startedAt.getTime()
-        : Date.now() - group.startedAt.getTime();
+        const gapEndKey = `${group.policyId}:${group.lastFailureAt.toISOString()}`;
+        const endedAt = gapEndsMap.get(gapEndKey) ?? null;
+        const durationMs = endedAt
+          ? endedAt.getTime() - group.startedAt.getTime()
+          : Date.now() - group.startedAt.getTime();
 
-      const statuses = group.failures.map((f) => f.status);
-      const cause = determineCause(statuses);
-      const causeDetail = generateCauseDetail(cause, durationMs, group.failures.length);
+        const statuses = group.failures.map((f) => f.status);
+        const cause = determineCause(statuses);
+        const causeDetail = generateCauseDetail(cause, durationMs, group.failures.length);
 
-      const affectedPRs = await this.findAffectedPRs(
-        orgId,
-        group.policyId,
-        group.startedAt,
-        endedAt ?? new Date(),
-        group.failures,
+        const affectedPRs = await this.findAffectedPRs(
+          orgId,
+          group.policyId,
+          group.startedAt,
+          endedAt ?? new Date(),
+          group.failures,
+        );
+
+        const unresolvedCount = affectedPRs.filter((pr) => !pr.retroChecked).length;
+
+        return {
+          id: generateGapId(group.policyId, group.failures[0].id),
+          policyId: group.policyId,
+          policyName: policy.name,
+          policySlug: policy.slug,
+          enforcementLevel: policy.enforcementLevel,
+          startedAt: group.startedAt.toISOString(),
+          endedAt: endedAt?.toISOString() ?? null,
+          durationMs,
+          cause,
+          causeDetail,
+          affectedPRs,
+          affectedPRCount: affectedPRs.length,
+          resolved: endedAt !== null && unresolvedCount === 0,
+          evaluationIds: group.failures.map((f) => f.id),
+        } as EnforcementGapWindow;
+      },
+    });
+
+    const windows = windowResults.completed.filter((w): w is EnforcementGapWindow => w !== null);
+
+    if (windowResults.abortedByDeadline > 0) {
+      log.warn(
+        { orgId, aborted: windowResults.abortedByDeadline, completed: windows.length },
+        'Gap window computation hit deadline, partial results returned',
       );
-
-      const unresolvedCount = affectedPRs.filter((pr) => !pr.retroChecked).length;
-
-      windows.push({
-        id: generateGapId(group.policyId, group.failures[0].id),
-        policyId: group.policyId,
-        policyName: policy.name,
-        policySlug: policy.slug,
-        enforcementLevel: policy.enforcementLevel,
-        startedAt: group.startedAt.toISOString(),
-        endedAt: endedAt?.toISOString() ?? null,
-        durationMs,
-        cause,
-        causeDetail,
-        affectedPRs,
-        affectedPRCount: affectedPRs.length,
-        resolved: endedAt !== null && unresolvedCount === 0,
-        evaluationIds: group.failures.map((f) => f.id),
-      });
     }
 
     return windows.sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime());

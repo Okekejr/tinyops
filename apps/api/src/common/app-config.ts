@@ -1,3 +1,9 @@
+function parseIntSafe(raw: string | undefined, fallback: number): number {
+  if (!raw) return fallback;
+  const parsed = parseInt(raw, 10);
+  return Number.isNaN(parsed) ? fallback : parsed;
+}
+
 function getFrontendUrl(): string {
   const url = process.env.FRONTEND_URL;
   if (!url) {
@@ -126,6 +132,23 @@ export const appConfig = {
     defaultTimeoutMs: 10_000,
     healthCheckTimeoutMs: 3_000,
     fileUploadTimeoutMs: 30_000,
+  }),
+  deadlines: Object.freeze({
+    dunningSweepMs: parseIntSafe(process.env.DEADLINE_DUNNING_SWEEP_MS, 45_000),
+    policyEvalMs: parseIntSafe(process.env.DEADLINE_POLICY_EVAL_MS, 30_000),
+    githubStatusMs: parseIntSafe(process.env.DEADLINE_GITHUB_STATUS_MS, 30_000),
+    gapWindowMs: parseIntSafe(process.env.DEADLINE_GAP_WINDOW_MS, 20_000),
+    rulesAuditMs: parseIntSafe(process.env.DEADLINE_RULES_AUDIT_MS, 60_000),
+    packActivationMs: parseIntSafe(process.env.DEADLINE_PACK_ACTIVATION_MS, 30_000),
+    deletionPerPrefixMs: parseIntSafe(process.env.DEADLINE_DELETION_PREFIX_MS, 120_000),
+    exportExpiryMs: parseIntSafe(process.env.DEADLINE_EXPORT_EXPIRY_MS, 30_000),
+  }),
+  concurrency: Object.freeze({
+    dunningOrgs: parseIntSafe(process.env.CONCURRENCY_DUNNING_ORGS, 5),
+    githubStatus: parseIntSafe(process.env.CONCURRENCY_GITHUB_STATUS, 3),
+    gapWindows: parseIntSafe(process.env.CONCURRENCY_GAP_WINDOWS, 5),
+    rulesAudit: parseIntSafe(process.env.CONCURRENCY_RULES_AUDIT, 5),
+    r2Deletion: parseIntSafe(process.env.CONCURRENCY_R2_DELETION, 10),
   }),
 };
 

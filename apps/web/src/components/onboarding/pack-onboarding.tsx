@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useRouter } from 'next/navigation';
 import {
@@ -76,6 +77,7 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
 
   const [, setScanComplete] = useState(false);
   const [activating, setActivating] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
   const [activated, setActivated] = useState(false);
   const [wasRegressed, setWasRegressed] = useState(false);
   const [regressionProvider, setRegressionProvider] = useState('');
@@ -179,6 +181,13 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    if (!activating) { setElapsed(0); return; }
+    const start = Date.now();
+    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [activating]);
+
+  useEffect(() => {
     if (!activating) return;
     const handler = (e: BeforeUnloadEvent) => { e.preventDefault(); };
     window.addEventListener('beforeunload', handler);
@@ -239,7 +248,22 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
       if (selectedRepo) config.repo = selectedRepo;
       if (packId === 'cost-guard' && threshold != null) config.threshold = threshold;
       if ((packId === 'deploy-safety' || packId === 'cost-guard') && channel) config.channel = channel;
-      await apiClient.activatePack(packId, config);
+      const response = await apiClient.activatePack(packId, config);
+
+      const { activation } = response;
+      if (activation.registered === 0 && activation.total > 0) {
+        toast.error(
+          `Rule activation failed. Your ${activation.total} rules were created but couldn't be registered with the scheduler. They'll retry automatically within 5 minutes.`,
+          { duration: 10000 },
+        );
+      } else if (activation.retrying > 0) {
+        toast.warning(
+          `${activation.registered} of ${activation.total} rules activated. ${activation.retrying} are retrying — usually resolves within 5 minutes.`,
+          { duration: 8000 },
+        );
+      } else {
+        toast.success(`All ${activation.total} rules activated successfully.`, { duration: 4000 });
+      }
     } catch (e) {
       setActivating(false);
       showErrorToast(e);
@@ -623,8 +647,12 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
                     onClick={handleActivate}
                     disabled={activating}
                   >
-                    {activating ? 'Activating...' : `Activate ${pack?.name}`}
-                    <ArrowRight className="h-4 w-4" />
+                    {activating
+                      ? elapsed > 5
+                        ? `Activating... (${elapsed}s)`
+                        : 'Activating...'
+                      : `Activate ${pack?.name}`}
+                    {!activating && <ArrowRight className="h-4 w-4" />}
                   </Button>
                 </MagneticButton>
               )}
