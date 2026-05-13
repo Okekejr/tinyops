@@ -18,6 +18,10 @@ export interface SystemHealthResponse {
   dedup?: {
     mode: RateLimitMode;
   };
+  redisDataIntegrity?: {
+    status: 'healthy' | 'degraded';
+    corruptedKeys: string[];
+  };
   timestamp: string;
 }
 

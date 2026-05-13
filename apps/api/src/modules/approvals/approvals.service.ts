@@ -861,7 +861,7 @@ export class ApprovalsService {
     failedRecipients?: string[];
     sentAt: string;
     suppressed?: boolean;
-    retryAfter?: string;
+    retryAfter?: string | null;
   }> {
     const db = getDb();
     const [approval] = await db.select().from(approvals)
@@ -876,7 +876,12 @@ export class ApprovalsService {
     if (this.redis) {
       const existing = await this.redis.get(suppressionKey).catch(() => null);
       if (existing) {
-        const retryAfter = new Date(parseInt(existing) + 4 * 60 * 60 * 1000).toISOString();
+        const parsed = parseInt(existing, 10);
+        if (Number.isNaN(parsed)) {
+          log.warn({ key: suppressionKey, raw: existing }, 'Redis returned non-numeric value for resend suppression timestamp');
+          return { delivered: 0, failed: 0, sentAt: '', suppressed: true, retryAfter: null };
+        }
+        const retryAfter = new Date(parsed + 4 * 60 * 60 * 1000).toISOString();
         return { delivered: 0, failed: 0, sentAt: '', suppressed: true, retryAfter };
       }
       await this.redis.set(suppressionKey, String(Date.now()), 'EX', 4 * 60 * 60).catch((err) => log.error({ err, approvalId }, 'Failed to write resend suppression key'));

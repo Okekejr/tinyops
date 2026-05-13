@@ -279,7 +279,13 @@ export class StripeWebhookService {
     if (!this.redis) return 0;
     try {
       const count = await this.redis.get(FALLBACK_COUNT_KEY);
-      return count ? parseInt(count, 10) : 0;
+      if (!count) return 0;
+      const parsed = parseInt(count, 10);
+      if (Number.isNaN(parsed)) {
+        log.warn({ key: FALLBACK_COUNT_KEY, raw: count }, 'Redis returned non-numeric value for fallback count');
+        return 0;
+      }
+      return parsed;
     } catch {
       return 0;
     }
@@ -290,7 +296,13 @@ export class StripeWebhookService {
 
     try {
       const ts = await this.redis.get(`${LAST_PROCESSED_KEY_PREFIX}${orgId}`);
-      return { lastProcessedAt: ts ? parseInt(ts, 10) : null };
+      if (!ts) return { lastProcessedAt: null };
+      const parsed = parseInt(ts, 10);
+      if (Number.isNaN(parsed)) {
+        log.warn({ key: `${LAST_PROCESSED_KEY_PREFIX}${orgId}`, raw: ts }, 'Redis returned non-numeric value for lastProcessedAt');
+        return { lastProcessedAt: null };
+      }
+      return { lastProcessedAt: parsed };
     } catch {
       return { lastProcessedAt: null };
     }

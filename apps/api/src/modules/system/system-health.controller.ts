@@ -36,9 +36,10 @@ export class SystemHealthController {
   @UseGuards(JwtGuard, OrgGuard, RolesGuard)
   @Roles('owner', 'admin')
   async getHealth(): Promise<SystemHealthResponse> {
-    const [redisStatus, dbStatus] = await Promise.all([
+    const [redisStatus, dbStatus, dataIntegrity] = await Promise.all([
       this.checkRedis(),
       this.checkDatabase(),
+      this.systemHealthService.checkRedisDataIntegrity(),
     ]);
 
     const poolStats = getPoolStats();
@@ -58,6 +59,7 @@ export class SystemHealthController {
       policyRateLimiter: this.policyWebhookService.getRateLimiterMode(),
       policyRateLimiterFlapping: this.policyWebhookService.isFlapping,
       dedup: { mode: dedupHealth?.mode ?? 'redis' },
+      redisDataIntegrity: dataIntegrity,
       timestamp: new Date().toISOString(),
     };
   }

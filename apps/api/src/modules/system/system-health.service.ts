@@ -1,5 +1,6 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import type IORedis from 'ioredis';
 import { healthRegistry } from '../../common/health-registry';
 import { processMeta } from '../../common/process-meta';
 import { PoliciesService } from '../policies/policies.service';
@@ -11,7 +12,10 @@ export class SystemHealthService implements OnModuleInit {
   private recentEvents: HealthEvent[] = [];
   private readonly MAX_EVENTS = 20;
 
+  private static readonly NUMERIC_KEYS_TO_VALIDATE = ['stripe-webhook:fallback-count'];
+
   constructor(
+    @Inject('REDIS') private readonly redis: IORedis | null,
     private readonly policiesService: PoliciesService,
     private readonly rateLimiter: WebhookRateLimiter,
     private readonly eventEmitter: EventEmitter2,
@@ -125,6 +129,31 @@ export class SystemHealthService implements OnModuleInit {
     }
 
     return { alerts };
+  }
+
+  async checkRedisDataIntegrity(): Promise<{
+    status: 'healthy' | 'degraded';
+    corruptedKeys: string[];
+  }> {
+    if (!this.redis) return { status: 'healthy', corruptedKeys: [] };
+
+    const corruptedKeys: string[] = [];
+
+    for (const key of SystemHealthService.NUMERIC_KEYS_TO_VALIDATE) {
+      try {
+        const value = await this.redis.get(key);
+        if (value !== null && Number.isNaN(parseInt(value, 10))) {
+          corruptedKeys.push(key);
+        }
+      } catch {
+        // Redis connectivity issues handled by separate checkRedis() in controller
+      }
+    }
+
+    return {
+      status: corruptedKeys.length > 0 ? 'degraded' : 'healthy',
+      corruptedKeys,
+    };
   }
 
   private getInfraHealth() {
