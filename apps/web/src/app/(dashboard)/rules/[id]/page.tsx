@@ -65,7 +65,7 @@ import { formatErrorForUser } from '@/lib/format-error';
 import { showErrorToast } from '@/lib/error-toast';
 import { parseYamlToState, buildYaml, validateYamlSchema } from '@/lib/rule-yaml';
 import type { RuleFormState } from '@/lib/rule-yaml';
-import type { RuleMode, RuleResponse } from '@tinyops/shared';
+import type { RuleMode, RuleResponse, Execution, ExecutionMode } from '@tinyops/shared';
 
 const CodeEditor = dynamic(() => import('@/components/rule-builder/code-editor').then((m) => ({ default: m.CodeEditor })), { ssr: false });
 
@@ -88,12 +88,25 @@ type RuleDetail = RuleResponse;
 interface ExecutionRow {
   id: string;
   status: string;
-  mode: string;
+  mode: ExecutionMode;
   durationMs: number;
   startedAt: string;
   conditionResult: boolean | null;
   actionResult: unknown;
   error: string | null;
+}
+
+function mapExecutionToRow(e: Execution): ExecutionRow {
+  return {
+    id: e.id,
+    status: e.status,
+    mode: e.mode,
+    durationMs: e.durationMs ?? 0,
+    startedAt: new Date(e.startedAt).toISOString(),
+    conditionResult: e.conditionResult ?? null,
+    actionResult: e.actionResult ?? null,
+    error: e.error ?? null,
+  };
 }
 
 function formatTimeAgoNullable(dateStr: string | null): string {
@@ -293,16 +306,7 @@ export default function RuleDetailPage() {
 
     apiClient.getExecutions({ ruleId, pageSize: 10 })
       .then((execData) => {
-        setExecutions((execData.data ?? []).map((e) => ({
-          id: e.id,
-          status: e.status,
-          mode: (e as unknown as { mode: string }).mode ?? 'live',
-          durationMs: e.durationMs ?? 0,
-          startedAt: e.startedAt ? new Date(e.startedAt).toISOString() : '',
-          conditionResult: (e as unknown as { conditionResult: boolean | null }).conditionResult ?? null,
-          actionResult: (e as unknown as { actionResult: unknown }).actionResult ?? null,
-          error: e.error ?? null,
-        })));
+        setExecutions((execData.data ?? []).map(mapExecutionToRow));
         setExecutionsError(false);
       })
       .catch(() => setExecutionsError(true));
@@ -1139,16 +1143,7 @@ export default function RuleDetailPage() {
               setExecutionsRetrying(true);
               apiClient.getExecutions({ ruleId, pageSize: 10 })
                 .then((execData) => {
-                  setExecutions((execData.data ?? []).map((e) => ({
-                    id: e.id,
-                    status: e.status,
-                    mode: (e as unknown as { mode: string }).mode ?? 'live',
-                    durationMs: e.durationMs ?? 0,
-                    startedAt: e.startedAt ? new Date(e.startedAt).toISOString() : '',
-                    conditionResult: (e as unknown as { conditionResult: boolean | null }).conditionResult ?? null,
-                    actionResult: (e as unknown as { actionResult: unknown }).actionResult ?? null,
-                    error: e.error ?? null,
-                  })));
+                  setExecutions((execData.data ?? []).map(mapExecutionToRow));
                   setExecutionsError(false);
                 })
                 .catch(() => setExecutionsError(true))
@@ -1170,7 +1165,7 @@ export default function RuleDetailPage() {
                     <div className={cn(
                       'border-b border-edge last:border-0 transition-colors',
                       isExpanded && 'bg-surface-secondary/30',
-                      isShadow && 'border-l-2 border-l-purple-500/30',
+                      isShadow && 'bg-[rgb(88_60_130_/_0.08)]',
                     )}>
                       <button
                         onClick={() => setExpandedExecId(isExpanded ? null : exec.id)}

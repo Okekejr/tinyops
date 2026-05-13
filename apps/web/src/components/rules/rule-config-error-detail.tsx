@@ -6,16 +6,7 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import type { ValidationWarning } from '@tinyops/shared';
 import { Button } from '@/components/ui/button';
-
-function formatRelativeTime(iso: string): string {
-  const ms = Date.now() - new Date(iso).getTime();
-  const minutes = Math.floor(ms / 60000);
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
-}
+import { formatRelative } from '@/lib/format-time';
 
 interface RuleConfigErrorDetailProps {
   ruleId: string;
@@ -67,7 +58,7 @@ export function RuleConfigErrorDetail({ ruleId, warnings, expanded, onCollapse }
                 The {warning.field === 'conditionConfig' ? 'condition' : warning.field === 'actionConfig' ? 'action' : 'condition'} configuration
                 needs attention. This rule is skipped during evaluation until the configuration is updated.
                 {warning.lastSuccessful && (
-                  <> Last evaluated successfully: {formatRelativeTime(warning.lastSuccessful)}.</>
+                  <> Last evaluated successfully: {formatRelative(warning.lastSuccessful)}.</>
                 )}
               </p>
             ))}

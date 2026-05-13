@@ -30,7 +30,7 @@ import { usePoll } from '@/hooks/use-poll';
 import { Skeleton } from '@/components/ui/skeleton';
 import { FullPageError } from '@/components/ui/full-page-error';
 import { formatErrorForUser } from '@/lib/format-error';
-import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatRelative } from '@/lib/format-time';
 import { FeedbackLink } from '@/components/dashboard/feedback-link';
 import { DEPLOY_SAFETY_PACK_ID, DEPLOY_SAFETY_RULES } from '@tinyops/shared';
 import type { PackAnalytics, DeploySafetyStatus } from '@tinyops/shared';
@@ -415,7 +415,7 @@ export default function DeploySafetyPage() {
           <h1 className="text-xl font-semibold text-content-primary">Deploy Safety</h1>
           <p className="text-sm text-content-tertiary mt-1">
             Data from: Deploy Safety rule checks via GitHub webhooks.
-            {analytics?.lastCheckedAt && ` Last synced ${formatRelativeTime(analytics.lastCheckedAt)}.`}
+            {analytics?.lastCheckedAt && ` Last synced ${formatRelative(analytics.lastCheckedAt)}.`}
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -536,7 +536,7 @@ export default function DeploySafetyPage() {
                 <div className="flex items-center gap-2">
                   {analytics?.lastCheckedAt ? (
                     <>
-                      <p className="text-sm font-mono text-content-primary">{formatRelativeTime(analytics.lastCheckedAt)}</p>
+                      <p className="text-sm font-mono text-content-primary">{formatRelative(analytics.lastCheckedAt)}</p>
                       <StatusPulse status="active" />
                     </>
                   ) : (

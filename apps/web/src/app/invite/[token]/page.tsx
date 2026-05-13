@@ -39,7 +39,6 @@ export default function InvitePage() {
 
   return (
     <div className="min-h-screen bg-surface-primary flex items-center justify-center p-4">
-      <meta name="referrer" content="no-referrer" />
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}

@@ -3,7 +3,7 @@
 import { useRef, useEffect, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { cn } from '@/lib/utils';
-import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatRelative } from '@/lib/format-time';
 
 // --- Canvas-based UptimeBar for health-detail (30-day segments from API) ---
 
@@ -115,7 +115,7 @@ export function UptimeBar({ provider, segments, uptimePercent, lastIncidentAt, l
         ref={containerRef}
         className="relative"
         role="group"
-        aria-label={`30-day uptime: ${uptimePercent}%. Last incident: ${lastIncidentAt ? formatRelativeTime(lastIncidentAt) : 'none'}`}
+        aria-label={`30-day uptime: ${uptimePercent}%. Last incident: ${lastIncidentAt ? formatRelative(lastIncidentAt) : 'none'}`}
       >
         <canvas
           ref={canvasRef}
@@ -134,9 +134,9 @@ export function UptimeBar({ provider, segments, uptimePercent, lastIncidentAt, l
       </div>
       <p className="text-2xs text-content-tertiary">
         {lastIncidentAt && lastRecoveryAt ? (
-          <>Last disruption: {formatRelativeTime(lastIncidentAt)} &middot; Resolved: {formatRelativeTime(lastRecoveryAt)}</>
+          <>Last disruption: {formatRelative(lastIncidentAt)} &middot; Resolved: {formatRelative(lastRecoveryAt)}</>
         ) : lastIncidentAt && !lastRecoveryAt ? (
-          <>Disrupted since {formatRelativeTime(lastIncidentAt)}</>
+          <>Disrupted since {formatRelative(lastIncidentAt)}</>
         ) : (
           'No disruptions recorded'
         )}

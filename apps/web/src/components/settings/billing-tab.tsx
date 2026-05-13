@@ -10,7 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { apiClient } from '@/lib/api-client';
 import { cn, capitalize } from '@/lib/utils';
-import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatRelative } from '@/lib/format-time';
 import { useBillingStatus } from '@/contexts/billing-status-context';
 import { useUpgrade } from '@/hooks/use-upgrade';
 import { GracePeriodCard } from '@/components/billing/grace-period-card';
@@ -215,7 +215,7 @@ export function BillingTab() {
         <div className="flex items-center gap-1.5">
           <p className="text-2xs text-content-tertiary">
             Usage limits last verified: {usageCheckStatus.lastCheckedAt
-              ? formatRelativeTime(usageCheckStatus.lastCheckedAt)
+              ? formatRelative(usageCheckStatus.lastCheckedAt)
               : 'Waiting for first check'}
           </p>
           <InfoTooltip text="Usage is checked automatically every 15 minutes during active billing periods." />

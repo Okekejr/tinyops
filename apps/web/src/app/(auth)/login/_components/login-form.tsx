@@ -7,7 +7,7 @@ import { signIn } from 'next-auth/react';
 import { Github, ArrowRight, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AuthErrorAlert } from '../../_components/auth-error-alert';
-import { sanitizeCallbackUrl } from '@/lib/auth-utils';
+import { sanitizeCallbackUrl } from '@/lib/sanitize-callback-url';
 
 interface LoginFormProps {
   githubEnabled: boolean;

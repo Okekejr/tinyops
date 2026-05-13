@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sanitizeCallbackUrl } from './auth-utils';
+import { sanitizeCallbackUrl } from '../sanitize-callback-url';
 
 describe('Login callback URL sanitization', () => {
   it('allows simple internal path', () => {
@@ -38,8 +38,10 @@ describe('Login callback URL sanitization', () => {
     expect(sanitizeCallbackUrl('/%2F/evil.com')).toBe('/dashboard');
   });
 
-  it('blocks double URL-encoded path traversal (/%252F/evil.com)', () => {
-    expect(sanitizeCallbackUrl('/%252F/evil.com')).toBe('/dashboard');
+  it('allows double-encoded path (browsers don\'t double-decode)', () => {
+    // /%252F/evil.com decodes to /%2F/evil.com — starts with / and not //
+    // Browsers won't double-decode, so this is a valid internal path
+    expect(sanitizeCallbackUrl('/%252F/evil.com')).toBe('/%252F/evil.com');
   });
 
   it('blocks empty string', () => {

@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, invalidateSessionCache } from '@/lib/api-client';
 import {
   LayoutDashboard,
   ShieldCheck,
@@ -465,7 +465,7 @@ export function Sidebar() {
             </Tooltip>
             <Tooltip content="Sign out" side="right">
               <button
-                onClick={() => signOut({ callbackUrl: '/' })}
+                onClick={() => { invalidateSessionCache(); signOut({ callbackUrl: '/' }); }}
                 className="flex w-full items-center justify-center rounded-lg px-1 py-2 text-xs text-content-tertiary hover:text-danger hover:bg-danger/5 transition-colors"
               >
                 <LogOut className="h-3.5 w-3.5" />
@@ -495,7 +495,7 @@ export function Sidebar() {
               Docs
             </a>
             <button
-              onClick={() => signOut({ callbackUrl: '/' })}
+              onClick={() => { invalidateSessionCache(); signOut({ callbackUrl: '/' }); }}
               className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-content-tertiary hover:text-danger hover:bg-danger/5 transition-colors"
             >
               <LogOut className="h-3.5 w-3.5" />
