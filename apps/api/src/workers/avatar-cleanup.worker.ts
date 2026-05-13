@@ -3,6 +3,7 @@ import { getDb, organizations } from '@tinyops/db';
 import { isNotNull } from 'drizzle-orm';
 import { StorageService } from '../common/services/storage.service';
 import { logger as rootLogger } from '../common/logger';
+import { QUEUE_NAMES, CRON_PATTERNS } from '../common/queue-config';
 
 const log = rootLogger.child({ service: 'AvatarCleanupWorker' });
 
@@ -15,14 +16,14 @@ export async function createAvatarCleanup(
     return null;
   }
 
-  const cleanupQueue = new Queue('avatar-cleanup', { connection });
+  const cleanupQueue = new Queue(QUEUE_NAMES.AVATAR_CLEANUP, { connection });
 
   await cleanupQueue.add('orphan-check', {}, {
-    repeat: { every: 24 * 60 * 60 * 1000 },
+    repeat: { every: CRON_PATTERNS.AVATAR_CLEANUP_INTERVAL_MS },
   });
 
   const worker = new Worker(
-    'avatar-cleanup',
+    QUEUE_NAMES.AVATAR_CLEANUP,
     async () => {
       const allKeys = await storage.listObjects('avatars/');
       if (allKeys.length === 0) return;

@@ -10,6 +10,7 @@ import { RecipientResolver } from './recipient-resolver';
 import { ProcessorHeartbeatService } from './processor-heartbeat.service';
 import { logger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
 export interface PaymentFailureJobData {
   orgId: string;
@@ -25,7 +26,7 @@ const SEVERITY_MAP: Record<string, 'first' | 'retry' | 'final'> = {
   day12: 'final',
 };
 
-@Processor('payment-failure-emails', { concurrency: 1 })
+@Processor(QUEUE_NAMES.PAYMENT_FAILURE_EMAILS, { concurrency: 1 })
 export class PaymentFailureProcessor extends WorkerHost {
   constructor(
     private readonly notificationsService: NotificationsService,
@@ -125,6 +126,6 @@ export class PaymentFailureProcessor extends WorkerHost {
     }
 
     logger.info({ orgId, emailType, severity, isOverdue }, 'Payment failure notification sent');
-    await this.heartbeat.beat('payment-failure-emails');
+    await this.heartbeat.beat(QUEUE_NAMES.PAYMENT_FAILURE_EMAILS);
   }
 }

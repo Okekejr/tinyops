@@ -4,17 +4,18 @@ import { Job, Queue } from 'bullmq';
 import { EnforcementService } from './enforcement.service';
 import { PolicyWebhookService } from './policy-webhook.service';
 import { logger } from '../../common/logger';
+import { QUEUE_NAMES } from '../../common/queue-config';
 import type { PolicyEvaluationJobData } from './policy-evaluation-queue.service';
 import type { EvaluationAttempt } from '@tinyops/shared';
 
 const log = logger.child({ service: 'PolicyEvaluationProcessor' });
 
-@Processor('policy-evaluations', { concurrency: 5 })
+@Processor(QUEUE_NAMES.POLICY_EVALUATIONS, { concurrency: 5 })
 export class PolicyEvaluationProcessor extends WorkerHost {
   constructor(
     private readonly enforcementService: EnforcementService,
     private readonly webhookService: PolicyWebhookService,
-    @InjectQueue('notification-triggers') private readonly triggerQueue: Queue,
+    @InjectQueue(QUEUE_NAMES.NOTIFICATION_TRIGGERS) private readonly triggerQueue: Queue,
   ) {
     super();
   }

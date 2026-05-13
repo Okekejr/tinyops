@@ -1,12 +1,11 @@
 import { z } from 'zod';
 
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SHA_REGEX = /^[0-9a-f]{40}$/i;
 
 export const overrideRequestSchema = z.object({
   evaluationId: z
     .string()
-    .regex(UUID_REGEX, 'evaluationId must be a valid UUID'),
+    .uuid('evaluationId must be a valid UUID'),
   repo: z
     .string()
     .min(1, 'repo is required')

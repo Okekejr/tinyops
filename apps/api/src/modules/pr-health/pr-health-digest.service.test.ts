@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { buildFinding } from '../../test/factories/finding.factory';
+import { BATCH_SIZES } from '../../common/queue-config';
 
 let queryResults: unknown[] = [];
 let queryIndex = 0;
@@ -80,6 +81,8 @@ vi.mock('@tinyops/shared', async () => {
     SCORE_WEIGHTS: { stale_pr: 3, oversized_pr: 2, missing_tests: 2 },
     FAILED_OP_CATEGORIES: { EMAIL_NOTIFICATION: 'email_notification', SECURITY_ALERT: 'security_alert' },
     FAILED_OP_OPERATIONS: { SEND_DIGEST_EMAIL: 'send_digest_email', SEND_SECURITY_ALERT: 'send_security_alert' },
+    TIME_MS: { ONE_DAY: 86_400_000 },
+    parseConditionConfig: (config: unknown) => ({ success: true, data: config }),
   };
 });
 
@@ -129,7 +132,7 @@ describe('PrHealthDigestService', () => {
 
   describe('sendDigestsForAllOrgs', () => {
     it('paginates through rules with PAGE_SIZE=500 to discover orgs', async () => {
-      const batch1 = Array.from({ length: 500 }, (_, i) => ({
+      const batch1 = Array.from({ length: BATCH_SIZES.RULES_PAGE }, (_, i) => ({
         id: `rule-${i}`, orgId: `org-${i % 3}`, conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gt', repo: 'owner/repo' },
       }));
       const batch2 = [{ id: 'rule-500', orgId: 'org-4', conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gt', repo: 'owner/repo4' } }];
@@ -526,7 +529,7 @@ describe('PrHealthDigestService', () => {
   describe('sendDigestForOrg — 500-member cap', () => {
     it('logs overflow and stores Redis flag when members hit MEMBERS_LIMIT=500', async () => {
       const finding = buildFinding({ lastAlertedAt: null });
-      const members500 = Array.from({ length: 500 }, (_, i) => ({
+      const members500 = Array.from({ length: BATCH_SIZES.MEMBERS_LIMIT }, (_, i) => ({
         userId: `u-${i}`, email: `u${i}@t.com`, name: `User ${i}`, role: 'member',
       }));
 
@@ -545,7 +548,7 @@ describe('PrHealthDigestService', () => {
       );
     });
 
-    it('does NOT set overflow flag when members < 500', async () => {
+    it(`does NOT set overflow flag when members < MEMBERS_LIMIT`, async () => {
       const finding = buildFinding({ lastAlertedAt: null });
       queryResults = [
         [finding],
@@ -563,7 +566,7 @@ describe('PrHealthDigestService', () => {
     it('continues sending even when Redis overflow flag write fails', async () => {
       mockRedis.set.mockRejectedValueOnce(new Error('Redis down'));
       const finding = buildFinding({ lastAlertedAt: null });
-      const members500 = Array.from({ length: 500 }, (_, i) => ({
+      const members500 = Array.from({ length: BATCH_SIZES.MEMBERS_LIMIT }, (_, i) => ({
         userId: `u-${i}`, email: `u${i}@t.com`, name: `User ${i}`, role: 'member',
       }));
 
@@ -583,7 +586,7 @@ describe('PrHealthDigestService', () => {
 
   describe('sendDigestForOrg — 500-findings cap', () => {
     it('logs warning when findings hit FINDINGS_LIMIT=500', async () => {
-      const findings500 = Array.from({ length: 500 }, (_, i) =>
+      const findings500 = Array.from({ length: BATCH_SIZES.FINDINGS_LIMIT }, (_, i) =>
         buildFinding({ id: `f-${i}`, prNumber: i, lastAlertedAt: null }),
       );
 
@@ -599,12 +602,12 @@ describe('PrHealthDigestService', () => {
       await service.sendDigestForOrg('org-1', 'owner/repo');
       expect(mockSendTemplateEmail).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({ overflowText: '500+ total issues need attention' }),
+          data: expect.objectContaining({ overflowText: `${BATCH_SIZES.FINDINGS_LIMIT}+ total issues need attention` }),
         }),
       );
     });
 
-    it('uses exact overflow count when findings < 500', async () => {
+    it(`uses exact overflow count when findings < FINDINGS_LIMIT`, async () => {
       const finding = buildFinding({ lastAlertedAt: null });
       queryResults = [
         [finding],
@@ -672,8 +675,8 @@ describe('PrHealthDigestService', () => {
       queryResults = [
         // pagination: 2 orgs
         [
-          { orgId: 'org-1', conditionConfig: { repo: 'o/r1' } },
-          { orgId: 'org-2', conditionConfig: { repo: 'o/r2' } },
+          { id: 'r1', orgId: 'org-1', conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gt', repo: 'o/r1' } },
+          { id: 'r2', orgId: 'org-2', conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gt', repo: 'o/r2' } },
         ],
         // Neither processes — wall-clock fails immediately on first check
         // requeueSkippedOrgs → queue.add succeeds
@@ -691,8 +694,8 @@ describe('PrHealthDigestService', () => {
     it('processes all orgs when wall-clock does not expire', async () => {
       queryResults = [
         [
-          { orgId: 'org-1', conditionConfig: { repo: 'o/r1' } },
-          { orgId: 'org-2', conditionConfig: { repo: 'o/r2' } },
+          { id: 'r1', orgId: 'org-1', conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gt', repo: 'o/r1' } },
+          { id: 'r2', orgId: 'org-2', conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gt', repo: 'o/r2' } },
         ],
         // sendDigestForOrg for both (empty findings = fast skip)
         [], [],
@@ -707,7 +710,7 @@ describe('PrHealthDigestService', () => {
   describe('sendDigestsForAllOrgs — shuffle', () => {
     it('shuffles org entries before processing (non-deterministic order)', async () => {
       const orgIds = Array.from({ length: 20 }, (_, i) => `org-${i}`);
-      const rules = orgIds.map(id => ({ orgId: id, conditionConfig: { repo: `o/${id}` } }));
+      const rules = orgIds.map((id, i) => ({ id: `r-${i}`, orgId: id, conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gt', repo: `o/${id}` } }));
 
       queryResults = [
         rules,
@@ -780,8 +783,8 @@ describe('PrHealthDigestService', () => {
 
       queryResults = [
         [
-          { orgId: 'org-1', conditionConfig: { repo: 'o/r1' } },
-          { orgId: 'org-2', conditionConfig: { repo: 'o/r2' } },
+          { id: 'r1', orgId: 'org-1', conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gt', repo: 'o/r1' } },
+          { id: 'r2', orgId: 'org-2', conditionConfig: { provider: 'github', check: 'repo.open_prs', operator: 'gt', repo: 'o/r2' } },
         ],
         // wall-clock fails on first check → skipped = [org-1, org-2]
         // requeueSkippedOrgs: queue.add rejects → fallback to failedOpsService + notifyDigestSkipped

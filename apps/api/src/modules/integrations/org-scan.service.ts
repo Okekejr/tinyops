@@ -6,6 +6,8 @@ import { HttpError } from './base.provider';
 import type { GitHubProvider } from './providers/github.provider';
 import { RedisStateStore } from '../../common/redis-state-store';
 import { logger } from '../../common/logger';
+import { TIMEOUTS, BATCH_SIZES } from '../../common/queue-config';
+import { checkTimeoutWarning } from '../../common/timeout-warning';
 
 const log = logger.child({ service: 'OrgScanService' });
 
@@ -29,9 +31,9 @@ type ActiveScanPhase = Exclude<ScanPhase, 'complete' | 'failed'>;
 
 @Injectable()
 export class OrgScanService implements OnModuleDestroy {
-  private static readonly PROGRESS_FLUSH_MS = 1000;
-  private static readonly HARD_SCAN_TIMEOUT = 90_000;
-  private static readonly ZOMBIE_CLEANUP_MS = 180_000;
+  private static readonly PROGRESS_FLUSH_MS = TIMEOUTS.SCAN_PROGRESS_FLUSH_MS;
+  private static readonly HARD_SCAN_TIMEOUT = TIMEOUTS.SCAN_HARD_TIMEOUT_MS;
+  private static readonly ZOMBIE_CLEANUP_MS = TIMEOUTS.SCAN_ZOMBIE_CLEANUP_MS;
   private readonly scanResultCache: RedisStateStore<CacheEntry>;
   private readonly scanState: RedisStateStore<OrgScanState>;
   private inProgress = new Map<string, { phase: ActiveScanPhase; progress: OrgScanState['progress'] }>();
@@ -287,7 +289,7 @@ export class OrgScanService implements OnModuleDestroy {
     }
 
     const scanStart = Date.now();
-    const SCAN_TIMEOUT = 60_000;
+    const SCAN_TIMEOUT = TIMEOUTS.SCAN_PER_PHASE_MS;
     let reposScanned = 0;
     let currentRepo = '';
     const recentRepos: string[] = [];
@@ -303,6 +305,7 @@ export class OrgScanService implements OnModuleDestroy {
       const now = Date.now();
       if (now - lastFlushAt >= OrgScanService.PROGRESS_FLUSH_MS) {
         lastFlushAt = now;
+        checkTimeoutWarning('org-scan', now - scanStart, SCAN_TIMEOUT, { orgId, reposScanned });
         this.updateScanState(orgId, {
           scanId: orgId,
           status: 'running',
@@ -313,11 +316,11 @@ export class OrgScanService implements OnModuleDestroy {
     };
 
     let apiCallCount = 0;
-    const API_CALL_BUDGET = 400;
+    const API_CALL_BUDGET = BATCH_SIZES.SCAN_API_CALL_BUDGET;
     const reposWithCI: Array<{ repo: string; checks: string[] }> = [];
 
-    const semaphore = { active: 0, maxConcurrency: 5 };
-    const SLOT_TIMEOUT = 15_000;
+    const semaphore = { active: 0, maxConcurrency: BATCH_SIZES.SCAN_MAX_CONCURRENCY };
+    const SLOT_TIMEOUT = TIMEOUTS.SCAN_SLOT_ACQUISITION_MS;
 
     const waitForSlot = () =>
       new Promise<void>((resolve, reject) => {

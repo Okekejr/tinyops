@@ -5,11 +5,12 @@ import { ExportService } from './export.service';
 import { ExportProcessor } from './export.processor';
 import { ExportExpiryService } from './export-expiry.service';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
 @Module({
   imports: [
     BullModule.registerQueue({
-      name: 'data-export',
+      name: QUEUE_NAMES.DATA_EXPORT,
       defaultJobOptions: {
         attempts: 2,
         backoff: { type: 'exponential', delay: 30000 },

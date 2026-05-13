@@ -18,15 +18,16 @@ import { PolicyWebhookRetentionProcessor } from './policy-webhook-retention.proc
 import { EnforcementGapTracker } from './enforcement-gap-tracker';
 import { IntegrationsModule } from '../integrations/integrations.module';
 import { EngineModule } from '../engine/engine.module';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
 @Module({
   imports: [
     IntegrationsModule,
     EngineModule,
     BullModule.registerQueue(
-      { name: 'policy-evaluations' },
-      { name: 'notification-triggers' },
-      { name: 'policy-webhook-retention' },
+      { name: QUEUE_NAMES.POLICY_EVALUATIONS },
+      { name: QUEUE_NAMES.NOTIFICATION_TRIGGERS },
+      { name: QUEUE_NAMES.POLICY_WEBHOOK_RETENTION },
     ),
   ],
   controllers: [PoliciesController, PolicyWebhookController, PolicyWebhookSettingsController, EnforcementGapController, ViolationsController, OverridesController],

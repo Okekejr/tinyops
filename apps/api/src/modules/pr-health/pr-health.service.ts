@@ -9,6 +9,7 @@ import {
   PR_HEALTH_RULES,
   SCORE_WEIGHTS,
   PLAN_LIMITS,
+  TIME_MS,
   type PlanType,
   type Finding,
   type ScanResult,
@@ -29,6 +30,7 @@ import { logger } from '../../common/logger';
 import { RedisStateStore } from '../../common/redis-state-store';
 import { BoundedMap } from '../../common/bounded-map';
 import { CACHE_NAMES } from '../../common/cache-names';
+import { QUEUE_NAMES, TIMEOUTS } from '../../common/queue-config';
 
 interface SwitchState {
   switchId: string;
@@ -71,11 +73,11 @@ interface CooldownEntry {
 export class PrHealthService implements OnModuleDestroy {
   private readonly SWITCH_COOLDOWN_MS = 5 * 60 * 1000;
   private readonly UNDO_WINDOW_MS = 30 * 1000;
-  private readonly SCAN_TIMEOUT_MS = 90_000;
-  private readonly SCAN_WAIT_TIMEOUT_MS = 30_000;
+  private readonly SCAN_TIMEOUT_MS = TIMEOUTS.SCAN_HARD_TIMEOUT_MS;
+  private readonly SCAN_WAIT_TIMEOUT_MS = TIMEOUTS.CLEANUP_BATCH_MS;
   private readonly LOCK_TTL_MS = 10 * 60 * 1000;
   private readonly ZOMBIE_CHECK_INTERVAL_MS = 60_000;
-  private static readonly PROGRESS_FLUSH_MS = 1000;
+  private static readonly PROGRESS_FLUSH_MS = TIMEOUTS.SCAN_PROGRESS_FLUSH_MS;
   private static readonly MAX_RECOVERY_ATTEMPTS = 3;
 
   private readonly switchState: RedisStateStore<SwitchState>;
@@ -113,7 +115,7 @@ export class PrHealthService implements OnModuleDestroy {
     private readonly parser: RuleParserService,
     private readonly eventEmitter: EventEmitter2,
     private readonly auditWriter: AuditWriterService,
-    @InjectQueue('notification-triggers') private readonly notificationTriggersQueue: Queue,
+    @InjectQueue(QUEUE_NAMES.NOTIFICATION_TRIGGERS) private readonly notificationTriggersQueue: Queue,
   ) {
     this.switchState = new RedisStateStore<SwitchState>(redis, 'switch-state', 660);
     this.scanState = new RedisStateStore<ScanState>(redis, 'scan-state', 660);
@@ -1247,7 +1249,7 @@ export class PrHealthService implements OnModuleDestroy {
     const db = getDb();
     await db
       .update(findings)
-      .set({ status: 'snoozed', snoozedUntil: new Date(Date.now() + days * 86400000) })
+      .set({ status: 'snoozed', snoozedUntil: new Date(Date.now() + days * TIME_MS.ONE_DAY) })
       .where(and(eq(findings.id, findingId), eq(findings.orgId, orgId)));
   }
 

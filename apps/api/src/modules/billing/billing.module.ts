@@ -9,11 +9,12 @@ import { DunningVerificationCron } from './dunning-verification.cron';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { WebhookModule } from '../webhooks/webhook.module';
 import { RulesModule } from '../rules/rules.module';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
 @Module({
   imports: [
-    BullModule.registerQueue({ name: 'payment-failure-emails' }),
-    BullModule.registerQueue({ name: 'stripe-webhooks' }),
+    BullModule.registerQueue({ name: QUEUE_NAMES.PAYMENT_FAILURE_EMAILS }),
+    BullModule.registerQueue({ name: QUEUE_NAMES.STRIPE_WEBHOOKS }),
     NotificationsModule,
     WebhookModule,
     RulesModule,

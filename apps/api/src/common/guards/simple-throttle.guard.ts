@@ -3,8 +3,11 @@ import type IORedis from 'ioredis';
 import type { AuthenticatedRequest } from '../../modules/auth/guards/jwt.guard';
 import { AppException } from '../app-exception';
 import { ErrorCode } from '@tinyops/shared';
+import { logger } from '../logger';
 import { BoundedMap } from '../bounded-map';
 import { CACHE_NAMES } from '../cache-names';
+
+const log = logger.child({ guard: 'SlugCheckThrottle' });
 
 const WINDOW_MS = 60_000;
 const MAX_HITS = 10;
@@ -51,6 +54,7 @@ export class SlugCheckThrottleGuard implements CanActivate {
       return true;
     } catch (error) {
       if (error instanceof AppException) throw error;
+      log.warn({ err: error }, 'Redis failed, using fallback');
       return this.checkFallback(key);
     }
   }

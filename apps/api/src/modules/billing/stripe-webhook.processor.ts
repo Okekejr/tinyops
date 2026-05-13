@@ -6,10 +6,11 @@ import type IORedis from 'ioredis';
 import type Stripe from 'stripe';
 import { StripeWebhookService } from './stripe-webhook.service';
 import { logger as rootLogger } from '../../common/logger';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
 const log = rootLogger.child({ service: 'StripeWebhookProcessor' });
 
-@Processor('stripe-webhooks', { concurrency: 5 })
+@Processor(QUEUE_NAMES.STRIPE_WEBHOOKS, { concurrency: 5 })
 export class StripeWebhookProcessor extends WorkerHost {
   constructor(
     private readonly stripeWebhookService: StripeWebhookService,

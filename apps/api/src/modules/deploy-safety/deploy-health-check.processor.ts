@@ -9,6 +9,7 @@ import { IntegrationsService } from '../integrations/integrations.service';
 import { DEPLOY_SAFETY_PACK_ID } from '@tinyops/shared';
 import { logger as rootLogger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
 const log = rootLogger.child({ service: 'DeployHealthCheckProcessor' });
 
@@ -26,13 +27,13 @@ export interface DeployHealthCheckJob {
 }
 
 @Injectable()
-@Processor('deploy-health-checks', { concurrency: 3 })
+@Processor(QUEUE_NAMES.DEPLOY_HEALTH_CHECKS, { concurrency: 3 })
 export class DeployHealthCheckProcessor extends WorkerHost {
   constructor(
     private readonly healthCheckService: HealthCheckService,
     private readonly packSettingsService: PackSettingsService,
     private readonly integrationsService: IntegrationsService,
-    @InjectQueue('deploy-health-checks') private readonly healthQueue: Queue,
+    @InjectQueue(QUEUE_NAMES.DEPLOY_HEALTH_CHECKS) private readonly healthQueue: Queue,
   ) {
     super();
   }

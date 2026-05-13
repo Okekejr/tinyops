@@ -2,11 +2,12 @@ import { Injectable, OnModuleInit } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { logger } from '../../common/logger';
+import { QUEUE_NAMES, CRON_PATTERNS, JOB_RETENTION } from '../../common/queue-config';
 
 @Injectable()
 export class DeletionPurgeScheduler implements OnModuleInit {
   constructor(
-    @InjectQueue('deletion-purge') private readonly purgeQueue: Queue,
+    @InjectQueue(QUEUE_NAMES.DELETION_PURGE) private readonly purgeQueue: Queue,
   ) {}
 
   async onModuleInit() {
@@ -21,9 +22,9 @@ export class DeletionPurgeScheduler implements OnModuleInit {
       'purge-expired-deletions',
       {},
       {
-        repeat: { pattern: '0 4 * * *' },
-        removeOnComplete: { count: 30 },
-        removeOnFail: { count: 60 },
+        repeat: { pattern: CRON_PATTERNS.DELETION_PURGE },
+        removeOnComplete: { count: JOB_RETENTION.LONG_COMPLETE },
+        removeOnFail: { count: JOB_RETENTION.LONG_FAIL },
       },
     );
 

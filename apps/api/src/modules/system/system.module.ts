@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
+import { QUEUE_NAMES } from '../../common/queue-config';
 import { SystemHealthController } from './system-health.controller';
 import { SystemHealthService } from './system-health.service';
 import { OperationsHealthController } from './operations-health.controller';
@@ -17,7 +18,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
     PoliciesModule,
     IntegrationsModule,
     NotificationsModule,
-    BullModule.registerQueue({ name: 'system-maintenance' }),
+    BullModule.registerQueue({ name: QUEUE_NAMES.SYSTEM_MAINTENANCE }),
   ],
   controllers: [SystemHealthController, OperationsHealthController],
   providers: [

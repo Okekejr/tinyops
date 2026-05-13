@@ -2,11 +2,12 @@ import { Injectable, OnModuleInit } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { logger } from '../../common/logger';
+import { QUEUE_NAMES, CRON_PATTERNS, JOB_RETENTION } from '../../common/queue-config';
 
 @Injectable()
 export class PolicyWebhookRetentionScheduler implements OnModuleInit {
   constructor(
-    @InjectQueue('policy-webhook-retention')
+    @InjectQueue(QUEUE_NAMES.POLICY_WEBHOOK_RETENTION)
     private readonly retentionQueue: Queue,
   ) {}
 
@@ -22,9 +23,9 @@ export class PolicyWebhookRetentionScheduler implements OnModuleInit {
       'purge-old-policy-deliveries',
       {},
       {
-        repeat: { pattern: '30 4 * * *' },
-        removeOnComplete: { count: 30 },
-        removeOnFail: { count: 60 },
+        repeat: { pattern: CRON_PATTERNS.POLICY_WEBHOOK_RETENTION },
+        removeOnComplete: { count: JOB_RETENTION.LONG_COMPLETE },
+        removeOnFail: { count: JOB_RETENTION.LONG_FAIL },
       },
     );
 

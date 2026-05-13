@@ -12,15 +12,10 @@ import { ErrorCode } from '@tinyops/shared';
 import { logger } from '../logger';
 import { BoundedMap } from '../bounded-map';
 import { CACHE_NAMES } from '../cache-names';
+import { THROTTLE_INCR_SCRIPT } from '../redis/throttle-incr-script';
 
 const WINDOW_S = 60;
 const MAX_HITS = 60;
-
-const INCR_SCRIPT = `
-local count = redis.call('INCR', KEYS[1])
-if count == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
-return count
-`;
 
 const log = logger.child({ guard: 'IntegrationsPublicThrottle' });
 
@@ -48,7 +43,7 @@ export class IntegrationsPublicThrottleGuard implements CanActivate {
 
   private async checkRedis(key: string, ip: string): Promise<boolean> {
     try {
-      const count = await this.redis!.eval(INCR_SCRIPT, 1, key, String(WINDOW_S)) as number;
+      const count = await this.redis!.eval(THROTTLE_INCR_SCRIPT, 1, key, String(WINDOW_S)) as number;
       if (count > MAX_HITS) {
         const ttl = await this.redis!.ttl(key);
         const retryAfter = Math.max(ttl, 1);

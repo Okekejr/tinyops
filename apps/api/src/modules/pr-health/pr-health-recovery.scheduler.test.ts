@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { PrHealthRecoveryScheduler } from './pr-health-recovery.scheduler';
+import { CRON_PATTERNS, JOB_RETENTION } from '../../common/queue-config';
 
 vi.mock('../../common/logger', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -55,7 +56,7 @@ describe('PrHealthRecoveryScheduler', () => {
       'attempt-recovery',
       {},
       expect.objectContaining({
-        repeat: { every: 15 * 60 * 1000 },
+        repeat: { every: CRON_PATTERNS.PR_HEALTH_RECOVERY_INTERVAL_MS },
       }),
     );
   });
@@ -67,7 +68,7 @@ describe('PrHealthRecoveryScheduler', () => {
       'attempt-recovery',
       {},
       expect.objectContaining({
-        removeOnComplete: { count: 24 },
+        removeOnComplete: { count: JOB_RETENTION.MEDIUM_COMPLETE },
       }),
     );
   });
@@ -79,7 +80,7 @@ describe('PrHealthRecoveryScheduler', () => {
       'attempt-recovery',
       {},
       expect.objectContaining({
-        removeOnFail: { count: 48 },
+        removeOnFail: { count: JOB_RETENTION.MEDIUM_FAIL },
       }),
     );
   });

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { logger } from '../../common/logger';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
 export interface EmailJobData {
   to: string;
@@ -15,7 +16,7 @@ export interface EmailJobData {
 @Injectable()
 export class EmailQueueService {
   constructor(
-    @InjectQueue('email-delivery') private readonly emailQueue: Queue,
+    @InjectQueue(QUEUE_NAMES.EMAIL_DELIVERY) private readonly emailQueue: Queue,
   ) {}
 
   async queueEmail(params: EmailJobData, options?: { delay?: number }): Promise<boolean> {
