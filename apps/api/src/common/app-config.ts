@@ -92,6 +92,9 @@ export const appConfig = {
   get isStripeConfigured(): boolean {
     return !!process.env.STRIPE_SECRET_KEY && !!process.env.STRIPE_WEBHOOK_SECRET;
   },
+  get isEmailConfigured(): boolean {
+    return !!(process.env.RESEND_API_KEY || process.env.EMAIL_API_KEY);
+  },
   get nextAuthSecret(): string | undefined {
     return process.env.NEXTAUTH_SECRET;
   },
@@ -125,3 +128,41 @@ export const appConfig = {
     fileUploadTimeoutMs: 30_000,
   }),
 };
+
+export interface ConfigValidationResult {
+  valid: boolean;
+  missing: string[];
+  warnings: string[];
+}
+
+let configValidation: ConfigValidationResult | null = null;
+
+export function validateRequiredConfig(): ConfigValidationResult {
+  const isTest = process.env.NODE_ENV === 'test' || !!process.env.VITEST;
+  const missing: string[] = [];
+  const warnings: string[] = [];
+
+  if (!isTest) {
+    if (!process.env.FRONTEND_URL) missing.push('FRONTEND_URL');
+    if (!process.env.DATABASE_URL) missing.push('DATABASE_URL');
+    if (!process.env.NEXTAUTH_SECRET) missing.push('NEXTAUTH_SECRET');
+  }
+
+  if (!process.env.STRIPE_SECRET_KEY) warnings.push('STRIPE_SECRET_KEY');
+  if (!process.env.STRIPE_WEBHOOK_SECRET) warnings.push('STRIPE_WEBHOOK_SECRET');
+
+  if (!process.env.RESEND_API_KEY && !process.env.EMAIL_API_KEY) {
+    warnings.push('RESEND_API_KEY or EMAIL_API_KEY (no email provider configured)');
+  }
+
+  const result = { valid: missing.length === 0, missing, warnings };
+  configValidation = result;
+  return result;
+}
+
+export function getConfigValidation(): ConfigValidationResult {
+  if (!configValidation) {
+    return { valid: true, missing: [], warnings: [] };
+  }
+  return configValidation;
+}

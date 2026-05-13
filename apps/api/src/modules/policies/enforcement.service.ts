@@ -19,6 +19,7 @@ import { QUEUE_NAMES } from '../../common/queue-config';
 const log = rootLogger.child({ service: 'EnforcementService' });
 
 const FETCH_TIMEOUT_MS = 3_000;
+const COMPOSITE_KEY_SEP = '||';
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
@@ -93,14 +94,16 @@ export class EnforcementService {
       const conditions = this.parseConditions(policy, orgId);
       if (!conditions) continue;
       for (const c of conditions.conditions) {
-        uniqueChecks.add(`${c.provider}:${c.check}`);
+        uniqueChecks.add(`${c.provider}${COMPOSITE_KEY_SEP}${c.check}`);
       }
     }
 
     const dataMap = new Map<string, unknown>();
     const dataFetchErrors: Array<{ key: string; error: string; attempts?: number }> = [];
     const fetchPromises = [...uniqueChecks].map(async (key) => {
-      const [provider, check] = key.split(':');
+      const sepIdx = key.indexOf(COMPOSITE_KEY_SEP);
+      const provider = key.slice(0, sepIdx);
+      const check = key.slice(sepIdx + COMPOSITE_KEY_SEP.length);
       let lastError: Error | undefined;
 
       for (let attempt = 0; attempt < FETCH_RETRY_DELAYS_MS.length; attempt++) {
@@ -276,7 +279,7 @@ export class EnforcementService {
             target_url: `${appConfig.frontendUrl}/policies/${policy.id}?tab=health`,
           });
 
-          const policyChecks = conditions.conditions.map((c) => `${c.provider}:${c.check}`);
+          const policyChecks = conditions.conditions.map((c) => `${c.provider}${COMPOSITE_KEY_SEP}${c.check}`);
           const failedForPolicy = dataFetchErrors.filter((e) => policyChecks.includes(e.key));
           results.push({
             policyId: policy.id,
@@ -337,7 +340,7 @@ export class EnforcementService {
           await this.postPrComment(orgId, repo, prNumber, policy, conditionResults);
         }
 
-        const policyChecks = conditions.conditions.map((c) => `${c.provider}:${c.check}`);
+        const policyChecks = conditions.conditions.map((c) => `${c.provider}${COMPOSITE_KEY_SEP}${c.check}`);
         const failedForPolicy = dataFetchErrors.filter((e) => policyChecks.includes(e.key));
 
         const result: EvaluationResult = {
@@ -547,13 +550,15 @@ export class EnforcementService {
       try {
         const uniqueChecks = new Set<string>();
         for (const c of conditions.conditions) {
-          uniqueChecks.add(`${c.provider}:${c.check}`);
+          uniqueChecks.add(`${c.provider}${COMPOSITE_KEY_SEP}${c.check}`);
         }
 
         const dataMap = new Map<string, unknown>();
         const failedFetches: Array<{ key: string; error: string }> = [];
         await Promise.allSettled([...uniqueChecks].map(async (key) => {
-          const [provider, check] = key.split(':');
+          const sepIdx = key.indexOf(COMPOSITE_KEY_SEP);
+          const provider = key.slice(0, sepIdx);
+          const check = key.slice(sepIdx + COMPOSITE_KEY_SEP.length);
           try {
             const data = await withTimeout(
               this.integrationsService.fetchData(orgId, provider, check, { repo: pr.repo, prNumber: pr.number }),

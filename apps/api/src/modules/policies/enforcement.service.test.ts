@@ -1201,7 +1201,7 @@ describe('EnforcementService', () => {
       expect(result.results[0].dataConfidence!.total).toBe(2);
       expect(result.results[0].dataConfidence!.available).toBe(1);
       expect(result.results[0].dataConfidence!.failed).toHaveLength(1);
-      expect(result.results[0].dataConfidence!.failed[0].key).toBe('github:pr.reviewers');
+      expect(result.results[0].dataConfidence!.failed[0].key).toBe('github||pr.reviewers');
     });
 
     it('returns zero dataConfidence when all fetches fail', async () => {
