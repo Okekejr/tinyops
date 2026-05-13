@@ -408,7 +408,17 @@ export function OrganizationTab({ onDirtyChange }: { onDirtyChange?: (dirty: boo
               )}
             </div>
           </div>
-          <p className="text-2xs text-content-tertiary">Lowercase letters, numbers, and hyphens only.</p>
+          <p className="text-2xs text-content-tertiary">Lowercase letters, numbers, and hyphens. Minimum 3 characters.</p>
+          {slug !== initialSlug && slug.length > 0 && slug.length < 3 && (
+            <p className="text-2xs text-content-tertiary mt-1">
+              {3 - slug.length} more character{3 - slug.length > 1 ? 's' : ''} needed
+            </p>
+          )}
+          {slug.length >= 3 && !/^[a-z0-9][a-z0-9-]*[a-z0-9]$/.test(slug) && slug !== initialSlug && (
+            <p className="text-2xs text-warning mt-1">
+              Must start and end with a letter or number
+            </p>
+          )}
           {slugStatus === 'taken' && <p className="text-2xs text-danger">Already in use</p>}
           {slugStatus === 'error' && <p className="text-2xs text-content-tertiary">Couldn&apos;t verify availability</p>}
           {isSlugDirty && canManageOrg && (
