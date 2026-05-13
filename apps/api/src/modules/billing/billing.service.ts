@@ -1,5 +1,6 @@
 import { Injectable, Inject, HttpStatus, type OnModuleInit } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import type IORedis from 'ioredis';
 import Stripe from 'stripe';
 import { getDb, organizations, rules, executions, integrations, users, orgMembers, billingEvents } from '@tinyops/db';
@@ -70,6 +71,7 @@ export class BillingService implements OnModuleInit {
   constructor(
     @Inject('REDIS') private readonly redis: IORedis | null,
     @InjectQueue(QUEUE_NAMES.PAYMENT_FAILURE_EMAILS) private readonly paymentFailureQueue: Queue,
+    private readonly eventEmitter: EventEmitter2,
     private readonly notificationsService: NotificationsService,
     private readonly recipientResolver: RecipientResolver,
     private readonly systemEventListener: SystemEventListener,
@@ -388,6 +390,7 @@ export class BillingService implements OnModuleInit {
       updatedAt: new Date(),
     }).where(eq(organizations.id, orgId));
 
+    this.eventEmitter.emit('org.plan-changed', { orgId, newPlan });
     await this.logBillingEvent(orgId, 'checkout.completed', `Plan upgraded to ${newPlan}`);
     const restoreResult = await this.tryRestoreRules(orgId, 'checkout');
     if (restoreResult.restoredCount > 0 && this.redis) {
@@ -410,6 +413,7 @@ export class BillingService implements OnModuleInit {
         plan: planInfo.plan,
         updatedAt: new Date(),
       }).where(eq(organizations.id, org.id));
+      this.eventEmitter.emit('org.plan-changed', { orgId: org.id, newPlan: planInfo.plan });
       await this.logBillingEvent(org.id, 'subscription.updated', `Subscription updated to ${planInfo.plan}`);
     } else if (priceId) {
       log.warn({ priceId, customerId }, 'Stripe price ID not found in PRICE_MAP — skipping plan update');
@@ -1099,6 +1103,17 @@ export class BillingService implements OnModuleInit {
     } catch (err) {
       log.debug({ err: String(err), orgId }, 'Belt-and-suspenders Redis write failed — primary tracking not affected');
     }
+  }
+
+  async refreshPlanCache(orgId: string): Promise<{ plan: string }> {
+    this.eventEmitter.emit('org.plan-changed', { orgId });
+    const db = getDb();
+    const [org] = await db
+      .select({ plan: organizations.plan })
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1);
+    return { plan: org?.plan ?? 'free' };
   }
 
   async getBillingEventSparkline(orgId: string): Promise<number[]> {

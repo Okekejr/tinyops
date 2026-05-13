@@ -6,6 +6,7 @@ import {
   Req,
   Param,
   Query,
+  Inject,
   UseGuards,
   Header,
   Headers,
@@ -14,6 +15,7 @@ import {
   BadRequestException,
   HttpStatus,
 } from '@nestjs/common';
+import type IORedis from 'ioredis';
 import type { Request } from 'express';
 import { z } from 'zod';
 import { validate } from '../../common/validate';
@@ -26,6 +28,10 @@ import { BillingService } from './billing.service';
 import { StripeWebhookService } from './stripe-webhook.service';
 import { WebhookRateLimiter } from '../webhooks/webhook-rate-limiter';
 import { AppException } from '../../common/app-exception';
+import { BoundedMap } from '../../common/bounded-map';
+import { CACHE_NAMES } from '../../common/cache-names';
+import { THROTTLE_INCR_SCRIPT } from '../../common/redis/throttle-incr-script';
+import { ErrorCode } from '@tinyops/shared';
 import { Public } from '../auth/decorators/public.decorator';
 import { logger as rootLogger } from '../../common/logger';
 
@@ -37,7 +43,17 @@ const reconcileActionSchema = z.object({
 
 @Controller('api/billing')
 export class BillingController {
+  private static readonly REFRESH_WINDOW_S = 60;
+  private static readonly REFRESH_MAX_HITS = 5;
+  private readonly refreshFallback = new BoundedMap<string, { count: number; resetAt: number }>({
+    maxSize: 200,
+    ttlMs: 90_000,
+    mode: 'count',
+    name: CACHE_NAMES.THROTTLE_PLAN_REFRESH,
+  });
+
   constructor(
+    @Inject('REDIS') private readonly redis: IORedis | null,
     private readonly billingService: BillingService,
     private readonly webhookService: StripeWebhookService,
     private readonly rateLimiter: WebhookRateLimiter,
@@ -85,6 +101,63 @@ export class BillingController {
   @Roles('owner', 'admin')
   async restoreRules(@Req() req: AuthenticatedRequest) {
     return this.billingService.retryRuleRestoration(req.user.orgId, req.user.userId);
+  }
+
+  @Post('refresh-plan')
+  @UseGuards(JwtGuard, OrgGuard)
+  async refreshPlan(@Req() req: AuthenticatedRequest) {
+    await this.checkRefreshRateLimit(req.user.orgId);
+    return this.billingService.refreshPlanCache(req.user.orgId);
+  }
+
+  private async checkRefreshRateLimit(orgId: string): Promise<void> {
+    const redisKey = `throttle:plan-refresh:${orgId}`;
+    if (this.redis) {
+      try {
+        const count = await this.redis.eval(
+          THROTTLE_INCR_SCRIPT, 1, redisKey, String(BillingController.REFRESH_WINDOW_S),
+        ) as number;
+        if (count > BillingController.REFRESH_MAX_HITS) {
+          const ttl = await this.redis.ttl(redisKey);
+          const retryAfter = Math.max(ttl, 1);
+          throw new AppException({
+            code: ErrorCode.RATE_LIMITED,
+            message: 'Plan refresh rate limit reached. Try again shortly.',
+            status: HttpStatus.TOO_MANY_REQUESTS,
+            details: { retryAfter, retryAfterMs: retryAfter * 1000, resource: 'plan-refresh', limit: BillingController.REFRESH_MAX_HITS, window: '60 seconds' },
+            recoverable: true,
+            recoveryHint: `You can refresh again in ${retryAfter} seconds.`,
+          });
+        }
+        return;
+      } catch (err) {
+        if (err instanceof AppException) throw err;
+        log.error({ err: String(err), orgId }, 'Redis plan refresh rate limit failed, using fallback');
+      }
+    }
+    this.checkRefreshFallback(orgId);
+  }
+
+  private checkRefreshFallback(orgId: string): void {
+    const key = `plan-refresh:${orgId}`;
+    const now = Date.now();
+    const entry = this.refreshFallback.get(key);
+    if (!entry || now > entry.resetAt) {
+      this.refreshFallback.set(key, { count: 1, resetAt: now + BillingController.REFRESH_WINDOW_S * 1000 });
+      return;
+    }
+    if (entry.count >= BillingController.REFRESH_MAX_HITS) {
+      const retryAfter = Math.max(Math.ceil((entry.resetAt - now) / 1000), 1);
+      throw new AppException({
+        code: ErrorCode.RATE_LIMITED,
+        message: 'Plan refresh rate limit reached. Try again shortly.',
+        status: HttpStatus.TOO_MANY_REQUESTS,
+        details: { retryAfter, retryAfterMs: retryAfter * 1000, resource: 'plan-refresh', limit: BillingController.REFRESH_MAX_HITS, window: '60 seconds' },
+        recoverable: true,
+        recoveryHint: `You can refresh again in ${retryAfter} seconds.`,
+      });
+    }
+    entry.count++;
   }
 
   @Get('webhook-status')

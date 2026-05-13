@@ -2,9 +2,11 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import { useSession } from 'next-auth/react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { StatusPulse } from '@/components/ui/status-pulse';
 import { Tooltip } from '@/components/ui/tooltip';
+import { InfraConfidenceGauge } from '@/components/infrastructure/infra-confidence-gauge';
 import { apiClient } from '@/lib/api-client';
 import { useRulesData } from '@/hooks/use-rules-data';
 import { cn } from '@/lib/utils';
@@ -31,8 +33,12 @@ interface OpsPulseProps {
 
 export function OpsPulse({ className, collapsed }: OpsPulseProps) {
   const prefersReducedMotion = useReducedMotion();
+  const { data: session } = useSession();
   const { getName } = useRulesData();
   const systemHealth = useSystemHealth();
+  const isAdmin = session?.user.orgRole === 'owner' || session?.user.orgRole === 'admin';
+  const [infraConfidence, setInfraConfidence] = useState<number | null>(null);
+  const [infraLabel, setInfraLabel] = useState<string | null>(null);
   const infraDegraded = systemHealth.data?.rateLimiter === 'memory-fallback' || systemHealth.data?.policyRateLimiter === 'memory-fallback';
   const infraUnavailable = systemHealth.isStale;
   const [health, setHealth] = useState<'healthy' | 'attention' | 'critical' | null>(null);
@@ -70,7 +76,16 @@ export function OpsPulse({ className, collapsed }: OpsPulseProps) {
         setError(false);
       })
       .catch(() => setError(true));
-  }, []);
+
+    if (isAdmin) {
+      apiClient.getInfrastructureHealth()
+        .then((data) => {
+          setInfraConfidence(data.infraConfidence);
+          setInfraLabel(data.infraConfidenceLabel);
+        })
+        .catch(() => void 0); // intentional: non-critical, gauge simply won't render
+    }
+  }, [isAdmin]);
 
   useEffect(() => {
     fetchHealth();
@@ -171,6 +186,20 @@ export function OpsPulse({ className, collapsed }: OpsPulseProps) {
             className="absolute bottom-full left-0 mb-2 w-72 rounded-xl border border-edge bg-surface-primary p-4 shadow-xl z-50"
           >
             <p className="text-xs font-medium text-content-primary mb-3">Ops Pulse</p>
+
+            {infraConfidence !== null && (
+              <Link
+                href="/health/infrastructure"
+                onClick={() => setShowPopover(false)}
+                className="flex items-center gap-2 rounded-lg px-2 py-1.5 -mx-1 mb-3 hover:bg-surface-secondary transition-colors"
+              >
+                <InfraConfidenceGauge score={infraConfidence} size={28} />
+                <div className="flex flex-col">
+                  <span className="text-xs text-content-primary font-medium">{infraConfidence}%</span>
+                  <span className="text-2xs text-content-tertiary">{infraLabel}</span>
+                </div>
+              </Link>
+            )}
 
             {infraDegraded && (
               <div className="rounded-lg bg-warning/5 border border-warning/20 px-3 py-2 mb-3">

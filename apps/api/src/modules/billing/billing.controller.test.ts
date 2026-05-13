@@ -62,7 +62,7 @@ describe('BillingController', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    controller = new BillingController(mockBillingService as never, mockWebhookService as never, mockRateLimiter as never);
+    controller = new BillingController(null as never, mockBillingService as never, mockWebhookService as never, mockRateLimiter as never);
   });
 
   describe('POST /api/billing/webhooks/stripe', () => {

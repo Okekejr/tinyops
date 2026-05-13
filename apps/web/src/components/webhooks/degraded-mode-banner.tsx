@@ -2,18 +2,26 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import { AlertTriangle, CheckCircle, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle, ChevronDown, ChevronUp } from 'lucide-react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { useSystemHealth } from '@/contexts/system-health-context';
 import type { SystemHealthResponse } from '@tinyops/shared';
 
-function getWorstStatus(data: SystemHealthResponse | null): 'healthy' | 'degraded' {
-  if (!data) return 'healthy';
-  if (data.rateLimiter === 'memory-fallback' || data.policyRateLimiter === 'memory-fallback') {
-    return 'degraded';
-  }
-  return 'healthy';
+function getDegradedSystems(data: SystemHealthResponse | null): string[] {
+  if (!data) return [];
+  return [
+    data.rateLimiter === 'memory-fallback' && 'Webhook rate limiting',
+    data.policyRateLimiter === 'memory-fallback' && 'Policy rate limiting',
+    data.dedup?.mode === 'memory-fallback' && 'Deduplication',
+  ].filter(Boolean) as string[];
+}
+
+function formatDuration(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return s > 0 ? `${m}m ${s}s` : `${m}m`;
 }
 
 export function DegradedModeBanner() {
@@ -22,6 +30,7 @@ export function DegradedModeBanner() {
   const [consecutiveDegraded, setConsecutiveDegraded] = useState(0);
   const [consecutiveHealthy, setConsecutiveHealthy] = useState(0);
   const [dismissed, setDismissed] = useState(false);
+  const [minimized, setMinimized] = useState(false);
   const [showRecovery, setShowRecovery] = useState(false);
   const dismissedAtRef = useRef<number>(0);
   const degradedAtRef = useRef<number>(0);
@@ -34,9 +43,20 @@ export function DegradedModeBanner() {
   const isFlapping = data?.policyRateLimiterFlapping ?? false;
   const minDisplayRef = useRef<number>(0);
 
+  const degradedSystems = getDegradedSystems(data);
+  const degradedDuration = degradedAtRef.current ? Date.now() - degradedAtRef.current : 0;
+
+  const tier = degradedSystems.length === 0
+    ? 0
+    : degradedDuration > 600_000 || degradedSystems.length >= 3
+      ? 3
+      : degradedDuration > 300_000
+        ? 2
+        : 1;
+
   useEffect(() => {
     if (!data) return;
-    const isDegraded = getWorstStatus(data) === 'degraded';
+    const isDegraded = degradedSystems.length > 0;
     if (isDegraded) {
       setConsecutiveDegraded((c) => c + 1);
       setConsecutiveHealthy(0);
@@ -50,21 +70,27 @@ export function DegradedModeBanner() {
       setConsecutiveHealthy((c) => c + 1);
       if (consecutiveDegradedRef.current >= 2) {
         setShowRecovery(true);
+        const duration = degradedAtRef.current
+          ? Math.round((Date.now() - degradedAtRef.current) / 1000)
+          : null;
         recoveryTimerRef.current = setTimeout(() => {
           setShowRecovery(false);
           degradedAtRef.current = 0;
           minDisplayRef.current = 0;
         }, 10_000);
         if (wasDismissedRef.current) {
-          toast.success('Rate limiting restored', {
-            description: 'All systems operating normally.',
-            duration: 6000,
+          toast.success('All systems back to normal.', {
+            id: 'infra-recovery',
+            description: duration ? `Temporary protection was active for ${formatDuration(duration)}.` : undefined,
+            duration: 8000,
           });
           wasDismissedRef.current = false;
         }
       }
       setConsecutiveDegraded(0);
+      setMinimized(false);
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
 
   useEffect(() => {
@@ -74,9 +100,13 @@ export function DegradedModeBanner() {
   }, []);
 
   const handleDismiss = () => {
-    setDismissed(true);
-    dismissedAtRef.current = Date.now();
-    wasDismissedRef.current = true;
+    if (tier === 3) {
+      setMinimized(true);
+    } else {
+      setDismissed(true);
+      dismissedAtRef.current = Date.now();
+      wasDismissedRef.current = true;
+    }
   };
 
   const showDegradedBanner = consecutiveDegraded >= 2 && !dismissed;
@@ -88,6 +118,28 @@ export function DegradedModeBanner() {
 
   if (!showDegradedBanner && !showRecoveryBanner) return null;
 
+  // Tier 1: thin gradient bar only (suppress if flapping)
+  if (showDegradedBanner && tier === 1 && !isFlapping) {
+    return (
+      <div className="sticky top-0 z-40 h-0.5 mb-2 rounded-full bg-gradient-to-r from-amber-500 to-amber-400" />
+    );
+  }
+  if (showDegradedBanner && tier === 1 && isFlapping) {
+    return null;
+  }
+
+  // Tier 3 minimized state
+  if (showDegradedBanner && minimized) {
+    return (
+      <button
+        onClick={() => setMinimized(false)}
+        className="sticky top-0 z-40 w-full h-1 mb-2 rounded-full bg-gradient-to-r from-red-500 to-amber-500 cursor-pointer hover:opacity-80 transition-opacity"
+        aria-label="Infrastructure degraded. Click to expand."
+        aria-expanded={false}
+      />
+    );
+  }
+
   const motionProps = prefersReducedMotion
     ? { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 } }
     : { initial: { opacity: 0, y: -8 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0, y: -8 }, transition: { duration: 0.2 } };
@@ -96,15 +148,21 @@ export function DegradedModeBanner() {
     ? 'border-dashed border-status-warning/40'
     : '';
 
+  const borderClass = showRecoveryBanner
+    ? 'border-status-success/20 bg-status-success-subtle'
+    : tier === 3
+      ? flappingClass || 'border-red-500/20 bg-red-500/5'
+      : flappingClass || 'border-status-warning/20 bg-status-warning-subtle';
+
+  const bannerMessage = degradedSystems.length === 1
+    ? `${degradedSystems[0]} is in temporary protection mode`
+    : `${degradedSystems.length} systems in temporary protection mode`;
+
   return (
     <AnimatePresence>
       <motion.div
         {...motionProps}
-        className={`sticky top-0 z-40 rounded-lg border px-4 py-3 mb-4 ${
-          showRecoveryBanner
-            ? 'border-status-success/20 bg-status-success-subtle'
-            : flappingClass || 'border-status-warning/20 bg-status-warning-subtle'
-        }`}
+        className={`sticky top-0 z-40 rounded-lg border px-4 py-3 mb-4 ${borderClass}`}
         role="alert"
         aria-live="polite"
       >
@@ -112,22 +170,27 @@ export function DegradedModeBanner() {
           {showRecoveryBanner ? (
             <CheckCircle className="h-4 w-4 text-status-success shrink-0 mt-0.5" />
           ) : (
-            <AlertTriangle className="h-4 w-4 text-status-warning shrink-0 mt-0.5" />
+            <AlertTriangle className={`h-4 w-4 shrink-0 mt-0.5 ${tier === 3 ? 'text-red-400' : 'text-status-warning'}`} />
           )}
           <div className="flex-1 min-w-0">
             <p className="text-xs text-content-primary font-medium">
               {showRecoveryBanner
-                ? 'All systems operating normally'
+                ? 'All systems back to normal'
                 : isFlapping
                   ? 'Connection unstable. Recovering automatically.'
-                  : 'Temporary rate limit adjustment'}
+                  : bannerMessage}
             </p>
             <p className="text-2xs text-content-secondary mt-0.5">
               {showRecoveryBanner
-                ? 'Rate limit enforcement is back to full operation. All your webhook integrations are processing normally.'
+                ? 'All protections are back to full operation. Your integrations are processing normally.'
                 : isFlapping
                   ? 'Rate limiting is experiencing brief interruptions. Your webhooks continue processing. Some deliveries may receive temporary 429 responses — GitHub retries these automatically.'
-                  : 'Rate limiting is using a backup method. Your webhooks continue processing normally. This typically resolves within minutes.'}
+                  : 'Your data is safe. Protections are still active with slightly reduced accuracy.'}
+              {!showRecoveryBanner && degradedSystems.length > 1 && (
+                <span className="block mt-1 text-content-tertiary">
+                  Affected: {degradedSystems.join(', ')}
+                </span>
+              )}
               {!showRecoveryBanner && (
                 <>
                   {' '}
@@ -141,10 +204,14 @@ export function DegradedModeBanner() {
           {!showRecoveryBanner && (
             <button
               onClick={handleDismiss}
-              aria-label="Dismiss system notification"
+              aria-label={tier === 3 ? 'Minimize notification' : 'Dismiss notification'}
               className="shrink-0 p-1 hover:bg-surface-secondary rounded transition-colors"
             >
-              <X className="h-3 w-3 text-content-tertiary" />
+              {tier === 3 ? (
+                <ChevronDown className="h-3 w-3 text-content-tertiary" />
+              ) : (
+                <ChevronUp className="h-3 w-3 text-content-tertiary" />
+              )}
             </button>
           )}
         </div>

@@ -22,4 +22,8 @@ export const CACHE_NAMES = {
   THROTTLE_TRANSFER_UNDO_COOLDOWNS: 'throttle-transfer-undo-cooldowns',
   PR_HEALTH_SWITCH_LOCK: 'pr-health-switch-lock',
   PR_HEALTH_SCAN_LOCK: 'pr-health-scan-lock',
+  THROTTLE_POLICY_RETRY: 'throttle-policy-retry',
+  THROTTLE_TEST_DIGEST: 'throttle-test-digest',
+  THROTTLE_PLAN_REFRESH: 'throttle-plan-refresh',
+  EXECUTOR_ORG_PLAN: 'executor-org-plan',
 } as const;

@@ -1279,4 +1279,10 @@ export const apiClient = {
 
   getNotificationAuditTrail: () =>
     request<{ entries: { id: string; category: string; title: string; status: string; createdAt: string; recipientCount: number | null }[] }>('/api/notifications/audit-trail'),
+
+  refreshOrgPlan: () =>
+    request<{ plan: string }>('/api/billing/refresh-plan', { method: 'POST' }),
+
+  getInfrastructureHealth: () =>
+    request<import('@tinyops/shared').InfraHealthDetail>('/api/system/health/infrastructure'),
 };

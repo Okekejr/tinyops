@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import Link from 'next/link';
 import { motion } from 'framer-motion';
 import { CheckCircle, AlertTriangle, XCircle, RefreshCw, Activity, CreditCard, Bell, GitPullRequest, Github, Server } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -71,6 +72,7 @@ interface ServiceCard {
   status: ServiceStatus;
   metric: string;
   detail: string;
+  href?: string;
 }
 
 function buildCards(health: CombinedHealth): ServiceCard[] {
@@ -123,6 +125,7 @@ function buildCards(health: CombinedHealth): ServiceCard[] {
         ? 'healthy' : 'degraded',
       metric: health.infrastructure.rateLimiter === 'redis' ? 'Primary' : 'Fallback',
       detail: `Redis: ${health.infrastructure.redis}`,
+      href: '/health/infrastructure',
     },
   ];
 }
@@ -200,28 +203,42 @@ export default function HealthPage() {
 
         {/* Service Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {cards.map((card, i) => (
-            <motion.div
-              key={card.name}
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.2, delay: i * 0.05, ease: [0.25, 0.46, 0.45, 0.94] }}
-              className={cn(
-                'rounded-xl border p-5 relative',
-                card.status === 'healthy' ? 'border-edge' : card.status === 'degraded' ? 'border-edge ring-1 ring-amber-500/20' : 'border-edge ring-1 ring-red-500/20',
-              )}
-            >
-              <div className="flex items-start justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <card.icon className="w-4 h-4 text-content-tertiary" />
-                  <span className="text-sm font-medium text-content-primary">{card.name}</span>
+          {cards.map((card, i) => {
+            const content = (
+              <>
+                <div className="flex items-start justify-between mb-3">
+                  <div className="flex items-center gap-2">
+                    <card.icon className="w-4 h-4 text-content-tertiary" />
+                    <span className="text-sm font-medium text-content-primary">{card.name}</span>
+                  </div>
+                  <StatusIcon status={card.status} className="w-4 h-4" />
                 </div>
-                <StatusIcon status={card.status} className="w-4 h-4" />
-              </div>
-              <p className="text-lg font-bold text-content-primary font-mono">{card.metric}</p>
-              {card.detail && <p className="text-2xs text-content-tertiary mt-1">{card.detail}</p>}
-            </motion.div>
-          ))}
+                <p className="text-lg font-bold text-content-primary font-mono">{card.metric}</p>
+                {card.detail && <p className="text-2xs text-content-tertiary mt-1">{card.detail}</p>}
+                {card.href && <span className="text-2xs text-accent mt-2 inline-block">View details →</span>}
+              </>
+            );
+
+            return (
+              <motion.div
+                key={card.name}
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.2, delay: i * 0.05, ease: [0.25, 0.46, 0.45, 0.94] }}
+                className={cn(
+                  'rounded-xl border p-5 relative',
+                  card.status === 'healthy' ? 'border-edge' : card.status === 'degraded' ? 'border-edge ring-1 ring-amber-500/20' : 'border-edge ring-1 ring-red-500/20',
+                  card.href && 'hover:bg-surface-secondary/50 transition-colors',
+                )}
+              >
+                {card.href ? (
+                  <Link href={card.href} className="block">{content}</Link>
+                ) : (
+                  content
+                )}
+              </motion.div>
+            );
+          })}
         </div>
 
         {/* Processor Health */}
