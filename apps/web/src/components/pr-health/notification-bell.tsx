@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Bell, Check, AlertTriangle, ExternalLink } from 'lucide-react';
+import { Bell, Check, AlertTriangle } from 'lucide-react';
 import type { Finding } from '@/lib/pr-health';
 import { RULE_ACTIONS } from '@/lib/pr-health';
 import { SnoozePopover } from './snooze-popover';

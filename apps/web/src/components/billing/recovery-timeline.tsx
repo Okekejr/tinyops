@@ -92,25 +92,25 @@ function StepDot({ status }: { status: StepStatus }) {
   switch (status) {
     case 'complete':
       return (
-        <div className={cn(base, 'bg-emerald-500/20 text-emerald-400')}>
+        <div className={cn(base, 'bg-status-success-subtle text-status-success')}>
           <Check className="w-3 h-3" />
         </div>
       );
     case 'active':
       return (
-        <div className={cn(base, 'bg-amber-500/20 text-amber-400 animate-pulse')}>
+        <div className={cn(base, 'bg-status-warning-subtle text-status-warning animate-pulse')}>
           <Loader2 className="w-3 h-3 animate-spin" />
         </div>
       );
     case 'failed':
       return (
-        <div className={cn(base, 'bg-red-500/20 text-red-400')}>
+        <div className={cn(base, 'bg-status-danger-subtle text-status-danger')}>
           <X className="w-3 h-3" />
         </div>
       );
     default:
       return (
-        <div className={cn(base, 'bg-white/5 text-white/30')}>
+        <div className={cn(base, 'bg-bg-raised/20 text-text-placeholder')}>
           <div className="w-1.5 h-1.5 rounded-full bg-current" />
         </div>
       );
@@ -121,7 +121,7 @@ function StepConnector({ completed }: { completed: boolean }) {
   return (
     <div className={cn(
       'flex-1 h-0.5 min-w-[16px]',
-      completed ? 'bg-emerald-500/40' : 'bg-white/10',
+      completed ? 'bg-status-success/40' : 'bg-line-subtle/20',
     )} />
   );
 }
@@ -164,14 +164,14 @@ export function RecoveryTimeline({ timeline }: RecoveryTimelineProps) {
   return (
     <div
       ref={containerRef}
-      className="rounded-lg border border-white/[0.06] bg-white/[0.02] p-4 space-y-3"
+      className="rounded-lg border border-line-subtle bg-bg-raised/5 p-4 space-y-3"
       role="region"
       aria-label="Billing recovery timeline"
     >
       <div className="flex items-center justify-between">
         <p className={cn(
           'text-sm font-medium',
-          hasFailed ? 'text-red-400' : isFullyRestored ? 'text-emerald-400' : 'text-amber-400',
+          hasFailed ? 'text-status-danger' : isFullyRestored ? 'text-status-success' : 'text-status-warning',
         )}>
           {primaryMessage}
         </p>
@@ -179,7 +179,7 @@ export function RecoveryTimeline({ timeline }: RecoveryTimelineProps) {
           {isFullyRestored && (
             <button
               onClick={handleDismiss}
-              className="text-white/40 hover:text-white/60 transition-colors"
+              className="text-text-placeholder hover:text-text-secondary transition-colors"
               aria-label="Dismiss"
             >
               <X className="w-4 h-4" />
@@ -187,7 +187,7 @@ export function RecoveryTimeline({ timeline }: RecoveryTimelineProps) {
           )}
           <button
             onClick={() => setExpanded(!expanded)}
-            className="text-white/40 hover:text-white/60 transition-colors"
+            className="text-text-placeholder hover:text-text-secondary transition-colors"
             aria-label={expanded ? 'Collapse timeline' : 'Expand timeline'}
           >
             <ChevronDown className={cn('w-4 h-4 transition-transform', expanded && 'rotate-180')} />
@@ -203,9 +203,9 @@ export function RecoveryTimeline({ timeline }: RecoveryTimelineProps) {
               <div key={step.label} className="contents">
                 <div className="flex flex-col items-center gap-1 min-w-0">
                   <StepDot status={step.status} />
-                  <span className="text-[10px] text-white/50 whitespace-nowrap">{step.label}</span>
+                  <span className="text-[10px] text-text-tertiary whitespace-nowrap">{step.label}</span>
                   {step.timestamp && (
-                    <span className="text-[9px] text-white/30">{formatTimestamp(step.timestamp)}</span>
+                    <span className="text-[9px] text-text-placeholder">{formatTimestamp(step.timestamp)}</span>
                   )}
                 </div>
                 {i < steps.length - 1 && (
@@ -225,15 +225,15 @@ export function RecoveryTimeline({ timeline }: RecoveryTimelineProps) {
                     <div className={cn(
                       'w-0.5 h-6 mt-1',
                       steps[i + 1].status === 'complete' || steps[i + 1].status === 'failed'
-                        ? 'bg-emerald-500/40'
-                        : 'bg-white/10',
+                        ? 'bg-status-success/40'
+                        : 'bg-line-subtle/20',
                     )} />
                   )}
                 </div>
                 <div className="flex flex-col">
-                  <span className="text-xs text-white/70">{step.label}</span>
+                  <span className="text-xs text-text-secondary">{step.label}</span>
                   {step.timestamp && (
-                    <span className="text-[10px] text-white/40">{formatTimestamp(step.timestamp)}</span>
+                    <span className="text-[10px] text-text-placeholder">{formatTimestamp(step.timestamp)}</span>
                   )}
                 </div>
               </div>

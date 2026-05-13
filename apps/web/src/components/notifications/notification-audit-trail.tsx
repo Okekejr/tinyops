@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { ChevronDown, Mail, MailX, Bell, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { apiClient } from '@/lib/api-client';
-import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatRelative } from '@/lib/format-time';
 import { AuditGapMarker } from './audit-gap-marker';
 
 interface AuditEntry {
@@ -93,7 +93,7 @@ export function NotificationAuditTrail() {
                     <p className="text-2xs text-content-tertiary">{entry.category}</p>
                   </div>
                   <span className="text-2xs text-content-tertiary whitespace-nowrap">
-                    {formatRelativeTime(entry.createdAt)}
+                    {formatRelative(entry.createdAt)}
                   </span>
                 </div>
                 {gapAfterIndices.has(i) && (() => {

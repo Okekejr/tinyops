@@ -6,7 +6,7 @@ import { apiClient } from '@/lib/api-client';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TimeoutSkeleton } from '@/components/ui/timeout-skeleton';
 import { useSystemHealth } from '@/contexts/system-health-context';
-import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatRelative } from '@/lib/format-time';
 import type { WebhookHealthStats } from '@tinyops/shared';
 
 interface KpiProps {
@@ -81,7 +81,7 @@ export function WebhookHealthWidget() {
         {lastUpdatedAt && (
           <div className="flex items-center gap-1.5 text-2xs text-content-tertiary">
             <span className="h-1.5 w-1.5 rounded-full bg-success motion-safe:animate-pulse" />
-            <span>Updated {formatRelativeTime(lastUpdatedAt)}</span>
+            <span>Updated {formatRelative(lastUpdatedAt)}</span>
           </div>
         )}
       </div>

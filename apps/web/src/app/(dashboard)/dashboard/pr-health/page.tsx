@@ -36,7 +36,7 @@ import { cn } from '@/lib/utils';
 import type { PackStatus, HealthScore, Finding } from '@/lib/pr-health';
 import type { PackAnalytics } from '@tinyops/shared';
 import { FeedbackLink } from '@/components/dashboard/feedback-link';
-import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatRelative } from '@/lib/format-time';
 import { formatDuration } from '@/lib/format-duration';
 import { OperationStuckWarning } from '@/components/pr-health/operation-stuck-warning';
 import { useAutoRecoveryToast } from '@/hooks/use-auto-recovery-toast';
@@ -461,7 +461,7 @@ export default function PrHealthPage() {
                   isStaleData ? 'bg-warning animate-pulse' : 'bg-success animate-pulse'
                 )} />
                 <span className={isStaleData ? 'text-warning' : undefined}>
-                  Last scanned: {formatRelativeTime(healthScore.scannedAt)}
+                  Last scanned: {formatRelative(healthScore.scannedAt)}
                 </span>
               </div>
             );
@@ -543,7 +543,7 @@ export default function PrHealthPage() {
             <RefreshCw className={cn("h-3.5 w-3.5 text-accent animate-spin", scanStalled && "text-amber-400")} />
             <span className="text-sm text-content-secondary">
               Scan in progress
-              {scanStartedAt && ` — started ${formatRelativeTime(scanStartedAt)}`}
+              {scanStartedAt && ` — started ${formatRelative(scanStartedAt)}`}
             </span>
             {scanTtlExpiresAt && (
               <span className="ml-auto text-2xs text-content-tertiary truncate">

@@ -6,7 +6,7 @@ import { TrendDelta } from '@/components/ui/trend-delta';
 import { StatusPulse } from '@/components/ui/status-pulse';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 import type { PackCategory, DashboardAnalytics } from '@tinyops/shared';
-import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatRelative } from '@/lib/format-time';
 
 interface Zone {
   category: PackCategory;

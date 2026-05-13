@@ -8,6 +8,7 @@ import { PatternInput } from '@/components/ui/pattern-input';
 import { apiClient } from '@/lib/api-client';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
+import { formatRelative } from '@/lib/format-time';
 import { isGlobOperator } from '@tinyops/shared';
 
 const providers = ['github', 'vercel', 'supabase', 'slack', 'webhook_payload'];
@@ -109,13 +110,6 @@ function friendlyPreviewError(error: string): string {
   return error;
 }
 
-function formatRelative(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  if (diff < 5_000) return 'just now';
-  if (diff < 60_000) return `${Math.floor(diff / 1000)}s ago`;
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
-  return `${Math.floor(diff / 3_600_000)}h ago`;
-}
 
 const inputClass =
   'w-full h-9 px-3 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all';

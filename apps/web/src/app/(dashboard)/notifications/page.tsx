@@ -20,7 +20,7 @@ import {
 import { useNotifications } from '@/hooks/use-notifications';
 import { ActiveFailuresCard } from '@/components/notifications/active-failures-card';
 import { apiClient } from '@/lib/api-client';
-import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatRelative } from '@/lib/format-time';
 import { formatScheduledTime } from '@/lib/format-digest-time';
 import { groupNotifications, groupByDate, type GroupedNotification } from '@/lib/group-notifications';
 import { PageTransition } from '@/components/ui/motion';
@@ -379,7 +379,7 @@ export default function NotificationsPage() {
               {digestStatus ? (
                 <p className="text-xs text-content-tertiary mt-1">
                   {digestStatus.lastSentAt
-                    ? `Last digest: ${formatRelativeTime(digestStatus.lastSentAt)}`
+                    ? `Last digest: ${formatRelative(digestStatus.lastSentAt)}`
                     : digestStatus.hasDigestPreference
                       ? `Your first digest is scheduled for ${formatScheduledTime(digestStatus.nextScheduledHour, digestStatus.orgTimezone)}.`
                       : null}
@@ -497,7 +497,7 @@ function FullPageGroupItem({
               )}
             </div>
             <span className="text-2xs text-content-tertiary whitespace-nowrap shrink-0">
-              {formatRelativeTime(n.createdAt)}
+              {formatRelative(n.createdAt)}
             </span>
           </div>
           <p className="text-xs text-content-tertiary mt-0.5 line-clamp-2">{n.body}</p>
@@ -545,7 +545,7 @@ function FullPageGroupItem({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-content-secondary truncate">{item.title}</span>
-                  <span className="text-2xs text-content-tertiary whitespace-nowrap">{formatRelativeTime(item.createdAt)}</span>
+                  <span className="text-2xs text-content-tertiary whitespace-nowrap">{formatRelative(item.createdAt)}</span>
                 </div>
               </button>
             ))}

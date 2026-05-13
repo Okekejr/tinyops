@@ -7,6 +7,7 @@ import { ArrowLeft, Loader2, Lock, X } from 'lucide-react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { usePermissions } from '@/hooks/use-permissions';
+import { useNavigationGuard } from '@/hooks/use-navigation-guard';
 import { PageTransition } from '@/components/ui/motion';
 import { RuleConfigCard } from '@/components/pr-health/rule-config-card';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
@@ -61,7 +62,6 @@ export default function DeploySafetySettingsPage() {
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
   const [configDirty, setConfigDirty] = useState(false);
-  const configDirtyRef = useRef(false);
   const [urlError, setUrlError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const autoDismissTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -73,7 +73,7 @@ export default function DeploySafetySettingsPage() {
   const [lastSavedLabel, setLastSavedLabel] = useState('');
   const [showSavedPulse, setShowSavedPulse] = useState(false);
 
-  useEffect(() => { configDirtyRef.current = configDirty; }, [configDirty]);
+  useNavigationGuard(configDirty);
 
   const validateHealthUrl = (url: string) => {
     if (!url) { setUrlError(''); return; }
@@ -270,28 +270,6 @@ export default function DeploySafetySettingsPage() {
     }
   };
 
-  // Browser close/refresh guard
-  useEffect(() => {
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (configDirty) {
-        e.preventDefault();
-      }
-    };
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [configDirty]);
-
-  // Sidebar navigation guard — intercept pushState for Next.js client-side nav
-  useEffect(() => {
-    const originalPushState = window.history.pushState.bind(window.history);
-    window.history.pushState = function (...args: Parameters<typeof originalPushState>) {
-      if (configDirtyRef.current && !window.confirm('You have unsaved changes. Discard and leave?')) {
-        return;
-      }
-      return originalPushState(...args);
-    };
-    return () => { window.history.pushState = originalPushState; };
-  }, []);
 
   // Keyboard shortcut: Cmd+S / Ctrl+S
   useEffect(() => {

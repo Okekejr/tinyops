@@ -5,7 +5,7 @@ import { ShieldCheck } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { EmptyState } from '@/components/ui/empty-state';
-import { formatRelativeTime } from '@/lib/format-relative-time';
+import { formatRelative } from '@/lib/format-time';
 
 interface GateResult {
   name: string;
@@ -122,7 +122,7 @@ export function ShadowGateReport({ summary, loading }: ShadowGateReportProps) {
           {recentToShow.map((result) => (
             <div key={result.executionId} className="flex items-center gap-2 text-2xs">
               <span className="text-content-tertiary w-20 shrink-0">
-                {formatRelativeTime(result.evaluatedAt)}
+                {formatRelative(result.evaluatedAt)}
               </span>
               <div className="flex items-center gap-1">
                 {result.gates.map((g) => (
