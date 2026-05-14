@@ -201,8 +201,7 @@ export default function DashboardPage() {
     apiClient.getRules().then((res) => {
       setRuleNames(new Map(res.data.map((r) => [r.id, r.name])));
       setRuleNamesError(false);
-    }).catch((e) => {
-      console.error('Failed to load rule names:', e);
+    }).catch(() => {
       setRuleNamesError(true);
     });
   }, []);

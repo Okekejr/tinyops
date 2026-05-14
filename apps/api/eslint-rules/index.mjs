@@ -1,7 +1,7 @@
-import noParseIntWithoutValidation from './no-parseint-without-validation.js';
-import noUnboundedQuery from './no-unbounded-query.js';
-import noNewMapWithoutBounded from './no-new-map-without-bounded.js';
-import noAwaitInLoop from './no-await-in-loop.js';
+import noParseIntWithoutValidation from './no-parseint-without-validation.mjs';
+import noUnboundedQuery from './no-unbounded-query.mjs';
+import noNewMapWithoutBounded from './no-new-map-without-bounded.mjs';
+import noAwaitInLoop from './no-await-in-loop.mjs';
 
 const plugin = {
   meta: {
