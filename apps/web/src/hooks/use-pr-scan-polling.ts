@@ -2,6 +2,8 @@
 
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { apiClient } from '@/lib/api-client';
+import { showErrorToast } from '@/lib/error-toast';
+import { logger } from '@/lib/logger';
 import { saveScanSnapshot, getScanSnapshot, clearScanSnapshot, type ScanSnapshot } from '@/lib/scan-snapshot';
 import type { PrScanPhase, PrScanProgress, ScanResult, PrScanStatusResponse } from '@tinyops/shared';
 
@@ -122,7 +124,7 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
             setPhase(s.phase);
             if (s.progress) setProgress(s.progress);
           }
-        }).catch((e) => { console.error(e); });
+        }).catch((e) => { logger.warn('Background scan status check failed', { err: e }); });
       }
     };
     document.addEventListener('visibilitychange', handler);
@@ -283,7 +285,7 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
       }
       setCancelling(true);
     }).catch((err) => {
-      console.error('Failed to cancel scan', err);
+      showErrorToast(err, { onRetry: () => cancel() });
       cleanup();
       setRunning(false);
     });
@@ -327,7 +329,7 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
         setError('Scan is still running — results will appear when complete.');
       }
     } catch (err) {
-      console.error('checkOnce failed:', err);
+      showErrorToast(err);
     }
   }, []);
 

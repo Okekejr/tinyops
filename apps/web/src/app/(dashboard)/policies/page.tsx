@@ -463,6 +463,7 @@ export default function PoliciesPage() {
       policy.isActive
         ? await apiClient.deactivatePolicy(policy.id)
         : await apiClient.activatePolicy(policy.id);
+      toast.success(policy.isActive ? 'Policy paused' : 'Policy activated');
       refreshListRef.current();
     } catch (e) {
       setPolicies((prev) =>

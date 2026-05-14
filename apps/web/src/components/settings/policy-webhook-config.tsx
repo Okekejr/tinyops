@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Button } from '@/components/ui/button';
 import { CopyButton } from '@/components/ui/copy-button';
 import { toast } from 'sonner';
+import { showErrorToast } from '@/lib/error-toast';
 import { cn } from '@/lib/utils';
 import { logger } from '@/lib/logger';
 import { apiClient } from '@/lib/api-client';
@@ -65,8 +66,8 @@ export function PolicyWebhookConfig({ status, onOpenWizard, onStatusChange, onSh
       const res = await apiClient.getPolicyWebhookSecret();
       setSecretValue(res.secret);
       setSecretVisible(true);
-    } catch {
-      toast.error('Failed to retrieve secret');
+    } catch (err) {
+      showErrorToast(err);
     } finally {
       setLoadingSecret(false);
     }
@@ -81,8 +82,8 @@ export function PolicyWebhookConfig({ status, onOpenWizard, onStatusChange, onSh
       setShowRotate(false);
       toast.success('Secret rotated. Update your GitHub webhook settings within the grace period.');
       onStatusChange();
-    } catch {
-      toast.error('Failed to rotate secret');
+    } catch (err) {
+      showErrorToast(err);
     } finally {
       setRotating(false);
     }
@@ -94,8 +95,8 @@ export function PolicyWebhookConfig({ status, onOpenWizard, onStatusChange, onSh
       await apiClient.deletePolicyWebhookSecret();
       toast('Signature verification disabled.');
       onStatusChange();
-    } catch {
-      toast.error('Failed to disable verification');
+    } catch (err) {
+      showErrorToast(err);
     } finally {
       setDisabling(false);
       setShowDisable(false);

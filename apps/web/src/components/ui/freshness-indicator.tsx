@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { formatRelative } from '@/lib/format-time';
 
 interface FreshnessIndicatorProps {
   lastUpdated: Date | null;
@@ -20,18 +21,8 @@ export function FreshnessIndicator({ lastUpdated, staleAfterMs = 5 * 60_000, cla
   if (!lastUpdated) return null;
 
   const diffMs = now.getTime() - lastUpdated.getTime();
-  const diffMin = Math.floor(diffMs / 60_000);
-
-  let label: string;
   const stale = diffMs > staleAfterMs;
-
-  if (diffMin < 1) {
-    label = 'Just now';
-  } else if (diffMin < 60) {
-    label = `${diffMin}m ago`;
-  } else {
-    label = `${Math.floor(diffMin / 60)}h ago`;
-  }
+  const label = formatRelative(lastUpdated);
 
   return (
     <span

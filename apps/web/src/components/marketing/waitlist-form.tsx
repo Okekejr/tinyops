@@ -5,6 +5,7 @@ import gsap from 'gsap';
 import { ArrowRight, Mail, Check, ExternalLink, Clock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { getEmailError } from '@/lib/validators';
 
 type FormState = 'idle' | 'submitting' | 'success' | 'error' | 'rate-limited';
 
@@ -91,11 +92,9 @@ export function WaitlistForm({ reducedMotion }: WaitlistFormProps) {
     }
   }, [formState, isReturning, reducedMotion]);
 
-  const validateEmail = (value: string): string => {
+  const validateEmailInput = (value: string): string => {
     if (!value) return '';
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(value.trim())) return 'Enter a valid email address';
-    return '';
+    return getEmailError(value) ?? '';
   };
 
   const getSource = () => {
@@ -107,7 +106,7 @@ export function WaitlistForm({ reducedMotion }: WaitlistFormProps) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    const validationError = validateEmail(email);
+    const validationError = validateEmailInput(email);
     if (validationError) {
       setEmailError(validationError);
       return;
@@ -245,7 +244,7 @@ export function WaitlistForm({ reducedMotion }: WaitlistFormProps) {
               value={email}
               onChange={(e) => { setEmail(e.target.value); if (emailError) setEmailError(''); }}
               onFocus={() => { if (!hasFocusedRef.current) { hasFocusedRef.current = true; trackEvent('waitlist_form_focus'); } }}
-              onBlur={() => setEmailError(validateEmail(email))}
+              onBlur={() => setEmailError(validateEmailInput(email))}
               error={emailError}
               disabled={formState === 'submitting'}
               required

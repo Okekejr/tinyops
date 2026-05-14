@@ -8,6 +8,7 @@ import { Github, ArrowRight, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AuthErrorAlert } from '../../_components/auth-error-alert';
 import { sanitizeCallbackUrl } from '@/lib/sanitize-callback-url';
+import { validateEmail } from '@/lib/validators';
 
 interface LoginFormProps {
   githubEnabled: boolean;
@@ -37,7 +38,7 @@ export function LoginForm({ githubEnabled }: LoginFormProps) {
     }
   }, [authError]);
 
-  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const emailValid = validateEmail(email);
   const formValid = emailValid && password.length >= 1;
 
   const handleEmailLogin = async (e: React.FormEvent) => {

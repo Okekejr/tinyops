@@ -2,16 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-
-function formatAge(date: Date): string {
-  const seconds = Math.floor((Date.now() - date.getTime()) / 1000);
-  if (seconds < 60) return 'just now';
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return 'over a day ago';
-}
+import { formatRelative } from '@/lib/format-time';
 
 interface StaleDataBannerProps {
   visible: boolean;
@@ -29,8 +20,8 @@ export function StaleDataBanner({ visible, onRetry, context, lastSuccessAt }: St
       setAgeLabel('');
       return;
     }
-    setAgeLabel(formatAge(lastSuccessAt));
-    const id = setInterval(() => setAgeLabel(formatAge(lastSuccessAt)), 15_000);
+    setAgeLabel(formatRelative(lastSuccessAt));
+    const id = setInterval(() => setAgeLabel(formatRelative(lastSuccessAt)), 15_000);
     return () => clearInterval(id);
   }, [visible, lastSuccessAt]);
 
@@ -72,7 +63,7 @@ export function StaleDataBanner({ visible, onRetry, context, lastSuccessAt }: St
                 onClick={handleRetry}
                 disabled={retrying}
                 aria-label="Retry loading data"
-                className="text-2xs font-medium text-warning hover:text-warning/80 transition-colors disabled:opacity-50"
+                className="text-2xs font-medium text-warning hover:text-warning/80 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warning/40 rounded-sm"
               >
                 {retrying ? 'Retrying...' : 'Retry'}
               </button>

@@ -34,7 +34,6 @@ import {
 import { motion } from 'framer-motion';
 import { useSession, signOut } from 'next-auth/react';
 import Image from 'next/image';
-import { StaleDot } from '@/components/ui/stale-dot';
 import { StatusPulse } from '@/components/ui/status-pulse';
 import { Badge } from '@/components/ui/badge';
 import { LogoMark } from '@/components/brand/logo';
@@ -347,7 +346,9 @@ export function Sidebar() {
                         {pendingCount}
                       </span>
                     )}
-                    {!collapsed && item.label === 'Approvals' && <StaleDot visible={approvalStale} />}
+                    {!collapsed && item.label === 'Approvals' && approvalStale && (
+                      <div className="h-1.5 w-1.5 rounded-full bg-warning animate-pulse" role="status" aria-label="Data may be outdated" />
+                    )}
                     {collapsed && item.label === 'Approvals' && pendingCount > 0 && (
                       <div className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-warning z-10" />
                     )}
@@ -367,7 +368,9 @@ export function Sidebar() {
                         {attentionCount > 9 ? '9+' : attentionCount}
                       </span>
                     )}
-                    {!collapsed && item.label === 'Policies' && <StaleDot visible={attentionStale || healthStale} />}
+                    {!collapsed && item.label === 'Policies' && (attentionStale || healthStale) && (
+                      <div className="h-1.5 w-1.5 rounded-full bg-warning animate-pulse" role="status" aria-label="Data may be outdated" />
+                    )}
                     {!collapsed && item.label === 'Policies' && healthStatus !== null && healthStatus.reliabilityRate !== null && healthStatus.reliabilityRate < 95 && (
                       <StatusPulse
                         status={healthStatus.reliabilityRate < 50 ? 'critical' : 'warning'}
@@ -386,7 +389,7 @@ export function Sidebar() {
                       <div className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-danger z-10" />
                     )}
                     {!collapsed && item.label === 'Activity' && failingRulesCount > 0 && (
-                      <StaleDot visible />
+                      <div className="h-1.5 w-1.5 rounded-full bg-warning animate-pulse" role="status" aria-label="Data may be outdated" />
                     )}
                     {collapsed && item.label === 'Activity' && failingRulesCount > 0 && (
                       <div className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-warning z-10" />

@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { AuthErrorAlert } from '../../_components/auth-error-alert';
 import { PASSWORD_MIN_LENGTH } from '@/lib/auth-constants';
 import { cn } from '@/lib/utils';
+import { validateEmail } from '@/lib/validators';
 
 interface SignupFormProps {
   githubEnabled: boolean;
@@ -27,7 +28,7 @@ export function SignupForm({ githubEnabled }: SignupFormProps) {
   const searchParams = useSearchParams();
   const planParam = searchParams.get('plan');
 
-  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const emailValid = validateEmail(email);
   const passwordChecks = [
     { label: '8-72 characters', met: password.length >= PASSWORD_MIN_LENGTH && password.length <= 72 },
     { label: 'Number', met: /\d/.test(password) },

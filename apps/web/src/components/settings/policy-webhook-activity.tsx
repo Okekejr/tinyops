@@ -13,6 +13,7 @@ import { PolicyRateLimitGauge } from '@/components/settings/policy-rate-limit-ga
 import { useRateLimitWarning } from '@/hooks/use-rate-limit-warning';
 import { useSystemHealth } from '@/contexts/system-health-context';
 import { apiClient } from '@/lib/api-client';
+import { showErrorToast } from '@/lib/error-toast';
 import { toast } from 'sonner';
 import type { PolicyWebhookDelivery, PolicyWebhookDeliveryStats, EvaluationAttempt } from '@tinyops/shared';
 import { logger } from '@/lib/logger';
@@ -97,8 +98,8 @@ function ReCheckButton({ repo, prNumber }: { repo: string; prNumber: number }) {
       toast.success("Re-check queued. You'll see status updates in a few seconds.");
       setState('done');
       setTimeout(() => setState('idle'), 3000);
-    } catch {
-      toast.error('Failed to queue re-check.');
+    } catch (err) {
+      showErrorToast(err);
       setState('idle');
     }
   };

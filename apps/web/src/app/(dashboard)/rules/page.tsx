@@ -513,7 +513,13 @@ function RulesPageContent() {
     }
     const newMode = current.mode === 'disabled' ? 'live' : 'disabled';
     setRules((prev) => prev.map((r) => r.id === ruleId ? { ...r, mode: newMode } : r));
-    try { await apiClient.toggleRule(ruleId); } catch { fetchRules(); }
+    try {
+      await apiClient.toggleRule(ruleId);
+      toast.success(newMode === 'live' ? 'Rule enabled' : 'Rule disabled');
+    } catch (err) {
+      setRules((prev) => prev.map((r) => r.id === ruleId ? { ...r, mode: current.mode } : r));
+      showErrorToast(err);
+    }
   };
 
   const handleDelete = async () => {

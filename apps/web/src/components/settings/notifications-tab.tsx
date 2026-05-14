@@ -312,8 +312,8 @@ export function NotificationsTab() {
       toast.success('All unsubscribe links revoked successfully');
       setRevokeCooldown(true);
       setTimeout(() => setRevokeCooldown(false), 30000);
-    } catch {
-      toast.error('Failed to revoke unsubscribe links. Please try again.');
+    } catch (err) {
+      showErrorToast(err);
     } finally {
       setRevoking(false);
       setShowRevokeConfirm(false);

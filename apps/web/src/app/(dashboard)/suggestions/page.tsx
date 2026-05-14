@@ -2,22 +2,54 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
-import { Lightbulb, RotateCw } from 'lucide-react';
+import { Lightbulb } from 'lucide-react';
+import { toast } from 'sonner';
 import { usePoll } from '@/hooks/use-poll';
 import { apiClient } from '@/lib/api-client';
+import { showErrorToast } from '@/lib/error-toast';
 import { safeLocalStorage } from '@/lib/safe-storage';
 import { FullSuggestionCard } from '@/components/suggestions/full-suggestion-card';
 import { CustomizeRuleSheet } from '@/components/suggestions/customize-rule-sheet';
+import { InlineError } from '@/components/ui/inline-error';
+import { StaleDataBanner } from '@/components/ui/stale-indicator';
+import { TimeoutSkeleton } from '@/components/ui/timeout-skeleton';
+import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState } from '@/components/ui/empty-state';
 import { PageTransition } from '@/components/ui/motion';
 import type { AISuggestion, SuggestionListResponse, SuggestionSource } from '@tinyops/shared';
 
 type SortOption = 'priority' | 'confidence' | 'newest';
 
+function SuggestionsLoadingSkeleton() {
+  return (
+    <div className="space-y-3">
+      {Array.from({ length: 4 }).map((_, i) => (
+        <div key={i} className="rounded-xl border border-edge p-4 space-y-3">
+          <div className="flex items-start gap-3">
+            <Skeleton className="h-10 w-10 rounded-lg" />
+            <div className="space-y-2 flex-1">
+              <Skeleton className="h-3 w-24" />
+              <Skeleton className="h-4 w-48" />
+              <Skeleton className="h-3 w-64" />
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <Skeleton className="h-7 w-20 rounded-md" />
+            <Skeleton className="h-7 w-32 rounded-md" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function SuggestionsPage() {
   const [sourceFilter, setSourceFilter] = useState<SuggestionSource | undefined>();
   const [sort, setSort] = useState<SortOption>('priority');
   const [page, setPage] = useState(1);
+  const [loadingIds, setLoadingIds] = useState<Set<string>>(new Set());
   const scrollTargetRef = useRef<string | null>(null);
+  const actionInFlight = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     const hash = window.location.hash.slice(1);
@@ -29,7 +61,7 @@ export default function SuggestionsPage() {
     return apiClient.getSuggestions({ page, pageSize: 20, source: sourceFilter, sort });
   }, [page, sourceFilter, sort]);
 
-  const { data, setData, loading } = usePoll(fetchSuggestions, 60_000);
+  const { data, setData, loading, error, refresh, isStale, lastSuccessAt } = usePoll(fetchSuggestions, 60_000);
 
   useEffect(() => {
     if (scrollTargetRef.current && data?.data.length) {
@@ -42,19 +74,100 @@ export default function SuggestionsPage() {
   }, [data]);
 
   const handleAccept = useCallback(async (id: string) => {
+    if (actionInFlight.current.has(id)) return;
+    actionInFlight.current.add(id);
+    setLoadingIds((prev) => new Set(prev).add(id));
+    const previous = data;
     setData(data ? { ...data, data: data.data.filter((s: AISuggestion) => s.id !== id), activeCount: data.activeCount - 1, total: data.total - 1 } : null);
-    await apiClient.acceptSuggestion(id);
-  }, [data, setData]);
+    try {
+      await apiClient.acceptSuggestion(id);
+      toast.success('Suggestion accepted', {
+        id: 'suggestion-action',
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            setData(previous);
+            refresh();
+          },
+        },
+        duration: 5000,
+      });
+    } catch (err) {
+      setData(previous);
+      showErrorToast(err, { onRetry: () => handleAccept(id) });
+    } finally {
+      actionInFlight.current.delete(id);
+      setLoadingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }
+  }, [data, setData, refresh]);
 
   const handleDismiss = useCallback(async (id: string, reason?: string) => {
+    if (actionInFlight.current.has(id)) return;
+    actionInFlight.current.add(id);
+    setLoadingIds((prev) => new Set(prev).add(id));
+    const previous = data;
     setData(data ? { ...data, data: data.data.filter((s: AISuggestion) => s.id !== id), activeCount: data.activeCount - 1, total: data.total - 1 } : null);
-    await apiClient.dismissSuggestion(id, reason);
-  }, [data, setData]);
+    try {
+      await apiClient.dismissSuggestion(id, reason);
+      toast.success('Suggestion dismissed', {
+        id: 'suggestion-action',
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            setData(previous);
+            refresh();
+          },
+        },
+        duration: 5000,
+      });
+    } catch (err) {
+      setData(previous);
+      showErrorToast(err, { onRetry: () => handleDismiss(id, reason) });
+    } finally {
+      actionInFlight.current.delete(id);
+      setLoadingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }
+  }, [data, setData, refresh]);
 
   const handleSnooze = useCallback(async (id: string, days: 7 | 14 | 30) => {
+    if (actionInFlight.current.has(id)) return;
+    actionInFlight.current.add(id);
+    setLoadingIds((prev) => new Set(prev).add(id));
+    const previous = data;
     setData(data ? { ...data, data: data.data.filter((s: AISuggestion) => s.id !== id), activeCount: data.activeCount - 1, total: data.total - 1 } : null);
-    await apiClient.snoozeSuggestion(id, days);
-  }, [data, setData]);
+    try {
+      await apiClient.snoozeSuggestion(id, days);
+      toast.success(`Snoozed for ${days} days`, {
+        id: 'suggestion-action',
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            setData(previous);
+            refresh();
+          },
+        },
+        duration: 5000,
+      });
+    } catch (err) {
+      setData(previous);
+      showErrorToast(err, { onRetry: () => handleSnooze(id, days) });
+    } finally {
+      actionInFlight.current.delete(id);
+      setLoadingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }
+  }, [data, setData, refresh]);
 
   const [customizeSuggestion, setCustomizeSuggestion] = useState<AISuggestion | null>(null);
 
@@ -62,7 +175,8 @@ export default function SuggestionsPage() {
     setCustomizeSuggestion(suggestion);
   }, []);
 
-  const handleCustomizeAccepted = useCallback((ruleId: string) => {
+  // onAccepted only fires after the sheet confirms server success — removal is safe
+  const handleCustomizeAccepted = useCallback((_ruleId: string) => {
     if (customizeSuggestion && data) {
       setData({ ...data, data: data.data.filter((s: AISuggestion) => s.id !== customizeSuggestion.id), activeCount: data.activeCount - 1, total: data.total - 1 });
     }
@@ -122,20 +236,31 @@ export default function SuggestionsPage() {
           </select>
         </div>
 
-        {loading && !data && (
-          <div className="flex items-center justify-center py-16">
-            <RotateCw className="h-5 w-5 animate-spin text-content-tertiary" />
-          </div>
+        <StaleDataBanner visible={isStale} onRetry={refresh} context="Suggestions" lastSuccessAt={lastSuccessAt} />
+
+        {loading && !data && !error && (
+          <TimeoutSkeleton>
+            <SuggestionsLoadingSkeleton />
+          </TimeoutSkeleton>
+        )}
+
+        {error !== null && !data && (
+          <InlineError
+            message="Couldn't load suggestions"
+            detail="Check your connection and try again. If this persists, your integrations may need reconnecting."
+            onRetry={refresh}
+            recoveryUrl="/integrations"
+            recoveryLabel="Check integrations"
+          />
         )}
 
         {data && data.data.length === 0 && (
-          <div className="rounded-xl border border-edge bg-surface-secondary/50 p-8 text-center">
-            <Lightbulb className="h-8 w-8 text-content-tertiary mx-auto mb-3" />
-            <p className="text-sm font-medium text-content-primary mb-1">Your setup looks healthy</p>
-            <p className="text-xs text-content-secondary">
-              We check periodically and will notify you if we spot something.
-            </p>
-          </div>
+          <EmptyState
+            icon={<Lightbulb className="h-5 w-5 text-content-tertiary" />}
+            title="No suggestions right now"
+            description="We analyze your integrations periodically. Connect more services or check back later."
+            action={{ label: 'View integrations', onClick: () => { window.location.href = '/integrations'; } }}
+          />
         )}
 
         <div className="space-y-3">
@@ -149,6 +274,7 @@ export default function SuggestionsPage() {
                 onDismiss={handleDismiss}
                 onSnooze={handleSnooze}
                 highlighted={scrollTargetRef.current === suggestion.id}
+                isLoading={loadingIds.has(suggestion.id)}
               />
             ))}
           </AnimatePresence>

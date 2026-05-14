@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Github, ChevronDown } from 'lucide-react';
+import { Github, ChevronDown, Loader2 } from 'lucide-react';
 import { ConfidenceBadge } from './confidence-badge';
 import { cn } from '@/lib/utils';
 import type { AISuggestion, SuggestionSource } from '@tinyops/shared';
@@ -15,6 +15,7 @@ interface FullSuggestionCardProps {
   onDismiss: (id: string, reason?: string) => void;
   onSnooze: (id: string, days: 7 | 14 | 30) => void;
   highlighted?: boolean;
+  isLoading?: boolean;
 }
 
 const sourceLabels: Record<SuggestionSource, string> = {
@@ -35,7 +36,7 @@ const categoryLabels = {
   cleanup: 'Cleanup',
 } as const;
 
-export function FullSuggestionCard({ suggestion, onAccept, onCustomize, onDismiss, onSnooze, highlighted }: FullSuggestionCardProps) {
+export function FullSuggestionCard({ suggestion, onAccept, onCustomize, onDismiss, onSnooze, highlighted, isLoading }: FullSuggestionCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [showSnoozeOptions, setShowSnoozeOptions] = useState(false);
 
@@ -109,23 +110,27 @@ export function FullSuggestionCard({ suggestion, onAccept, onCustomize, onDismis
         </motion.div>
       )}
 
-      <div className="mt-3 flex items-center gap-2 flex-wrap">
+      <div className={cn('mt-3 flex items-center gap-2 flex-wrap', isLoading && 'pointer-events-none opacity-50')} aria-disabled={isLoading}>
         <button
           onClick={() => onAccept(suggestion.id)}
-          className="rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent/90"
+          disabled={isLoading}
+          className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent/90 disabled:opacity-50"
           aria-keyshortcuts="Enter"
         >
+          {isLoading && <Loader2 className="h-3 w-3 animate-spin" />}
           Create rule
         </button>
         <button
           onClick={() => onCustomize(suggestion)}
-          className="rounded-md border border-edge px-3 py-1.5 text-xs font-medium text-content-primary transition-colors hover:bg-surface-secondary"
+          disabled={isLoading}
+          className="rounded-md border border-edge px-3 py-1.5 text-xs font-medium text-content-primary transition-colors hover:bg-surface-secondary disabled:opacity-50"
         >
           Customize and create
         </button>
         <button
           onClick={() => onDismiss(suggestion.id)}
-          className="rounded-md px-2.5 py-1.5 text-xs text-content-tertiary transition-colors hover:text-content-primary"
+          disabled={isLoading}
+          className="rounded-md px-2.5 py-1.5 text-xs text-content-tertiary transition-colors hover:text-content-primary disabled:opacity-50"
           aria-keyshortcuts="Shift+D"
         >
           Dismiss
@@ -133,7 +138,8 @@ export function FullSuggestionCard({ suggestion, onAccept, onCustomize, onDismis
         <div className="relative">
           <button
             onClick={() => setShowSnoozeOptions(!showSnoozeOptions)}
-            className="rounded-md px-2.5 py-1.5 text-xs text-content-tertiary transition-colors hover:text-content-primary"
+            disabled={isLoading}
+            className="rounded-md px-2.5 py-1.5 text-xs text-content-tertiary transition-colors hover:text-content-primary disabled:opacity-50"
             aria-keyshortcuts="Shift+S"
           >
             Snooze

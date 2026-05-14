@@ -21,8 +21,9 @@ import {
   DialogClose,
 } from '@/components/ui/dialog';
 import { apiClient } from '@/lib/api-client';
-import { toast } from 'sonner';
+import { showErrorToast } from '@/lib/error-toast';
 import { timing } from '@/components/ui/motion';
+import { formatTimeRemaining } from '@/lib/format-time';
 import { ExportHistory } from './export-history';
 
 type ExportCardState =
@@ -107,8 +108,8 @@ export function ExportCard({ initialExportId, userRole = 'owner' }: ExportCardPr
     try {
       const data = await apiClient.getExportDownloadUrl(exportId);
       window.open(data.url, '_blank');
-    } catch {
-      toast.error('Could not download export. It may have expired.');
+    } catch (err) {
+      showErrorToast(err);
     }
   }
 
@@ -178,8 +179,8 @@ export function ExportCard({ initialExportId, userRole = 'owner' }: ExportCardPr
       const data = await apiClient.getExportPreview();
       setPreview(data.items);
       setSelected(new Set(data.items.map((i) => i.key)));
-    } catch {
-      toast.error('Could not load export preview. Please try again.');
+    } catch (err) {
+      showErrorToast(err);
       setState({ status: 'idle' });
     } finally {
       setPreviewLoading(false);
@@ -209,8 +210,8 @@ export function ExportCard({ initialExportId, userRole = 'owner' }: ExportCardPr
     try {
       const data = await apiClient.getExportDownloadUrl(state.exportId);
       window.open(data.url, '_blank');
-    } catch {
-      toast.error('Download failed. Try disabling your ad blocker, or use the link from your email.');
+    } catch (err) {
+      showErrorToast(err);
     } finally {
       setDownloading(false);
     }
@@ -223,8 +224,8 @@ export function ExportCard({ initialExportId, userRole = 'owner' }: ExportCardPr
       await apiClient.cancelExport(state.exportId);
       if (pollingRef.current) clearTimeout(pollingRef.current);
       setState({ status: 'cancelled', previousIncludes });
-    } catch {
-      toast.error('Could not cancel export');
+    } catch (err) {
+      showErrorToast(err);
     }
   }
 
@@ -234,14 +235,6 @@ export function ExportCard({ initialExportId, userRole = 'owner' }: ExportCardPr
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
 
-  function formatTimeRemaining(targetDate: string): string {
-    const diff = new Date(targetDate).getTime() - Date.now();
-    if (diff <= 0) return 'now';
-    const hours = Math.floor(diff / (1000 * 60 * 60));
-    const mins = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-    if (hours > 0) return `${hours}h ${mins}m`;
-    return `${mins}m`;
-  }
 
   function parseStepInfo(step: string | null): { name: string; count: string | null } {
     if (!step) return { name: '', count: null };
@@ -383,7 +376,7 @@ export function ExportCard({ initialExportId, userRole = 'owner' }: ExportCardPr
                   Request Export
                 </Button>
                 <p className="text-2xs text-content-tertiary mt-2">
-                  Next export available in {formatTimeRemaining(state.nextAvailableAt)}
+                  Next export available in {formatTimeRemaining(state.nextAvailableAt, 'bare')}
                 </p>
               </>
             )}

@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button';
 import { FeatureCallout } from '@/components/dashboard/feature-callout';
 import { useOperationsHealth } from '@/contexts/operations-health-context';
 import { apiClient } from '@/lib/api-client';
+import { formatTimeRemaining } from '@/lib/format-time';
 import type { FreezeWindow } from '@tinyops/shared';
 
 export default function SchedulesPage() {
@@ -29,16 +30,6 @@ export default function SchedulesPage() {
   );
 }
 
-function formatTimeRemaining(dateStr: string | undefined): string {
-  if (!dateStr) return '';
-  const ms = new Date(dateStr).getTime() - Date.now();
-  if (ms <= 0) return 'ending now';
-  const hours = Math.floor(ms / 3_600_000);
-  const mins = Math.floor((ms % 3_600_000) / 60_000);
-  if (hours > 24) return `in ${Math.floor(hours / 24)}d ${hours % 24}h`;
-  if (hours > 0) return `in ${hours}h ${mins}m`;
-  return `in ${mins}m`;
-}
 
 function SchedulerStatusCards({ currentState, timezone }: {
   currentState: { isBusinessHours: boolean; freezeActive: boolean; freezeName?: string; freezeEndsAt?: string };
@@ -121,7 +112,7 @@ function SchedulerStatusCards({ currentState, timezone }: {
           </p>
           <p className="text-xs text-content-tertiary">
             {currentState.freezeActive && currentState.freezeEndsAt
-              ? `Ends ${formatTimeRemaining(currentState.freezeEndsAt)}`
+              ? `Ends in ${formatTimeRemaining(currentState.freezeEndsAt, 'bare')}`
               : currentState.isBusinessHours
                 ? 'Rules with time constraints are active'
                 : 'Time-constrained rules are paused'}
