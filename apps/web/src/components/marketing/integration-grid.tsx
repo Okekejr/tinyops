@@ -100,7 +100,7 @@ export function IntegrationGrid() {
           <p className="text-xs text-content-tertiary text-center uppercase tracking-wider mb-5">
             Coming soon
           </p>
-          <InfiniteMarquee speed={40} className="py-2">
+          <InfiniteMarquee speed={40} className="py-2" aria-label="Upcoming integrations">
             {comingSoon.map((name) => (
               <span
                 key={name}
