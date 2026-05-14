@@ -8,11 +8,14 @@ import { apiClient } from '@/lib/api-client';
 import { formatRelative } from '@/lib/format-time';
 import { Skeleton } from '@/components/ui/skeleton';
 import { InlineError } from '@/components/ui/inline-error';
+import { GhostData } from '@/components/ui/ghost-data';
 import { formatErrorForUser } from '@/lib/format-error';
 import type { Execution } from '@tinyops/shared';
 
 interface RecentActivityProps {
   ruleNames?: Map<string, string>;
+  ruleNamesError?: boolean;
+  onRetryRuleNames?: () => Promise<Map<string, string>>;
 }
 
 const statusIcons: Record<string, { icon: typeof Check; color: string }> = {
@@ -39,7 +42,7 @@ function getDateGroup(dateStr: string | Date): string {
 
 const LAST_VISIT_KEY = 'tinyops_last_dashboard_visit';
 
-export function RecentActivity({ ruleNames }: RecentActivityProps) {
+export function RecentActivity({ ruleNames, ruleNamesError, onRetryRuleNames }: RecentActivityProps) {
   const [executions, setExecutions] = useState<Execution[]>([]);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -138,6 +141,15 @@ export function RecentActivity({ ruleNames }: RecentActivityProps) {
     <div className="rounded-xl border border-edge bg-surface-secondary p-5" aria-live="polite">
       <h3 className="text-sm font-medium text-content-primary mb-4">Recent Activity</h3>
 
+      {ruleNamesError && (
+        <InlineError
+          compact
+          message="Rule names couldn't be loaded — showing IDs"
+          onRetry={() => onRetryRuleNames?.()}
+          className="mb-3"
+        />
+      )}
+
       {executions.length === 0 ? (
         <div className="flex flex-col items-center gap-2 py-6">
           <Activity className="h-5 w-5 text-content-tertiary" />
@@ -157,11 +169,7 @@ export function RecentActivity({ ruleNames }: RecentActivityProps) {
                   const statusConfig = statusIcons[exec.status] ?? statusIcons.skipped;
                   const Icon = statusConfig.icon;
                   const name = ruleNames?.get(exec.ruleId);
-                  const label = name
-                    ? `${name} ${exec.status === 'success' ? 'passed' : exec.status}`
-                    : exec.status === 'success'
-                      ? 'Rule executed'
-                      : `Rule ${exec.status}`;
+                  const statusText = exec.status === 'success' ? 'passed' : exec.status;
 
                   return (
                     <div key={exec.id}>
@@ -175,7 +183,23 @@ export function RecentActivity({ ruleNames }: RecentActivityProps) {
                           href={`/logs?execution=${exec.id}`}
                           className="flex-1 text-xs text-content-secondary truncate hover:text-content-primary transition-colors"
                         >
-                          {label}
+                          {name ? (
+                            <span>{name} {statusText}</span>
+                          ) : ruleNamesError ? (
+                            <span className="inline-flex items-center gap-1">
+                              <GhostData
+                                value={undefined}
+                                fallback={`Rule #${exec.ruleId.slice(0, 4)}`}
+                                onRetry={async () => {
+                                  const map = await onRetryRuleNames?.();
+                                  return map?.get(exec.ruleId);
+                                }}
+                              />
+                              {' '}{statusText}
+                            </span>
+                          ) : (
+                            <span>{exec.status === 'success' ? 'Rule executed' : `Rule ${exec.status}`}</span>
+                          )}
                         </Link>
                         {exec.startedAt && (
                           <span className="text-2xs text-content-tertiary shrink-0">

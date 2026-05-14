@@ -1,20 +1,17 @@
 'use client';
 
-import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
 import { ArrowRight } from 'lucide-react';
-import { logger } from '@/lib/logger';
+import { useSilentFetch } from '@/hooks/use-silent-fetch';
 
 export function ChangelogPill() {
-  const [entry, setEntry] = useState<{ title: string; slug: string } | null>(null);
-
-  useEffect(() => {
-    fetch('/api/changelog/latest')
-      .then((res) => res.json())
-      .then((data) => { if (data?.title) setEntry(data); })
-      .catch((err) => { logger.error('Failed to load changelog', { err }); });
-  }, []);
+  const { data: entry } = useSilentFetch<{ title: string; slug: string }>(async () => {
+    const res = await fetch('/api/changelog/latest');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    return data?.title ? data : null;
+  });
 
   if (!entry) return null;
 

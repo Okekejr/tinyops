@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
@@ -28,6 +28,7 @@ import {
   BookOpen,
   Sparkles,
   Activity,
+  RefreshCw,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useSession, signOut } from 'next-auth/react';
@@ -175,16 +176,28 @@ export function Sidebar() {
   const [orgAvatarUrl, setOrgAvatarUrl] = useState<string | null>(null);
   const [orgName, setOrgName] = useState('TinyOps');
   const [avatarError, setAvatarError] = useState(false);
+  const [orgLoadFailed, setOrgLoadFailed] = useState(false);
+  const hasAutoRetriedOnNavRef = useRef(false);
 
-  useEffect(() => {
+  const fetchOrgProfile = useCallback(() => {
     apiClient.getOrgProfile()
       .then((org) => {
         const displayUrl = org?.avatarUrl || org?.githubAvatarUrl;
         if (displayUrl) setOrgAvatarUrl(displayUrl);
         if (org?.name) setOrgName(org.name);
+        setOrgLoadFailed(false);
       })
-      .catch((e) => { console.error(e); });
+      .catch((e) => { console.error(e); setOrgLoadFailed(true); });
   }, []);
+
+  useEffect(() => { fetchOrgProfile(); }, [fetchOrgProfile]);
+
+  useEffect(() => {
+    if (orgLoadFailed && !hasAutoRetriedOnNavRef.current) {
+      hasAutoRetriedOnNavRef.current = true;
+      fetchOrgProfile();
+    }
+  }, [pathname, orgLoadFailed, fetchOrgProfile]);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -240,18 +253,30 @@ export function Sidebar() {
   const sidebarContent = (
     <>
       <div className={cn('flex h-14 items-center gap-2.5 border-b border-edge', collapsed ? 'justify-center px-2' : 'px-5')}>
-        {orgAvatarUrl && !avatarError ? (
-          <Image
-            src={orgAvatarUrl}
-            alt={session?.user?.name ? `${session.user.name}'s organization` : 'Organization'}
-            width={28}
-            height={28}
-            className="rounded-lg object-cover ring-1 ring-edge/50"
-            onError={() => setAvatarError(true)}
-          />
-        ) : (
-          <LogoMark size="sm" />
-        )}
+        <div className="flex flex-col items-center">
+          {orgAvatarUrl && !avatarError ? (
+            <Image
+              src={orgAvatarUrl}
+              alt={session?.user?.name ? `${session.user.name}'s organization` : 'Organization'}
+              width={28}
+              height={28}
+              className="rounded-lg object-cover ring-1 ring-edge/50"
+              onError={() => setAvatarError(true)}
+            />
+          ) : (
+            <LogoMark size="sm" />
+          )}
+          {orgLoadFailed && !orgAvatarUrl && (
+            <button
+              onClick={fetchOrgProfile}
+              className="mt-1 flex items-center gap-1 text-2xs text-warning hover:text-warning/80 transition-colors rounded px-1.5 py-1 min-h-[28px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+              aria-label="Retry loading organization profile"
+            >
+              <RefreshCw className="h-3 w-3" />
+              <span>Retry</span>
+            </button>
+          )}
+        </div>
         {!collapsed && (
           <>
             <span className="text-sm font-semibold tracking-tight truncate max-w-[120px]" title={orgName}>{orgName}</span>

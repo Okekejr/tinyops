@@ -1,11 +1,11 @@
 'use client';
 
-import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { GSAPStagger } from '@/components/motion/gsap-animations';
 import { CategoryBadge } from '@/components/changelog/category-badge';
 import { cn } from '@/lib/utils';
+import { useSilentFetch } from '@/hooks/use-silent-fetch';
 import type { ChangelogEntry } from '@/lib/changelog-types';
 
 type EntryMeta = Omit<ChangelogEntry, 'body'>;
@@ -27,32 +27,18 @@ function SkeletonCard({ hero }: { hero?: boolean }) {
 }
 
 export function LandingUpdates() {
-  const [entries, setEntries] = useState<EntryMeta[] | null>(null);
+  const { data: entries, status } = useSilentFetch<EntryMeta[]>(async () => {
+    const res = await fetch('/api/changelog/highlighted');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data: EntryMeta[] = await res.json();
+    if (!Array.isArray(data) || data.length === 0) return null;
+    const newest = new Date(data[0].date + 'T00:00:00');
+    const age = (Date.now() - newest.getTime()) / (1000 * 60 * 60 * 24);
+    if (age > 60) return null;
+    return data;
+  }, { retryDelay: 1500 });
 
-  useEffect(() => {
-    fetch('/api/changelog/highlighted')
-      .then((r) => r.json())
-      .then((data: EntryMeta[]) => {
-        if (!Array.isArray(data) || data.length === 0) {
-          setEntries([]);
-          return;
-        }
-
-        const newest = new Date(data[0].date + 'T00:00:00');
-        const age = (Date.now() - newest.getTime()) / (1000 * 60 * 60 * 24);
-        if (age > 60) {
-          setEntries([]);
-          return;
-        }
-
-        setEntries(data);
-      })
-      .catch(() => setEntries([])); // intentional: hide section on error
-  }, []);
-
-  if (entries !== null && entries.length === 0) return null;
-
-  if (entries === null) {
+  if (status === 'loading') {
     return (
       <section className="py-24 md:py-32 px-6">
         <div className="max-w-6xl mx-auto">
@@ -69,6 +55,8 @@ export function LandingUpdates() {
       </section>
     );
   }
+
+  if (!entries || entries.length === 0) return null;
 
   const formatDate = (date: string) =>
     new Date(date + 'T00:00:00').toLocaleDateString('en-US', {
