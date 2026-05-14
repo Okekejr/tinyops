@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Copy, Check, ExternalLink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ApiKeyManager } from '@/components/settings/api-key-manager';
+import { McpConnection } from '@/components/settings/mcp-connection';
 import { WebhookManager } from '@/components/settings/webhook-manager';
 import { ApiSnippets } from '@/components/settings/api-snippets';
 
@@ -19,6 +20,10 @@ export function ApiTab() {
 
   return (
     <div className="space-y-10">
+      <ApiKeyManager />
+
+      <McpConnection />
+
       <div className="space-y-2 max-w-lg">
         <label className="text-xs font-medium text-content-secondary">Webhook Base URL</label>
         <div className="flex items-center gap-2">
@@ -33,8 +38,6 @@ export function ApiTab() {
           Each rule with a webhook trigger gets a unique URL with a secret token.
         </p>
       </div>
-
-      <ApiKeyManager />
 
       <WebhookManager />
 

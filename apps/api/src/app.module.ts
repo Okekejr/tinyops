@@ -25,6 +25,8 @@ import { ExportModule } from './modules/export/export.module';
 import { AccountModule } from './modules/account/account.module';
 import { DeletionModule } from './modules/deletion/deletion.module';
 import { SuggestionsModule } from './modules/suggestions/suggestions.module';
+import { ApiKeysModule } from './modules/api-keys/api-keys.module';
+import { McpModule } from './modules/mcp/mcp.module';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ScheduleModule } from '@nestjs/schedule';
 import { RedisModule } from './redis.module';
@@ -83,6 +85,8 @@ import { MemoryPressureService } from './common/memory-pressure.service';
     AccountModule,
     DeletionModule,
     SuggestionsModule,
+    ApiKeysModule,
+    McpModule,
   ],
   controllers: [HealthController],
   providers: [

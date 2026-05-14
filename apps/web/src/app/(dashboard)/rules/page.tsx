@@ -96,6 +96,7 @@ interface RuleRow {
   schedulerStatus?: string | null;
   createdBy: string | null;
   disabledByDowngrade?: boolean;
+  source?: string | null;
 }
 
 function getRuleRepo(rule: RuleRow): string | null {
@@ -387,6 +388,7 @@ function RulesPageContent() {
           schedulerStatus: r.schedulerStatus ?? null,
           disabledByDowngrade: r.disabledByDowngrade ?? false,
           createdBy: r.createdBy ?? null,
+          source: r.source ?? null,
         }));
         setRules(mapped);
         setWarnings(res.warnings ?? []);
@@ -1015,6 +1017,14 @@ function RulesPageContent() {
                           <ShieldCheck className="h-2.5 w-2.5" />
                           PR Health
                         </span>
+                      )}
+                      {rule.source === 'mcp' && (
+                        <Tooltip content="Created via MCP (AI agent)">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/10 px-2 py-0.5 text-2xs text-purple-400 font-medium shrink-0">
+                            <Zap className="h-2.5 w-2.5" />
+                            MCP
+                          </span>
+                        </Tooltip>
                       )}
                       <RuleConfigStatus ruleId={rule.id} />
                     </div>
