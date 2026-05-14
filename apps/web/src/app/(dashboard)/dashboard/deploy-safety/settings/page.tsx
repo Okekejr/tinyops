@@ -52,6 +52,8 @@ export default function DeploySafetySettingsPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [ruleStates, setRuleStates] = useState<RuleState[]>([]);
+  const [initialRuleStates, setInitialRuleStates] = useState<RuleState[]>([]);
+  const [hasChanges, setHasChanges] = useState(false);
   const [deactivating, setDeactivating] = useState(false);
 
   const [config, setConfig] = useState<DeploySafetyConfig>({});
@@ -72,7 +74,7 @@ export default function DeploySafetySettingsPage() {
   const [lastSavedLabel, setLastSavedLabel] = useState('');
   const [showSavedPulse, setShowSavedPulse] = useState(false);
 
-  useNavigationGuard(configDirty);
+  useNavigationGuard(configDirty || hasChanges);
 
   const validateHealthUrl = (url: string) => {
     if (!url) { setUrlError(''); return; }
@@ -145,7 +147,7 @@ export default function DeploySafetySettingsPage() {
   const loadSettings = async () => {
     try {
       const [packRules, packConfig] = await Promise.all([
-        apiClient.getPackRules(DEPLOY_SAFETY_PACK_ID) as Promise<Array<{ id: string; name: string }>>,
+        apiClient.getPackRules(DEPLOY_SAFETY_PACK_ID) as Promise<Array<{ id: string; name: string; mode: string }>>,
         apiClient.getDeploySafetyConfig() as Promise<DeploySafetyConfig>,
       ]);
 
@@ -157,10 +159,11 @@ export default function DeploySafetySettingsPage() {
           name: rule.name,
           description: rule.description,
           status: rule.status as 'live' | 'coming_soon',
-          enabled: !!dbRule,
+          enabled: dbRule?.mode === 'live',
         };
       });
       setRuleStates(states);
+      setInitialRuleStates(states);
       setConfig(packConfig ?? {});
       setInitialConfig(packConfig ?? {});
       setLoadError(false);
@@ -180,6 +183,13 @@ export default function DeploySafetySettingsPage() {
     setConfigDirty(true);
     if (field === 'healthUrl') setTestResult(null);
   }, []);
+
+  const updateRule = (key: string, updates: Partial<RuleState>) => {
+    setRuleStates((prev) =>
+      prev.map((r) => (r.key === key ? { ...r, ...updates } : r)),
+    );
+    setHasChanges(true);
+  };
 
   const handleSaveConfig = useCallback(async () => {
     if (savingRef.current) return;
@@ -212,6 +222,22 @@ export default function DeploySafetySettingsPage() {
       setConfig(serverConfig);
       setInitialConfig(serverConfig);
       setConfigDirty(false);
+
+      const toggledRules = ruleStates.filter((r, i) =>
+        r.ruleId && r.enabled !== initialRuleStates[i]?.enabled
+      );
+      if (toggledRules.length > 0) {
+        const results = await Promise.allSettled(
+          toggledRules.map((rule) => apiClient.toggleRule(rule.ruleId!))
+        );
+        const failures = results.filter((r) => r.status === 'rejected');
+        if (failures.length > 0) {
+          toast.error(`Failed to save ${failures.length} rule toggle(s). Please try again.`);
+        }
+        setInitialRuleStates([...ruleStates]);
+      }
+      setHasChanges(false);
+
       setLastSavedAt(new Date());
       setShowSavedPulse(true);
     } catch (err) {
@@ -220,7 +246,7 @@ export default function DeploySafetySettingsPage() {
       savingRef.current = false;
       setSaving(false);
     }
-  }, [config, validateConfig]);
+  }, [config, validateConfig, ruleStates, initialRuleStates]);
 
   const handleTestEndpoint = async () => {
     if (!config.healthUrl) return;
@@ -247,6 +273,8 @@ export default function DeploySafetySettingsPage() {
   const handleDiscardChanges = () => {
     setConfig(initialConfig);
     setConfigDirty(false);
+    setRuleStates([...initialRuleStates]);
+    setHasChanges(false);
     setFieldErrors({});
     setUrlError('');
     setTestResult(null);
@@ -275,12 +303,12 @@ export default function DeploySafetySettingsPage() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 's') {
         e.preventDefault();
-        if (configDirty && !saving && !testing) handleSaveConfig();
+        if ((configDirty || hasChanges) && !saving && !testing) handleSaveConfig();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [configDirty, saving, testing, handleSaveConfig]);
+  }, [configDirty, hasChanges, saving, testing, handleSaveConfig]);
 
   // Last saved label auto-update
   useEffect(() => {
@@ -350,7 +378,11 @@ export default function DeploySafetySettingsPage() {
             description={rule.description}
             enabled={rule.enabled}
             status={rule.status}
-            onToggle={canManagePacks ? () => {} : undefined}
+            onToggle={canManagePacks
+              ? (rule.status === 'live' && rule.ruleId
+                  ? (enabled) => updateRule(rule.key, { enabled })
+                  : undefined)
+              : undefined}
           >
             <p className="text-xs text-content-tertiary">
               {rule.status === 'coming_soon'
@@ -643,7 +675,7 @@ export default function DeploySafetySettingsPage() {
       </div>
 
       {/* Sticky Save Bar */}
-      <StickyActionBar visible={configDirty && canManagePacks}>
+      <StickyActionBar visible={(configDirty || hasChanges) && canManagePacks}>
         <span className="text-sm text-warning font-medium" aria-live="polite">Unsaved changes</span>
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="sm" onClick={() => setShowDiscardConfirm(true)} disabled={saving}>

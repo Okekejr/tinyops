@@ -11,6 +11,7 @@ import {
   Req,
   HttpStatus,
 } from '@nestjs/common';
+import { z } from 'zod';
 import { JwtGuard, type AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
 import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
@@ -107,6 +108,22 @@ export class TeamController {
     @Param('id') id: string,
   ) {
     return this.teamService.revokeInvitation(req.user.orgId, id);
+  }
+
+  @Get('invitations/preview')
+  async getInvitationPreview(
+    @Req() req: AuthenticatedRequest,
+    @Query('token') token?: string,
+  ) {
+    const parsed = z.object({ token: z.string().min(1) }).safeParse({ token });
+    if (!parsed.success) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'Token is required',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+    return this.teamService.getInvitationPreview(parsed.data.token, req.user.userId);
   }
 
   @Post('invitations/accept')
