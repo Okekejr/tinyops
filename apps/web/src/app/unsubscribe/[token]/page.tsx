@@ -80,6 +80,11 @@ function UnsubscribePageInner() {
         setLoading(false);
         return;
       }
+      if (res.status === 429) {
+        handleRateLimitResponse(res);
+        setLoading(false);
+        return;
+      }
       if (!res.ok) {
         if (res.status === 404) {
           setError('invalid');
@@ -103,6 +108,25 @@ function UnsubscribePageInner() {
   useEffect(() => {
     fetchPreferences();
   }, [fetchPreferences]);
+
+  const retryAttempts = useRef(0);
+  const hasBeenRateLimited = useRef(false);
+
+  useEffect(() => {
+    if (isRateLimited) {
+      hasBeenRateLimited.current = true;
+    }
+  }, [isRateLimited]);
+
+  useEffect(() => {
+    if (!hasBeenRateLimited.current) return;
+    if (isRateLimited === false && preferences.length === 0 && !error && retryAttempts.current < 3) {
+      retryAttempts.current += 1;
+      setLoading(true);
+      fetchPreferences();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isRateLimited]);
 
   useEffect(() => {
     return () => { if (cooldownRef.current) clearInterval(cooldownRef.current); };
@@ -346,6 +370,24 @@ function UnsubscribePageInner() {
               Manage in Settings
             </a>
           </motion.div>
+        </div>
+      </div>
+    );
+  }
+
+  if (isRateLimited && preferences.length === 0) {
+    return (
+      <div className="min-h-screen bg-surface-primary flex items-center justify-center">
+        <div className="w-full max-w-md px-6 text-center space-y-2">
+          <div className="flex justify-center mb-6">
+            <Logo size="lg" />
+          </div>
+          <p className="text-sm text-content-secondary" aria-live="polite" aria-atomic="true">
+            Too many requests. Retrying automatically. Your link is still valid.
+          </p>
+          <p className="text-xs text-content-tertiary tabular-nums">
+            {cooldownSeconds}s remaining
+          </p>
         </div>
       </div>
     );

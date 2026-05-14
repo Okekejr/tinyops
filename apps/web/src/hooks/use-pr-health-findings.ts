@@ -155,6 +155,9 @@ export function usePrHealthFindings({ canManage }: UsePrHealthFindingsOptions): 
     try {
       const res = await apiClient.getPrHealthFindingsCount(repo);
       setExactCount(res.count);
+    } catch (e) {
+      setExactCount(null);
+      showErrorToast(e, { onRetry: () => loadExactCount(repo) });
     } finally {
       setLoadingExactCount(false);
     }

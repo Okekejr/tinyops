@@ -7,6 +7,7 @@ import { ArrowLeft, ArrowRight, Check, X, Play } from 'lucide-react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { InlineError } from '@/components/ui/inline-error';
+import { SectionErrorBoundary } from '@/components/ui/section-error-boundary';
 import { PageTransition } from '@/components/ui/motion';
 import { PolicyTypePicker } from '@/components/policy-builder/policy-type-picker';
 import { ClauseBuilder } from '@/components/policy-builder/clause-builder';
@@ -504,6 +505,10 @@ function NewPolicyContent() {
 
         {/* Step Content */}
         <div className="rounded-xl border border-edge p-6 bg-surface-secondary/30">
+          <SectionErrorBoundary
+            key={step}
+            fallbackMessage="Something went wrong displaying this step. Your progress is saved. Press Retry to continue."
+          >
           <AnimatePresence mode="wait">
             <motion.div
               key={step}
@@ -625,6 +630,7 @@ function NewPolicyContent() {
               )}
             </motion.div>
           </AnimatePresence>
+          </SectionErrorBoundary>
         </div>
 
         {/* Warnings */}

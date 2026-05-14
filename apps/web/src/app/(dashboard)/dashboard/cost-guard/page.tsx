@@ -25,6 +25,7 @@ import { CostTrendChart } from '@/components/cost-guard/cost-trend-chart';
 import { AlertHistory } from '@/components/cost-guard/alert-history';
 import { RuleStatusCard } from '@/components/cost-guard/rule-status-card';
 import { apiClient } from '@/lib/api-client';
+import { cn } from '@/lib/utils';
 import { usePoll } from '@/hooks/use-poll';
 import { Skeleton } from '@/components/ui/skeleton';
 import { FullPageError } from '@/components/ui/full-page-error';
@@ -94,12 +95,23 @@ export default function CostGuardPage() {
     (packStatus?.activated ?? false) && isHydrated,
   );
 
+  const [periodRefreshing, setPeriodRefreshing] = useState(false);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => {
     if (!packStatus?.activated) return;
     clearTimeout(refreshTimerRef.current);
-    refreshTimerRef.current = setTimeout(() => refresh(), 300);
-    return () => clearTimeout(refreshTimerRef.current);
+    refreshTimerRef.current = setTimeout(() => {
+      setPeriodRefreshing(true);
+      refresh().catch(() => {
+        void 0; // usePoll handles error state internally; suppress unhandled rejection
+      }).finally(() => {
+        setPeriodRefreshing(false);
+      });
+    }, 300);
+    return () => {
+      clearTimeout(refreshTimerRef.current);
+      setPeriodRefreshing(false);
+    };
   }, [period, activeRepo, packStatus?.activated, refresh]);
 
   if (loading) {
@@ -255,6 +267,14 @@ export default function CostGuardPage() {
         </div>
       </div>
 
+      <div
+        className={cn(
+          'transition-opacity duration-150',
+          periodRefreshing && 'opacity-70 pointer-events-none'
+        )}
+        aria-busy={periodRefreshing}
+        aria-label="Cost analytics"
+      >
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Row 1: Budget bar + alerts summary */}
         <div className="lg:col-span-8">
@@ -381,6 +401,7 @@ export default function CostGuardPage() {
             </button>
           </div>
         )}
+      </div>
       </div>
       <FeedbackLink context="Cost Guard" />
     </PageTransition>
