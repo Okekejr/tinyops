@@ -10,6 +10,7 @@ import { TrendDelta } from '@/components/ui/trend-delta';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { formatRelative } from '@/lib/format-time';
+import { safeLocalStorage } from '@/lib/safe-storage';
 import type { PackCategory, ScoreFactor, ScoreImprovement, ScoreMeta, ScoreFactorId } from '@tinyops/shared';
 
 interface Zone {
@@ -76,92 +77,78 @@ export function ProtectionScore({
   const [showExplanation, setShowExplanation] = useState(false);
   const mountTimestampRef = useRef<number | undefined>(undefined);
   if (mountTimestampRef.current === undefined) {
-    try {
-      const raw = localStorage.getItem(FACTORS_KEY);
-      mountTimestampRef.current = raw ? (JSON.parse(raw) as StoredFactorSnapshot).timestamp : -1;
-    } catch { mountTimestampRef.current = -1; }
+    const raw = safeLocalStorage.getItem(FACTORS_KEY);
+    mountTimestampRef.current = raw ? (JSON.parse(raw) as StoredFactorSnapshot).timestamp : -1;
   }
 
-  // Score delta tracking
   useEffect(() => {
     if (loading || score === 0) return;
-    try {
-      const stored = localStorage.getItem(SCORE_KEY);
-      if (stored !== null) {
-        const prev = parseInt(stored, 10);
-        if (!isNaN(prev) && prev !== score) {
-          setLastScore(prev);
-          setShowDelta(true);
-          const timer = setTimeout(() => setShowDelta(false), 5000);
-          return () => clearTimeout(timer);
-        }
-      }
-    } catch { /* localStorage unavailable */ }
-  }, [score, loading]);
-
-  // Persist current score
-  useEffect(() => {
-    if (loading || score === 0) return;
-    try { localStorage.setItem(SCORE_KEY, String(score)); } catch { /* noop */ }
-  }, [score, loading]);
-
-  // First-visit intro banner
-  useEffect(() => {
-    if (loading) return;
-    try {
-      if (!localStorage.getItem(INTRO_KEY)) {
-        setShowIntro(true);
-        const timer = setTimeout(() => {
-          setShowIntro(false);
-          localStorage.setItem(INTRO_KEY, 'true');
-        }, 10000);
+    const stored = safeLocalStorage.getItem(SCORE_KEY);
+    if (stored !== null) {
+      const prev = parseInt(stored, 10);
+      if (!isNaN(prev) && prev !== score) {
+        setLastScore(prev);
+        setShowDelta(true);
+        const timer = setTimeout(() => setShowDelta(false), 5000);
         return () => clearTimeout(timer);
       }
-    } catch { /* noop */ }
+    }
+  }, [score, loading]);
+
+  useEffect(() => {
+    if (loading || score === 0) return;
+    safeLocalStorage.setItem(SCORE_KEY, String(score));
+  }, [score, loading]);
+
+  useEffect(() => {
+    if (loading) return;
+    if (!safeLocalStorage.getItem(INTRO_KEY)) {
+      setShowIntro(true);
+      const timer = setTimeout(() => {
+        setShowIntro(false);
+        safeLocalStorage.setItem(INTRO_KEY, 'true');
+      }, 10000);
+      return () => clearTimeout(timer);
+    }
   }, [loading]);
 
-  // Score change explanation (when delta > 5 points)
   useEffect(() => {
     if (loading || scoreFactors.length === 0) return;
-    try {
-      const raw = localStorage.getItem(FACTORS_KEY);
-      if (raw) {
-        const snapshot: StoredFactorSnapshot = JSON.parse(raw);
-        if (snapshot.version === FACTOR_SNAPSHOT_VERSION && lastScore !== null) {
-          const delta = Math.abs(score - lastScore);
-          if (delta > 5) {
-            let biggestChange = 0;
-            let biggestFactorId: ScoreFactorId | null = null;
-            let direction: 'up' | 'down' = 'up';
-            for (const factor of scoreFactors) {
-              const prev = snapshot.factors[factor.id] ?? 0;
-              const diff = factor.earned - prev;
-              if (Math.abs(diff) > biggestChange) {
-                biggestChange = Math.abs(diff);
-                biggestFactorId = factor.id;
-                direction = diff >= 0 ? 'up' : 'down';
-              }
+    const raw = safeLocalStorage.getItem(FACTORS_KEY);
+    if (raw) {
+      const snapshot: StoredFactorSnapshot = JSON.parse(raw);
+      if (snapshot.version === FACTOR_SNAPSHOT_VERSION && lastScore !== null) {
+        const delta = Math.abs(score - lastScore);
+        if (delta > 5) {
+          let biggestChange = 0;
+          let biggestFactorId: ScoreFactorId | null = null;
+          let direction: 'up' | 'down' = 'up';
+          for (const factor of scoreFactors) {
+            const prev = snapshot.factors[factor.id] ?? 0;
+            const diff = factor.earned - prev;
+            if (Math.abs(diff) > biggestChange) {
+              biggestChange = Math.abs(diff);
+              biggestFactorId = factor.id;
+              direction = diff >= 0 ? 'up' : 'down';
             }
-            if (biggestFactorId) {
-              setChangeExplanation(CHANGE_EXPLANATIONS[biggestFactorId][direction]);
-              setShowExplanation(true);
-              const timer = setTimeout(() => setShowExplanation(false), 8000);
-              return () => clearTimeout(timer);
-            }
+          }
+          if (biggestFactorId) {
+            setChangeExplanation(CHANGE_EXPLANATIONS[biggestFactorId][direction]);
+            setShowExplanation(true);
+            const timer = setTimeout(() => setShowExplanation(false), 8000);
+            return () => clearTimeout(timer);
           }
         }
       }
-      // Persist current factors
-      const newSnapshot: StoredFactorSnapshot = {
-        version: FACTOR_SNAPSHOT_VERSION,
-        factors: Object.fromEntries(scoreFactors.map((f) => [f.id, f.earned])),
-        timestamp: Date.now(),
-      };
-      localStorage.setItem(FACTORS_KEY, JSON.stringify(newSnapshot));
-    } catch { /* noop */ }
+    }
+    const newSnapshot: StoredFactorSnapshot = {
+      version: FACTOR_SNAPSHOT_VERSION,
+      factors: Object.fromEntries(scoreFactors.map((f) => [f.id, f.earned])),
+      timestamp: Date.now(),
+    };
+    safeLocalStorage.setItem(FACTORS_KEY, JSON.stringify(newSnapshot));
   }, [loading, scoreFactors, score, lastScore]);
 
-  // System recalibration explanation (one-time, time-boxed to 7 days)
   useEffect(() => {
     if (loading || score === 0 || !lastScore) return;
 
@@ -173,20 +160,18 @@ export function ProtectionScore({
 
     const delta = score - lastScore;
     if (delta > 5) {
-      try {
-        const recalibrated = localStorage.getItem(SYSTEM_CHANGE_KEY);
-        if (!recalibrated) {
-          setChangeExplanation(SYSTEM_EXPLANATION);
-          setShowExplanation(true);
-          localStorage.setItem(SYSTEM_CHANGE_KEY, 'true');
-        }
-      } catch { /* localStorage unavailable */ }
+      const recalibrated = safeLocalStorage.getItem(SYSTEM_CHANGE_KEY);
+      if (!recalibrated) {
+        setChangeExplanation(SYSTEM_EXPLANATION);
+        setShowExplanation(true);
+        safeLocalStorage.setItem(SYSTEM_CHANGE_KEY, 'true');
+      }
     }
   }, [score, lastScore, loading]);
 
   const dismissIntro = () => {
     setShowIntro(false);
-    try { localStorage.setItem(INTRO_KEY, 'true'); } catch { /* noop */ }
+    safeLocalStorage.setItem(INTRO_KEY, 'true');
   };
 
   if (loading) {

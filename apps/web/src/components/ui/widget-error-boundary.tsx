@@ -1,6 +1,7 @@
 'use client';
 
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { InlineError } from '@/components/ui/inline-error';
 
 interface Props {
   children: ReactNode;
@@ -32,15 +33,11 @@ export class WidgetErrorBoundary extends Component<Props, State> {
     if (this.state.hasError) {
       if (this.props.fallback) return this.props.fallback;
       return (
-        <div className="rounded-xl border border-edge bg-surface-secondary p-4 text-center">
-          <p className="text-sm text-content-tertiary">Unable to load this section.</p>
-          <button
-            onClick={this.handleRetry}
-            className="text-xs text-accent mt-2 hover:underline"
-          >
-            Retry
-          </button>
-        </div>
+        <InlineError
+          message="Something went wrong in this section"
+          onRetry={this.handleRetry}
+          compact
+        />
       );
     }
     return this.props.children;

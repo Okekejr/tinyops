@@ -1,6 +1,7 @@
 import { toast } from 'sonner';
 import { formatError } from './format-error';
 import { ApiError, apiClient, invalidateSessionCache } from './api-client';
+import { logger } from './logger';
 
 export function isInternalPath(url: string): boolean {
   return url.startsWith('/') && !url.startsWith('//') && !url.includes('://') && !url.includes('\\');
@@ -57,7 +58,8 @@ export function showErrorToast(
           duration: 5000,
         });
       })
-      .catch(() => {
+      .catch((err) => {
+        logger.error('Failed to auto-refresh org plan', { err });
         toast.warning('Automatic refresh failed. Use the "Refresh plan" button to try manually.', {
           id: 'plan-refresh-failed',
           duration: 8000,

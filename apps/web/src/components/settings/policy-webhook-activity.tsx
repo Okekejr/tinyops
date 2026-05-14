@@ -15,6 +15,7 @@ import { useSystemHealth } from '@/contexts/system-health-context';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
 import type { PolicyWebhookDelivery, PolicyWebhookDeliveryStats, EvaluationAttempt } from '@tinyops/shared';
+import { logger } from '@/lib/logger';
 
 const STATUS_COLORS: Record<number, string> = {
   200: 'bg-success',
@@ -140,7 +141,7 @@ export function PolicyWebhookActivity() {
         setTotal(d.total);
         if (d.data[0]) latestRef.current = d.data[0].receivedAt;
       })
-      .catch(() => void 0) // intentional: empty table shown as loading state
+      .catch((err) => { logger.error('Failed to load webhook activity', { err }); })
       .finally(() => setLoading(false));
   }, []);
 

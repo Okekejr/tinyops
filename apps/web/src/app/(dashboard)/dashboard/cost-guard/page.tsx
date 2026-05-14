@@ -32,6 +32,7 @@ import { formatRelative } from '@/lib/format-time';
 import { FeedbackLink } from '@/components/dashboard/feedback-link';
 import { COST_GUARD_PACK_ID, COST_GUARD_RULES } from '@tinyops/shared';
 import type { PackAnalytics } from '@tinyops/shared';
+import { logger } from '@/lib/logger';
 
 const STORAGE_KEY = 'tinyops-period';
 
@@ -92,7 +93,7 @@ export default function CostGuardPage() {
           setConfiguredThreshold(budgetRule.conditionConfig.value);
         }
       })
-      .catch(() => void 0) // intentional: falls through to "not configured" UI state
+      .catch((err) => { logger.error('Failed to load cost guard config', { err }); })
       .finally(() => setThresholdLoading(false));
   }, []);
 

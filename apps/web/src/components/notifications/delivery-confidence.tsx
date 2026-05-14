@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { Tooltip } from '@/components/ui/tooltip';
 import { formatRelative } from '@/lib/format-time';
+import { logger } from '@/lib/logger';
 
 interface DeliveryStats {
   attemptedCount: number;
@@ -71,7 +72,7 @@ export function DeliveryConfidence() {
         const failed = (log as DeliveryLogEntry[]).filter((e) => e.status === 'failed');
         setRecentFailures(failed);
       })
-      .catch(() => void 0)
+      .catch((err) => { logger.error('Failed to load delivery stats', { err }); })
       .finally(() => setLoading(false));
   }, []);
 

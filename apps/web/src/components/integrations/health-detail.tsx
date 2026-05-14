@@ -10,6 +10,7 @@ import { DependencyMap } from '@/components/integrations/dependency-map';
 import { HealthTransitionHistory } from '@/components/integrations/health-transition-history';
 import { UptimeBar } from '@/components/integrations/uptime-bar';
 import { apiClient } from '@/lib/api-client';
+import { logger } from '@/lib/logger';
 import type { DependencyNode } from './dependency-map';
 import type { ProviderInfo } from '@/lib/integration-providers';
 
@@ -72,7 +73,7 @@ export function HealthDetail({ provider, healthy, onClose }: HealthDetailProps) 
     apiClient
       .getIntegrationHealthTimeline(provider.id)
       .then((data) => { if (!cancelled) setUptimeData(data); })
-      .catch(() => void 0);
+      .catch((err) => { logger.error('Failed to load health detail', { err }); });
     return () => { cancelled = true; };
   }, [provider.id, retryCount]);
 

@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
 import { ArrowRight } from 'lucide-react';
+import { logger } from '@/lib/logger';
 
 export function ChangelogPill() {
   const [entry, setEntry] = useState<{ title: string; slug: string } | null>(null);
@@ -12,7 +13,7 @@ export function ChangelogPill() {
     fetch('/api/changelog/latest')
       .then((res) => res.json())
       .then((data) => { if (data?.title) setEntry(data); })
-      .catch(() => void 0);
+      .catch((err) => { logger.error('Failed to load changelog', { err }); });
   }, []);
 
   if (!entry) return null;

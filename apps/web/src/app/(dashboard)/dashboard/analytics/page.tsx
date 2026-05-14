@@ -16,6 +16,7 @@ import { ExecutionChart } from '@/components/dashboard/execution-chart';
 import { UsageBars } from '@/components/dashboard/usage-bars';
 import { PeriodToggle, type Period } from '@/components/dashboard/period-toggle';
 import { cn } from '@/lib/utils';
+import { safeLocalStorage } from '@/lib/safe-storage';
 
 function formatDuration(ms: number): string {
   if (ms < 1000) return `${ms}ms`;
@@ -28,13 +29,13 @@ export default function AnalyticsPage() {
   const { activeRepo } = useRepoContext();
   const [period, setPeriodState] = useState<Period>(() => {
     if (typeof window === 'undefined') return '7d';
-    const stored = localStorage.getItem(STORAGE_KEY);
+    const stored = safeLocalStorage.getItem(STORAGE_KEY);
     if (stored === '24h' || stored === '7d' || stored === '30d') return stored as Period;
     return '7d';
   });
   const setPeriod = useCallback((p: Period) => {
     setPeriodState(p);
-    localStorage.setItem(STORAGE_KEY, p);
+    safeLocalStorage.setItem(STORAGE_KEY, p);
   }, []);
   const [data, setData] = useState<DashboardAnalytics | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
