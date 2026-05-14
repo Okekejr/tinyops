@@ -19,9 +19,11 @@ import {
   type OnboardingProgress,
 } from '@/lib/onboarding-persistence';
 import { apiClient } from '@/lib/api-client';
+import { FreePlanSummary } from '@/components/billing/free-plan-summary';
+import { useBillingStatus } from '@/contexts/billing-status-context';
 import type { StepConfig } from '@/components/onboarding/step-indicator';
 
-type View = 'picker' | 'pack' | 'custom' | 'scan' | 'quick-start';
+type View = 'picker' | 'pack' | 'custom' | 'scan' | 'quick-start' | 'free-summary';
 
 const PACK_STEPS: StepConfig[] = [
   { label: 'Connect' },
@@ -61,9 +63,20 @@ function OnboardingContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const preselectedPack = searchParams.get('pack');
+  const { billingStatus } = useBillingStatus();
 
   const { data: session, status: sessionStatus } = useSession();
   const orgId = (session as { user?: { orgId?: string } })?.user?.orgId;
+
+  const handleOnboardingComplete = useCallback(() => {
+    const shown = localStorage.getItem('tinyops_free_summary_shown');
+    if (billingStatus?.plan === 'free' && shown !== '1') {
+      localStorage.setItem('tinyops_free_summary_shown', '1');
+      setView('free-summary');
+    } else {
+      router.push('/dashboard');
+    }
+  }, [billingStatus, router]);
 
   const [view, setView] = useState<View>(preselectedPack ? 'pack' : 'picker');
   const [selectedPackId, setSelectedPackId] = useState<string | null>(preselectedPack);
@@ -256,7 +269,7 @@ function OnboardingContent() {
           onComplete={() => {
             sessionStorage.setItem('tinyops_just_onboarded', 'true');
             sessionStorage.setItem('tinyops_onboarding_path', 'scan');
-            router.push('/dashboard');
+            handleOnboardingComplete();
           }}
           onStepChange={handleStepChange}
         />
@@ -268,10 +281,14 @@ function OnboardingContent() {
           onComplete={() => {
             sessionStorage.setItem('tinyops_just_onboarded', 'true');
             sessionStorage.setItem('tinyops_onboarding_path', 'quick-start');
-            router.push('/dashboard');
+            handleOnboardingComplete();
           }}
           onStepChange={handleStepChange}
         />
+      )}
+
+      {view === 'free-summary' && (
+        <FreePlanSummary onContinue={() => router.push('/dashboard')} />
       )}
     </OnboardingShell>
   );

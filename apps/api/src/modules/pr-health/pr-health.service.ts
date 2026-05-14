@@ -10,6 +10,7 @@ import {
   SCORE_WEIGHTS,
   PLAN_LIMITS,
   TIME_MS,
+  getNextTier,
   type PlanType,
   type Finding,
   type ScanResult,
@@ -975,7 +976,13 @@ export class PrHealthService implements OnModuleDestroy {
         code: 'PLAN_LIMIT_EXCEEDED',
         message: `Your plan allows ${limit} protected repo${limit === 1 ? '' : 's'}. Upgrade for more.`,
         status: HttpStatus.FORBIDDEN,
-        details: { resource: 'protectedRepos' },
+        details: {
+          resource: 'protectedRepos',
+          currentCount: count,
+          limit,
+          nextTier: getNextTier(orgPlan),
+          nextTierLimit: PLAN_LIMITS[getNextTier(orgPlan)].maxProtectedRepos,
+        },
       });
     }
   }

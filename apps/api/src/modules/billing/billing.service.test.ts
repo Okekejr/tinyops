@@ -146,6 +146,7 @@ describe('BillingService', () => {
     mockStripe.checkout.sessions.create.mockResolvedValue({ url: 'https://checkout.stripe.com/session_123' });
     mockStripe.checkout.sessions.listLineItems.mockResolvedValue({ data: [{ price: { id: 'price_pro_monthly' } }] });
     mockStripe.billingPortal.sessions.create.mockResolvedValue({ url: 'https://billing.stripe.com/portal_123' });
+    mockStripe.subscriptions.retrieve.mockResolvedValue({ status: 'canceled', trial_end: null });
     mockEmailExecuteAction.mockResolvedValue({ success: true });
     mockQueueAdd.mockResolvedValue(undefined);
     mockQueueClose.mockResolvedValue(undefined);

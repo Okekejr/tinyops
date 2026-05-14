@@ -445,6 +445,8 @@ export const apiClient = {
         integrations: { used: number; limit: number };
         teamMembers: { used: number; limit: number };
       };
+      trialEligible: boolean;
+      trialEndsAt: string | null;
       rulesRestored: { restoredCount: number; byMode: Record<string, number>; schedulerFailures?: Array<{ id: string; name: string }>; restoredAt?: string } | null;
       firstExecutionSinceRestore: { ruleName: string } | null;
       rulesRestorationFailedAt: string | null;
@@ -476,10 +478,10 @@ export const apiClient = {
   createPortalSession: () =>
     request<{ url: string }>('/api/billing/portal', { method: 'POST' }),
 
-  createCheckoutSession: (priceId: string) =>
+  createCheckoutSession: (priceId: string, options?: { withTrial?: boolean; successUrl?: string }) =>
     request<{ url: string }>('/api/billing/checkout', {
       method: 'POST',
-      body: JSON.stringify({ priceId }),
+      body: JSON.stringify({ priceId, ...options }),
     }),
 
   markDowngradeNotified: () =>
