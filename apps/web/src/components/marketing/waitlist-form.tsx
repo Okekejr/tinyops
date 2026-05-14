@@ -39,6 +39,7 @@ export function WaitlistForm({ reducedMotion }: WaitlistFormProps) {
   const successRef = useRef<HTMLDivElement>(null);
   const successHeadingRef = useRef<HTMLHeadingElement>(null);
   const hasFocusedRef = useRef(false);
+  const submittingRef = useRef(false);
   const honeypotRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -103,8 +104,14 @@ export function WaitlistForm({ reducedMotion }: WaitlistFormProps) {
 
   const validateEmail = (value: string): string => {
     if (!value) return '';
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(value.trim())) return 'Enter a valid email address';
+    const trimmed = value.trim();
+    if (!trimmed.includes('@')) return 'Enter a valid email address';
+    const [local, domain] = trimmed.split('@');
+    if (!local || !domain || !domain.includes('.')) return 'Enter a valid email address';
+    if (/\.\./.test(domain)) return 'Remove the extra dot in your email domain';
+    const tld = domain.split('.').pop() || '';
+    if (tld.length < 2) return 'Your email domain looks incomplete (e.g., .co, .com)';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmed)) return 'Enter a valid email address';
     return '';
   };
 
@@ -132,6 +139,7 @@ export function WaitlistForm({ reducedMotion }: WaitlistFormProps) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
 
     const validationError = validateEmail(email);
     if (validationError) {
@@ -139,6 +147,7 @@ export function WaitlistForm({ reducedMotion }: WaitlistFormProps) {
       return;
     }
 
+    submittingRef.current = true;
     setErrorMessage('');
     setEmailError('');
     setFormState('submitting');
@@ -178,6 +187,8 @@ export function WaitlistForm({ reducedMotion }: WaitlistFormProps) {
     } catch {
       setFormState('error');
       setErrorMessage('Network error. Please check your connection and try again.');
+    } finally {
+      submittingRef.current = false;
     }
   };
 
@@ -285,7 +296,7 @@ export function WaitlistForm({ reducedMotion }: WaitlistFormProps) {
               You&apos;ve been removed from the waitlist. Changed your mind? Sign up again below.
             </p>
           )}
-          <form ref={formRef} onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
+          <form ref={formRef} onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate aria-busy={formState === 'submitting'}>
             <div className="absolute opacity-0 h-0 overflow-hidden pointer-events-none" aria-hidden="true">
               <input
                 ref={honeypotRef}

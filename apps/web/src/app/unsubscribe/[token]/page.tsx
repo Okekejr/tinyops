@@ -21,6 +21,7 @@ interface Preference {
 
 function UnsubscribePageInner() {
   const { token } = useParams<{ token: string }>();
+  const normalizedToken = token.toLowerCase();
   const searchParams = useSearchParams();
   const router = useRouter();
   const [preferences, setPreferences] = useState<Preference[]>([]);
@@ -64,17 +65,23 @@ function UnsubscribePageInner() {
       toast.error('Something went wrong. You can manage your preferences below.', { duration: 6000 });
     }
 
-    router.replace(`/unsubscribe/${token}${categoryParam ? `?c=${categoryParam}` : ''}`, { scroll: false });
-  }, [updatedParam, errorParam, router, token, categoryParam]);
+    router.replace(`/unsubscribe/${normalizedToken}${categoryParam ? `?c=${categoryParam}` : ''}`, { scroll: false });
+  }, [updatedParam, errorParam, router, normalizedToken, categoryParam]);
+
+  useEffect(() => {
+    if (token !== normalizedToken) {
+      router.replace(`/unsubscribe/${normalizedToken}${categoryParam ? `?c=${categoryParam}` : ''}`, { scroll: false });
+    }
+  }, [token, normalizedToken, router, categoryParam]);
 
   const fetchPreferences = useCallback(async () => {
-    if (!/^[a-f0-9]{64}$/i.test(token)) {
+    if (!/^[a-f0-9]{64}$/.test(normalizedToken)) {
       setLoading(false);
       setError('malformed');
       return;
     }
     try {
-      const res = await fetch(`${API_URL}/api/unsubscribe/${token}${categoryParam ? `?c=${categoryParam}` : ''}`);
+      const res = await fetch(`${API_URL}/api/unsubscribe/${normalizedToken}${categoryParam ? `?c=${categoryParam}` : ''}`);
       if (res.status === 410) {
         setTokenExpired(true);
         setLoading(false);
@@ -98,7 +105,7 @@ function UnsubscribePageInner() {
     } finally {
       setLoading(false);
     }
-  }, [token, categoryParam]);
+  }, [normalizedToken, categoryParam]);
 
   useEffect(() => {
     fetchPreferences();
@@ -145,7 +152,7 @@ function UnsubscribePageInner() {
     setResending(true);
     setResendError(null);
     try {
-      const res = await fetch(`${API_URL}/api/unsubscribe/${token}/resend`, { method: 'POST' });
+      const res = await fetch(`${API_URL}/api/unsubscribe/${normalizedToken}/resend`, { method: 'POST' });
       if (res.status === 429) {
         setResendError('rate_limited');
       } else if (!res.ok) {
@@ -164,8 +171,8 @@ function UnsubscribePageInner() {
     setSaving((s) => ({ ...s, [category]: 'saving' }));
     try {
       const endpoint = currentEnabled
-        ? `${API_URL}/api/unsubscribe/${token}/category/${category}`
-        : `${API_URL}/api/unsubscribe/${token}/category/${category}/enable`;
+        ? `${API_URL}/api/unsubscribe/${normalizedToken}/category/${category}`
+        : `${API_URL}/api/unsubscribe/${normalizedToken}/category/${category}/enable`;
       const res = await fetch(endpoint, { method: 'POST' });
       if (res.status === 429) {
         handleRateLimitResponse(res);
@@ -195,7 +202,7 @@ function UnsubscribePageInner() {
   const unsubscribeAll = async () => {
     setSaving((s) => ({ ...s, _all: 'saving' }));
     try {
-      const res = await fetch(`${API_URL}/api/unsubscribe/${token}/all`, {
+      const res = await fetch(`${API_URL}/api/unsubscribe/${normalizedToken}/all`, {
         method: 'POST',
       });
       if (res.status === 429) {
@@ -401,7 +408,7 @@ function UnsubscribePageInner() {
                     setSaving((s) => ({ ...s, [focusPref.category]: 'saving' }));
                     try {
                       const res = await fetch(
-                        `${API_URL}/api/unsubscribe/${token}/category/${focusPref.category}/frequency/daily_digest`,
+                        `${API_URL}/api/unsubscribe/${normalizedToken}/category/${focusPref.category}/frequency/daily_digest`,
                         { method: 'POST' },
                       );
                       if (!res.ok) throw new Error();

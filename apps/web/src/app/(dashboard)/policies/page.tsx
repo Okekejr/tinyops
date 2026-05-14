@@ -40,6 +40,7 @@ import { RuleConfigStatus } from '@/components/rules/rule-config-status';
 type FilterType = 'all' | 'attention' | 'active';
 
 const PAGE_SIZE = 20;
+const MAX_PAGE = 1000;
 
 export default function PoliciesPage() {
   const router = useRouter();
@@ -69,7 +70,8 @@ export default function PoliciesPage() {
   const [debouncedQuery, setDebouncedQuery] = useState(query);
   const [page, setPage] = useState(() => {
     const p = parseInt(searchParams.get('page') ?? '1', 10);
-    return p > 0 ? p : 1;
+    if (isNaN(p) || p < 1) return 1;
+    return Math.min(p, MAX_PAGE);
   });
 
   const [deleteTarget, setDeleteTarget] = useState<Policy | null>(null);
