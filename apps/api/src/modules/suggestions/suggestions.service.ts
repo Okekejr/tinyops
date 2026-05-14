@@ -12,6 +12,7 @@ import type {
   SuggestionStatus,
   SuggestionEvidence,
   SuggestedRuleConfig,
+  SuggestionAcceptResponse,
 } from '@tinyops/shared';
 
 interface ListFilters {
@@ -124,7 +125,7 @@ export class SuggestionsService {
       .where(and(eq(suggestions.orgId, orgId), eq(suggestions.id, id), eq(suggestions.status, 'active')));
   }
 
-  async accept(orgId: string, id: string, userId: string): Promise<{ ruleId: string } | { error: string; code: number }> {
+  async accept(orgId: string, id: string, userId: string): Promise<SuggestionAcceptResponse | { error: string; code: number }> {
     const db = getDb();
 
     const [org] = await db
