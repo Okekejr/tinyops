@@ -6,6 +6,7 @@ import { StickyActionBar } from '@/components/ui/sticky-action-bar';
 import { ArrowLeft, Lock } from 'lucide-react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
+import { StatusPulse } from '@/components/ui/status-pulse';
 import { usePermissions } from '@/hooks/use-permissions';
 import { useNavigationGuard } from '@/hooks/use-navigation-guard';
 import { PageTransition } from '@/components/ui/motion';
@@ -41,6 +42,7 @@ export default function PrHealthSettingsPage() {
   const [ruleStates, setRuleStates] = useState<RuleState[]>([]);
   const [hasChanges, setHasChanges] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [failedRuleIds, setFailedRuleIds] = useState<Set<string>>(new Set());
   const [deactivating, setDeactivating] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [errorKey, setErrorKey] = useState(0);
@@ -111,34 +113,88 @@ export default function PrHealthSettingsPage() {
     setHasChanges(true);
   };
 
+  interface SaveResult {
+    name: string;
+    ruleId: string;
+    threshold: number;
+    status: 'saved' | 'failed';
+    error?: string;
+  }
+
   const handleSave = async () => {
     setSaving(true);
-    try {
-      const toSave = ruleStates.filter(
-        (r) => r.status === 'live' && r.ruleId && r.threshold !== null && r.threshold !== r.defaultThreshold,
-      );
+    setFailedRuleIds(new Set());
+    const toSave = ruleStates.filter(
+      (r) => r.status === 'live' && r.ruleId && r.threshold !== null && r.threshold !== r.defaultThreshold,
+    );
+    const results: SaveResult[] = [];
 
-      const results = await Promise.allSettled(
-        toSave.map((rule) => apiClient.updateRuleThreshold(rule.ruleId!, rule.threshold!))
-      );
-
-      const failures = results.filter((r) => r.status === 'rejected');
-
-      if (failures.length > 0 && failures.length < toSave.length) {
-        toast.warning(`${toSave.length - failures.length} threshold(s) saved, ${failures.length} failed. Reloading...`);
-        try { await loadSettings(); } catch { /* best-effort */ }
-      } else if (failures.length === toSave.length && failures.length > 0) {
-        showErrorToast((failures[0] as PromiseRejectedResult).reason, { onRetry: handleSave });
-      } else {
-        await loadSettings();
-        setHasChanges(false);
-        toast.success('Thresholds saved', { description: `${toSave.length} rule${toSave.length !== 1 ? 's' : ''} verified` });
+    for (const rule of toSave) {
+      try {
+        await apiClient.updateRuleThreshold(rule.ruleId!, rule.threshold!);
+        results.push({ name: rule.name, ruleId: rule.ruleId!, threshold: rule.threshold!, status: 'saved' });
+      } catch (e) {
+        results.push({
+          name: rule.name,
+          ruleId: rule.ruleId!,
+          threshold: rule.threshold!,
+          status: 'failed',
+          error: (e as Error).message,
+        });
       }
-    } catch (e) {
-      showErrorToast(e, { onRetry: handleSave });
-    } finally {
-      setSaving(false);
     }
+
+    const failed = results.filter((r) => r.status === 'failed');
+    const saved = results.filter((r) => r.status === 'saved');
+
+    if (failed.length === 0) {
+      toast.success('All thresholds saved');
+      setHasChanges(false);
+    } else if (saved.length === 0) {
+      showErrorToast(new Error('Failed to save thresholds'), { onRetry: handleSave });
+    } else {
+      const MAX_NAMES = 3;
+      const failedNames = failed.map((f) => f.name);
+      const nameDisplay = failedNames.length <= MAX_NAMES
+        ? failedNames.join(', ')
+        : `${failedNames.slice(0, MAX_NAMES).join(', ')} and ${failedNames.length - MAX_NAMES} more`;
+
+      setFailedRuleIds(new Set(failed.map((f) => f.ruleId)));
+
+      toast.warning('Some thresholds failed to save', {
+        duration: 15_000,
+        description: `${saved.length} saved, ${failed.length} failed: ${nameDisplay}`,
+        action: {
+          label: 'Retry failed',
+          onClick: () => retryFailed(failed),
+        },
+      });
+      try { await loadSettings(); } catch (e) { console.error('Failed to reload settings:', e); }
+      setHasChanges(false);
+    }
+    setSaving(false);
+  };
+
+  const retryFailed = async (failed: SaveResult[]) => {
+    setSaving(true);
+    let allFixed = true;
+    for (const item of failed) {
+      try {
+        await apiClient.updateRuleThreshold(item.ruleId, item.threshold);
+      } catch (e) {
+        console.error(`Threshold retry failed for ${item.name}:`, e);
+        allFixed = false;
+      }
+    }
+    if (allFixed) {
+      toast.success('All thresholds saved');
+      setFailedRuleIds(new Set());
+    } else {
+      toast.error('Some thresholds still failed. Try again later.');
+    }
+    try { await loadSettings(); } catch (e) { console.error('Failed to reload settings:', e); }
+    setSaving(false);
+    setHasChanges(false);
   };
 
   const handleReset = () => {
@@ -238,6 +294,12 @@ export default function PrHealthSettingsPage() {
             status={rule.status}
             onToggle={canManagePacks ? (enabled) => updateRule(rule.key, { enabled }) : undefined}
           >
+            {rule.ruleId && failedRuleIds.has(rule.ruleId) && (
+              <span className="text-xs text-warning flex items-center gap-1 mb-2">
+                <StatusPulse status="warning" size="sm" />
+                Unsaved
+              </span>
+            )}
             {rule.threshold !== null && rule.unit && rule.defaultThreshold !== null && (
               <div className="space-y-4">
                 <div>
