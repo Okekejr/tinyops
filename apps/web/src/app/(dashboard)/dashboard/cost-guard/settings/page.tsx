@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { StickyActionBar } from '@/components/ui/sticky-action-bar';
 import { ArrowLeft, Lock } from 'lucide-react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { usePermissions } from '@/hooks/use-permissions';
+import { useNavigationGuard } from '@/hooks/use-navigation-guard';
 import { PageTransition } from '@/components/ui/motion';
 import { RuleConfigCard } from '@/components/pr-health/rule-config-card';
 import { ThresholdSlider } from '@/components/pr-health/threshold-slider';
@@ -50,6 +51,8 @@ export default function CostGuardSettingsPage() {
   } | null>(null);
   const [notifPrefsLoading, setNotifPrefsLoading] = useState(true);
   const [notifPrefsError, setNotifPrefsError] = useState(false);
+
+  useNavigationGuard(hasChanges && !saving);
 
   useEffect(() => {
     loadSettings();
@@ -108,25 +111,29 @@ export default function CostGuardSettingsPage() {
 
   const handleSave = async () => {
     setSaving(true);
-    let savedCount = 0;
     try {
       const rulesToSave = ruleStates.filter(
         (r) => r.status === 'live' && r.ruleId && r.threshold !== null && r.threshold !== r.defaultThreshold
       );
-      for (const rule of rulesToSave) {
-        await apiClient.updateRuleThreshold(rule.ruleId!, rule.threshold!);
-        savedCount++;
-      }
-      setHasChanges(false);
-      toast.success('Cost Guard settings saved', { description: `${savedCount} rule${savedCount !== 1 ? 's' : ''} updated` });
-    } catch (e) {
-      if (savedCount > 0) {
-        toast.warning(`${savedCount} rule(s) saved, but an error occurred. Reloading current values…`);
-        try { await loadSettings(); } catch { /* best-effort reload */ }
-        setHasChanges(false);
+
+      const results = await Promise.allSettled(
+        rulesToSave.map((rule) => apiClient.updateRuleThreshold(rule.ruleId!, rule.threshold!))
+      );
+
+      const failures = results.filter((r) => r.status === 'rejected');
+
+      if (failures.length > 0 && failures.length < rulesToSave.length) {
+        toast.warning(`${rulesToSave.length - failures.length} threshold(s) saved, ${failures.length} failed. Reloading...`);
+        try { await loadSettings(); } catch { /* best-effort */ }
+      } else if (failures.length === rulesToSave.length && failures.length > 0) {
+        showErrorToast((failures[0] as PromiseRejectedResult).reason, { onRetry: handleSave });
       } else {
-        showErrorToast(e, { onRetry: handleSave });
+        await loadSettings();
+        setHasChanges(false);
+        toast.success('Cost Guard settings saved', { description: `${rulesToSave.length} rule${rulesToSave.length !== 1 ? 's' : ''} verified` });
       }
+    } catch (e) {
+      showErrorToast(e, { onRetry: handleSave });
     } finally {
       setSaving(false);
     }
@@ -138,6 +145,17 @@ export default function CostGuardSettingsPage() {
     );
     setHasChanges(false);
   };
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 's') {
+        e.preventDefault();
+        if (hasChanges && !saving) handleSave();
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleDeactivate = async () => {
     setDeactivating(true);

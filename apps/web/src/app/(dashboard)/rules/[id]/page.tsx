@@ -138,6 +138,7 @@ const operatorLabels: Record<string, string> = {
 };
 
 import { describeScheduleGuard } from '@/lib/schedule-utils';
+import { logger } from '@/lib/logger';
 
 function describeRule(rule: { triggerType: string; triggerConfig: unknown; conditionConfig: unknown; actionConfig: unknown }): string {
   const parts: string[] = [];
@@ -332,7 +333,7 @@ function RuleDetailContent() {
       .then((data) => {
         if (data && 'id' in data) setFailedApproval(data as typeof failedApproval);
       })
-      .catch(() => void 0);
+      .catch((err) => { logger.error('Failed to load rule detail supplementary data', { err }); });
   };
 
   useEffect(() => {
@@ -676,7 +677,7 @@ function RuleDetailContent() {
               apiClient.getRule(ruleId).then((r) => setRule(r));
               apiClient.getFailedApprovalForRule(ruleId).then((data) => {
                 if (data && 'id' in data) setFailedApproval(data as typeof failedApproval);
-              }).catch(() => void 0);
+              }).catch((err) => { logger.error('Failed to load rule detail supplementary data', { err }); });
             }}
           />
         )}

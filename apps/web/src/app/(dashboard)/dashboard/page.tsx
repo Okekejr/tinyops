@@ -44,6 +44,7 @@ import { SystemDegradationBanner } from '@/components/dashboard/system-degradati
 import { CriticalAlertCard } from '@/components/dashboard/critical-alert-card';
 import { SystemHealthPanel } from '@/components/dashboard/system-health-panel';
 import { useSignalPriority } from '@/hooks/use-signal-priority';
+import { safeLocalStorage, safeSessionStorage } from '@/lib/safe-storage';
 import type { PackCategory, UsageSummary, DashboardSummary, DashboardAnalytics } from '@tinyops/shared';
 
 const STORAGE_KEY = 'tinyops-period';
@@ -52,7 +53,7 @@ function getInitialPeriod(searchParams: URLSearchParams): Period {
   const url = searchParams.get('period');
   if (url === '24h' || url === '7d' || url === '30d') return url;
   if (typeof window !== 'undefined') {
-    const stored = localStorage.getItem(STORAGE_KEY);
+    const stored = safeLocalStorage.getItem(STORAGE_KEY);
     if (stored === '24h' || stored === '7d' || stored === '30d') return stored;
   }
   return '7d';
@@ -69,7 +70,7 @@ export default function DashboardPage() {
 
   const setPeriod = useCallback((p: Period) => {
     setPeriodState(p);
-    localStorage.setItem(STORAGE_KEY, p);
+    safeLocalStorage.setItem(STORAGE_KEY, p);
     const params = new URLSearchParams(window.location.search);
     params.set('period', p);
     router.replace(`?${params}`, { scroll: false });
@@ -167,19 +168,15 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (!lastGoodSummaryRef.current) {
-      try {
-        const stored = sessionStorage.getItem('dashboard-last-good-summary');
-        if (stored) lastGoodSummaryRef.current = JSON.parse(stored);
-      } catch { /* sessionStorage unavailable */ }
+      const stored = safeSessionStorage.getItem('dashboard-last-good-summary');
+      if (stored) lastGoodSummaryRef.current = JSON.parse(stored);
     }
   }, []);
 
   useEffect(() => {
     if (summary && !summary.degraded) {
       lastGoodSummaryRef.current = summary;
-      try {
-        sessionStorage.setItem('dashboard-last-good-summary', JSON.stringify(summary));
-      } catch { /* sessionStorage unavailable */ }
+      safeSessionStorage.setItem('dashboard-last-good-summary', JSON.stringify(summary));
     }
   }, [summary]);
 

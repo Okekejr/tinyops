@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
+import { logger } from '@/lib/logger';
 import { apiClient, invalidateSessionCache } from '@/lib/api-client';
 import {
   LayoutDashboard,
@@ -152,11 +153,11 @@ export function Sidebar() {
 
       apiClient.getRuleHealthCounts().then((counts) => {
         setFailingRulesCount(counts.failing);
-      }).catch(() => void 0); // intentional: endpoint may not exist yet on first deploy
+      }).catch((err) => { logger.error('Failed to load sidebar unread counts', { err }); });
 
       apiClient.hasEnforcementGaps().then((r) => {
         setGapCount(r.activeGaps);
-      }).catch(() => void 0);
+      }).catch((err) => { logger.error('Failed to load sidebar status', { err }); });
 
       apiClient.getPolicyHealthStatus()
         .then((health) => { setHealthStatus(health); setHealthStale(false); })
@@ -203,7 +204,7 @@ export function Sidebar() {
     fetch('/api/changelog/latest')
       .then((r) => r.json())
       .then((data) => { if (data?.date) setLatestEntryDate(data.date); })
-      .catch(() => void 0); // intentional: sidebar unread dot is non-critical
+      .catch((err) => { logger.error('Failed to load sidebar unread counts', { err }); });
   }, []);
   const { hasUnread: changelogUnread } = useChangelogStatus(latestEntryDate);
 

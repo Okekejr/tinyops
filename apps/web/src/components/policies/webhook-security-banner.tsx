@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Shield, X } from 'lucide-react';
 
 import { apiClient } from '@/lib/api-client';
+import { logger } from '@/lib/logger';
 
 export function WebhookSecurityBanner() {
   const [visible, setVisible] = useState(false);
@@ -20,7 +21,7 @@ export function WebhookSecurityBanner() {
           setVisible(true);
         }
       })
-      .catch(() => void 0); // intentional: advisory banner is non-blocking
+      .catch((err) => { logger.error('Failed to load webhook security advisory', { err }); });
   }, []);
 
   if (!visible) return null;
