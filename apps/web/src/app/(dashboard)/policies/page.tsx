@@ -25,6 +25,8 @@ import { usePermissions } from '@/hooks/use-permissions';
 import { apiClient, ApiError } from '@/lib/api-client';
 import { toast } from 'sonner';
 import { showErrorToast } from '@/lib/error-toast';
+import { formatError } from '@/lib/format-error';
+import { InlineError } from '@/components/ui/inline-error';
 import { cn } from '@/lib/utils';
 import { formatRelative } from '@/lib/format-time';
 import { computeHealth } from '@/lib/policy-health';
@@ -78,6 +80,10 @@ export default function PoliciesPage() {
   const [deletingIds, setDeletingIds] = useState<Set<string>>(new Set());
   const [bulkActionInFlight, setBulkActionInFlight] = useState(false);
   const [failedPolicyIds, setFailedPolicyIds] = useState<Set<string>>(new Set());
+  const [toggleError, setToggleError] = useState<{ id: string; message: string } | null>(null);
+  const [shakingId, setShakingId] = useState<string | null>(null);
+  const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showKeyboardHelp, setShowKeyboardHelp] = useState(false);
   const [unhardenedCount, setUnhardenedCount] = useState<number | null>(null);
   const [recentOutageCount, setRecentOutageCount] = useState(0);
@@ -95,6 +101,13 @@ export default function PoliciesPage() {
     const timer = setTimeout(() => setVisibleTransition(true), 150);
     return () => { clearTimeout(timer); setVisibleTransition(false); };
   }, [transitioning]);
+
+  useEffect(() => {
+    return () => {
+      if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+      if (dismissTimerRef.current) clearTimeout(dismissTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     apiClient.getUnhardenedPolicyCount()
@@ -433,6 +446,8 @@ export default function PoliciesPage() {
   };
 
   const handleToggle = async (policy: Policy) => {
+    setToggleError(null);
+    if (dismissTimerRef.current) clearTimeout(dismissTimerRef.current);
     setPolicies((prev) =>
       prev.map((p) => (p.id === policy.id ? { ...p, isActive: !p.isActive } : p)),
     );
@@ -445,7 +460,15 @@ export default function PoliciesPage() {
       setPolicies((prev) =>
         prev.map((p) => (p.id === policy.id ? { ...p, isActive: policy.isActive } : p)),
       );
-      showErrorToast(e);
+      setShakingId(policy.id);
+      if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+      shakeTimerRef.current = setTimeout(() => setShakingId(null), 300);
+      const formatted = formatError(e);
+      setToggleError({
+        id: policy.id,
+        message: formatted.message || 'Failed to update policy. Try again.',
+      });
+      dismissTimerRef.current = setTimeout(() => setToggleError(null), 10_000);
     }
   };
 
@@ -1053,7 +1076,10 @@ export default function PoliciesPage() {
                           }
                           transition={{ layout: { duration: 0.2, ease: 'easeInOut' } }}
                         >
-                          <div className="flex items-start gap-2">
+                          <div className={cn(
+                            'flex items-start gap-2',
+                            shakingId === policy.id && 'animate-shake',
+                          )}>
                             {hasSelection && (
                               <input
                                 type="checkbox"
@@ -1075,6 +1101,15 @@ export default function PoliciesPage() {
                                 onDuplicate={() => handleDuplicate(policy)}
                               />
                               <RuleConfigStatus ruleId={policy.id} />
+                              {toggleError?.id === policy.id && (
+                                <InlineError
+                                  message={toggleError.message}
+                                  onRetry={() => handleToggle(policy)}
+                                  compact
+                                  visible
+                                  className="mt-1"
+                                />
+                              )}
                             </div>
                           </div>
                         </motion.div>
