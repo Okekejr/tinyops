@@ -1,10 +1,10 @@
-import { PageSkeleton } from '@/components/ui/page-skeleton';
+import { PageSkeleton, PageSkeletonHeader, PageSkeletonList } from '@/components/ui/page-skeleton';
 
 export default function LogsLoading() {
   return (
     <PageSkeleton>
-      <PageSkeleton.Header />
-      <PageSkeleton.List rows={8} />
+      <PageSkeletonHeader />
+      <PageSkeletonList rows={8} />
     </PageSkeleton>
   );
 }

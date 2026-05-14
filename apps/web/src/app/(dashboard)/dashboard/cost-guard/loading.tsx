@@ -1,11 +1,11 @@
-import { PageSkeleton } from '@/components/ui/page-skeleton';
+import { PageSkeleton, PageSkeletonHeader, PageSkeletonMetricGrid, PageSkeletonChart } from '@/components/ui/page-skeleton';
 
 export default function CostGuardLoading() {
   return (
     <PageSkeleton>
-      <PageSkeleton.Header />
-      <PageSkeleton.MetricGrid cols={3} />
-      <PageSkeleton.Chart />
+      <PageSkeletonHeader />
+      <PageSkeletonMetricGrid cols={3} />
+      <PageSkeletonChart />
     </PageSkeleton>
   );
 }

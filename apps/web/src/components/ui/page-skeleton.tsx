@@ -113,3 +113,9 @@ PageSkeleton.MetricGrid = MetricGrid;
 PageSkeleton.List = List;
 PageSkeleton.Cards = Cards;
 PageSkeleton.Chart = Chart;
+
+export { Header as PageSkeletonHeader };
+export { MetricGrid as PageSkeletonMetricGrid };
+export { List as PageSkeletonList };
+export { Cards as PageSkeletonCards };
+export { Chart as PageSkeletonChart };

@@ -1,10 +1,10 @@
-import { PageSkeleton } from '@/components/ui/page-skeleton';
+import { PageSkeleton, PageSkeletonHeader } from '@/components/ui/page-skeleton';
 import { Skeleton } from '@/components/ui/skeleton';
 
 export default function PolicyDetailLoading() {
   return (
     <PageSkeleton>
-      <PageSkeleton.Header />
+      <PageSkeletonHeader />
       <Skeleton className="h-4 w-3/4 mb-8" />
       <div className="space-y-4">
         <Skeleton className="h-32 w-full rounded-xl" />

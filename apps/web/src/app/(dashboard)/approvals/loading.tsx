@@ -1,10 +1,10 @@
-import { PageSkeleton } from '@/components/ui/page-skeleton';
+import { PageSkeleton, PageSkeletonHeader, PageSkeletonCards } from '@/components/ui/page-skeleton';
 
 export default function ApprovalsLoading() {
   return (
     <PageSkeleton>
-      <PageSkeleton.Header />
-      <PageSkeleton.Cards cols={1} rows={4} />
+      <PageSkeletonHeader />
+      <PageSkeletonCards cols={1} rows={4} />
     </PageSkeleton>
   );
 }
