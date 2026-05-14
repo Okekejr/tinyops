@@ -125,6 +125,7 @@ const config: Config = {
         'pulse-subtle': 'pulseSubtle 2s var(--ease-in-out) infinite',
         'danger-pulse': 'dangerPulse 2s ease-in-out infinite',
         'badge-urgency': 'badgeUrgency 2s ease-in-out 3',
+        'heartbeat-pulse': 'heartbeat-pulse 3s ease-in-out infinite',
       },
       keyframes: {
         fadeIn: { from: { opacity: '0' }, to: { opacity: '1' } },
@@ -143,6 +144,10 @@ const config: Config = {
         badgeUrgency: {
           '0%, 100%': { boxShadow: '0 0 0 0 rgba(239,68,68,0.4)' },
           '50%': { boxShadow: '0 0 0 4px rgba(239,68,68,0)' },
+        },
+        'heartbeat-pulse': {
+          '0%, 70%, 100%': { opacity: '1' },
+          '35%': { opacity: '0.4' },
         },
       },
     },

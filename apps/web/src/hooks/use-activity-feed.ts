@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { apiClient } from '@/lib/api-client';
+import { usePollingInterval } from '@/hooks/use-polling-interval';
 import type { AuditEvent } from '@tinyops/shared';
 
 interface UseActivityFeedOptions {
@@ -16,6 +17,8 @@ interface UseActivityFeedReturn {
   error: string | null;
   hasMore: boolean;
   newEventCount: number;
+  isStale: boolean;
+  lastSuccessAt: Date | null;
   loadMore: () => void;
   showNewEvents: () => void;
   refresh: () => void;
@@ -30,9 +33,12 @@ export function useActivityFeed(options: UseActivityFeedOptions = {}): UseActivi
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [pendingEvents, setPendingEvents] = useState<AuditEvent[]>([]);
+  const [isStale, setIsStale] = useState(false);
+  const [lastSuccessAt, setLastSuccessAt] = useState<Date | null>(null);
+  const [paused, setPaused] = useState(false);
+  const consecutiveErrorsRef = useRef(0);
   const cursorRef = useRef<string | null>(null);
   const latestTimestampRef = useRef<string | null>(null);
-  const intervalRef = useRef<ReturnType<typeof setInterval>>();
   const loadedRef = useRef(false);
 
   const fetchInitial = useCallback(async () => {
@@ -59,6 +65,9 @@ export function useActivityFeed(options: UseActivityFeedOptions = {}): UseActivi
     if (document.hidden) return;
     try {
       const res = await apiClient.getTeamActivity({ pageSize: 50, filter });
+      consecutiveErrorsRef.current = 0;
+      setIsStale(false);
+      setLastSuccessAt(new Date());
       const newOnes = res.data.filter(
         (e) => e.createdAt && new Date(e.createdAt) > new Date(latestTimestampRef.current!),
       );
@@ -66,7 +75,13 @@ export function useActivityFeed(options: UseActivityFeedOptions = {}): UseActivi
         setPendingEvents(newOnes);
       }
     } catch {
-      // Silent — polling failure is not user-facing
+      consecutiveErrorsRef.current++;
+      if (consecutiveErrorsRef.current >= 5) {
+        setIsStale(true);
+        setPaused(true);
+        setError('Activity feed paused — connection issue');
+      }
+      throw new Error('poll failed');
     }
   }, [filter]);
 
@@ -100,6 +115,10 @@ export function useActivityFeed(options: UseActivityFeedOptions = {}): UseActivi
 
   const refresh = useCallback(() => {
     setPendingEvents([]);
+    consecutiveErrorsRef.current = 0;
+    setError(null);
+    setIsStale(false);
+    setPaused(false);
     fetchInitial();
   }, [fetchInitial]);
 
@@ -107,11 +126,22 @@ export function useActivityFeed(options: UseActivityFeedOptions = {}): UseActivi
     fetchInitial();
   }, [fetchInitial]);
 
+  usePollingInterval(pollForNew, pollInterval, {
+    enabled: !loading && !paused,
+  });
+
   useEffect(() => {
-    if (!loadedRef.current) return;
-    intervalRef.current = setInterval(pollForNew, pollInterval);
-    return () => clearInterval(intervalRef.current);
-  }, [pollForNew, pollInterval, loading]);
+    const handler = () => {
+      if (paused) {
+        consecutiveErrorsRef.current = 0;
+        setError(null);
+        setIsStale(false);
+        setPaused(false);
+      }
+    };
+    window.addEventListener('connection-retry', handler);
+    return () => window.removeEventListener('connection-retry', handler);
+  }, [paused]);
 
   return {
     events,
@@ -121,6 +151,8 @@ export function useActivityFeed(options: UseActivityFeedOptions = {}): UseActivi
     error,
     hasMore,
     newEventCount: pendingEvents.length,
+    isStale,
+    lastSuccessAt,
     loadMore,
     showNewEvents,
     refresh,

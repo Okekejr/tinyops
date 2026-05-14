@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { CreditCard, AlertCircle, CheckCircle2, Loader2, ExternalLink } from 'lucide-react';
 import { Sheet } from '@/components/ui/sheet';
@@ -50,31 +50,46 @@ export function PaymentRecoveryPanel() {
     }
   };
 
-  const [pendingRetryCheck, setPendingRetryCheck] = useState(false);
+  const retryAttemptedRef = useRef(false);
+
+  const handleRetryPayment = async () => {
+    setLoading(true);
+    setError(null);
+    retryAttemptedRef.current = true;
+    try {
+      await apiClient.syncBillingWithStripe();
+      await refresh();
+    } catch {
+      retryAttemptedRef.current = false;
+      setError('Retry failed. Please update your payment method.');
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    if (!pendingRetryCheck || !billingStatus) return;
-    setPendingRetryCheck(false);
+    if (!retryAttemptedRef.current || !billingStatus) return;
+    retryAttemptedRef.current = false;
     setLoading(false);
     if (billingStatus.paymentStatus === 'active') {
       setSuccess(true);
     } else {
       setError('Payment still failing. Please update your card via the billing portal.');
     }
-  }, [pendingRetryCheck, billingStatus]);
+  }, [billingStatus]);
 
-  const handleRetryPayment = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      await apiClient.syncBillingWithStripe();
-      await refresh();
-      setPendingRetryCheck(true);
-    } catch {
-      setError('Retry failed. Please update your payment method.');
-      setLoading(false);
-    }
-  };
+  useEffect(() => {
+    if (!loading) return;
+    const timer = setTimeout(() => {
+      if (retryAttemptedRef.current) {
+        retryAttemptedRef.current = false;
+        setLoading(false);
+        if (billingStatus?.paymentStatus !== 'active') {
+          setError('Payment still failing. Please update your card via the billing portal.');
+        }
+      }
+    }, 10_000);
+    return () => clearTimeout(timer);
+  }, [loading, billingStatus]);
 
   if (!billingStatus) return null;
 

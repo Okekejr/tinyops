@@ -31,12 +31,13 @@ export function WebhookListeningIndicator({ ruleId, webhookSecret, onFirstDelive
   const [consecutiveFailures, setConsecutiveFailures] = useState(0);
   const [checking, setChecking] = useState(false);
 
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const intervalRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollCountRef = useRef(0);
   const mountedRef = useRef(true);
   const resumeCountRef = useRef(0);
   const callbackRef = useRef(onFirstDelivery);
   callbackRef.current = onFirstDelivery;
+  const tierRef = useRef<PollTier>('listening');
 
   const webhookUrl = getWebhookUrl(ruleId);
   const curlCommand = `curl -X POST ${webhookUrl} \\\n  -H "Content-Type: application/json" \\\n  -H "X-Webhook-Secret: ${webhookSecret}" \\\n  -d '{"event": "test", "data": {}}'`;
@@ -68,7 +69,8 @@ export function WebhookListeningIndicator({ ruleId, webhookSecret, onFirstDelive
         setReceived(true);
         setPayload(deliveries[0].requestBody);
         callbackRef.current?.(deliveries[0].requestBody);
-        if (intervalRef.current) clearInterval(intervalRef.current);
+        if (intervalRef.current) clearTimeout(intervalRef.current);
+        intervalRef.current = null;
         return true;
       }
       setConsecutiveFailures(0);
@@ -81,18 +83,28 @@ export function WebhookListeningIndicator({ ruleId, webhookSecret, onFirstDelive
   }
 
   function startPolling() {
-    if (intervalRef.current) clearInterval(intervalRef.current);
-    intervalRef.current = setInterval(() => {
-      pollCountRef.current++;
-      const newTier = deriveTier(pollCountRef.current);
-      if (newTier !== tier) setTier(newTier);
-      if (newTier === 'timeout') {
-        if (intervalRef.current) clearInterval(intervalRef.current);
-        intervalRef.current = null;
-        return;
-      }
-      poll();
-    }, getPollInterval());
+    if (intervalRef.current) clearTimeout(intervalRef.current);
+    intervalRef.current = null;
+
+    const scheduleNext = () => {
+      if (!mountedRef.current) return;
+      intervalRef.current = setTimeout(() => {
+        if (!mountedRef.current) return;
+        pollCountRef.current++;
+        const newTier = deriveTier(pollCountRef.current);
+        if (newTier !== tierRef.current) {
+          tierRef.current = newTier;
+          setTier(newTier);
+        }
+        if (newTier === 'timeout') {
+          intervalRef.current = null;
+          return;
+        }
+        poll();
+        scheduleNext();
+      }, getPollInterval());
+    };
+    scheduleNext();
   }
 
   useEffect(() => {
@@ -100,14 +112,14 @@ export function WebhookListeningIndicator({ ruleId, webhookSecret, onFirstDelive
     poll();
     startPolling();
     return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current);
+      if (intervalRef.current) clearTimeout(intervalRef.current);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ruleId]);
 
   useEffect(() => {
     if (tier === 'timeout' && intervalRef.current) {
-      clearInterval(intervalRef.current);
+      clearTimeout(intervalRef.current);
       intervalRef.current = null;
     }
   }, [tier]);
@@ -116,10 +128,10 @@ export function WebhookListeningIndicator({ ruleId, webhookSecret, onFirstDelive
     const handler = async () => {
       if (document.hidden) {
         if (intervalRef.current) {
-          clearInterval(intervalRef.current);
+          clearTimeout(intervalRef.current);
           intervalRef.current = null;
         }
-      } else if (!received && tier !== 'timeout') {
+      } else if (!received && tierRef.current !== 'timeout') {
         setChecking(true);
         const found = await poll();
         if (mountedRef.current) {
@@ -133,7 +145,7 @@ export function WebhookListeningIndicator({ ruleId, webhookSecret, onFirstDelive
     document.addEventListener('visibilitychange', handler);
     return () => document.removeEventListener('visibilitychange', handler);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [received, tier]);
+  }, [received]);
 
   function handleResume() {
     if (resumeCountRef.current >= MAX_RESUMES) return;

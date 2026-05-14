@@ -13,12 +13,19 @@ export function usePoll<T>(
   const [error, setError] = useState<unknown>(null);
   const [isStale, setIsStale] = useState(false);
   const [isWarning, setIsWarning] = useState(false);
+  const [isFetching, setIsFetching] = useState(false);
   const [lastSuccessAt, setLastSuccessAt] = useState<Date | null>(null);
   const consecutiveErrorsRef = useRef(0);
   const fnRef = useRef(fn);
   fnRef.current = fn;
 
+  // usePoll does NOT call recordSuccess/recordFailure on ConnectionStatusProvider.
+  // ConnectionWiring already reports all API calls. Direct reporting here would
+  // double-count failures, causing thresholds to fire at 50% of intended count.
+
   const execute = useCallback(async () => {
+    setIsFetching(true);
+    window.dispatchEvent(new Event('poll-fetch-start'));
     try {
       const result = await fnRef.current();
       setData(result);
@@ -39,10 +46,12 @@ export function usePoll<T>(
       throw e;
     } finally {
       setLoading(false);
+      setIsFetching(false);
+      window.dispatchEvent(new Event('poll-fetch-end'));
     }
   }, []);
 
-  usePollingInterval(execute, intervalMs, { enabled });
+  usePollingInterval(execute, intervalMs, { enabled, lastSuccessAt });
 
   return {
     data,
@@ -52,6 +61,7 @@ export function usePoll<T>(
     setData,
     isStale,
     isWarning,
+    isFetching,
     lastSuccessAt,
   };
 }

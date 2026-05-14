@@ -400,14 +400,17 @@ function RulesPageContent() {
       .finally(() => setLoading(false));
   }, [fetchDeliveries]);
 
+  const fetchRulesRef = useRef(fetchRules);
+  useEffect(() => { fetchRulesRef.current = fetchRules; }, [fetchRules]);
+
   useEffect(() => { fetchRules(); }, [fetchRules]);
 
   const hasRetryingRules = rules.some((r) => r.schedulerStatus === 'registration_failed');
   useEffect(() => {
     if (!hasRetryingRules) return;
-    const interval = setInterval(() => fetchRules(), 30_000);
+    const interval = setInterval(() => fetchRulesRef.current(), 30_000);
     return () => clearInterval(interval);
-  }, [hasRetryingRules, fetchRules]);
+  }, [hasRetryingRules]);
 
   useEffect(() => {
     window.addEventListener('tinyops:integrations-changed', fetchRules);
