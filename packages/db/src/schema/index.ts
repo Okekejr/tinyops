@@ -30,3 +30,4 @@ export { notificationDeliveryLog } from './notification-delivery-log';
 export { integrationHealthTransitions } from './integration-health-transitions';
 export { notifyInterest } from './notify-interest';
 export { upgradeAnalytics } from './upgrade-analytics';
+export { waitlist } from './waitlist';

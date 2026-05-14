@@ -351,6 +351,13 @@
       "when": 1778739290514,
       "tag": "0049_romantic_sue_storm",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1778741456065,
+      "tag": "0050_waitlist",
+      "breakpoints": true
     }
   ]
 }
