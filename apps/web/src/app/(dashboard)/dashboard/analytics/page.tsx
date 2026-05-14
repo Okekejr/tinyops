@@ -14,29 +14,19 @@ import { StatCard } from '@/components/dashboard/stat-card';
 import { SavingsBanner } from '@/components/dashboard/savings-banner';
 import { ExecutionChart } from '@/components/dashboard/execution-chart';
 import { UsageBars } from '@/components/dashboard/usage-bars';
-import { PeriodToggle, type Period } from '@/components/dashboard/period-toggle';
+import { PeriodToggle } from '@/components/dashboard/period-toggle';
+import { usePeriod } from '@/hooks/use-period';
 import { cn } from '@/lib/utils';
-import { safeLocalStorage } from '@/lib/safe-storage';
 
 function formatDuration(ms: number): string {
   if (ms < 1000) return `${ms}ms`;
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
-const STORAGE_KEY = 'tinyops-period';
-
 export default function AnalyticsPage() {
   const { activeRepo } = useRepoContext();
-  const [period, setPeriodState] = useState<Period>(() => {
-    if (typeof window === 'undefined') return '7d';
-    const stored = safeLocalStorage.getItem(STORAGE_KEY);
-    if (stored === '24h' || stored === '7d' || stored === '30d') return stored as Period;
-    return '7d';
-  });
-  const setPeriod = useCallback((p: Period) => {
-    setPeriodState(p);
-    safeLocalStorage.setItem(STORAGE_KEY, p);
-  }, []);
+  const { period, setPeriod, isHydrated } = usePeriod();
+  const [animateReady, setAnimateReady] = useState(false);
   const [data, setData] = useState<DashboardAnalytics | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
@@ -87,8 +77,15 @@ export default function AnalyticsPage() {
   }, [period, activeRepo]);
 
   useEffect(() => {
+    if (!isHydrated) return;
     fetchData(true);
-  }, [fetchData]);
+  }, [fetchData, isHydrated]);
+
+  useEffect(() => {
+    if (isHydrated) {
+      requestAnimationFrame(() => setAnimateReady(true));
+    }
+  }, [isHydrated]);
 
   useEffect(() => {
     const interval = setInterval(() => fetchData(false), 60_000);
@@ -153,7 +150,7 @@ export default function AnalyticsPage() {
             <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
             Refresh
           </Button>
-          <PeriodToggle value={period} onChange={setPeriod} />
+          <PeriodToggle value={period} onChange={setPeriod} animate={animateReady} />
         </div>
       </div>
 
