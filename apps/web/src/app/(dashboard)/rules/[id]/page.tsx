@@ -19,6 +19,7 @@ import {
   Pencil,
   Save,
   X,
+  Check,
   CheckCircle2,
   XCircle,
   MinusCircle,
@@ -61,7 +62,7 @@ import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import { usePermissions } from '@/hooks/use-permissions';
 import { usePoll } from '@/hooks/use-poll';
 import { cn } from '@/lib/utils';
-import { formatErrorForUser } from '@/lib/format-error';
+import { formatError, formatErrorForUser } from '@/lib/format-error';
 import { showErrorToast } from '@/lib/error-toast';
 import { parseYamlToState, buildYaml, validateYamlSchema } from '@/lib/rule-yaml';
 import type { RuleFormState } from '@/lib/rule-yaml';
@@ -420,8 +421,16 @@ function RuleDetailContent() {
       setTestResult(result);
     } catch (e) {
       if (e instanceof ApiError && e.status === 403) {
-        showErrorToast(e);
-        setTestResult(null);
+        const formatted = formatError(e);
+        setTestResult({
+          message: formatted.message,
+          success: false,
+          steps: [{
+            label: 'Permission check',
+            status: 'fail',
+            detail: formatted.description || 'Contact your team admin for access.',
+          }],
+        });
       } else {
         setTestResult({ message: (e as Error).message, success: false });
       }
@@ -541,16 +550,33 @@ function RuleDetailContent() {
   };
 
   const [retryingScheduler, setRetryingScheduler] = useState(false);
+  const [retryResult, setRetryResult] = useState<'idle' | 'success' | 'failed'>('idle');
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+    };
+  }, []);
+
   const handleRetryScheduler = async () => {
     if (!rule) return;
     setRetryingScheduler(true);
+    setRetryResult('idle');
+    if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
     try {
       await apiClient.retryScheduler(rule.id);
+      setRetryResult('success');
       loadRule();
-    } catch {
+      retryTimerRef.current = setTimeout(() => setRetryResult('idle'), 2000);
+    } catch (e) {
+      setRetryResult('failed');
+      console.error('Scheduler retry failed:', e);
       toast.error('Retry failed. Try again or check your rule configuration.');
+      retryTimerRef.current = setTimeout(() => setRetryResult('idle'), 3000);
+    } finally {
+      setRetryingScheduler(false);
     }
-    setRetryingScheduler(false);
   };
 
   if (loading) return <PageTransition><div className="flex items-center justify-center py-24"><p className="text-sm text-content-tertiary">Loading rule...</p></div></PageTransition>;
@@ -854,13 +880,16 @@ function RuleDetailContent() {
             </div>
             <Button
               size="sm"
-              variant="ghost"
+              variant={retryResult === 'failed' ? 'danger' : retryResult === 'success' ? 'success' : 'ghost'}
               onClick={handleRetryScheduler}
               disabled={retryingScheduler}
-              className="text-danger hover:bg-danger/10"
+              className={retryResult === 'idle' ? 'text-danger hover:bg-danger/10' : undefined}
             >
-              <RefreshCw className={cn('h-3.5 w-3.5 mr-1', retryingScheduler && 'animate-spin')} />
-              {retryingScheduler ? 'Retrying...' : 'Retry'}
+              {retryingScheduler && <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />}
+              {retryResult === 'success' && <Check className="h-3.5 w-3.5 mr-1" />}
+              {retryResult === 'failed' && <X className="h-3.5 w-3.5 mr-1" />}
+              {!retryingScheduler && retryResult === 'idle' && <RefreshCw className="h-3.5 w-3.5 mr-1" />}
+              {retryingScheduler ? 'Retrying...' : retryResult === 'success' ? 'Retried' : retryResult === 'failed' ? 'Failed' : 'Retry'}
             </Button>
           </div>
         )}
