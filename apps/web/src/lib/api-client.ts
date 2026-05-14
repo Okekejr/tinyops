@@ -436,6 +436,8 @@ export const apiClient = {
       isBillingManager: boolean;
       hasStripeCustomer: boolean;
       hasActiveSubscription: boolean;
+      stripeConfigured: boolean;
+      billingInterval: 'month' | 'year' | null;
       usage: {
         plan: string;
         rules: { used: number; limit: number };

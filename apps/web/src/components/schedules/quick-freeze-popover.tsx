@@ -64,8 +64,7 @@ export function QuickFreezePopover({ onClose, onCreated }: Props) {
       setOrgTimezone(tz.timezone);
       setTomorrow9amMinutes(minutesUntilTomorrow9am(tz.timezone));
       const count = (rulesRes.data ?? []).filter((r) => {
-        const guard = (r as unknown as { scheduleGuard: Record<string, unknown> | null }).scheduleGuard;
-        return guard?.excludeFreezeWindows;
+        return r.scheduleGuard?.excludeFreezeWindows;
       }).length;
       setAffectedCount(count);
     }).catch(() => {

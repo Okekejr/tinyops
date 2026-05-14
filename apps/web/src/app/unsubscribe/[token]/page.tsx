@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useParams, useSearchParams, useRouter } from 'next/navigation';
 import { Check, Loader2, AlertTriangle, Lock, Mail, Clock, Link2 } from 'lucide-react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { Toaster, toast } from 'sonner';
 import { Logo } from '@/components/brand/logo';
 import { env } from '@/env';
@@ -30,7 +30,7 @@ function UnsubscribePageInner() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [tokenExpired, setTokenExpired] = useState(false);
-  const [saving, setSaving] = useState<Record<string, 'saving' | 'saved' | 'error'>>({});
+  const [saving, setSaving] = useState<Record<string, 'saving' | 'saved' | 'error' | 'rate_limited'>>({});
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [isRateLimited, setIsRateLimited] = useState(false);
   const [bulkSuccess, setBulkSuccess] = useState(false);
@@ -38,6 +38,7 @@ function UnsubscribePageInner() {
   const [resent, setResent] = useState(false);
   const [resendError, setResendError] = useState<string | null>(null);
   const cooldownRef = useRef<NodeJS.Timeout | null>(null);
+  const prefersReducedMotion = useReducedMotion();
 
   const categoryParam = searchParams.get('c');
   const updatedParam = searchParams.get('updated');
@@ -107,6 +108,19 @@ function UnsubscribePageInner() {
     return () => { if (cooldownRef.current) clearInterval(cooldownRef.current); };
   }, []);
 
+  useEffect(() => {
+    if (!isRateLimited) {
+      setSaving((s) => {
+        const next = { ...s };
+        let changed = false;
+        for (const key of Object.keys(next)) {
+          if (next[key] === 'rate_limited') { delete next[key]; changed = true; }
+        }
+        return changed ? next : s;
+      });
+    }
+  }, [isRateLimited]);
+
   const handleRateLimitResponse = (res: Response) => {
     const headerValue = res.headers.get('retry-after');
     const parsed = parseInt(headerValue ?? '60', 10);
@@ -155,7 +169,7 @@ function UnsubscribePageInner() {
       const res = await fetch(endpoint, { method: 'POST' });
       if (res.status === 429) {
         handleRateLimitResponse(res);
-        setSaving((s) => ({ ...s, [category]: undefined as any }));
+        setSaving((s) => ({ ...s, [category]: 'rate_limited' }));
         return;
       }
       if (!res.ok) throw new Error();
@@ -171,9 +185,10 @@ function UnsubscribePageInner() {
       } else {
         toast.success(`${CATEGORY_LABELS[category] ?? category} emails re-enabled`, { duration: 3000 });
       }
-      setTimeout(() => setSaving((s) => ({ ...s, [category]: undefined as any })), 1500);
+      setTimeout(() => setSaving((s) => { const { [category]: _, ...rest } = s; return rest; }), 1500);
     } catch {
       setSaving((s) => ({ ...s, [category]: 'error' }));
+      setTimeout(() => setSaving((s) => { const { [category]: _, ...rest } = s; return rest; }), 5000);
     }
   };
 
@@ -185,7 +200,7 @@ function UnsubscribePageInner() {
       });
       if (res.status === 429) {
         handleRateLimitResponse(res);
-        setSaving((s) => ({ ...s, _all: undefined as any }));
+        setSaving((s) => ({ ...s, _all: 'rate_limited' }));
         return;
       }
       if (!res.ok) throw new Error();
@@ -194,7 +209,7 @@ function UnsubscribePageInner() {
       );
       setBulkSuccess(true);
       setSaving((s) => ({ ...s, _all: 'saved' }));
-      setTimeout(() => setSaving((s) => ({ ...s, _all: undefined as any })), 2000);
+      setTimeout(() => setSaving((s) => { const { _all: _, ...rest } = s; return rest; }), 2000);
     } catch {
       setSaving((s) => ({ ...s, _all: 'error' }));
     }
@@ -535,9 +550,27 @@ function UnsubscribePageInner() {
 
         <div className="space-y-3">
           {preferences.map((pref) => (
-            <div
+            <motion.div
               key={pref.category}
-              className="flex items-center justify-between p-4 rounded-lg border border-edge bg-surface-secondary"
+              onClick={(e) => {
+                if ((e.target as HTMLElement).closest('button')) return;
+                if (!pref.mandatory && !isRateLimited && saving[pref.category] !== 'saving') {
+                  toggleCategory(pref.category, pref.emailEnabled);
+                }
+              }}
+              animate={{
+                backgroundColor: saving[pref.category] === 'saved'
+                  ? 'rgba(16, 185, 129, 0.04)'
+                  : 'transparent',
+              }}
+              transition={{
+                duration: saving[pref.category] === 'saved'
+                  ? (prefersReducedMotion ? 0 : 0.15)
+                  : (prefersReducedMotion ? 0 : 0.6),
+                ease: 'easeOut',
+              }}
+              role="presentation"
+              className="flex items-center justify-between p-4 rounded-lg border border-edge bg-surface-secondary cursor-pointer min-h-[44px]"
             >
               <div className="flex-1 min-w-0">
                 <div className="text-sm font-medium text-content-primary">
@@ -551,20 +584,38 @@ function UnsubscribePageInner() {
                     </span>
                   </div>
                 )}
-                {saving[pref.category] === 'error' && (
-                  <span className="text-2xs text-danger mt-1 block">
-                    Couldn&apos;t update. Try again.
-                  </span>
-                )}
-                {saving[pref.category] === 'saved' && (
-                  <div className="flex items-center gap-2 mt-1 text-2xs text-success" role="status" aria-live="polite">
-                    <Check className="w-3 h-3" aria-hidden="true" />
-                    <span>
-                      {pref.emailEnabled ? 'Re-enabled' : 'Disabled'} — you can manage all preferences after
-                      {' '}<a href="/login?redirect=/settings" className="underline">signing in</a>
-                    </span>
-                  </div>
-                )}
+                <AnimatePresence>
+                  {saving[pref.category] === 'error' && (
+                    <motion.span
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={{ duration: prefersReducedMotion ? 0 : 0.25 }}
+                      className="text-2xs text-danger mt-1 block"
+                    >
+                      Couldn&apos;t update. Try again.
+                    </motion.span>
+                  )}
+                </AnimatePresence>
+                <AnimatePresence>
+                  {saving[pref.category] === 'saved' && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={{ duration: prefersReducedMotion ? 0 : 0.25 }}
+                      className="flex items-center gap-2 mt-1 text-2xs text-success"
+                      role="status"
+                      aria-live="polite"
+                    >
+                      <Check className="w-3 h-3" aria-hidden="true" />
+                      <span>
+                        {pref.emailEnabled ? 'Re-enabled' : 'Disabled'} — you can manage all preferences after
+                        {' '}<a href="/login?redirect=/settings" className="underline">signing in</a>
+                      </span>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
 
               <div className="flex items-center gap-2 ml-4">
@@ -574,6 +625,9 @@ function UnsubscribePageInner() {
                 {saving[pref.category] === 'saved' && (
                   <Check className="w-3.5 h-3.5 text-success" />
                 )}
+                {saving[pref.category] === 'rate_limited' && (
+                  <Clock className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
+                )}
                 <button
                   role="switch"
                   aria-checked={pref.emailEnabled}
@@ -581,7 +635,7 @@ function UnsubscribePageInner() {
                   aria-disabled={isRateLimited || undefined}
                   disabled={pref.mandatory || saving[pref.category] === 'saving' || isRateLimited}
                   title={isRateLimited ? `Try again in ${cooldownSeconds}s` : undefined}
-                  onClick={() => toggleCategory(pref.category, pref.emailEnabled)}
+                  onClick={(e) => { e.stopPropagation(); toggleCategory(pref.category, pref.emailEnabled); }}
                   className={`relative inline-flex h-6 w-10 shrink-0 rounded-full transition-colors duration-200 ${
                     pref.mandatory || isRateLimited
                       ? 'bg-accent/30 cursor-not-allowed opacity-50'
@@ -590,14 +644,19 @@ function UnsubscribePageInner() {
                         : 'bg-surface-tertiary cursor-pointer'
                   }`}
                 >
-                  <span
-                    className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow transform transition-transform duration-200 mt-0.5 ${
+                  <motion.span
+                    className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow mt-0.5 ${
                       pref.emailEnabled ? 'translate-x-[18px]' : 'translate-x-0.5'
                     }`}
+                    animate={{ x: pref.emailEnabled ? 18 : 2 }}
+                    transition={prefersReducedMotion
+                      ? { duration: 0 }
+                      : { type: 'spring', stiffness: 380, damping: 26, mass: 1.0 }
+                    }
                   />
                 </button>
               </div>
-            </div>
+            </motion.div>
           ))}
         </div>
 

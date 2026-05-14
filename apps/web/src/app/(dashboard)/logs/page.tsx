@@ -192,7 +192,15 @@ function LogsPageContent() {
   const [showShadow, setShowShadow] = useState(false);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
-  const { getName, loading: namesLoading } = useRulesData();
+  const { getName, loading: namesLoading, error: rulesError, refetch: refetchRules } = useRulesData();
+  const [retrying, setRetrying] = useState(false);
+  const retryTimerRef = useRef<NodeJS.Timeout>();
+  const handleRulesRetry = () => {
+    setRetrying(true);
+    refetchRules();
+    retryTimerRef.current = setTimeout(() => setRetrying(false), 3000);
+  };
+  useEffect(() => () => clearTimeout(retryTimerRef.current), []);
   const isInitialMount = useRef(true);
   const prevRepoRef = useRef(activeRepo);
 
@@ -230,12 +238,12 @@ function LogsPageContent() {
       ruleId: e.ruleId ?? '',
       ruleName: getName(e.ruleId ?? ''),
       status: e.status,
-      mode: (e as unknown as { mode: string }).mode ?? 'live',
+      mode: e.mode ?? 'live',
       durationMs: e.durationMs ?? 0,
       startedAt: e.startedAt ? new Date(e.startedAt).toISOString() : new Date().toISOString(),
       triggerData: e.triggerData,
       conditionResult: e.conditionResult != null ? { passed: Boolean(e.conditionResult), actualValue: null } : null,
-      conditionData: (e as unknown as { conditionData: unknown }).conditionData ?? null,
+      conditionData: e.conditionData ?? null,
       actionResult: e.actionResult,
       error: e.error ?? null,
     }));
@@ -372,7 +380,18 @@ function LogsPageContent() {
 
       <div className="rounded-xl border border-edge overflow-hidden">
         <div className="grid grid-cols-[1fr_auto_auto_auto_32px] gap-4 px-5 py-3 text-2xs font-medium uppercase tracking-wider text-content-tertiary border-b border-edge bg-surface-secondary/50">
-          <span>Rule</span>
+          <span>
+            Rule
+            {rulesError && (
+              <button
+                onClick={handleRulesRetry}
+                disabled={retrying}
+                className="ml-1.5 normal-case tracking-normal text-amber-500 hover:underline disabled:opacity-50"
+              >
+                (names unavailable — retry)
+              </button>
+            )}
+          </span>
           <span>Status</span>
           <span>Duration</span>
           <span>Triggered</span>
