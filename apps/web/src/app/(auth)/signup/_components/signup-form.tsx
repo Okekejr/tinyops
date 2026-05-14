@@ -51,9 +51,6 @@ export function SignupForm({ githubEnabled }: SignupFormProps) {
     setError('');
 
     try {
-      if (planParam) {
-        localStorage.setItem('tinyops_selected_plan', planParam);
-      }
       const result = await signIn('credentials', {
         email,
         password,
@@ -81,9 +78,6 @@ export function SignupForm({ githubEnabled }: SignupFormProps) {
 
   const handleGitHubSignup = async () => {
     setGithubLoading(true);
-    if (planParam) {
-      localStorage.setItem('tinyops_selected_plan', planParam);
-    }
     signIn('github', { callbackUrl: '/onboarding' });
   };
 

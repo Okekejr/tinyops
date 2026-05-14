@@ -87,7 +87,11 @@ export class BillingService implements OnModuleInit {
     }
   }
 
-  async createCheckoutSession(orgId: string, priceId: string): Promise<{ url: string }> {
+  async createCheckoutSession(
+    orgId: string,
+    priceId: string,
+    options?: { successUrl?: string; withTrial?: boolean },
+  ): Promise<{ url: string }> {
     const stripe = getStripe();
     const db = getDb();
 
@@ -96,6 +100,28 @@ export class BillingService implements OnModuleInit {
 
     if (!PRICE_MAP[priceId]) {
       throw new AppException({ code: 'VALIDATION_FAILED', message: 'Invalid price ID', status: HttpStatus.BAD_REQUEST });
+    }
+
+    let trialDays: number | undefined;
+    if (options?.withTrial) {
+      if (this.redis) {
+        const lockKey = `trial:start:${orgId}`;
+        const acquired = await this.redis.set(lockKey, '1', 'EX', 30, 'NX');
+        if (!acquired) {
+          throw new AppException({
+            code: 'CONFLICT',
+            message: 'Please wait a moment before trying again.',
+            status: HttpStatus.CONFLICT,
+          });
+        }
+      } else {
+        log.warn({ orgId }, 'Redis unavailable — trial lock skipped, relying on DB check');
+      }
+
+      const hasUsedTrial = await this.hasOrgUsedTrial(orgId);
+      if (!hasUsedTrial) {
+        trialDays = 14;
+      }
     }
 
     let customerId = org.stripeCustomerId;
@@ -108,11 +134,20 @@ export class BillingService implements OnModuleInit {
       await db.update(organizations).set({ stripeCustomerId: customerId }).where(eq(organizations.id, orgId));
     }
 
+    const resolvedSuccessUrl = options?.successUrl
+      ? `${appConfig.frontendUrl}${options.successUrl}`
+      : `${appConfig.frontendUrl}/settings?tab=billing&status=success`;
+
     const session = await stripe.checkout.sessions.create({
       customer: customerId,
       mode: 'subscription',
       line_items: [{ price: priceId, quantity: 1 }],
-      success_url: `${appConfig.frontendUrl}/settings?tab=billing&status=success`,
+      payment_method_collection: trialDays ? 'if_required' : 'always',
+      subscription_data: {
+        metadata: { orgId },
+        ...(trialDays ? { trial_period_days: trialDays } : {}),
+      },
+      success_url: resolvedSuccessUrl,
       cancel_url: `${appConfig.frontendUrl}/settings?tab=billing&status=cancelled`,
       metadata: { orgId },
       allow_promotion_codes: true,
@@ -318,6 +353,8 @@ export class BillingService implements OnModuleInit {
       };
     }
 
+    const trialEligible = org.plan === 'free' ? !(await this.hasOrgUsedTrial(orgId)) : false;
+
     return {
       orgId,
       plan: (org.plan ?? 'free') as PlanType,
@@ -331,6 +368,8 @@ export class BillingService implements OnModuleInit {
       stripeConfigured: isStripeConfigured(),
       billingInterval,
       usage,
+      trialEligible,
+      trialEndsAt: org.trialEndsAt?.toISOString() ?? null,
       rulesRestored,
       firstExecutionSinceRestore,
       rulesRestorationFailedAt: org.rulesRestorationFailedAt?.toISOString() ?? null,
@@ -402,6 +441,22 @@ export class BillingService implements OnModuleInit {
 
     this.eventEmitter.emit('org.plan-changed', { orgId, newPlan });
     await this.logBillingEvent(orgId, 'checkout.completed', `Plan upgraded to ${newPlan}`);
+
+    const stripe = getStripe();
+    const sub = await stripe.subscriptions.retrieve(subscriptionId);
+    if (sub.trial_end) {
+      await this.logBillingEvent(
+        orgId,
+        'trial_started',
+        `Pro trial started, ends ${new Date(sub.trial_end * 1000).toISOString()}`,
+        session.id,
+        { plan: newPlan, trialEnd: new Date(sub.trial_end * 1000).toISOString() },
+      );
+      await db.update(organizations)
+        .set({ trialEndsAt: new Date(sub.trial_end * 1000) })
+        .where(eq(organizations.id, orgId));
+    }
+
     const restoreResult = await this.tryRestoreRules(orgId, 'checkout');
     if (restoreResult.restoredCount > 0 && this.redis) {
       await this.redis.set(`rules-restored:${orgId}`, JSON.stringify({ ...restoreResult, restoredAt: new Date().toISOString() }), 'EX', 600).catch((e) => log.debug({ error: String(e) }, 'Redis set best-effort'));
@@ -429,7 +484,17 @@ export class BillingService implements OnModuleInit {
       log.warn({ priceId, customerId }, 'Stripe price ID not found in PRICE_MAP — skipping plan update');
     }
 
+    if (subscription.trial_end) {
+      await db.update(organizations)
+        .set({ trialEndsAt: new Date(subscription.trial_end * 1000) })
+        .where(eq(organizations.id, org.id));
+    }
+
     if (org.paymentStatus !== 'active' && subscription.status === 'active') {
+      if ((subscription as unknown as { previous_attributes?: { status?: string } }).previous_attributes?.status === 'trialing') {
+        await this.logBillingEvent(org.id, 'trial_converted', 'Trial converted to paid subscription');
+      }
+
       await db
         .update(organizations)
         .set({
@@ -540,6 +605,11 @@ export class BillingService implements OnModuleInit {
     }
 
     await this.logBillingEvent(org.id, 'subscription.deleted', 'Subscription canceled — downgraded to Free', subscription.id);
+
+    if (subscription.trial_end && subscription.status === 'canceled') {
+      await this.logBillingEvent(org.id, 'trial_expired', 'Trial expired without payment method', subscription.id);
+    }
+
     await this.refreshLastProcessedKey(org.id);
 
     if (org.deletionStatus === 'pending_deletion') {
@@ -1236,6 +1306,23 @@ export class BillingService implements OnModuleInit {
     }
   }
 
+  // ── Trial eligibility ──────────────────────────────────────────────
+
+  private async hasOrgUsedTrial(orgId: string): Promise<boolean> {
+    const db = getDb();
+    const events = await db
+      .select({ id: billingEvents.id })
+      .from(billingEvents)
+      .where(
+        and(
+          eq(billingEvents.orgId, orgId),
+          eq(billingEvents.eventType, 'trial_started'),
+        ),
+      )
+      .limit(1);
+    return events.length > 0;
+  }
+
   // ── Billing event logging ──────────────────────────────────────────
 
   private async logBillingEvent(
@@ -1395,5 +1482,60 @@ export class BillingService implements OnModuleInit {
     }
 
     return { resolved: true };
+  }
+
+  // ── Upgrade Analytics ──────────────────────────────────────────────
+
+  async trackUpgradeEvent(orgId: string, userId: string, event: { type: string; resource: string; location: string; plan: string; metadata?: Record<string, string> }) {
+    const db = getDb();
+    const { upgradeAnalytics } = await import('@tinyops/db');
+    await db.insert(upgradeAnalytics).values({
+      orgId,
+      userId,
+      eventType: event.type,
+      resource: event.resource,
+      location: event.location,
+      plan: event.plan,
+      metadata: event.metadata ?? {},
+    });
+  }
+
+  async trackUpgradeEvents(orgId: string, userId: string, events: Array<{ type: string; resource: string; location: string; plan: string; metadata?: Record<string, string> }>) {
+    const db = getDb();
+    const { upgradeAnalytics } = await import('@tinyops/db');
+    await db.insert(upgradeAnalytics).values(
+      events.map((event) => ({
+        orgId,
+        userId,
+        eventType: event.type,
+        resource: event.resource,
+        location: event.location,
+        plan: event.plan,
+        metadata: event.metadata ?? {},
+      })),
+    );
+  }
+
+  async getUpgradeFunnel(orgId: string, days: number) {
+    const db = getDb();
+    const { upgradeAnalytics } = await import('@tinyops/db');
+    const since = new Date(Date.now() - days * 86400000);
+
+    const events = await db
+      .select({
+        eventType: upgradeAnalytics.eventType,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(upgradeAnalytics)
+      .where(
+        and(
+          eq(upgradeAnalytics.orgId, orgId),
+          gte(upgradeAnalytics.createdAt, since),
+        ),
+      )
+      .groupBy(upgradeAnalytics.eventType)
+      .limit(20);
+
+    return { period: days, events };
   }
 }

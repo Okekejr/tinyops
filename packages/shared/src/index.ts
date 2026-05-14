@@ -66,3 +66,4 @@ export * from './constants/dunning';
 export * from './constants/skip-reasons';
 export * from './validation/config-parsers';
 export type { ValidationWarning } from './types/validation-warning';
+export * from './types/analytics-events';

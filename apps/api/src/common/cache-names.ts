@@ -28,4 +28,5 @@ export const CACHE_NAMES = {
   THROTTLE_TEST_DIGEST: 'throttle-test-digest',
   THROTTLE_PLAN_REFRESH: 'throttle-plan-refresh',
   EXECUTOR_ORG_PLAN: 'executor-org-plan',
+  THROTTLE_ANALYTICS: 'throttle-analytics',
 } as const;
