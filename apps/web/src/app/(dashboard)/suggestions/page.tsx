@@ -2,54 +2,70 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
-import { Lightbulb } from 'lucide-react';
+import { Lightbulb, RotateCw } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { usePoll } from '@/hooks/use-poll';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, ApiError } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
 import { safeLocalStorage } from '@/lib/safe-storage';
 import { FullSuggestionCard } from '@/components/suggestions/full-suggestion-card';
 import { CustomizeRuleSheet } from '@/components/suggestions/customize-rule-sheet';
-import { InlineError } from '@/components/ui/inline-error';
-import { StaleDataBanner } from '@/components/ui/stale-indicator';
-import { TimeoutSkeleton } from '@/components/ui/timeout-skeleton';
-import { Skeleton } from '@/components/ui/skeleton';
-import { EmptyState } from '@/components/ui/empty-state';
 import { PageTransition } from '@/components/ui/motion';
 import type { AISuggestion, SuggestionListResponse, SuggestionSource } from '@tinyops/shared';
 
 type SortOption = 'priority' | 'confidence' | 'newest';
-
-function SuggestionsLoadingSkeleton() {
-  return (
-    <div className="space-y-3">
-      {Array.from({ length: 4 }).map((_, i) => (
-        <div key={i} className="rounded-xl border border-edge p-4 space-y-3">
-          <div className="flex items-start gap-3">
-            <Skeleton className="h-10 w-10 rounded-lg" />
-            <div className="space-y-2 flex-1">
-              <Skeleton className="h-3 w-24" />
-              <Skeleton className="h-4 w-48" />
-              <Skeleton className="h-3 w-64" />
-            </div>
-          </div>
-          <div className="flex gap-2">
-            <Skeleton className="h-7 w-20 rounded-md" />
-            <Skeleton className="h-7 w-32 rounded-md" />
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
+type ActionType = 'accepting' | 'dismissing' | 'snoozing';
 
 export default function SuggestionsPage() {
+  const router = useRouter();
   const [sourceFilter, setSourceFilter] = useState<SuggestionSource | undefined>();
   const [sort, setSort] = useState<SortOption>('priority');
   const [page, setPage] = useState(1);
-  const [loadingIds, setLoadingIds] = useState<Set<string>>(new Set());
   const scrollTargetRef = useRef<string | null>(null);
-  const actionInFlight = useRef<Set<string>>(new Set());
+
+  // Per-item loading state
+  const actionsInProgressRef = useRef<Map<string, ActionType>>(new Map());
+  const [actionsInProgress, setActionsInProgress] = useState<Map<string, ActionType>>(new Map());
+
+  // Recently-removed IDs — filters poll results during undo window
+  const recentlyRemovedRef = useRef<Map<string, number>>(new Map());
+  const REMOVAL_GRACE_PERIOD = 8000;
+
+  // Visual rollback flash
+  const [rolledBackIds, setRolledBackIds] = useState<Set<string>>(new Set());
+
+  // Exit action tracking for distinct animations
+  const exitActionsRef = useRef<Map<string, 'accepted' | 'dismissed' | 'snoozed' | 'gone'>>(new Map());
+
+  // Timer tracking for cleanup
+  const pendingTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+
+  // Focus management
+  const lastRemovedIndexRef = useRef<number>(-1);
+
+  const trackTimer = (id: ReturnType<typeof setTimeout>) => {
+    pendingTimersRef.current.add(id);
+    return id;
+  };
+
+  const startAction = (id: string, action: ActionType) => {
+    actionsInProgressRef.current.set(id, action);
+    setActionsInProgress(new Map(actionsInProgressRef.current));
+  };
+
+  const endAction = (id: string) => {
+    actionsInProgressRef.current.delete(id);
+    setActionsInProgress(new Map(actionsInProgressRef.current));
+  };
+
+  const flashRollback = (id: string) => {
+    setRolledBackIds(prev => new Set(prev).add(id));
+    const timerId = trackTimer(setTimeout(() => {
+      setRolledBackIds(prev => { const next = new Set(prev); next.delete(id); return next; });
+      pendingTimersRef.current.delete(timerId);
+    }, 2000));
+  };
 
   useEffect(() => {
     const hash = window.location.hash.slice(1);
@@ -57,11 +73,39 @@ export default function SuggestionsPage() {
     safeLocalStorage.setItem('suggestions_last_visited', Date.now().toString());
   }, []);
 
+  // Timer cleanup on unmount
+  useEffect(() => {
+    return () => {
+      for (const id of pendingTimersRef.current) clearTimeout(id);
+      pendingTimersRef.current.clear();
+    };
+  }, []);
+
   const fetchSuggestions = useCallback(async (): Promise<SuggestionListResponse> => {
-    return apiClient.getSuggestions({ page, pageSize: 20, source: sourceFilter, sort });
+    const result = await apiClient.getSuggestions({ page, pageSize: 20, source: sourceFilter, sort });
+
+    // Clean up expired entries
+    const now = Date.now();
+    for (const [rid, ts] of recentlyRemovedRef.current) {
+      if (now - ts > REMOVAL_GRACE_PERIOD) recentlyRemovedRef.current.delete(rid);
+    }
+
+    // Filter out recently-removed items to prevent flicker during undo window
+    if (recentlyRemovedRef.current.size > 0) {
+      const filtered = result.data.filter(
+        (s: AISuggestion) => !recentlyRemovedRef.current.has(s.id)
+      );
+      return {
+        ...result,
+        data: filtered,
+        activeCount: result.activeCount - (result.data.length - filtered.length),
+      };
+    }
+
+    return result;
   }, [page, sourceFilter, sort]);
 
-  const { data, setData, loading, error, refresh, isStale, lastSuccessAt } = usePoll(fetchSuggestions, 60_000);
+  const { data, setData, loading } = usePoll(fetchSuggestions, 60_000);
 
   useEffect(() => {
     if (scrollTargetRef.current && data?.data.length) {
@@ -73,101 +117,247 @@ export default function SuggestionsPage() {
     }
   }, [data]);
 
-  const handleAccept = useCallback(async (id: string) => {
-    if (actionInFlight.current.has(id)) return;
-    actionInFlight.current.add(id);
-    setLoadingIds((prev) => new Set(prev).add(id));
-    const previous = data;
-    setData(data ? { ...data, data: data.data.filter((s: AISuggestion) => s.id !== id), activeCount: data.activeCount - 1, total: data.total - 1 } : null);
-    try {
-      await apiClient.acceptSuggestion(id);
-      toast.success('Suggestion accepted', {
-        id: 'suggestion-action',
-        action: {
-          label: 'Undo',
-          onClick: () => {
-            setData(previous);
-            refresh();
-          },
-        },
-        duration: 5000,
-      });
-    } catch (err) {
-      setData(previous);
-      showErrorToast(err, { onRetry: () => handleAccept(id) });
-    } finally {
-      actionInFlight.current.delete(id);
-      setLoadingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(id);
-        return next;
-      });
+  // Focus management: move focus to next card after removal
+  useEffect(() => {
+    if (lastRemovedIndexRef.current >= 0 && data?.data.length) {
+      const nextIndex = Math.min(lastRemovedIndexRef.current, data.data.length - 1);
+      const nextCard = document.getElementById(data.data[nextIndex]?.id);
+      nextCard?.focus();
+      lastRemovedIndexRef.current = -1;
     }
-  }, [data, setData, refresh]);
+  }, [data]);
 
+  // Auto-decrement page when last item on page > 1 is removed
+  useEffect(() => {
+    if (data && data.data.length === 0 && page > 1) {
+      setPage(p => p - 1);
+    }
+  }, [data, page]);
+
+  const ACCEPT_TIMEOUT_MS = 15_000;
+
+  // handleAccept — PESSIMISTIC
+  const handleAccept = useCallback(async (id: string) => {
+    if (actionsInProgressRef.current.has(id)) return;
+    startAction(id, 'accepting');
+
+    const timeoutId = trackTimer(setTimeout(() => {
+      endAction(id);
+      showErrorToast(new Error('Request timed out'), { onRetry: () => handleAccept(id) });
+      pendingTimersRef.current.delete(timeoutId);
+    }, ACCEPT_TIMEOUT_MS));
+
+    try {
+      const result = await apiClient.acceptSuggestion(id);
+      clearTimeout(timeoutId);
+      pendingTimersRef.current.delete(timeoutId);
+      if (!actionsInProgressRef.current.has(id)) return;
+      exitActionsRef.current.set(id, 'accepted');
+      setData(prev => {
+        if (!prev) return null;
+        const idx = prev.data.findIndex((s: AISuggestion) => s.id === id);
+        if (idx >= 0) lastRemovedIndexRef.current = idx;
+        return {
+          ...prev,
+          data: prev.data.filter((s: AISuggestion) => s.id !== id),
+          activeCount: prev.activeCount - 1,
+          total: prev.total - 1,
+        };
+      });
+      recentlyRemovedRef.current.set(id, Date.now());
+      toast.success('Rule created in observe mode', {
+        action: { label: 'View', onClick: () => router.push(`/rules/${result.ruleId}`) },
+      });
+    } catch (error) {
+      clearTimeout(timeoutId);
+      pendingTimersRef.current.delete(timeoutId);
+      if (!actionsInProgressRef.current.has(id)) return;
+      if (error instanceof ApiError && error.status === 404) {
+        exitActionsRef.current.set(id, 'gone');
+        setData(prev => {
+          if (!prev) return null;
+          const idx = prev.data.findIndex((s: AISuggestion) => s.id === id);
+          if (idx >= 0) lastRemovedIndexRef.current = idx;
+          return {
+            ...prev,
+            data: prev.data.filter((s: AISuggestion) => s.id !== id),
+            activeCount: prev.activeCount - 1,
+            total: prev.total - 1,
+          };
+        });
+        recentlyRemovedRef.current.set(id, Date.now());
+        toast('This suggestion is no longer available');
+      } else if (error instanceof ApiError && error.status === 409) {
+        exitActionsRef.current.set(id, 'gone');
+        setData(prev => {
+          if (!prev) return null;
+          const idx = prev.data.findIndex((s: AISuggestion) => s.id === id);
+          if (idx >= 0) lastRemovedIndexRef.current = idx;
+          return {
+            ...prev,
+            data: prev.data.filter((s: AISuggestion) => s.id !== id),
+            activeCount: prev.activeCount - 1,
+            total: prev.total - 1,
+          };
+        });
+        recentlyRemovedRef.current.set(id, Date.now());
+        toast('This suggestion was already handled');
+      } else {
+        showErrorToast(error, { onRetry: () => handleAccept(id) });
+      }
+    } finally {
+      endAction(id);
+    }
+  }, [setData, router]);
+
+  // handleDismiss — OPTIMISTIC with splice-at-index rollback
   const handleDismiss = useCallback(async (id: string, reason?: string) => {
-    if (actionInFlight.current.has(id)) return;
-    actionInFlight.current.add(id);
-    setLoadingIds((prev) => new Set(prev).add(id));
-    const previous = data;
-    setData(data ? { ...data, data: data.data.filter((s: AISuggestion) => s.id !== id), activeCount: data.activeCount - 1, total: data.total - 1 } : null);
+    if (actionsInProgressRef.current.has(id)) return;
+    startAction(id, 'dismissing');
+    recentlyRemovedRef.current.set(id, Date.now());
+    exitActionsRef.current.set(id, 'dismissed');
+
+    let removedItem: AISuggestion | undefined;
+    let removedIndex = -1;
+
+    setData(prev => {
+      if (!prev) return null;
+      removedIndex = prev.data.findIndex((s: AISuggestion) => s.id === id);
+      removedItem = prev.data[removedIndex];
+      if (removedIndex >= 0) lastRemovedIndexRef.current = removedIndex;
+      return {
+        ...prev,
+        data: prev.data.filter((s: AISuggestion) => s.id !== id),
+        activeCount: prev.activeCount - 1,
+        total: prev.total - 1,
+      };
+    });
+
     try {
       await apiClient.dismissSuggestion(id, reason);
-      toast.success('Suggestion dismissed', {
-        id: 'suggestion-action',
+      toast('Dismissed', {
         action: {
           label: 'Undo',
           onClick: () => {
-            setData(previous);
-            refresh();
+            if (removedItem) {
+              setData(prev => {
+                if (!prev) return prev;
+                const copy = [...prev.data];
+                copy.splice(Math.min(removedIndex, copy.length), 0, removedItem!);
+                return { ...prev, data: copy, activeCount: prev.activeCount + 1, total: prev.total + 1 };
+              });
+              recentlyRemovedRef.current.delete(id);
+            }
+            apiClient.restoreSuggestion(id).catch(e => {
+              recentlyRemovedRef.current.set(id, Date.now());
+              setData(prev => prev ? {
+                ...prev,
+                data: prev.data.filter((s: AISuggestion) => s.id !== id),
+                activeCount: prev.activeCount - 1,
+                total: prev.total - 1,
+              } : null);
+              showErrorToast(e);
+            });
           },
         },
-        duration: 5000,
+        duration: 7000,
       });
-    } catch (err) {
-      setData(previous);
-      showErrorToast(err, { onRetry: () => handleDismiss(id, reason) });
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 404 || error.status === 409)) {
+        toast(error.status === 404 ? 'This suggestion is no longer available' : 'This suggestion was already handled');
+      } else {
+        recentlyRemovedRef.current.delete(id);
+        if (removedItem) {
+          setData(prev => {
+            if (!prev) return prev;
+            const copy = [...prev.data];
+            copy.splice(Math.min(removedIndex, copy.length), 0, removedItem!);
+            return { ...prev, data: copy, activeCount: prev.activeCount + 1, total: prev.total + 1 };
+          });
+          flashRollback(id);
+        }
+        showErrorToast(error, { onRetry: () => handleDismiss(id, reason) });
+      }
     } finally {
-      actionInFlight.current.delete(id);
-      setLoadingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(id);
-        return next;
-      });
+      endAction(id);
     }
-  }, [data, setData, refresh]);
+  }, [setData]);
 
+  // handleSnooze — OPTIMISTIC with splice-at-index rollback + undo
   const handleSnooze = useCallback(async (id: string, days: 7 | 14 | 30) => {
-    if (actionInFlight.current.has(id)) return;
-    actionInFlight.current.add(id);
-    setLoadingIds((prev) => new Set(prev).add(id));
-    const previous = data;
-    setData(data ? { ...data, data: data.data.filter((s: AISuggestion) => s.id !== id), activeCount: data.activeCount - 1, total: data.total - 1 } : null);
+    if (actionsInProgressRef.current.has(id)) return;
+    startAction(id, 'snoozing');
+    recentlyRemovedRef.current.set(id, Date.now());
+    exitActionsRef.current.set(id, 'snoozed');
+
+    let removedItem: AISuggestion | undefined;
+    let removedIndex = -1;
+
+    setData(prev => {
+      if (!prev) return null;
+      removedIndex = prev.data.findIndex((s: AISuggestion) => s.id === id);
+      removedItem = prev.data[removedIndex];
+      if (removedIndex >= 0) lastRemovedIndexRef.current = removedIndex;
+      return {
+        ...prev,
+        data: prev.data.filter((s: AISuggestion) => s.id !== id),
+        activeCount: prev.activeCount - 1,
+        total: prev.total - 1,
+      };
+    });
+
     try {
       await apiClient.snoozeSuggestion(id, days);
-      toast.success(`Snoozed for ${days} days`, {
-        id: 'suggestion-action',
+      const resumeDate = new Date();
+      resumeDate.setDate(resumeDate.getDate() + days);
+      toast(`Snoozed for ${days} days`, {
+        description: `Will resurface ${resumeDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`,
         action: {
           label: 'Undo',
           onClick: () => {
-            setData(previous);
-            refresh();
+            if (removedItem) {
+              setData(prev => {
+                if (!prev) return prev;
+                const copy = [...prev.data];
+                copy.splice(Math.min(removedIndex, copy.length), 0, removedItem!);
+                return { ...prev, data: copy, activeCount: prev.activeCount + 1, total: prev.total + 1 };
+              });
+              recentlyRemovedRef.current.delete(id);
+            }
+            apiClient.restoreSuggestion(id).catch(e => {
+              recentlyRemovedRef.current.set(id, Date.now());
+              setData(prev => prev ? {
+                ...prev,
+                data: prev.data.filter((s: AISuggestion) => s.id !== id),
+                activeCount: prev.activeCount - 1,
+                total: prev.total - 1,
+              } : null);
+              showErrorToast(e);
+            });
           },
         },
-        duration: 5000,
+        duration: 7000,
       });
-    } catch (err) {
-      setData(previous);
-      showErrorToast(err, { onRetry: () => handleSnooze(id, days) });
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 404 || error.status === 409)) {
+        toast(error.status === 404 ? 'This suggestion is no longer available' : 'This suggestion was already handled');
+      } else {
+        recentlyRemovedRef.current.delete(id);
+        if (removedItem) {
+          setData(prev => {
+            if (!prev) return prev;
+            const copy = [...prev.data];
+            copy.splice(Math.min(removedIndex, copy.length), 0, removedItem!);
+            return { ...prev, data: copy, activeCount: prev.activeCount + 1, total: prev.total + 1 };
+          });
+          flashRollback(id);
+        }
+        showErrorToast(error, { onRetry: () => handleSnooze(id, days) });
+      }
     } finally {
-      actionInFlight.current.delete(id);
-      setLoadingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(id);
-        return next;
-      });
+      endAction(id);
     }
-  }, [data, setData, refresh]);
+  }, [setData]);
 
   const [customizeSuggestion, setCustomizeSuggestion] = useState<AISuggestion | null>(null);
 
@@ -175,13 +365,24 @@ export default function SuggestionsPage() {
     setCustomizeSuggestion(suggestion);
   }, []);
 
-  // onAccepted only fires after the sheet confirms server success — removal is safe
-  const handleCustomizeAccepted = useCallback((_ruleId: string) => {
-    if (customizeSuggestion && data) {
-      setData({ ...data, data: data.data.filter((s: AISuggestion) => s.id !== customizeSuggestion.id), activeCount: data.activeCount - 1, total: data.total - 1 });
+  // handleCustomizeAccepted — FIX stale closure
+  const handleCustomizeAccepted = useCallback((ruleId: string) => {
+    if (customizeSuggestion) {
+      const removedId = customizeSuggestion.id;
+      exitActionsRef.current.set(removedId, 'accepted');
+      setData(prev => prev ? {
+        ...prev,
+        data: prev.data.filter((s: AISuggestion) => s.id !== removedId),
+        activeCount: prev.activeCount - 1,
+        total: prev.total - 1,
+      } : null);
+      recentlyRemovedRef.current.set(removedId, Date.now());
+      toast.success('Rule created in observe mode', {
+        action: { label: 'View', onClick: () => router.push(`/rules/${ruleId}`) },
+      });
     }
     setCustomizeSuggestion(null);
-  }, [customizeSuggestion, data, setData]);
+  }, [customizeSuggestion, setData, router]);
 
   const sources: { value: SuggestionSource | undefined; label: string }[] = [
     { value: undefined, label: 'All' },
@@ -236,34 +437,23 @@ export default function SuggestionsPage() {
           </select>
         </div>
 
-        <StaleDataBanner visible={isStale} onRetry={refresh} context="Suggestions" lastSuccessAt={lastSuccessAt} />
-
-        {loading && !data && !error && (
-          <TimeoutSkeleton>
-            <SuggestionsLoadingSkeleton />
-          </TimeoutSkeleton>
-        )}
-
-        {error !== null && !data && (
-          <InlineError
-            message="Couldn't load suggestions"
-            detail="Check your connection and try again. If this persists, your integrations may need reconnecting."
-            onRetry={refresh}
-            recoveryUrl="/integrations"
-            recoveryLabel="Check integrations"
-          />
+        {loading && !data && (
+          <div className="flex items-center justify-center py-16">
+            <RotateCw className="h-5 w-5 animate-spin text-content-tertiary" />
+          </div>
         )}
 
         {data && data.data.length === 0 && (
-          <EmptyState
-            icon={<Lightbulb className="h-5 w-5 text-content-tertiary" />}
-            title="No suggestions right now"
-            description="We analyze your integrations periodically. Connect more services or check back later."
-            action={{ label: 'View integrations', onClick: () => { window.location.href = '/integrations'; } }}
-          />
+          <div className="rounded-xl border border-edge bg-surface-secondary/50 p-8 text-center">
+            <Lightbulb className="h-8 w-8 text-content-tertiary mx-auto mb-3" />
+            <p className="text-sm font-medium text-content-primary mb-1">Your setup looks healthy</p>
+            <p className="text-xs text-content-secondary">
+              We check periodically and will notify you if we spot something.
+            </p>
+          </div>
         )}
 
-        <div className="space-y-3">
+        <div className="space-y-3" aria-live="polite" aria-relevant="removals additions">
           <AnimatePresence mode="popLayout">
             {data?.data.map((suggestion: AISuggestion) => (
               <FullSuggestionCard
@@ -274,7 +464,9 @@ export default function SuggestionsPage() {
                 onDismiss={handleDismiss}
                 onSnooze={handleSnooze}
                 highlighted={scrollTargetRef.current === suggestion.id}
-                isLoading={loadingIds.has(suggestion.id)}
+                actionInProgress={actionsInProgress.get(suggestion.id) ?? null}
+                isRolledBack={rolledBackIds.has(suggestion.id)}
+                exitAction={exitActionsRef.current.get(suggestion.id) ?? null}
               />
             ))}
           </AnimatePresence>
