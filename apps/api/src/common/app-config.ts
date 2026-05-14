@@ -131,6 +131,9 @@ export const appConfig = {
   get unsubscribeTokenTtlMs(): number {
     return 30 * 24 * 60 * 60 * 1000; // 30 days
   },
+  get internalApiSecret(): string {
+    return process.env.INTERNAL_API_SECRET ?? '';
+  },
   http: Object.freeze({
     defaultTimeoutMs: 10_000,
     healthCheckTimeoutMs: 3_000,

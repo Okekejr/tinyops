@@ -11,6 +11,7 @@ export interface EmailJobData {
   data: Record<string, unknown>;
   notificationId: string | null;
   unsubscribeUrl?: string | null;
+  tags?: Array<{ name: string; value: string }>;
 }
 
 @Injectable()

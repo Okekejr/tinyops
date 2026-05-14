@@ -59,6 +59,10 @@ import { SecurityAlert } from './templates/security-alert';
 import { PreferenceChangeAlert } from './templates/preference-change-alert';
 import { UnsubscribeLinkRefresh } from './templates/unsubscribe-link-refresh';
 import { WaitlistConfirmation } from './templates/waitlist-confirmation';
+import { LifecycleActivation } from './templates/lifecycle-activation';
+import { LifecycleValueDemo } from './templates/lifecycle-value-demo';
+import { LifecycleCaseStudy } from './templates/lifecycle-case-study';
+import { LifecycleUpgradeOffer } from './templates/lifecycle-upgrade-offer';
 
 export {
   Welcome, TeamInvitation, ApprovalRequest, PaymentFailed, PlanChange, DailyDigest,
@@ -72,6 +76,10 @@ export {
   PreferenceChangeAlert,
   UnsubscribeLinkRefresh,
   WaitlistConfirmation,
+  LifecycleActivation,
+  LifecycleValueDemo,
+  LifecycleCaseStudy,
+  LifecycleUpgradeOffer,
 };
 export type { WelcomeProps } from './templates/welcome';
 export type { TeamInvitationProps } from './templates/team-invitation';
@@ -113,6 +121,10 @@ export type { AccountDeletionCompleteProps } from './templates/account-deletion-
 export type { OwnershipTransferredProps } from './templates/ownership-transferred';
 export type { SecurityAlertProps } from './templates/security-alert';
 export type { WaitlistConfirmationProps } from './templates/waitlist-confirmation';
+export type { LifecycleActivationProps } from './templates/lifecycle-activation';
+export type { LifecycleValueDemoProps } from './templates/lifecycle-value-demo';
+export type { LifecycleCaseStudyProps } from './templates/lifecycle-case-study';
+export type { LifecycleUpgradeOfferProps } from './templates/lifecycle-upgrade-offer';
 
 export interface TemplateEntry {
   component: React.ComponentType<any>;
@@ -162,6 +174,10 @@ export const templates: Record<string, TemplateEntry> = {
   'preference-change-alert': { component: PreferenceChangeAlert, from: 'transactional' },
   'unsubscribe-link-refresh': { component: UnsubscribeLinkRefresh, from: 'transactional' },
   'waitlist-confirmation': { component: WaitlistConfirmation, from: 'transactional' },
+  'lifecycle-activation': { component: LifecycleActivation, from: 'transactional' },
+  'lifecycle-value-demo': { component: LifecycleValueDemo, from: 'transactional' },
+  'lifecycle-case-study': { component: LifecycleCaseStudy, from: 'transactional' },
+  'lifecycle-upgrade-offer': { component: LifecycleUpgradeOffer, from: 'transactional' },
 };
 
 export type TemplateId = keyof typeof templates;

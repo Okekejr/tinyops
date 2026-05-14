@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Webhook } from 'svix';
-import { getDb, users, notificationPreferences, orgMembers } from '@tinyops/db';
-import { eq, and, not, inArray } from 'drizzle-orm';
+import { getDb, users, notificationPreferences, orgMembers, lifecycleEmails } from '@tinyops/db';
+import { eq, and, not, inArray, isNull } from 'drizzle-orm';
 import { logger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
 import { MANDATORY_CATEGORIES, DEFAULT_PREFERENCES } from '../notifications/constants';
@@ -50,9 +50,27 @@ export class ResendWebhookService {
         logger.info({ data }, 'Email delivery delayed');
         break;
       case 'email.opened':
-      case 'email.clicked':
+      case 'email.clicked': {
         logger.info({ eventType, to: data.to }, 'Email engagement event');
+
+        try {
+          const lifecycleTag = (data.tags as Array<{ name: string; value: string }> | undefined)
+            ?.find((t) => t.name === 'lifecycleEmailId');
+          if (lifecycleTag?.value) {
+            const db = getDb();
+            const field = eventType === 'email.opened' ? 'openedAt' : 'clickedAt';
+            await db.update(lifecycleEmails)
+              .set({ [field]: new Date() })
+              .where(and(
+                eq(lifecycleEmails.id, lifecycleTag.value),
+                isNull(lifecycleEmails[field]),
+              ));
+          }
+        } catch (err) {
+          logger.error({ err: String(err), eventType }, 'Failed to track lifecycle engagement');
+        }
         break;
+      }
       default:
         logger.info({ eventType }, 'Unhandled Resend webhook event');
     }

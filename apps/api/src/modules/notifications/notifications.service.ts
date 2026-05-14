@@ -1,4 +1,5 @@
 import { Injectable, Inject, HttpStatus } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import type IORedis from 'ioredis';
 import {
   getDb,
@@ -59,6 +60,7 @@ export class NotificationsService {
     private readonly suppression: SuppressionService,
     private readonly emailQueue: EmailQueueService,
     private readonly auditWriter: AuditWriterService,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   async notify(params: NotifyParams): Promise<NotifyResult> {
@@ -434,6 +436,10 @@ export class NotificationsService {
       }
     }
 
+    if (updates.emailEnabled === false) {
+      this.eventEmitter.emit('notification.category.disabled', { userId, orgId, category });
+    }
+
     void this.auditWriter.write({
       orgId,
       actorId: options?.actorId ?? userId,
@@ -489,6 +495,8 @@ export class NotificationsService {
         updated_by = EXCLUDED.updated_by,
         updated_via = EXCLUDED.updated_via
     `);
+
+    this.eventEmitter.emit('notification.category.disabled', { userId, orgId, category: 'onboarding' });
 
     void this.auditWriter.write({
       orgId,

@@ -24,6 +24,7 @@ import { SystemModule } from './modules/system/system.module';
 import { ExportModule } from './modules/export/export.module';
 import { AccountModule } from './modules/account/account.module';
 import { DeletionModule } from './modules/deletion/deletion.module';
+import { LifecycleModule } from './modules/lifecycle/lifecycle.module';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ScheduleModule } from '@nestjs/schedule';
 import { RedisModule } from './redis.module';
@@ -81,6 +82,7 @@ import { MemoryPressureService } from './common/memory-pressure.service';
     ExportModule,
     AccountModule,
     DeletionModule,
+    LifecycleModule,
   ],
   controllers: [HealthController],
   providers: [
