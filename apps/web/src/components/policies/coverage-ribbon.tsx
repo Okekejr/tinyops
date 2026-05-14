@@ -71,8 +71,7 @@ function RibbonSegment({
     e.currentTarget.style.setProperty('--glow-y', `${y}%`);
   }, []);
 
-  const minWidth = typeof window !== 'undefined' && window.innerWidth < 768 ? 44 : 8;
-  const actualWidth = Math.max(widthPercent, minWidth / 10);
+  const actualWidth = Math.max(widthPercent, 0.8);
 
   return (
     <motion.div
@@ -84,7 +83,7 @@ function RibbonSegment({
       aria-label={`Gap: ${Math.round(gap.durationMs / 60000)} minutes, ${gap.cause}, ${gap.affectedPRCount} PRs affected`}
       data-gap-id={gap.id}
       className={cn(
-        'absolute top-0 h-full cursor-pointer',
+        'absolute top-0 h-full cursor-pointer min-w-[44px] md:min-w-[8px]',
         'bg-status-warning/15 border-y-2 border-status-warning/40',
         'hover:scale-y-[1.15] transition-transform duration-200',
         'focus-visible:ring-2 focus-visible:ring-status-warning/60 focus-visible:outline-none',
@@ -93,7 +92,6 @@ function RibbonSegment({
       style={{
         left: `${startPercent}%`,
         width: `${actualWidth}%`,
-        minWidth: `${minWidth}px`,
         background: `radial-gradient(circle at var(--glow-x, 50%) var(--glow-y, 50%), hsl(var(--status-warning) / 0.15), transparent 60%)`,
       }}
       onMouseMove={handleMouseMove}
