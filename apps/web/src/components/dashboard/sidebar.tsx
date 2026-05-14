@@ -176,7 +176,8 @@ export function Sidebar() {
     const handleVisibility = () => { if (!document.hidden) poll(); };
     document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('tinyops:integrations-changed', poll);
-    return () => { clearInterval(interval); document.removeEventListener('visibilitychange', handleVisibility); window.removeEventListener('tinyops:integrations-changed', poll); };
+    window.addEventListener('tinyops:suggestions-cleared', poll);
+    return () => { clearInterval(interval); document.removeEventListener('visibilitychange', handleVisibility); window.removeEventListener('tinyops:integrations-changed', poll); window.removeEventListener('tinyops:suggestions-cleared', poll); };
   }, []);
 
   const [orgAvatarUrl, setOrgAvatarUrl] = useState<string | null>(null);

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Lightbulb, RotateCw } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
@@ -10,12 +10,15 @@ import { apiClient, ApiError } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
 import { safeLocalStorage } from '@/lib/safe-storage';
 import { FullSuggestionCard } from '@/components/suggestions/full-suggestion-card';
+import { SessionCompleteState } from '@/components/suggestions/session-complete-state';
 import { CustomizeRuleSheet } from '@/components/suggestions/customize-rule-sheet';
 import { PageTransition } from '@/components/ui/motion';
 import type { AISuggestion, SuggestionListResponse, SuggestionSource } from '@tinyops/shared';
 
 type SortOption = 'priority' | 'confidence' | 'newest';
 type ActionType = 'accepting' | 'dismissing' | 'snoozing';
+
+const SESSION_COMPLETE_DELAY_MS = 300;
 
 export default function SuggestionsPage() {
   const router = useRouter();
@@ -37,6 +40,13 @@ export default function SuggestionsPage() {
 
   // Exit action tracking for distinct animations
   const exitActionsRef = useRef<Map<string, 'accepted' | 'dismissed' | 'snoozed' | 'gone'>>(new Map());
+
+  // Session action tracking
+  const sessionActionsRef = useRef({ accepted: 0, dismissed: 0, snoozed: 0 });
+  const [showSessionComplete, setShowSessionComplete] = useState(false);
+  const sessionCompleteDelayRef = useRef<ReturnType<typeof setTimeout>>();
+
+  const handleSessionDismiss = useCallback(() => setShowSessionComplete(false), []);
 
   // Timer tracking for cleanup
   const pendingTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
@@ -78,6 +88,7 @@ export default function SuggestionsPage() {
     return () => {
       for (const id of pendingTimersRef.current) clearTimeout(id);
       pendingTimersRef.current.clear();
+      if (sessionCompleteDelayRef.current) clearTimeout(sessionCompleteDelayRef.current);
     };
   }, []);
 
@@ -134,6 +145,30 @@ export default function SuggestionsPage() {
     }
   }, [data, page]);
 
+  // Detect "just cleared all" OR "suggestions reappeared" (undo/poll)
+  useEffect(() => {
+    if (!data) return;
+
+    const isEmpty = data.data.length === 0 && !data.hasMore && page === 1;
+    const isUnfiltered = sourceFilter === undefined;
+    const { accepted, dismissed, snoozed } = sessionActionsRef.current;
+    const hasActions = accepted + dismissed + snoozed > 0;
+
+    if (isEmpty && isUnfiltered && hasActions && !showSessionComplete) {
+      sessionCompleteDelayRef.current = setTimeout(() => {
+        setShowSessionComplete(true);
+        window.dispatchEvent(new Event('tinyops:suggestions-cleared'));
+      }, SESSION_COMPLETE_DELAY_MS);
+    } else if (showSessionComplete && (!isEmpty || !isUnfiltered)) {
+      if (sessionCompleteDelayRef.current) clearTimeout(sessionCompleteDelayRef.current);
+      setShowSessionComplete(false);
+    }
+
+    return () => {
+      if (sessionCompleteDelayRef.current) clearTimeout(sessionCompleteDelayRef.current);
+    };
+  }, [data, showSessionComplete, sourceFilter, page]);
+
   const ACCEPT_TIMEOUT_MS = 15_000;
 
   // handleAccept — PESSIMISTIC
@@ -165,6 +200,7 @@ export default function SuggestionsPage() {
         };
       });
       recentlyRemovedRef.current.set(id, Date.now());
+      sessionActionsRef.current.accepted++;
       toast.success('Rule created in observe mode', {
         action: { label: 'View', onClick: () => router.push(`/rules/${result.ruleId}`) },
       });
@@ -186,6 +222,7 @@ export default function SuggestionsPage() {
           };
         });
         recentlyRemovedRef.current.set(id, Date.now());
+        sessionActionsRef.current.accepted++;
         toast('This suggestion is no longer available');
       } else if (error instanceof ApiError && error.status === 409) {
         exitActionsRef.current.set(id, 'gone');
@@ -201,6 +238,7 @@ export default function SuggestionsPage() {
           };
         });
         recentlyRemovedRef.current.set(id, Date.now());
+        sessionActionsRef.current.accepted++;
         toast('This suggestion was already handled');
       } else {
         showErrorToast(error, { onRetry: () => handleAccept(id) });
@@ -232,6 +270,7 @@ export default function SuggestionsPage() {
         total: prev.total - 1,
       };
     });
+    sessionActionsRef.current.dismissed++;
 
     try {
       await apiClient.dismissSuggestion(id, reason);
@@ -247,9 +286,11 @@ export default function SuggestionsPage() {
                 return { ...prev, data: copy, activeCount: prev.activeCount + 1, total: prev.total + 1 };
               });
               recentlyRemovedRef.current.delete(id);
+              if (sessionActionsRef.current.dismissed > 0) sessionActionsRef.current.dismissed--;
             }
             apiClient.restoreSuggestion(id).catch(e => {
               recentlyRemovedRef.current.set(id, Date.now());
+              sessionActionsRef.current.dismissed++;
               setData(prev => prev ? {
                 ...prev,
                 data: prev.data.filter((s: AISuggestion) => s.id !== id),
@@ -267,6 +308,7 @@ export default function SuggestionsPage() {
         toast(error.status === 404 ? 'This suggestion is no longer available' : 'This suggestion was already handled');
       } else {
         recentlyRemovedRef.current.delete(id);
+        if (sessionActionsRef.current.dismissed > 0) sessionActionsRef.current.dismissed--;
         if (removedItem) {
           setData(prev => {
             if (!prev) return prev;
@@ -305,6 +347,7 @@ export default function SuggestionsPage() {
         total: prev.total - 1,
       };
     });
+    sessionActionsRef.current.snoozed++;
 
     try {
       await apiClient.snoozeSuggestion(id, days);
@@ -323,9 +366,11 @@ export default function SuggestionsPage() {
                 return { ...prev, data: copy, activeCount: prev.activeCount + 1, total: prev.total + 1 };
               });
               recentlyRemovedRef.current.delete(id);
+              if (sessionActionsRef.current.snoozed > 0) sessionActionsRef.current.snoozed--;
             }
             apiClient.restoreSuggestion(id).catch(e => {
               recentlyRemovedRef.current.set(id, Date.now());
+              sessionActionsRef.current.snoozed++;
               setData(prev => prev ? {
                 ...prev,
                 data: prev.data.filter((s: AISuggestion) => s.id !== id),
@@ -343,6 +388,7 @@ export default function SuggestionsPage() {
         toast(error.status === 404 ? 'This suggestion is no longer available' : 'This suggestion was already handled');
       } else {
         recentlyRemovedRef.current.delete(id);
+        if (sessionActionsRef.current.snoozed > 0) sessionActionsRef.current.snoozed--;
         if (removedItem) {
           setData(prev => {
             if (!prev) return prev;
@@ -377,6 +423,7 @@ export default function SuggestionsPage() {
         total: prev.total - 1,
       } : null);
       recentlyRemovedRef.current.set(removedId, Date.now());
+      sessionActionsRef.current.accepted++;
       toast.success('Rule created in observe mode', {
         action: { label: 'View', onClick: () => router.push(`/rules/${ruleId}`) },
       });
@@ -444,13 +491,34 @@ export default function SuggestionsPage() {
         )}
 
         {data && data.data.length === 0 && (
-          <div className="rounded-xl border border-edge bg-surface-secondary/50 p-8 text-center">
-            <Lightbulb className="h-8 w-8 text-content-tertiary mx-auto mb-3" />
-            <p className="text-sm font-medium text-content-primary mb-1">Your setup looks healthy</p>
-            <p className="text-xs text-content-secondary">
-              We check periodically and will notify you if we spot something.
-            </p>
-          </div>
+          <AnimatePresence mode="wait" initial={false}>
+            {showSessionComplete ? (
+              <SessionCompleteState
+                key="session-complete"
+                accepted={sessionActionsRef.current.accepted}
+                dismissed={sessionActionsRef.current.dismissed}
+                snoozed={sessionActionsRef.current.snoozed}
+                onDismiss={handleSessionDismiss}
+              />
+            ) : (
+              <motion.div
+                key="healthy"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.3 }}
+                className="rounded-xl border border-edge bg-surface-secondary/50 p-6 sm:p-8 text-center"
+              >
+                <motion.div layoutId="empty-state-icon" className="mx-auto mb-3 flex h-8 w-8 items-center justify-center rounded-2xl">
+                  <Lightbulb className="h-8 w-8 text-content-tertiary" />
+                </motion.div>
+                <p className="text-sm font-medium text-content-primary mb-1">Your setup looks healthy</p>
+                <p className="text-xs text-content-secondary">
+                  We check periodically and will notify you if we spot something.
+                </p>
+              </motion.div>
+            )}
+          </AnimatePresence>
         )}
 
         <div className="space-y-3" aria-live="polite" aria-relevant="removals additions">
