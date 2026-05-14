@@ -149,25 +149,27 @@ export default function PricingPage() {
                     Create rules like &ldquo;block deploys on Fridays&rdquo; or &ldquo;alert when Vercel bill tops $50&rdquo; in minutes.
                   </p>
                   <div className="flex flex-col gap-2">
-                    {billingLoading && billingStatus === null ? (
-                      <Button variant="primary" size="lg" className="text-base px-8 h-12 pointer-events-none" aria-busy="true" aria-label="Loading plan information">
-                        <div className="h-2 w-16 rounded bg-content-tertiary/30 animate-pulse" aria-hidden="true" />
-                      </Button>
-                    ) : billingResolved && currentPlan === 'free' ? (
-                      <Button variant="secondary" size="lg" className="text-base px-8 h-12" disabled>
-                        Current Plan
-                      </Button>
-                    ) : !currentPlan ? (
-                      <Link href="/waitlist">
-                        <Button variant="primary" size="lg" className="text-base px-8 h-12 shadow-xl shadow-accent/15">
+                    <div className="h-12 flex items-center">
+                      {billingLoading && billingStatus === null ? (
+                        <Button variant="primary" size="lg" className="text-base px-8 h-12 opacity-40 animate-pulse pointer-events-none" aria-busy="true" aria-label="Loading plan information">
                           Get started free
                         </Button>
-                      </Link>
-                    ) : (
-                      <Button variant="secondary" size="lg" className="text-base px-8 h-12" disabled>
-                        Included
-                      </Button>
-                    )}
+                      ) : billingResolved && currentPlan === 'free' ? (
+                        <Button variant="secondary" size="lg" className="text-base px-8 h-12" disabled>
+                          Current Plan
+                        </Button>
+                      ) : !currentPlan ? (
+                        <Link href="/waitlist">
+                          <Button variant="primary" size="lg" className="text-base px-8 h-12 shadow-xl shadow-accent/15">
+                            Get started free
+                          </Button>
+                        </Link>
+                      ) : (
+                        <Button variant="secondary" size="lg" className="text-base px-8 h-12" disabled>
+                          Included
+                        </Button>
+                      )}
+                    </div>
                     <p className="text-xs text-content-secondary">No credit card required</p>
                   </div>
                 </div>
@@ -251,30 +253,32 @@ export default function PricingPage() {
                     ))}
                   </ul>
 
-                  {billingLoading && billingStatus === null ? (
-                    <Button variant={ctaVariant} size="md" className="w-full pointer-events-none" aria-busy="true" aria-label="Loading plan information">
-                      <div className="h-2 w-16 rounded bg-content-tertiary/30 animate-pulse" aria-hidden="true" />
-                    </Button>
-                  ) : plan.id === 'business' && !isCurrent ? (
-                    <a href="mailto:hello@tinyops.cc?subject=TinyOps%20Business%20Plan">
-                      <Button variant={ctaVariant} size="md" className="w-full">{ctaLabel}</Button>
-                    </a>
-                  ) : (
-                    <Button
-                      variant={ctaVariant}
-                      size="md"
-                      className={cn('w-full', billingResolved && !stripeConfigured && 'pointer-events-none opacity-60')}
-                      disabled={ctaDisabled}
-                      loading={loading === plan.id}
-                      onClick={() => {
-                        if (!ctaDisabled) {
-                          handleUpgrade(plan.id as Exclude<PlanType, 'free'>);
-                        }
-                      }}
-                    >
-                      {ctaLabel}
-                    </Button>
-                  )}
+                  <div className="h-9">
+                    {billingLoading && billingStatus === null ? (
+                      <Button variant={ctaVariant} size="md" className="w-full opacity-40 animate-pulse pointer-events-none" aria-busy="true" aria-label="Loading plan information">
+                        {plan.cta}
+                      </Button>
+                    ) : plan.id === 'business' && !isCurrent ? (
+                      <a href="mailto:hello@tinyops.cc?subject=TinyOps%20Business%20Plan">
+                        <Button variant={ctaVariant} size="md" className="w-full">{ctaLabel}</Button>
+                      </a>
+                    ) : (
+                      <Button
+                        variant={ctaVariant}
+                        size="md"
+                        className={cn('w-full', billingResolved && !stripeConfigured && 'pointer-events-none opacity-60')}
+                        disabled={ctaDisabled}
+                        loading={loading === plan.id}
+                        onClick={() => {
+                          if (!ctaDisabled) {
+                            handleUpgrade(plan.id as Exclude<PlanType, 'free'>);
+                          }
+                        }}
+                      >
+                        {ctaLabel}
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </ScrollFadeIn>
             );

@@ -19,6 +19,7 @@ import {
   type OnboardingProgress,
 } from '@/lib/onboarding-persistence';
 import { apiClient } from '@/lib/api-client';
+import { safeLocalStorage } from '@/lib/safe-storage';
 import { FreePlanSummary } from '@/components/billing/free-plan-summary';
 import { useBillingStatus } from '@/contexts/billing-status-context';
 import type { StepConfig } from '@/components/onboarding/step-indicator';
@@ -69,9 +70,9 @@ function OnboardingContent() {
   const orgId = (session as { user?: { orgId?: string } })?.user?.orgId;
 
   const handleOnboardingComplete = useCallback(() => {
-    const shown = localStorage.getItem('tinyops_free_summary_shown');
+    const shown = safeLocalStorage.getItem('tinyops_free_summary_shown');
     if (billingStatus?.plan === 'free' && shown !== '1') {
-      localStorage.setItem('tinyops_free_summary_shown', '1');
+      safeLocalStorage.setItem('tinyops_free_summary_shown', '1');
       setView('free-summary');
     } else {
       router.push('/dashboard');
@@ -87,7 +88,7 @@ function OnboardingContent() {
 
   const [rawSavedProgress] = useState<unknown>(() => {
     try {
-      const raw = localStorage.getItem('tinyops_onboarding_progress');
+      const raw = safeLocalStorage.getItem('tinyops_onboarding_progress');
       if (!raw) return null;
       return JSON.parse(raw);
     } catch {
