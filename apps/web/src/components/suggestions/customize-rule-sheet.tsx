@@ -1,9 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { Lightbulb } from 'lucide-react';
+import { AlertTriangle, Lightbulb } from 'lucide-react';
 import { Sheet } from '@/components/ui/sheet';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, ApiError } from '@/lib/api-client';
+import { showErrorToast } from '@/lib/error-toast';
+import { useBillingStatus } from '@/contexts/billing-status-context';
+import { useUpgrade } from '@/hooks/use-upgrade';
 import type { AISuggestion } from '@tinyops/shared';
 
 interface Props {
@@ -17,11 +20,27 @@ export function CustomizeRuleSheet({ suggestion, open, onClose, onAccepted }: Pr
   const config = suggestion.suggestedRule;
   const [name, setName] = useState(config?.name ?? '');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [shakeError, setShakeError] = useState(false);
+  const [srAnnouncement, setSrAnnouncement] = useState('');
+
+  const { upgrade } = useUpgrade();
+  const { billingStatus, refresh, isStale } = useBillingStatus();
+
+  const rulesUsage = billingStatus?.usage?.rules;
+  const nearLimit = rulesUsage && rulesUsage.limit > 0 && rulesUsage.used / rulesUsage.limit >= 0.8;
+  const atLimit = rulesUsage && rulesUsage.limit > 0 && rulesUsage.used >= rulesUsage.limit;
+
+  const handleUpgrade = () => {
+    upgrade('pro', 'monthly', {
+      action: 'create-rule',
+      returnPath: `/suggestions#${suggestion.id}`,
+    });
+  };
 
   const handleSubmit = async () => {
+    if (loading) return;
     setLoading(true);
-    setError(null);
+    setSrAnnouncement('');
     try {
       const result = await apiClient.acceptSuggestion(suggestion.id);
       if ('ruleId' in result) {
@@ -29,7 +48,18 @@ export function CustomizeRuleSheet({ suggestion, open, onClose, onAccepted }: Pr
         onClose();
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create rule');
+      setShakeError(true);
+      setTimeout(() => setShakeError(false), 300);
+      setSrAnnouncement('An error occurred. Check the notification for details.');
+
+      showErrorToast(err, {
+        onRetry: handleSubmit,
+        onUpgrade: handleUpgrade,
+      });
+
+      if (err instanceof ApiError && err.code === 'PLAN_LIMIT_EXCEEDED' && isStale) {
+        refresh();
+      }
     } finally {
       setLoading(false);
     }
@@ -98,9 +128,35 @@ export function CustomizeRuleSheet({ suggestion, open, onClose, onAccepted }: Pr
           </div>
         </div>
 
-        {error && (
-          <p className="text-xs text-danger">{error}</p>
+        {nearLimit && rulesUsage && (
+          <div
+            id="rule-limit-notice"
+            role="status"
+            className={`flex items-center gap-2 flex-wrap rounded-lg px-4 py-2.5 text-sm ${
+              atLimit
+                ? 'bg-danger/5 border border-danger/20 text-danger'
+                : 'bg-warning/5 border border-warning/20 text-content-secondary'
+            }`}
+          >
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            <span className="flex-1">
+              {rulesUsage.used}/{rulesUsage.limit} rules used.
+              {!atLimit && ' Creating this rule will use 1 slot.'}
+            </span>
+            {atLimit && (
+              <button
+                type="button"
+                onClick={handleUpgrade}
+                className="ml-auto text-xs font-medium text-accent hover:underline"
+                aria-label="Upgrade your plan to create more rules"
+              >
+                Upgrade
+              </button>
+            )}
+          </div>
         )}
+
+        <span role="alert" className="sr-only">{srAnnouncement}</span>
 
         <div className="flex items-center justify-end gap-2 pt-2 border-t border-edge">
           <button
@@ -110,11 +166,14 @@ export function CustomizeRuleSheet({ suggestion, open, onClose, onAccepted }: Pr
             Cancel
           </button>
           <button
-            onClick={handleSubmit}
+            onClick={atLimit ? handleUpgrade : handleSubmit}
             disabled={loading || !name.trim()}
-            className="rounded-lg bg-accent px-4 py-2 text-xs font-medium text-white hover:bg-accent/90 disabled:opacity-50"
+            aria-describedby={atLimit ? 'rule-limit-notice' : undefined}
+            className={`rounded-lg bg-accent px-4 py-2 text-xs font-medium text-white hover:bg-accent/90 disabled:opacity-50 ${
+              shakeError ? 'animate-shake' : ''
+            }`}
           >
-            {loading ? 'Creating...' : 'Create in observe mode'}
+            {loading ? 'Creating...' : atLimit ? 'Upgrade to create' : 'Create in observe mode'}
           </button>
         </div>
       </div>
