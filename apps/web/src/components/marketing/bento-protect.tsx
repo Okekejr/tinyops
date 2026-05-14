@@ -10,11 +10,9 @@ export function BentoProtect() {
     <section className="py-28 md:py-36 px-6">
       <div className="max-w-6xl mx-auto">
         <GSAPReveal className="mb-14 md:mb-20">
-          <p className="text-sm text-accent font-medium mb-4">Protect</p>
+          <p className="text-sm text-accent font-medium mb-4">Enforce</p>
           <h2 className="text-3xl md:text-5xl lg:text-6xl font-bold text-content-primary tracking-tighter leading-[0.95]">
-            Your code has a
-            <br />
-            bodyguard now.
+            Standards that enforce themselves.
           </h2>
         </GSAPReveal>
 

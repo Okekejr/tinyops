@@ -16,8 +16,8 @@ import { FaqSection } from '@/components/marketing/faq-section';
 import { CTABanner } from '@/components/marketing/cta-banner';
 
 export const metadata: Metadata = {
-  title: 'TinyOps — DevOps governance for engineering teams',
-  description: 'Deployment rules, cost guards, approval workflows, and policies for GitHub-connected repos.',
+  title: 'TinyOps — Enforcement + intelligence layer for your dev stack',
+  description: 'Policies as code. AI-powered rule suggestions. TinyOps enforces standards, catches cost spikes, and blocks risky deploys before they hit production.',
 };
 
 const homeNavLinks = [

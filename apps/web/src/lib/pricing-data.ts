@@ -16,17 +16,17 @@ export const PLANS: PlanCardData[] = [
   {
     id: 'free',
     name: 'Free',
-    description: 'For solo devs exploring automation.',
+    description: 'The full enforcement layer for solo developers.',
     monthly: 0,
     annual: 0,
-    highlights: [`${PLAN_LIMITS.free.maxRules} rules`, `${PLAN_LIMITS.free.maxExecutionsPerDay} executions/day`, `${PLAN_LIMITS.free.integrations} integrations`, 'Community support'],
+    highlights: [`${PLAN_LIMITS.free.maxRules} active rules`, `${PLAN_LIMITS.free.maxExecutionsPerDay} executions/day`, `${PLAN_LIMITS.free.integrations} integrations`, 'Community support'],
     cta: 'Get Started',
     highlighted: false,
   },
   {
     id: 'pro',
     name: 'Pro',
-    description: 'For developers who ship fast.',
+    description: 'For developers enforcing standards across repos.',
     monthly: 19,
     annual: 190,
     highlights: [`${PLAN_LIMITS.pro.maxRules} rules`, `${PLAN_LIMITS.pro.maxExecutionsPerDay.toLocaleString()} executions/day`, `${PLAN_LIMITS.pro.integrations} integrations`, `${PLAN_LIMITS.pro.minPollIntervalMin}-min polling`],
@@ -36,7 +36,7 @@ export const PLANS: PlanCardData[] = [
   {
     id: 'team',
     name: 'Team',
-    description: 'For teams that need governance.',
+    description: 'For teams with shared policies and approval workflows.',
     monthly: 49,
     annual: 490,
     highlights: ['Unlimited rules', `${PLAN_LIMITS.team.maxExecutionsPerDay.toLocaleString()} executions/day`, 'Unlimited integrations', `${PLAN_LIMITS.team.minPollIntervalMin}-min polling`],
@@ -46,7 +46,7 @@ export const PLANS: PlanCardData[] = [
   {
     id: 'business',
     name: 'Business',
-    description: 'For orgs with compliance needs.',
+    description: 'For organizations requiring SLA guarantees and dedicated support.',
     monthly: 99,
     annual: 990,
     highlights: ['Everything in Team', 'Unlimited executions', 'SLA guarantee', 'Dedicated support'],

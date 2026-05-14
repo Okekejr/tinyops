@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, useCallback } from 'react';
+import { useRef, useState, useCallback, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { motion, AnimatePresence, useMotionValue } from 'framer-motion';
 import {
@@ -32,7 +32,7 @@ type Tab = 'dashboard' | 'rules' | 'policies' | 'cost-guard';
 
 const sidebarItems: { id: Tab | string; label: string; icon: React.ReactNode; section?: string; badge?: { count: number; color: string } }[] = [
   { id: 'dashboard', label: 'Home', icon: <LayoutDashboard className="h-4 w-4" /> },
-  { id: 'pr-health', label: 'PR Health', icon: <ShieldCheck className="h-4 w-4" />, section: 'Protection' },
+  { id: 'pr-health', label: 'PR Health', icon: <ShieldCheck className="h-4 w-4" />, section: 'Monitoring' },
   { id: 'cost-guard', label: 'Cost Guard', icon: <TrendingUp className="h-4 w-4" /> },
   { id: 'deploy-safety', label: 'Deploy Safety', icon: <Rocket className="h-4 w-4" /> },
   { id: 'policies', label: 'Policies', icon: <Shield className="h-4 w-4" />, section: 'Enforcement', badge: { count: 2, color: 'bg-amber-500' } },
@@ -71,9 +71,9 @@ const preloadView = (tab: Tab) => {
 
 function MainWindow({ activeTab, onTabChange }: { activeTab: Tab; onTabChange: (t: Tab) => void }) {
   return (
-    <div className="absolute top-[4%] left-[3%] right-[3%] bottom-[4%] rounded-xl border border-[rgb(45_45_51)] bg-[rgb(8_8_12)] overflow-hidden shadow-2xl shadow-black/60 flex z-10">
-      {/* Sidebar */}
-      <div className="w-[160px] shrink-0 border-r border-[rgb(45_45_51)] flex flex-col bg-[rgb(8_8_12)]">
+    <div className="absolute top-[4%] left-[3%] right-[3%] bottom-[4%] rounded-xl border border-[rgb(45_45_51)] bg-[rgb(8_8_12)] overflow-hidden shadow-2xl shadow-black/60 flex flex-col md:flex-row z-10">
+      {/* Sidebar - hidden on mobile */}
+      <div className="hidden md:flex w-[160px] shrink-0 border-r border-[rgb(45_45_51)] flex-col bg-[rgb(8_8_12)]">
         <div className="h-11 flex items-center gap-2 px-3 border-b border-[rgb(45_45_51)]">
           <div className="h-5 w-5 rounded-md bg-[rgb(16_185_129/0.15)] flex items-center justify-center">
             <span className="text-[10px] font-bold text-[rgb(16_185_129)]">T</span>
@@ -140,9 +140,35 @@ function MainWindow({ activeTab, onTabChange }: { activeTab: Tab; onTabChange: (
         </div>
       </div>
 
+      {/* Mobile tab strip */}
+      <div className="flex md:hidden items-center gap-1 px-2 py-2 border-b border-[rgb(45_45_51)] overflow-x-auto shrink-0 bg-[rgb(8_8_12)]">
+        <div className="h-5 w-5 rounded-md bg-[rgb(16_185_129/0.15)] flex items-center justify-center shrink-0 mr-1">
+          <span className="text-[10px] font-bold text-[rgb(16_185_129)]">T</span>
+        </div>
+        {clickableTabs.map((tab) => {
+          const item = sidebarItems.find((s) => s.id === tab);
+          if (!item) return null;
+          const isActive = activeTab === tab;
+          return (
+            <button
+              key={tab}
+              onClick={() => onTabChange(tab)}
+              className={`relative shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] transition-colors ${
+                isActive
+                  ? 'bg-[rgb(17_17_21)] text-[rgb(250_250_252)] font-medium'
+                  : 'text-[rgb(113_113_122)]'
+              }`}
+            >
+              <span className={isActive ? 'text-[rgb(16_185_129)]' : ''}>{item.icon}</span>
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
       {/* Content area */}
-      <div className="flex-1 overflow-hidden flex flex-col">
-        <div className="h-11 flex items-center justify-between px-4 border-b border-[rgb(45_45_51)] shrink-0">
+      <div className="flex-1 overflow-hidden flex flex-col min-h-0">
+        <div className="h-11 hidden md:flex items-center justify-between px-4 border-b border-[rgb(45_45_51)] shrink-0">
           <div className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 border border-[rgb(16_185_129/0.2)] bg-[rgb(16_185_129/0.05)]">
             <FolderGit2 className="h-3.5 w-3.5 text-[rgb(113_113_122)]" />
             <span className="text-xs">
@@ -184,7 +210,7 @@ function MainWindow({ activeTab, onTabChange }: { activeTab: Tab; onTabChange: (
           </AnimatePresence>
         </div>
 
-        <div className="h-7 flex items-center justify-between px-4 border-t border-[rgb(45_45_51)] shrink-0 bg-[rgb(8_8_12)]">
+        <div className="h-7 hidden md:flex items-center justify-between px-4 border-t border-[rgb(45_45_51)] shrink-0 bg-[rgb(8_8_12)]">
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-1.5">
               <div className="h-1.5 w-1.5 rounded-full bg-[rgb(16_185_129)]" />
@@ -422,6 +448,10 @@ export function InteractiveHero() {
   const [isOverCard, setIsOverCard] = useState(false);
   const [showCards, setShowCards] = useState(true);
 
+  useEffect(() => {
+    if (window.innerWidth < 768) setShowCards(false);
+  }, []);
+
   const bringToFront = useCallback((id: string) => {
     setZOrder((prev) => [...prev.filter((cid) => cid !== id), id]);
   }, []);
@@ -433,8 +463,7 @@ export function InteractiveHero() {
 
   return (
     <motion.div
-      className="relative w-full -mx-6 px-8 box-border"
-      style={{ width: 'calc(100% + 3rem)' }}
+      className="relative w-[calc(100%+3rem)] -mx-6 px-0 md:px-8 md:w-[calc(100%+3rem)] box-border"
       initial={{ scale: 0.9 }}
       whileInView={{ scale: 1 }}
       viewport={{ once: true, margin: '-100px' }}
@@ -445,7 +474,7 @@ export function InteractiveHero() {
         onMouseMove={handleMouseMove}
         onMouseEnter={() => setIsHovering(true)}
         onMouseLeave={() => setIsHovering(false)}
-        className="relative w-full aspect-[16/10] rounded-2xl overflow-hidden bg-gradient-to-b from-[rgb(20_20_25)] to-[rgb(10_10_14)] border border-[rgb(58_58_65/0.5)] shadow-[0_20px_60px_-10px_rgba(0,0,0,0.7),0_0_0_1px_rgba(255,255,255,0.03)_inset] cursor-none"
+        className="relative w-full aspect-[3/4] md:aspect-[16/10] rounded-none md:rounded-2xl overflow-hidden bg-gradient-to-b from-[rgb(20_20_25)] to-[rgb(10_10_14)] border-y md:border border-[rgb(58_58_65/0.5)] shadow-[0_20px_60px_-10px_rgba(0,0,0,0.7),0_0_0_1px_rgba(255,255,255,0.03)_inset] cursor-none"
       >
         {/* Toggle bar */}
         <div className="absolute top-3 right-3 z-30">

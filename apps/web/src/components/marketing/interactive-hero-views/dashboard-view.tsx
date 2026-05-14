@@ -4,13 +4,13 @@ import { TrendingUp, CheckCircle, AlertTriangle } from 'lucide-react';
 
 export default function DashboardView() {
   return (
-    <div className="p-5 space-y-4">
+    <div className="p-3 md:p-5 space-y-3 md:space-y-4">
       {/* Heartbeat strip */}
       <div className="h-8 rounded-lg border border-[rgb(45_45_51/0.5)] bg-[rgb(17_17_21/0.5)] flex items-center px-3 gap-2">
         <div className="h-1.5 w-1.5 rounded-full bg-[rgb(16_185_129)] animate-pulse" />
         <span className="text-[10px] text-[rgb(113_113_122)]">Last event: cost-guard triggered</span>
-        <span className="text-[10px] text-[rgb(45_45_51)] mx-1">|</span>
-        <span className="text-[10px] text-[rgb(113_113_122)]">2m ago</span>
+        <span className="text-[10px] text-[rgb(45_45_51)] mx-1 hidden sm:inline">|</span>
+        <span className="text-[10px] text-[rgb(113_113_122)] hidden sm:inline">2m ago</span>
         <div className="flex-1" />
         <div className="flex gap-1 items-center">
           {[true, true, true, false, true, true, true, true].map((ok, i) => (
@@ -20,8 +20,8 @@ export default function DashboardView() {
       </div>
 
       {/* Bento: Score (8col) + Stats (4col) */}
-      <div className="grid grid-cols-12 gap-3">
-        <div className="col-span-8 rounded-xl border border-[rgb(45_45_51)] bg-[rgb(17_17_21)] p-5">
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+        <div className="md:col-span-8 rounded-xl border border-[rgb(45_45_51)] bg-[rgb(17_17_21)] p-4 md:p-5">
           <div className="flex items-start justify-between mb-4">
             <div>
               <span className="text-xs text-[rgb(113_113_122)] block mb-1">Protection Score</span>
@@ -48,7 +48,7 @@ export default function DashboardView() {
           </div>
         </div>
 
-        <div className="col-span-4 rounded-xl border border-[rgb(45_45_51)] bg-[rgb(17_17_21)] p-4 flex flex-col justify-between">
+        <div className="md:col-span-4 rounded-xl border border-[rgb(45_45_51)] bg-[rgb(17_17_21)] p-4 grid grid-cols-2 gap-3 md:grid-cols-1 md:gap-0 md:flex md:flex-col md:justify-between">
           {[
             { label: 'Checks today', value: '127', trend: '+12' },
             { label: 'Issues caught', value: '3', trend: null },
@@ -61,14 +61,14 @@ export default function DashboardView() {
                 {stat.trend && <span className="text-[10px] text-[rgb(16_185_129)]">{stat.trend}</span>}
               </div>
               <span className="text-sm font-semibold text-[rgb(250_250_252)]">{stat.value}</span>
-              {i < 3 && <div className="h-px bg-[rgb(45_45_51/0.4)] my-2" />}
+              {i < 3 && <div className="h-px bg-[rgb(45_45_51/0.4)] my-2 hidden md:block" />}
             </div>
           ))}
         </div>
       </div>
 
       {/* Protection Zone Cards */}
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         {[
           { name: 'PR Health', health: 'healthy', rules: 4, last: '2m ago', checks: 42 },
           { name: 'Cost Guard', health: 'attention', rules: 3, last: '5m ago', checks: 18 },
@@ -100,8 +100,8 @@ export default function DashboardView() {
       </div>
 
       {/* Activity + Pending */}
-      <div className="grid grid-cols-12 gap-3">
-        <div className="col-span-8 rounded-xl border border-[rgb(45_45_51)] bg-[rgb(17_17_21)] p-4">
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+        <div className="md:col-span-8 rounded-xl border border-[rgb(45_45_51)] bg-[rgb(17_17_21)] p-4">
           <span className="text-xs font-medium text-[rgb(161_161_170)] block mb-3">Team Activity</span>
           <div className="space-y-2.5">
             {[
@@ -120,7 +120,7 @@ export default function DashboardView() {
             ))}
           </div>
         </div>
-        <div className="col-span-4 rounded-xl border border-[rgb(45_45_51)] bg-[rgb(17_17_21)] p-4">
+        <div className="md:col-span-4 rounded-xl border border-[rgb(45_45_51)] bg-[rgb(17_17_21)] p-4">
           <span className="text-xs font-medium text-[rgb(161_161_170)] block mb-3">Pending</span>
           <div className="space-y-2.5">
             <div className="flex items-center gap-2">

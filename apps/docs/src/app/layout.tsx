@@ -10,12 +10,12 @@ import './globals.css';
 export const metadata = {
   title: { default: 'TinyOps Docs', template: '%s - TinyOps Docs' },
   description:
-    'Documentation for TinyOps. Automated guardrails for your dev stack.',
+    'Documentation for TinyOps. Enforcement + intelligence layer for your dev stack.',
   metadataBase: new URL('https://docs.tinyops.cc'),
   openGraph: {
     title: 'TinyOps Docs',
     description:
-      'Documentation for TinyOps. Automated guardrails for your dev stack.',
+      'Documentation for TinyOps. Enforcement + intelligence layer for your dev stack.',
     url: 'https://docs.tinyops.cc',
     siteName: 'TinyOps Docs',
     type: 'website',
@@ -24,7 +24,7 @@ export const metadata = {
     card: 'summary_large_image',
     title: 'TinyOps Docs',
     description:
-      'Documentation for TinyOps. Automated guardrails for your dev stack.',
+      'Documentation for TinyOps. Enforcement + intelligence layer for your dev stack.',
   },
   robots: { index: true, follow: true },
 };

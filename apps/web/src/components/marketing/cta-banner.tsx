@@ -22,13 +22,12 @@ export function CTABanner() {
 
       <GSAPReveal className="relative max-w-4xl mx-auto text-center">
         <h2 className="text-4xl md:text-6xl lg:text-7xl font-bold text-content-primary tracking-tighter leading-[0.9] mb-6">
-          Ready to ship
+          Your stack. Your rules.
           <br />
-          <TextGradient>without worry?</TextGradient>
+          <TextGradient>Always enforced.</TextGradient>
         </h2>
         <p className="text-base md:text-lg text-content-secondary mb-10 max-w-lg mx-auto leading-relaxed">
-          Set up your first automation in under 3 minutes.
-          No credit card. No configuration headaches.
+          Set up your first enforcement rule in under 3 minutes. No configuration headaches.
         </p>
         <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
           <Link href="/waitlist">
