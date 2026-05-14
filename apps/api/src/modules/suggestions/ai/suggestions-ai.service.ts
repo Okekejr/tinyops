@@ -1,6 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Inject } from '@nestjs/common';
-import Anthropic from '@anthropic-ai/sdk';
+import {
+  BedrockRuntimeClient,
+  InvokeModelCommand,
+} from '@aws-sdk/client-bedrock-runtime';
 import type IORedis from 'ioredis';
 import { appConfig } from '../../../common/app-config';
 import { AIBudgetService } from './ai-budget.service';
@@ -18,14 +21,15 @@ const CACHE_PREFIX = 'ai-suggestion-cache:';
 @Injectable()
 export class SuggestionsAIService {
   private readonly logger = new Logger(SuggestionsAIService.name);
-  private readonly client: Anthropic | null;
+  private readonly bedrock: BedrockRuntimeClient | null;
 
   constructor(
     @Inject('REDIS') private readonly redis: IORedis | null,
     private readonly budgetService: AIBudgetService,
   ) {
-    const apiKey = appConfig.anthropicApiKey;
-    this.client = apiKey ? new Anthropic({ apiKey }) : null;
+    this.bedrock = appConfig.aiEnabled
+      ? new BedrockRuntimeClient({ region: appConfig.awsBedrockRegion })
+      : null;
   }
 
   async enhanceBatch(
@@ -33,7 +37,7 @@ export class SuggestionsAIService {
     orgId: string,
     plan: string,
   ): Promise<AnalyzerResult[]> {
-    if (!this.client) return suggestions;
+    if (!this.bedrock) return suggestions;
 
     const budgetOk = await this.budgetService.hasRemaining(orgId, plan);
     if (!budgetOk) return suggestions;
@@ -55,7 +59,7 @@ export class SuggestionsAIService {
     suggestion: AnalyzerResult,
     orgId: string,
   ): Promise<AnalyzerResult> {
-    if (!this.client) return suggestion;
+    if (!this.bedrock) return suggestion;
 
     const cached = await this.getCached(suggestion.deduplicationKey);
     if (cached) {
@@ -74,13 +78,25 @@ export class SuggestionsAIService {
     );
 
     try {
-      const response = await this.client.messages.create({
-        model: appConfig.aiModel,
+      const body = JSON.stringify({
+        anthropic_version: 'bedrock-2023-05-31',
         max_tokens: 200,
         messages: [{ role: 'user', content: prompt }],
       });
 
-      const text = response.content[0]?.type === 'text' ? response.content[0].text : null;
+      const command = new InvokeModelCommand({
+        modelId: appConfig.aiModel,
+        contentType: 'application/json',
+        accept: 'application/json',
+        body: new TextEncoder().encode(body),
+      });
+
+      const response = await this.bedrock.send(command);
+      const responseBody = JSON.parse(new TextDecoder().decode(response.body));
+
+      const text = responseBody.content?.[0]?.type === 'text'
+        ? responseBody.content[0].text
+        : null;
       if (!text) return suggestion;
 
       const parsed = this.parseResponse(text);
@@ -95,7 +111,7 @@ export class SuggestionsAIService {
         confidenceReason: parsed.confidenceReason,
       };
     } catch (err) {
-      this.logger.error({ err }, 'Anthropic API call failed');
+      this.logger.error({ err }, 'Bedrock API call failed');
       return suggestion;
     }
   }

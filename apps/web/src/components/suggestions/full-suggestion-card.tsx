@@ -104,7 +104,7 @@ export function FullSuggestionCard({ suggestion, onAccept, onCustomize, onDismis
             </a>
           )}
           <div className="mt-2 inline-flex items-center gap-1 rounded-md bg-surface-secondary px-2 py-1 text-2xs text-content-secondary">
-            Creates a rule in observe mode — watches but doesn't block anything
+            Creates a rule in observe mode — watches but doesn&apos;t block anything
           </div>
         </motion.div>
       )}
