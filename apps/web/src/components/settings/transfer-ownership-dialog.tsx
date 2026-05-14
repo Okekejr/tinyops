@@ -307,20 +307,29 @@ export function TransferOwnershipDialog({
 
               <div className="mb-4 space-y-2">
                 <p className="text-xs text-content-secondary">
-                  Type <span className="font-mono font-medium text-content-primary">{orgSlug}</span> to confirm
+                  Type exactly as shown (case-sensitive): <span className="font-mono font-medium text-content-primary bg-surface-secondary px-1.5 py-0.5 rounded">{orgSlug}</span>
                 </p>
-                <p className="text-2xs text-content-tertiary">This is your organization&#39;s unique identifier.</p>
+                <p className="text-2xs text-content-tertiary" id="type-slug-instruction">
+                  This is your organization&#39;s unique slug. It must match exactly, including lowercase letters.
+                </p>
                 <input
                   type="text"
                   value={confirmInput}
-                  onChange={(e) => setConfirmInput(e.target.value)}
+                  onChange={(e) => setConfirmInput(e.target.value.trimEnd())}
                   className="w-full rounded-lg border border-edge bg-surface-primary px-3 py-2 text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent"
                   placeholder={orgSlug}
                   autoComplete="off"
                   spellCheck={false}
                   aria-describedby="type-slug-instruction"
-                  aria-invalid={confirmInput.length > 0 && confirmInput.toLowerCase() !== orgSlug.toLowerCase()}
+                  aria-invalid={confirmInput.length > 0 && confirmInput !== orgSlug}
                 />
+                {confirmInput.length > 0 && confirmInput !== orgSlug && confirmInput.toLowerCase() === orgSlug.slice(0, confirmInput.length).toLowerCase() && (
+                  <p className="text-xs text-amber-500 mt-1.5 flex items-center gap-1">
+                    <span className="shrink-0">Case mismatch</span>
+                    <span className="text-content-tertiary">&mdash;</span>
+                    <span>type exactly: <span className="font-mono font-medium">{orgSlug}</span></span>
+                  </p>
+                )}
               </div>
 
               <DialogFooter>
@@ -330,7 +339,7 @@ export function TransferOwnershipDialog({
                 <Button
                   variant="danger-solid"
                   size="sm"
-                  disabled={confirmInput.toLowerCase() !== orgSlug.toLowerCase()}
+                  disabled={confirmInput !== orgSlug}
                   onClick={() => handleTransfer(state.selected)}
                 >
                   Transfer Ownership
