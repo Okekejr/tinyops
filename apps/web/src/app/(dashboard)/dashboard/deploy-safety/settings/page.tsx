@@ -170,6 +170,7 @@ export default function DeploySafetySettingsPage() {
     } catch {
       setLoadError(true);
       toast.error('Failed to load settings. Your changes may overwrite existing config.', {
+        id: 'deploy-safety-load-error',
         action: { label: 'Retry', onClick: () => loadSettings() },
         duration: Infinity,
       });
@@ -212,10 +213,11 @@ export default function DeploySafetySettingsPage() {
 
       if (droppedKeys.length > 0) {
         toast.warning('Some settings may not have saved correctly', {
+          id: 'deploy-safety-save-warning',
           description: `Affected fields: ${droppedKeys.join(', ')}. Please try saving again.`,
         });
       } else {
-        toast.success('Deploy monitoring updated');
+        toast.success('Deploy monitoring updated', { id: 'deploy-safety-config' });
       }
 
       const serverConfig = returned as DeploySafetyConfig;
@@ -232,7 +234,7 @@ export default function DeploySafetySettingsPage() {
         );
         const failures = results.filter((r) => r.status === 'rejected');
         if (failures.length > 0) {
-          toast.error(`Failed to save ${failures.length} rule toggle(s). Please try again.`);
+          toast.error(`Failed to save ${failures.length} rule toggle(s). Please try again.`, { id: 'deploy-safety-toggle-error' });
         }
         setInitialRuleStates([...ruleStates]);
       }
@@ -256,6 +258,7 @@ export default function DeploySafetySettingsPage() {
       const result = await apiClient.testHealthEndpoint(config.healthUrl);
       setTestResult(result);
       if (result.healthy) {
+        clearTimeout(autoDismissTimer.current);
         autoDismissTimer.current = setTimeout(() => setTestResult(null), 10_000);
       }
     } catch (err) {

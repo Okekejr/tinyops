@@ -22,7 +22,7 @@ export function ConnectionBanner() {
       setDismissed(false);
       const duration = disconnectedAtRef.current ? Date.now() - disconnectedAtRef.current : 0;
       if (duration > 30_000) {
-        toast.success('Reconnected. Data is current.', { duration: 3000 });
+        toast.success('Reconnected. Data is current.', { duration: 3500 });
       }
       disconnectedAtRef.current = null;
     }
@@ -44,7 +44,13 @@ export function ConnectionBanner() {
           initial={shouldReduceMotion ? { opacity: 1 } : { height: 0, opacity: 0 }}
           animate={{ height: 36, opacity: 1 }}
           exit={shouldReduceMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
-          transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.2 }}
+          transition={shouldReduceMotion
+            ? { duration: 0 }
+            : {
+                height: { type: 'spring', stiffness: 400, damping: 30 },
+                opacity: { duration: 0.15 },
+              }
+          }
           className="flex items-center justify-center gap-2 px-4 border-b border-warning/20 bg-warning/5 overflow-hidden"
           role="status"
           aria-live="polite"
