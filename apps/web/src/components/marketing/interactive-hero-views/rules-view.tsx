@@ -47,7 +47,7 @@ export default function RulesView() {
               rule.mode === 'shadow' ? 'bg-purple-400' :
               rule.status === 'success' ? 'bg-[rgb(16_185_129)]' : 'bg-red-400'
             }`} />
-            <span className="text-xs font-mono font-medium text-[rgb(250_250_252)] flex-1">{rule.name}</span>
+            <span className="text-[10px] md:text-xs font-mono font-medium text-[rgb(250_250_252)] flex-1 truncate">{rule.name}</span>
             <span className={`text-[10px] px-2 py-0.5 rounded font-medium ${
               rule.mode === 'live' ? 'bg-[rgb(16_185_129/0.1)] text-[rgb(16_185_129)]' :
               'bg-purple-500/10 text-purple-400'

@@ -157,7 +157,7 @@ export function WaitlistForm({ reducedMotion }: WaitlistFormProps) {
 
   const shareOnX = () => {
     const text = encodeURIComponent(
-      "I just signed up for early access to @dylanokeks — automated DevOps guardrails for engineering teams. Check it out:"
+      "I just signed up for early access to @dylanokeks — the enforcement layer for your dev stack. Check it out:"
     );
     const url = encodeURIComponent('https://tinyops.cc/waitlist');
     window.open(`https://x.com/intent/tweet?text=${text}&url=${url}`, '_blank', 'noopener');
@@ -217,7 +217,7 @@ export function WaitlistForm({ reducedMotion }: WaitlistFormProps) {
               className="flex-1"
               onClick={shareOnLinkedIn}
               aria-label="Share on LinkedIn (opens in new tab)"
-              title="Tip: paste 'I just joined the TinyOps waitlist — automated guardrails for dev teams' in the compose window"
+              title="Tip: paste 'I just joined the TinyOps waitlist — the enforcement layer for your dev stack' in the compose window"
             >
               Share on LinkedIn
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />

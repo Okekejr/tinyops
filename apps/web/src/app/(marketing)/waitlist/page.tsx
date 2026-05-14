@@ -6,12 +6,12 @@ import { MarketingFooter } from '@/components/marketing/marketing-footer';
 export const metadata: Metadata = {
   title: 'TinyOps — Join the Waitlist',
   description:
-    'Get early access to automated guardrails for your dev stack. PR health, cost guards, deploy safety, and more.',
+    'Enforcement + intelligence layer for your dev stack. Join the waitlist for early access.',
   robots: { index: true, follow: true },
   openGraph: {
     title: 'TinyOps — Join the Waitlist',
     description:
-      'Automated guardrails for your dev stack. Join the waitlist for early access.',
+      'Enforcement + intelligence layer for your dev stack. Join the waitlist for early access.',
     type: 'website',
     url: 'https://tinyops.cc/waitlist',
     images: [{ url: 'https://tinyops.cc/og/waitlist.png', width: 1200, height: 630 }],
@@ -20,7 +20,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'TinyOps — Join the Waitlist',
     description:
-      'Automated guardrails for your dev stack. Join the waitlist for early access.',
+      'Enforcement + intelligence layer for your dev stack. Join the waitlist for early access.',
     images: ['https://tinyops.cc/og/waitlist.png'],
   },
 };

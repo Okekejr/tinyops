@@ -1,7 +1,11 @@
-'use client';
+import { Metadata } from 'next';
+import { PricingProviders } from './providers';
 
-import { OptionalBillingProvider } from '@/contexts/billing-status-context';
+export const metadata: Metadata = {
+  title: 'Pricing — TinyOps',
+  description: 'Start free with the full enforcement layer. Upgrade when your team needs governance, approval workflows, and higher execution limits.',
+};
 
 export default function PricingLayout({ children }: { children: React.ReactNode }) {
-  return <OptionalBillingProvider>{children}</OptionalBillingProvider>;
+  return <PricingProviders>{children}</PricingProviders>;
 }
