@@ -2,6 +2,7 @@
 
 import { useRef, useCallback, useEffect } from 'react';
 import type { UpgradeEvent } from '@tinyops/shared';
+import { logger } from '@/lib/logger';
 
 const BATCH_INTERVAL_MS = 2000;
 const BATCH_ENDPOINT = '/api/billing/analytics/events';
@@ -20,7 +21,7 @@ export function useUpgradeAnalytics() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(events),
       keepalive: true,
-    }).catch((err) => console.error('[analytics] batch send failed:', err.message));
+    }).catch((err) => logger.error('Analytics batch send failed', { error: err.message }));
   }, []);
 
   const track = useCallback((event: UpgradeEvent) => {
