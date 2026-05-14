@@ -52,6 +52,7 @@ export function useGlobalShortcuts({ onShowHelp, onRefreshDashboard }: ShortcutH
           a: '/approvals',
           l: '/audit-log',
           s: '/settings',
+          u: '/suggestions',
         };
 
         const route = routes[e.key];

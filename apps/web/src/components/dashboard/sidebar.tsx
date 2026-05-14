@@ -29,6 +29,7 @@ import {
   Sparkles,
   Activity,
   RefreshCw,
+  Lightbulb,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useSession, signOut } from 'next-auth/react';
@@ -60,6 +61,7 @@ const sections: NavSection[] = [
   {
     items: [
       { label: 'Home', href: '/dashboard', icon: LayoutDashboard, exactMatch: true, shortcut: 'G H' },
+      { label: 'Suggestions', href: '/suggestions', icon: Lightbulb, shortcut: 'G U' },
     ],
   },
   {
@@ -121,6 +123,7 @@ export function Sidebar() {
   const [gapCount, setGapCount] = useState(0);
   const [healthStatus, setHealthStatus] = useState<{ reliabilityRate: number | null; recentErrorCount: number } | null>(null);
   const [healthStale, setHealthStale] = useState(false);
+  const [suggestionCount, setSuggestionCount] = useState(0);
   const [failingAcked, setFailingAcked] = useState(() => {
     if (typeof window === 'undefined') return 0;
     return Number(localStorage.getItem('tinyops:rules-badge-ack') ?? '0');
@@ -163,6 +166,10 @@ export function Sidebar() {
       apiClient.getPolicyHealthStatus()
         .then((health) => { setHealthStatus(health); setHealthStale(false); })
         .catch(() => { setHealthStale(true); });
+
+      apiClient.getSuggestionCount()
+        .then((r) => { setSuggestionCount(r.count); })
+        .catch(() => { /* keep previous count */ });
     };
 
     poll();
@@ -343,6 +350,14 @@ export function Sidebar() {
                     {!collapsed && item.label === 'Approvals' && <StaleDot visible={approvalStale} />}
                     {collapsed && item.label === 'Approvals' && pendingCount > 0 && (
                       <div className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-warning z-10" />
+                    )}
+                    {!collapsed && item.label === 'Suggestions' && suggestionCount > 0 && (
+                      <span className="relative z-10 ml-auto h-4 min-w-[16px] rounded-full bg-accent text-2xs text-white flex items-center justify-center font-medium px-1">
+                        {suggestionCount > 9 ? '9+' : suggestionCount}
+                      </span>
+                    )}
+                    {collapsed && item.label === 'Suggestions' && suggestionCount > 0 && (
+                      <div className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-accent z-10" />
                     )}
                     {!collapsed && item.label === 'Policies' && attentionCount > 0 && (
                       <span

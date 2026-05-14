@@ -344,6 +344,13 @@
       "when": 1778694429311,
       "tag": "0048_third_domino",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1778745795881,
+      "tag": "0049_chemical_squadron_supreme",
+      "breakpoints": true
     }
   ]
 }

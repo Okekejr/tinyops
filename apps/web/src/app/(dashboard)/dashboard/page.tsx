@@ -26,7 +26,7 @@ import { ProtectionHeartbeat } from '@/components/dashboard/protection-heartbeat
 import { usePermissions } from '@/hooks/use-permissions';
 import { usePoll } from '@/hooks/use-poll';
 import { useBillingStatus } from '@/contexts/billing-status-context';
-import { SuggestedProtections } from '@/components/dashboard/suggested-protections';
+import { AISuggestionsWidget } from '@/components/dashboard/ai-suggestions-widget';
 import { EmptyDashboard } from '@/components/dashboard/empty-dashboard';
 import { DashboardReveal } from '@/components/dashboard/dashboard-reveal';
 import { EvaluationHealthWidget } from '@/components/dashboard/evaluation-health-widget';
@@ -495,12 +495,10 @@ export default function DashboardPage() {
               </WidgetErrorBoundary>
             </div>
 
-            {/* Row 5: Suggestions (conditional) */}
-            {summary && summary.suggestedPacks.length > 0 && (
-              <div className="col-span-full">
-                <SuggestedProtections suggestions={summary.suggestedPacks} />
-              </div>
-            )}
+            {/* AI Suggestions Widget */}
+            <WidgetErrorBoundary>
+              <AISuggestionsWidget />
+            </WidgetErrorBoundary>
 
             {/* Row 6: Usage Warning (conditional) */}
             {showUsageWarning && billingStatus?.usage && (
