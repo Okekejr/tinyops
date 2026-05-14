@@ -24,7 +24,9 @@ import { RuleStateDiff } from '@/components/billing/rule-state-diff';
 import { PaymentRecoveryPanel } from '@/components/billing/payment-recovery-panel';
 import { PLAN_LIMITS } from '@tinyops/shared';
 import type { PlanType } from '@tinyops/shared';
+import { InlineError } from '@/components/ui/inline-error';
 import { logger } from '@/lib/logger';
+import { toast } from 'sonner';
 
 export function UsageMeter({ label, used, limit }: { label: string; used: number; limit: number | string }) {
   const isUnlimited = limit === -1 || limit === 'Unlimited';
@@ -70,13 +72,15 @@ function UsageMini({ label, used, limit }: { label: string; used: number; limit:
 export function BillingTab() {
   const [portalLoading, setPortalLoading] = useState(false);
   const [usageCheckStatus, setUsageCheckStatus] = useState<{ lastCheckedAt: string | null } | null>(null);
+  const [usageCheckError, setUsageCheckError] = useState(false);
+  const [usageRetrying, setUsageRetrying] = useState(false);
   const { billingStatus, loading, refresh } = useBillingStatus();
   const { upgrade, loading: upgradeLoading } = useUpgrade();
 
   useEffect(() => {
     apiClient.getUsageCheckStatus()
-      .then(setUsageCheckStatus)
-      .catch((err) => { logger.error('Failed to load billing data', { err }); });
+      .then((data) => { setUsageCheckStatus(data); setUsageCheckError(false); })
+      .catch((err) => { logger.error('Failed to load billing data', { err }); setUsageCheckError(true); });
   }, []);
 
   const handleManageBilling = async () => {
@@ -221,6 +225,21 @@ export function BillingTab() {
           </p>
           <InfoTooltip text="Usage is checked automatically every 15 minutes during active billing periods." />
         </div>
+      )}
+      {usageCheckError && (
+        <InlineError
+          compact
+          message="Couldn't verify current usage status"
+          retrying={usageRetrying}
+          onRetry={() => {
+            setUsageRetrying(true);
+            apiClient.getUsageCheckStatus()
+              .then((data) => { setUsageCheckStatus(data); setUsageCheckError(false); toast.success('Usage status verified'); })
+              .catch(() => setUsageCheckError(true))
+              .finally(() => setUsageRetrying(false));
+          }}
+          className="mt-3"
+        />
       )}
 
       {/* Plan comparison */}

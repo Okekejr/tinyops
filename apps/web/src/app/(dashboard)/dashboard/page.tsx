@@ -191,10 +191,15 @@ export default function DashboardPage() {
   const { billingStatus } = useBillingStatus();
 
   const [ruleNames, setRuleNames] = useState<Map<string, string>>(new Map());
+  const [ruleNamesError, setRuleNamesError] = useState(false);
   useEffect(() => {
     apiClient.getRules().then((res) => {
       setRuleNames(new Map(res.data.map((r) => [r.id, r.name])));
-    }).catch((e) => { console.error('Failed to load rule names:', e); });
+      setRuleNamesError(false);
+    }).catch((e) => {
+      console.error('Failed to load rule names:', e);
+      setRuleNamesError(true);
+    });
   }, []);
 
   const handleRefresh = useCallback(() => {
@@ -476,7 +481,17 @@ export default function DashboardPage() {
             {/* Row 4: Recent Activity */}
             <div className="col-span-full">
               <WidgetErrorBoundary>
-                <RecentActivity ruleNames={ruleNames} />
+                <RecentActivity
+                  ruleNames={ruleNames}
+                  ruleNamesError={ruleNamesError}
+                  onRetryRuleNames={async () => {
+                    const res = await apiClient.getRules();
+                    const map = new Map(res.data.map((r) => [r.id, r.name]));
+                    setRuleNames(map);
+                    setRuleNamesError(false);
+                    return map;
+                  }}
+                />
               </WidgetErrorBoundary>
             </div>
 

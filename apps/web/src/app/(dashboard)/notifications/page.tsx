@@ -27,6 +27,7 @@ import { PageTransition } from '@/components/ui/motion';
 import { PageHeader } from '@/components/ui/page-header';
 import { Pagination } from '@/components/ui/pagination';
 import { PaginatedContent } from '@/components/ui/paginated-content';
+import { InlineError } from '@/components/ui/inline-error';
 import { Button } from '@/components/ui/button';
 import { useNotificationShortcuts } from '@/hooks/use-notification-shortcuts';
 import { cn } from '@/lib/utils';
@@ -84,6 +85,7 @@ export default function NotificationsPage() {
     history: Array<{ sentAt: string; itemCount: number }>;
   } | null>(null);
   const [digestStatusError, setDigestStatusError] = useState(false);
+  const [digestRetrying, setDigestRetrying] = useState(false);
 
   useEffect(() => {
     apiClient.getDigestStatus().then(setDigestStatus).catch(() => {
@@ -341,6 +343,23 @@ export default function NotificationsPage() {
           {ariaAnnouncement}
         </div>
 
+        {!digestStatus && digestStatusError && (
+          <div className="mb-4">
+            <InlineError
+              compact
+              message="Couldn't check digest delivery status"
+              retrying={digestRetrying}
+              onRetry={() => {
+                setDigestRetrying(true);
+                apiClient.getDigestStatus()
+                  .then((data) => { setDigestStatus(data); setDigestStatusError(false); toast.success('Digest status loaded'); })
+                  .catch(() => setDigestStatusError(true))
+                  .finally(() => setDigestRetrying(false));
+              }}
+            />
+          </div>
+        )}
+
         {/* Content */}
         <div className="rounded-xl border border-edge bg-surface-secondary/30 overflow-hidden" role="feed" aria-busy={loading}>
           {loading && (
@@ -376,7 +395,7 @@ export default function NotificationsPage() {
               <p className="text-sm text-content-secondary">
                 {unreadOnly ? 'No unread notifications.' : 'All caught up.'}
               </p>
-              {digestStatus ? (
+              {digestStatus && (
                 <p className="text-xs text-content-tertiary mt-1">
                   {digestStatus.lastSentAt
                     ? `Last digest: ${formatRelative(digestStatus.lastSentAt)}`
@@ -387,20 +406,7 @@ export default function NotificationsPage() {
                     <> — {digestStatus.pendingItemCount} items pending</>
                   )}
                 </p>
-              ) : digestStatusError ? (
-                <p className="text-xs text-content-tertiary mt-1">
-                  Could not load digest status.{' '}
-                  <button
-                    onClick={() => {
-                      setDigestStatusError(false);
-                      apiClient.getDigestStatus().then(setDigestStatus).catch(() => setDigestStatusError(true));
-                    }}
-                    className="text-accent hover:underline"
-                  >
-                    Retry
-                  </button>
-                </p>
-              ) : null}
+              )}
               <button
                 onClick={() => router.push('/settings?tab=notifications')}
                 className="text-xs text-accent hover:underline mt-3 inline-flex items-center gap-1"
