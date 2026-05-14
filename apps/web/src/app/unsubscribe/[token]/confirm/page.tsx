@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { Check, Loader2, AlertTriangle, ShieldAlert } from 'lucide-react';
 import { Logo } from '@/components/brand/logo';
+import { logger } from '@/lib/logger';
 import { env } from '@/env';
 
 const API_URL = env.NEXT_PUBLIC_API_URL;
@@ -85,7 +86,7 @@ function ConfirmFrequencyPageInner() {
       }
 
       if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
+        const body = await res.json().catch((err) => { logger.error('Failed to parse unsubscribe response', { err }); return {}; });
         if (body.message === 'mandatory') {
           setState('error');
           setErrorType('mandatory');

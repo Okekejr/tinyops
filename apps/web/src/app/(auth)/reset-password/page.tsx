@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { AuthErrorAlert } from '../_components/auth-error-alert';
 import { PASSWORD_MIN_LENGTH } from '@/lib/auth-constants';
 import { cn } from '@/lib/utils';
+import { logger } from '@/lib/logger';
 
 export default function ResetPasswordPage() {
   return (
@@ -144,7 +145,7 @@ function ResetPasswordForm() {
       });
 
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
+        const data = await res.json().catch((err) => { logger.error('Failed to parse reset-password response', { err }); return {}; });
         if (data.code === 'TOKEN_EXPIRED') {
           setError('This reset link has expired.');
         } else if (data.code === 'TOKEN_USED') {

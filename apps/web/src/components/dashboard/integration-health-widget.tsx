@@ -1,10 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Activity, RefreshCw } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { StatusPulse } from '@/components/ui/status-pulse';
+import { WidgetDataError } from '@/components/dashboard/widget-data-error';
+import { FreshnessIndicator } from '@/components/ui/freshness-indicator';
+import { cn } from '@/lib/utils';
 import { apiClient } from '@/lib/api-client';
 
 type HealthOverview = Awaited<ReturnType<typeof apiClient.getIntegrationHealthOverview>>;
@@ -12,16 +15,35 @@ type HealthOverview = Awaited<ReturnType<typeof apiClient.getIntegrationHealthOv
 export function IntegrationHealthWidget() {
   const [data, setData] = useState<HealthOverview | null>(null);
   const [error, setError] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [lastSuccessAt, setLastSuccessAt] = useState<Date | null>(null);
+  const [pulse, setPulse] = useState(false);
+  const isFirstLoad = useRef(true);
   const router = useRouter();
 
   const fetchData = useCallback(() => {
     apiClient.getIntegrationHealthOverview()
-      .then((result) => { setData(result); setError(false); })
-      .catch((err) => {
-        console.error('IntegrationHealthWidget refresh failed', err);
-        setError(true);
-      });
+      .then((result) => { setData(result); setError(false); setLastSuccessAt(new Date()); })
+      .catch(() => { setError(true); })
+      .finally(() => setRetrying(false));
   }, []);
+
+  useEffect(() => {
+    if (lastSuccessAt) {
+      if (isFirstLoad.current) {
+        isFirstLoad.current = false;
+        return;
+      }
+      setPulse(true);
+      const t = setTimeout(() => setPulse(false), 600);
+      return () => clearTimeout(t);
+    }
+  }, [lastSuccessAt]);
+
+  const handleRetry = useCallback(() => {
+    setRetrying(true);
+    fetchData();
+  }, [fetchData]);
 
   useEffect(() => {
     fetchData();
@@ -30,30 +52,7 @@ export function IntegrationHealthWidget() {
   }, [fetchData]);
 
   if (error && !data) {
-    return (
-      <Card
-        variant="interactive"
-        padding="none"
-        className="p-4 cursor-pointer border-warning/20"
-        onClick={fetchData}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') fetchData(); }}
-        aria-label="Retry loading integration health"
-      >
-        <div className="flex items-center gap-3">
-          <StatusPulse status="inactive" size="sm" />
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2">
-              <Activity className="h-3.5 w-3.5 text-content-tertiary" />
-              <span className="text-xs font-medium text-content-primary">Integrations</span>
-            </div>
-            <p className="text-2xs text-content-tertiary mt-0.5">Integration health unavailable — click to retry</p>
-          </div>
-          <RefreshCw className="h-3.5 w-3.5 text-content-tertiary" />
-        </div>
-      </Card>
-    );
+    return <WidgetDataError label="integration health" onRetry={handleRetry} retrying={retrying} />;
   }
 
   if (!data || data.integrations.length === 0) return null;
@@ -88,7 +87,7 @@ export function IntegrationHealthWidget() {
     <Card
       variant="interactive"
       padding="none"
-      className="p-4 cursor-pointer"
+      className={cn('p-4 cursor-pointer', pulse && 'freshness-pulse')}
       onClick={() => router.push('/integrations?tab=health')}
     >
       <div className="flex items-center gap-3">
@@ -97,6 +96,7 @@ export function IntegrationHealthWidget() {
           <div className="flex items-center gap-2">
             <Activity className="h-3.5 w-3.5 text-content-tertiary" />
             <span className="text-xs font-medium text-content-primary">Integrations</span>
+            <FreshnessIndicator lastUpdated={lastSuccessAt} className="ml-auto" />
           </div>
           <p className="text-2xs text-content-secondary mt-0.5 truncate">{statusText}</p>
           {minutesAgo !== null && (

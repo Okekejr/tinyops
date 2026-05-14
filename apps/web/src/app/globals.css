@@ -484,3 +484,34 @@ html {
 @media (prefers-reduced-motion: reduce) {
   .skeleton-shimmer { animation: none; background: var(--skeleton-highlight); }
 }
+
+/* Freshness pulse — brief border glow on successful widget refresh */
+.freshness-pulse {
+  position: relative;
+}
+
+.freshness-pulse::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 1.5px solid hsl(var(--accent) / 0.3);
+  opacity: 0;
+  pointer-events: none;
+  animation: freshness-pulse-fade 0.6s ease-out forwards;
+}
+
+@keyframes freshness-pulse-fade {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.widget-content-stale {
+  opacity: 0.6;
+  transition: opacity 0.3s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .freshness-pulse::after { animation: none; }
+  .widget-content-stale { transition: none; }
+}

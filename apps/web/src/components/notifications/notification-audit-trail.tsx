@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils';
 import { apiClient } from '@/lib/api-client';
 import { formatRelative } from '@/lib/format-time';
 import { AuditGapMarker } from './audit-gap-marker';
+import { logger } from '@/lib/logger';
 
 interface AuditEntry {
   id: string;
@@ -60,7 +61,7 @@ export function NotificationAuditTrail() {
     apiClient
       .getNotificationAuditTrail()
       .then(data => setEntries(data.entries))
-      .catch(() => void 0)
+      .catch((err) => { logger.error('Failed to load audit trail', { err }); })
       .finally(() => setLoading(false));
   }, [expanded]);
 

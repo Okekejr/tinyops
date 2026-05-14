@@ -19,6 +19,7 @@ import { apiClient } from '@/lib/api-client';
 import { formatRelative } from '@/lib/format-time';
 import { formatNextDigest } from '@/lib/format-digest-time';
 import { groupNotifications, groupByDate, type GroupedNotification } from '@/lib/group-notifications';
+import { logger } from '@/lib/logger';
 
 const CATEGORY_FILTERS = [
   { id: 'all', label: 'All' },
@@ -94,7 +95,7 @@ export function NotificationCenter() {
         .then((data) => {
           if (data.integrations.length > 0) setShowWhatsNew(true);
         })
-        .catch(() => void 0); // intentional: feature discovery is non-critical
+        .catch((err) => { logger.error('Failed to load feature discovery', { err }); });
     }
   }, []);
 
@@ -146,7 +147,7 @@ export function NotificationCenter() {
           orgTimezone: d.orgTimezone,
           pendingItemCount: d.pendingItemCount,
         }))
-        .catch(() => void 0); // intentional: digest status is non-critical, falls back to generic text
+        .catch((err) => { logger.error('Failed to load digest status', { err }); });
     }
   }, [isOpen, fetchNotifications]);
 
