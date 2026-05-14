@@ -57,8 +57,7 @@ describe('AccountService', () => {
     queryResults = [];
     mockEmailQueue = { queueEmail: vi.fn().mockResolvedValue(undefined) };
     mockAuditWriter = { write: vi.fn().mockResolvedValue(undefined) };
-    const mockEventEmitter = { emit: vi.fn() };
-    service = new AccountService(mockEmailQueue as never, mockAuditWriter as never, mockEventEmitter as never);
+    service = new AccountService(mockEmailQueue as never, mockAuditWriter as never);
   });
 
   describe('canDeleteAccount()', () => {

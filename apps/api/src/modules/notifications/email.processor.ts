@@ -81,7 +81,6 @@ export class EmailProcessor extends WorkerHost {
         data,
         unsubscribeUrl,
         idempotencyKey: notificationId ?? undefined,
-        tags: job.data.tags,
       });
 
       if (result.skipped) {

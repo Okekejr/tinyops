@@ -1,6 +1,5 @@
 import { Injectable, HttpStatus } from '@nestjs/common';
 import { randomBytes, createHash } from 'crypto';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { getDb, users, organizations, orgMembers, deletionRequests, auditEvents } from '@tinyops/db';
 import { eq, and, count, desc, inArray, sql, lt, gte, or } from 'drizzle-orm';
 import { AppException } from '../../common/app-exception';
@@ -30,7 +29,6 @@ export class AccountService {
   constructor(
     private readonly emailQueue: EmailQueueService,
     private readonly auditWriter: AuditWriterService,
-    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   private async getUserPrimaryOrgId(userId: string): Promise<string | null> {
@@ -261,7 +259,6 @@ export class AccountService {
         resourceName: user.email,
         metadata: { deletesAt: deletesAt.toISOString() },
       });
-      this.eventEmitter.emit('account.deletion.confirmed', { orgId: confirmAuditOrgId });
     }
 
     return { deletesAt: deletesAt.toISOString() };

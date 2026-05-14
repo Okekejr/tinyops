@@ -2,7 +2,7 @@
 
 **Purpose**: Audit baseline — tracks what was audited, what's fixed, what's accepted, and what's deferred
 **Use When**: Running /audit-codebase — read this FIRST to avoid re-reporting known items
-**Last Clean Audit**: 2026-05-14 (lifecycle plan audit — no new issues, all findings resolved in plan)
+**Last Clean Audit**: 2026-05-12
 **Last Clean Commit**: d098065c
 
 ---
@@ -104,13 +104,6 @@ These are open GitHub issues from audit findings. They will be fixed. Do not cre
 | #446 | Security and validation gaps in auth flows and token handling | Open |
 | #447 | Design system violations, type safety, and cross-module patterns (frontend) | Open |
 | #448 | Performance issues and missing test coverage in frontend | Open |
-| #461 | Frontend async race conditions: unmount cleanup, stale callbacks, polling races | Open |
-| #462 | Silent error swallowing and missing user feedback in dashboard/settings | Open |
-| #463 | Dead links and missing routes in marketing footer | Open |
-| #464 | Type safety violations and unsafe type casts in frontend | Open |
-| #465 | PR Health page exceeds 876 lines — maintainability and performance risk | Open |
-| #466 | UX gaps: missing feedback after mutations, optimistic update failures, navigation | Open |
-| #467 | Cross-module consistency: error handling, polling, and storage patterns diverge | Open |
 
 ---
 

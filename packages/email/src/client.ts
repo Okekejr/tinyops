@@ -19,7 +19,6 @@ export interface SendEmailOptions {
   react: ReactElement;
   unsubscribeUrl?: string | null;
   idempotencyKey?: string;
-  tags?: Array<{ name: string; value: string }>;
 }
 
 export interface SendTemplateEmailOptions {
@@ -29,7 +28,6 @@ export interface SendTemplateEmailOptions {
   data: Record<string, unknown>;
   unsubscribeUrl?: string | null;
   idempotencyKey?: string;
-  tags?: Array<{ name: string; value: string }>;
 }
 
 export async function sendEmail({
@@ -38,7 +36,6 @@ export async function sendEmail({
   react,
   unsubscribeUrl,
   idempotencyKey,
-  tags,
 }: SendEmailOptions): Promise<{ id?: string; skipped?: boolean }> {
   if (process.env.EMAIL_ENABLED === 'false') {
     return { skipped: true };
@@ -65,7 +62,6 @@ export async function sendEmail({
     html,
     text: plainText,
     headers: Object.keys(headers).length > 0 ? headers : undefined,
-    tags,
   });
 
   if (error) {
@@ -82,7 +78,6 @@ export async function sendTemplateEmail({
   data,
   unsubscribeUrl,
   idempotencyKey,
-  tags,
 }: SendTemplateEmailOptions): Promise<{ id?: string; skipped?: boolean }> {
   const { templates } = await import('./index');
   const template = templates[templateId];
@@ -98,6 +93,5 @@ export async function sendTemplateEmail({
     react: element,
     unsubscribeUrl,
     idempotencyKey,
-    tags,
   });
 }

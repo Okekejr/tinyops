@@ -89,13 +89,11 @@ describe('NotificationsService', () => {
     mockSuppression = { isSuppressed: vi.fn().mockResolvedValue({ suppressed: false, reason: 'none' }), getHealthStatus: vi.fn().mockReturnValue({ status: 'healthy', cacheStats: { size: 0, fillRatio: 0 } }) };
     mockEmailQueue = { queueEmail: vi.fn().mockResolvedValue(true) };
     const mockAuditWriter = { write: vi.fn().mockResolvedValue(undefined) };
-    const mockEventEmitter = { emit: vi.fn() };
     service = new NotificationsService(
       null as never,
       mockSuppression as never,
       mockEmailQueue as never,
       mockAuditWriter as never,
-      mockEventEmitter as never,
     );
   });
 
@@ -292,7 +290,7 @@ describe('NotificationsService', () => {
 
       const result = await service.getAllPreferences('u1', 'org1');
 
-      expect(result.length).toBe(15);
+      expect(result.length).toBe(14);
       expect(result.find((p) => p.category === 'system_alerts')).toEqual({
         category: 'system_alerts',
         emailEnabled: true,

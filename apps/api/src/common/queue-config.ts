@@ -22,7 +22,7 @@ export const QUEUE_NAMES = {
   RULES: 'rules',
   CLEANUP: 'cleanup',
   AVATAR_CLEANUP: 'avatar-cleanup',
-  LIFECYCLE_EMAILS: 'lifecycle-emails',
+  SUGGESTIONS_SCAN: 'suggestions-scan',
 } as const;
 
 export type QueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];
@@ -92,6 +92,9 @@ export const CRON_PATTERNS = {
   APPROVAL_STALE_RETRY: '*/5 * * * *',
   CLEANUP_INTERVAL_MS: 5 * 60 * 1000,
   AVATAR_CLEANUP_INTERVAL_MS: 24 * 60 * 60 * 1000,
+  SUGGESTIONS_SCAN_HOURLY: validateCron('CRON_SUGGESTIONS_SCAN_HOURLY', process.env.CRON_SUGGESTIONS_SCAN_HOURLY ?? '0 * * * *', '0 * * * *'),
+  SUGGESTIONS_SCAN_DAILY: validateCron('CRON_SUGGESTIONS_SCAN_DAILY', process.env.CRON_SUGGESTIONS_SCAN_DAILY ?? '0 8 * * *', '0 8 * * *'),
+  SUGGESTIONS_SCAN_WEEKLY: validateCron('CRON_SUGGESTIONS_SCAN_WEEKLY', process.env.CRON_SUGGESTIONS_SCAN_WEEKLY ?? '0 8 * * 1', '0 8 * * 1'),
 };
 
 // ─── Timeouts (milliseconds) ─────────────────────────────────────────────────
@@ -124,6 +127,9 @@ export const TIMEOUTS = {
   SCAN_ZOMBIE_CLEANUP_MS: 180_000,
   SCAN_PER_PHASE_MS: Number(process.env.SCAN_TIMEOUT_MS) || 60_000,
   SCAN_SLOT_ACQUISITION_MS: 15_000,
+
+  SUGGESTIONS_SCAN_LOCK_TTL_MS: 150_000,
+  SUGGESTIONS_SCAN_LOCK_DURATION_MS: 180_000,
 };
 
 // ─── Durations & TTLs ────────────────────────────────────────────────────────
@@ -149,6 +155,9 @@ export const BATCH_SIZES = {
 
   SCAN_API_CALL_BUDGET: 400,
   SCAN_MAX_CONCURRENCY: 5,
+
+  SUGGESTIONS_SCAN_API_BUDGET: 400,
+  SUGGESTIONS_SCAN_ORG_BATCH: 100,
 } as const;
 
 // ─── Job Retention ───────────────────────────────────────────────────────────

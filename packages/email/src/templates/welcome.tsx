@@ -2,8 +2,8 @@ import { Text } from '@react-email/components';
 import { Layout } from '../components/layout';
 import { DataCard } from '../components/data-card';
 import { InfoRow } from '../components/info-row';
-import { StatusIndicator } from '../components/status-indicator';
 import { CtaButton } from '../components/cta-button';
+import { StepList } from '../components/step-list';
 import { text } from '../components/styles';
 
 export interface WelcomeProps {
@@ -27,14 +27,13 @@ export function Welcome({
     <Layout
       preview="Your DevOps automation platform is ready."
       unsubscribeUrl={unsubscribeUrl}
-      category="Getting started sequence"
+      category="welcome"
     >
-      <StatusIndicator status="success" label="Workspace created" />
-
-      <Text style={text.h1}>Your workspace is ready</Text>
+      <Text style={text.h1}>Welcome to TinyOps</Text>
       <Text style={text.body}>
-        Hey {firstName}, your workspace is set up. Connect GitHub to start catching stale PRs,
-        oversized diffs, and risky deploys automatically.
+        Hey {firstName}, your workspace is ready. TinyOps helps your team ship
+        faster with automated PR reviews, cost monitoring, and deployment
+        safeguards.
       </Text>
 
       <DataCard>
@@ -43,17 +42,20 @@ export function Welcome({
         <InfoRow label="Team" value={`${memberCount} member${memberCount !== 1 ? 's' : ''}`} last />
       </DataCard>
 
-      <CtaButton href={`${appUrl}/integrations/github`}>Connect GitHub</CtaButton>
+      <Text style={text.body}>Here&apos;s what to do first:</Text>
+      <StepList steps={[
+        'Connect your GitHub repositories',
+        'Configure your first rule',
+        'Invite your team',
+      ]} />
 
-      <Text style={{ ...text.bodySmall, textAlign: 'center' as const, margin: '12px 0 0 0' }}>
-        Or <a href={`${appUrl}/dashboard`} style={{ color: '#6366f1' }}>explore the dashboard first</a>
-      </Text>
+      <CtaButton href={`${appUrl}/dashboard`}>Open your dashboard</CtaButton>
 
       <Text style={{ ...text.bodySmall, textAlign: 'center' as const, margin: '24px 0 0 0' }}>
-        Questions? Reply to this email.
+        Questions? Reply to this email or check our docs.
       </Text>
       <Text style={{ ...text.caption, textAlign: 'center' as const, margin: '8px 0 0 0' }}>
-        Email 1 of 5 {'·'} Getting started
+        You can customize your notification preferences anytime in Settings.
       </Text>
     </Layout>
   );
@@ -62,10 +64,10 @@ export function Welcome({
 Welcome.PreviewProps = {
   firstName: 'Emmanuel',
   workspaceName: 'TinyOps HQ',
-  planName: 'Free',
-  memberCount: 1,
+  planName: 'Pro',
+  memberCount: 3,
   appUrl: 'https://tinyops.cc',
-  unsubscribeUrl: 'https://tinyops.cc/unsubscribe/abc123?c=onboarding',
+  unsubscribeUrl: 'https://tinyops.cc/unsubscribe/abc123',
 } satisfies WelcomeProps;
 
 export default Welcome;

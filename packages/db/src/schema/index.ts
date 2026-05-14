@@ -31,4 +31,5 @@ export { integrationHealthTransitions } from './integration-health-transitions';
 export { notifyInterest } from './notify-interest';
 export { upgradeAnalytics } from './upgrade-analytics';
 export { waitlist } from './waitlist';
-export { lifecycleEmails, LIFECYCLE_STATUS } from './lifecycle-emails';
+export { suggestions } from './suggestions';
+export { scanSnapshots } from './scan-snapshots';
