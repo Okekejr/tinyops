@@ -15,9 +15,7 @@ export interface NavLink {
 }
 
 const DEFAULT_NAV_LINKS: NavLink[] = [
-  { href: '/#features', label: 'Features' },
-  { href: '/#how-it-works', label: 'How It Works' },
-  { href: '/#pricing', label: 'Pricing' },
+  { href: '/pricing', label: 'Pricing' },
   { href: '/changelog', label: 'Changelog' },
   { href: 'https://docs.tinyops.cc', label: 'Docs' },
 ];

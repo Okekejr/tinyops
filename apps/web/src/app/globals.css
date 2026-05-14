@@ -329,6 +329,39 @@ html {
   animation: deletion-pulse 3s ease-in-out infinite;
 }
 
+/* How It Works: notification stagger animation (triggered by IntersectionObserver adding .is-visible) */
+.how-it-works-notifications .notification-row {
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.4s ease-out, transform 0.4s ease-out;
+}
+
+.how-it-works-notifications.is-visible .notification-row:nth-child(1) {
+  opacity: 1;
+  transform: translateY(0);
+  transition-delay: 0.1s;
+}
+
+.how-it-works-notifications.is-visible .notification-row:nth-child(2) {
+  opacity: 1;
+  transform: translateY(0);
+  transition-delay: 0.3s;
+}
+
+.how-it-works-notifications.is-visible .notification-row:nth-child(3) {
+  opacity: 1;
+  transform: translateY(0);
+  transition-delay: 0.5s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .how-it-works-notifications .notification-row {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-spin,
   .animate-pulse,
@@ -339,7 +372,8 @@ html {
   .animate-progress-slide,
   .data-pulse,
   .glow-breathe,
-  .deletion-progress-fill {
+  .deletion-progress-fill,
+  .group-hover\:animate-pulse {
     animation: none;
   }
 }
