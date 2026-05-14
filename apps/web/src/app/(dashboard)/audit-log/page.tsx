@@ -5,6 +5,8 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import { History, Download, AlertCircle, RefreshCw } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
 import { formatErrorForUser } from '@/lib/format-error';
+import { toast } from 'sonner';
+import { showErrorToast } from '@/lib/error-toast';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
@@ -215,8 +217,9 @@ function AuditLogContent() {
       a.download = `audit-log-${new Date().toISOString().slice(0, 10)}.csv`;
       a.click();
       URL.revokeObjectURL(url);
-    } catch {
-      // handled
+      toast.success('Audit log export ready', { description: a.download });
+    } catch (e) {
+      showErrorToast(e, { onRetry: handleExport });
     }
   };
 

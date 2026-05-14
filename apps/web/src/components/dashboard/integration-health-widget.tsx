@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Activity } from 'lucide-react';
+import { Activity, RefreshCw } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { StatusPulse } from '@/components/ui/status-pulse';
 import { apiClient } from '@/lib/api-client';
@@ -11,18 +11,50 @@ type HealthOverview = Awaited<ReturnType<typeof apiClient.getIntegrationHealthOv
 
 export function IntegrationHealthWidget() {
   const [data, setData] = useState<HealthOverview | null>(null);
+  const [error, setError] = useState(false);
   const router = useRouter();
 
+  const fetchData = useCallback(() => {
+    apiClient.getIntegrationHealthOverview()
+      .then((result) => { setData(result); setError(false); })
+      .catch((err) => {
+        console.error('IntegrationHealthWidget refresh failed', err);
+        setError(true);
+      });
+  }, []);
+
   useEffect(() => {
-    const fetchData = () => {
-      apiClient.getIntegrationHealthOverview()
-        .then(setData)
-        .catch((err) => { console.error('IntegrationHealthWidget refresh failed', err); });
-    };
     fetchData();
     window.addEventListener('tinyops:integrations-changed', fetchData);
     return () => window.removeEventListener('tinyops:integrations-changed', fetchData);
-  }, []);
+  }, [fetchData]);
+
+  if (error && !data) {
+    return (
+      <Card
+        variant="interactive"
+        padding="none"
+        className="p-4 cursor-pointer border-warning/20"
+        onClick={fetchData}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') fetchData(); }}
+        aria-label="Retry loading integration health"
+      >
+        <div className="flex items-center gap-3">
+          <StatusPulse status="inactive" size="sm" />
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2">
+              <Activity className="h-3.5 w-3.5 text-content-tertiary" />
+              <span className="text-xs font-medium text-content-primary">Integrations</span>
+            </div>
+            <p className="text-2xs text-content-tertiary mt-0.5">Integration health unavailable — click to retry</p>
+          </div>
+          <RefreshCw className="h-3.5 w-3.5 text-content-tertiary" />
+        </div>
+      </Card>
+    );
+  }
 
   if (!data || data.integrations.length === 0) return null;
 
@@ -73,6 +105,9 @@ export function IntegrationHealthWidget() {
             </p>
           )}
         </div>
+        {error && data && (
+          <span className="text-[10px] text-warning ml-auto">refresh failed</span>
+        )}
         {data.overall !== 'healthy' && (
           <span className="text-2xs text-accent hover:underline">Check status</span>
         )}

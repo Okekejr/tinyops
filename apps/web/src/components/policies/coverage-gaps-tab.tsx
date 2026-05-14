@@ -10,6 +10,8 @@ import { GapSummaryGrid } from './gap-summary-grid';
 import { GapEventCard } from './gap-event-card';
 import { apiClient } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
+import { toast } from 'sonner';
+import { showErrorToast } from '@/lib/error-toast';
 
 interface CoverageGapsTabProps {
   policyId: string;
@@ -84,6 +86,9 @@ export function CoverageGapsTab({ policyId, policyName }: CoverageGapsTabProps) 
       const { from, to } = getDateRange(timeRange);
       await apiClient.recheckGap(gapId, { from, to });
       await fetchData(timeRange);
+      toast.success('Recheck complete');
+    } catch (e) {
+      showErrorToast(e);
     } finally {
       setRecheckLoadingId(null);
     }
@@ -101,6 +106,9 @@ export function CoverageGapsTab({ policyId, policyName }: CoverageGapsTabProps) 
       a.download = result.filename;
       a.click();
       URL.revokeObjectURL(url);
+      toast.success('CSV export ready', { description: result.filename });
+    } catch (e) {
+      showErrorToast(e, { onRetry: handleExport });
     } finally {
       setExporting(false);
     }

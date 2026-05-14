@@ -1,44 +1,59 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Printer, Copy } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
+import { FullPageError } from '@/components/ui/full-page-error';
+import { formatErrorForUser } from '@/lib/format-error';
 import type { DashboardSummary, DashboardAnalytics } from '@tinyops/shared';
 
 export default function ReportPage() {
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [analytics, setAnalytics] = useState<DashboardAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [errorKey, setErrorKey] = useState(0);
+  const loadingRef = useRef(false);
 
-  useEffect(() => {
+  const loadReport = useCallback(() => {
+    if (loadingRef.current) return;
+    loadingRef.current = true;
+    setLoading(true);
+    setError(null);
     Promise.all([
       apiClient.getDashboardSummary(),
       apiClient.getDashboardAnalytics('7d'),
     ])
       .then(([s, a]) => { setSummary(s); setAnalytics(a); })
-      .catch(() => void 0) // intentional: fallback UI at line 56 handles the empty state
-      .finally(() => setLoading(false));
+      .catch((e) => { setError(formatErrorForUser(e)); setErrorKey((k) => k + 1); })
+      .finally(() => { setLoading(false); loadingRef.current = false; });
   }, []);
+
+  useEffect(() => { loadReport(); }, [loadReport]);
 
   const handlePrint = () => window.print();
 
   const handleCopy = async () => {
     if (!summary || !analytics) return;
-    const lines = [
-      `TinyOps Protection Report — ${new Date().toLocaleDateString()}`,
-      `Score: ${summary.protectionScore}/100`,
-      '',
-      ...summary.zones.map((z) => `${z.label}: ${z.activated ? z.healthStatus : 'inactive'} (${z.ruleCount} rules)`),
-      '',
-      `Checks: ${analytics.overview.totalExecutions}`,
-      `Success rate: ${analytics.overview.successRate}%`,
-      `Active packs: ${summary.activePacks}/${summary.totalPacks}`,
-    ];
-    await navigator.clipboard.writeText(lines.join('\n'));
-    toast.success('Copied to clipboard');
+    try {
+      const lines = [
+        `TinyOps Protection Report — ${new Date().toLocaleDateString()}`,
+        `Score: ${summary.protectionScore}/100`,
+        '',
+        ...summary.zones.map((z) => `${z.label}: ${z.activated ? z.healthStatus : 'inactive'} (${z.ruleCount} rules)`),
+        '',
+        `Checks: ${analytics.overview.totalExecutions}`,
+        `Success rate: ${analytics.overview.successRate}%`,
+        `Active packs: ${summary.activePacks}/${summary.totalPacks}`,
+      ];
+      await navigator.clipboard.writeText(lines.join('\n'));
+      toast.success('Copied to clipboard');
+    } catch {
+      toast.error('Copy failed. Try selecting the text manually.');
+    }
   };
 
   if (loading) {
@@ -53,12 +68,22 @@ export default function ReportPage() {
     );
   }
 
-  if (!summary || !analytics) {
+  if (error) {
     return (
-      <div className="max-w-2xl mx-auto p-8 text-center">
-        <p className="text-content-tertiary">Unable to load report data.</p>
+      <div className="max-w-2xl mx-auto p-8">
+        <FullPageError
+          key={errorKey}
+          title="Unable to load report"
+          detail={error}
+          onRetry={loadReport}
+          retrying={loading}
+        />
       </div>
     );
+  }
+
+  if (!summary || !analytics) {
+    return null;
   }
 
   return (

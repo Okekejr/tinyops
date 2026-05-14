@@ -10,6 +10,10 @@ import { GapSummaryGrid } from '@/components/policies/gap-summary-grid';
 import { GapEventCard } from '@/components/policies/gap-event-card';
 import { apiClient } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
+import { toast } from 'sonner';
+import { showErrorToast } from '@/lib/error-toast';
+import { FullPageError } from '@/components/ui/full-page-error';
+import { formatErrorForUser } from '@/lib/format-error';
 
 type TimeRange = '24h' | '7d' | '30d';
 
@@ -38,6 +42,7 @@ export default function PolicyGapsPage() {
   const [causeFilter, setCauseFilter] = useState<string>('');
   const [data, setData] = useState<GapTimelineResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [showTooltip, setShowTooltip] = useState(false);
   const [recheckLoadingId, setRecheckLoadingId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -49,6 +54,7 @@ export default function PolicyGapsPage() {
 
   const fetchData = useCallback(async () => {
     setLoading(true);
+    setFetchError(null);
     try {
       const { from, to } = getDateRange(timeRange);
       const response = await apiClient.getEnforcementGapTimeline({
@@ -57,8 +63,9 @@ export default function PolicyGapsPage() {
         cause: causeFilter || undefined,
       });
       setData(response);
-    } catch {
+    } catch (e) {
       setData(null);
+      setFetchError(formatErrorForUser(e));
     } finally {
       setLoading(false);
     }
@@ -72,6 +79,9 @@ export default function PolicyGapsPage() {
       const { from, to } = getDateRange(timeRange);
       await apiClient.recheckGap(gapId, { from, to });
       await fetchData();
+      toast.success('Recheck complete');
+    } catch (e) {
+      showErrorToast(e);
     } finally {
       setRecheckLoadingId(null);
     }
@@ -89,6 +99,9 @@ export default function PolicyGapsPage() {
       a.download = result.filename;
       a.click();
       URL.revokeObjectURL(url);
+      toast.success('CSV export ready', { description: result.filename });
+    } catch (e) {
+      showErrorToast(e, { onRetry: handleExport });
     } finally {
       setExporting(false);
     }
@@ -110,6 +123,17 @@ export default function PolicyGapsPage() {
         }, {} as Record<string, { policyId: string; policyName: string; gaps: typeof data.gaps }>),
       )
     : [];
+
+  if (fetchError && !data) {
+    return (
+      <FullPageError
+        title="Unable to load coverage gaps"
+        detail={fetchError}
+        onRetry={fetchData}
+        retrying={loading}
+      />
+    );
+  }
 
   return (
     <motion.div {...presets.page} className="space-y-6">

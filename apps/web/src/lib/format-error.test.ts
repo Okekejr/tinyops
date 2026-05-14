@@ -92,8 +92,19 @@ describe('formatErrorForUser', () => {
     });
   });
 
-  it('returns generic for unknown errors', () => {
-    expect(formatErrorForUser('random')).toBe('Unexpected error. Try again.');
+  it('passes through string errors directly', () => {
+    expect(formatErrorForUser('random')).toBe('random');
+  });
+
+  it('truncates long string errors at 200 chars', () => {
+    const longMsg = 'a'.repeat(250);
+    expect(formatErrorForUser(longMsg)).toBe('a'.repeat(200) + '…');
+  });
+
+  it('returns generic for non-string non-Error unknown errors', () => {
+    expect(formatErrorForUser(42)).toBe('Unexpected error. Try again.');
+    expect(formatErrorForUser(null)).toBe('Unexpected error. Try again.');
+    expect(formatErrorForUser(undefined)).toBe('Unexpected error. Try again.');
   });
 });
 
