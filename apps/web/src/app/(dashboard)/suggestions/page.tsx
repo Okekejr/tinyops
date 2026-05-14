@@ -5,6 +5,7 @@ import { AnimatePresence } from 'framer-motion';
 import { Lightbulb, RotateCw } from 'lucide-react';
 import { usePoll } from '@/hooks/use-poll';
 import { apiClient } from '@/lib/api-client';
+import { safeLocalStorage } from '@/lib/safe-storage';
 import { FullSuggestionCard } from '@/components/suggestions/full-suggestion-card';
 import { CustomizeRuleSheet } from '@/components/suggestions/customize-rule-sheet';
 import { PageTransition } from '@/components/ui/motion';
@@ -21,7 +22,7 @@ export default function SuggestionsPage() {
   useEffect(() => {
     const hash = window.location.hash.slice(1);
     if (hash) scrollTargetRef.current = hash;
-    localStorage.setItem('suggestions_last_visited', Date.now().toString());
+    safeLocalStorage.setItem('suggestions_last_visited', Date.now().toString());
   }, []);
 
   const fetchSuggestions = useCallback(async (): Promise<SuggestionListResponse> => {

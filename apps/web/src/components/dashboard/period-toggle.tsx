@@ -11,6 +11,7 @@ interface PeriodToggleProps {
   onChange: (v: Period) => void;
   periods?: Period[];
   controlsId?: string;
+  animate?: boolean;
 }
 
 const DEFAULT_PERIODS: Period[] = ['24h', '7d', '30d'];
@@ -20,6 +21,7 @@ export function PeriodToggle({
   onChange,
   periods = DEFAULT_PERIODS,
   controlsId,
+  animate,
 }: PeriodToggleProps) {
   const id = useId();
   const layoutId = `period-indicator-${id}`;
@@ -50,7 +52,11 @@ export function PeriodToggle({
               <motion.div
                 layoutId={layoutId}
                 className="absolute inset-0 rounded-full bg-surface-elevated border border-edge"
-                transition={{ type: 'spring', bounce: 0.15, duration: 0.4 }}
+                transition={
+                  animate !== false
+                    ? { type: 'spring', bounce: 0.15, duration: 0.4 }
+                    : { duration: 0 }
+                }
               />
             )}
             <span className="relative z-10">{p}</span>

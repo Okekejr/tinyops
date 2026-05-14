@@ -4,12 +4,22 @@ import { useState } from 'react';
 import { apiClient } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
 import { getPriceId, type BillingPeriod } from '@/lib/price-ids';
+import { safeLocalStorage, safeSessionStorage } from '@/lib/safe-storage';
 import type { PlanType } from '@tinyops/shared';
 
 export interface UpgradeIntent {
   action: 'create-rule' | 'connect-repo' | 'add-integration' | 'add-member';
   returnPath: string;
   context?: Record<string, string>;
+}
+
+function writeUpgradeIntent(intent: UpgradeIntent) {
+  const payload = JSON.stringify({
+    ...intent,
+    expiresAt: Date.now() + 2 * 60 * 60 * 1000,
+  });
+  safeLocalStorage.setItem('tinyops_upgrade_intent', payload);
+  safeSessionStorage.setItem('tinyops_upgrade_intent', payload);
 }
 
 export function useUpgrade() {
@@ -28,10 +38,7 @@ export function useUpgrade() {
     setLoading(plan);
 
     if (returnIntent) {
-      localStorage.setItem('tinyops_upgrade_intent', JSON.stringify({
-        ...returnIntent,
-        expiresAt: Date.now() + 30 * 60 * 1000,
-      }));
+      writeUpgradeIntent(returnIntent);
     }
 
     const successUrl = returnIntent
@@ -56,10 +63,7 @@ export function useUpgrade() {
     setLoading('trial');
 
     if (returnIntent) {
-      localStorage.setItem('tinyops_upgrade_intent', JSON.stringify({
-        ...returnIntent,
-        expiresAt: Date.now() + 30 * 60 * 1000,
-      }));
+      writeUpgradeIntent(returnIntent);
     }
 
     const successUrl = returnIntent

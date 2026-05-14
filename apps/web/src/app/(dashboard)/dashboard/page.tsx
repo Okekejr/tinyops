@@ -21,7 +21,8 @@ import { RecentActivity } from '@/components/dashboard/recent-activity';
 import { TeamActivityFeed } from '@/components/dashboard/team-activity-feed';
 import { PendingActionsCard } from '@/components/dashboard/pending-actions-card';
 import { UsageBars } from '@/components/dashboard/usage-bars';
-import { PeriodToggle, type Period } from '@/components/dashboard/period-toggle';
+import { PeriodToggle } from '@/components/dashboard/period-toggle';
+import { usePeriod } from '@/hooks/use-period';
 import { ProtectionHeartbeat } from '@/components/dashboard/protection-heartbeat';
 import { usePermissions } from '@/hooks/use-permissions';
 import { usePoll } from '@/hooks/use-poll';
@@ -49,34 +50,15 @@ import { useSignalPriority } from '@/hooks/use-signal-priority';
 import { safeLocalStorage, safeSessionStorage } from '@/lib/safe-storage';
 import type { PackCategory, UsageSummary, DashboardSummary, DashboardAnalytics } from '@tinyops/shared';
 
-const STORAGE_KEY = 'tinyops-period';
-
-function getInitialPeriod(searchParams: URLSearchParams): Period {
-  const url = searchParams.get('period');
-  if (url === '24h' || url === '7d' || url === '30d') return url;
-  if (typeof window !== 'undefined') {
-    const stored = safeLocalStorage.getItem(STORAGE_KEY);
-    if (stored === '24h' || stored === '7d' || stored === '30d') return stored;
-  }
-  return '7d';
-}
-
 export default function DashboardPage() {
   const { canManageMembers } = usePermissions();
   const searchParams = useSearchParams();
   const router = useRouter();
 
   const { activeRepo } = useRepoContext();
-  const [period, setPeriodState] = useState<Period>(() => getInitialPeriod(searchParams));
+  const { period, setPeriod, isHydrated } = usePeriod();
+  const [animateReady, setAnimateReady] = useState(false);
   const [userRefreshing, setUserRefreshing] = useState<'period' | 'repo' | 'manual' | null>(null);
-
-  const setPeriod = useCallback((p: Period) => {
-    setPeriodState(p);
-    safeLocalStorage.setItem(STORAGE_KEY, p);
-    const params = new URLSearchParams(window.location.search);
-    params.set('period', p);
-    router.replace(`?${params}`, { scroll: false });
-  }, [router]);
 
   const {
     criticalAlerts,
@@ -88,6 +70,12 @@ export default function DashboardPage() {
     dismissAlert,
   } = useSignalPriority();
   const [healthPanelOpen, setHealthPanelOpen] = useState(false);
+
+  useEffect(() => {
+    if (isHydrated) {
+      requestAnimationFrame(() => setAnimateReady(true));
+    }
+  }, [isHydrated]);
 
   const repoArg = activeRepo ?? undefined;
 
@@ -120,7 +108,7 @@ export default function DashboardPage() {
     refresh: refreshAnalytics,
     isStale: analyticsStale,
     lastSuccessAt: analyticsLastSuccess,
-  } = usePoll(analyticsFn, 60_000);
+  } = usePoll(analyticsFn, 60_000, isHydrated);
 
   const {
     data: heartbeat,
@@ -282,7 +270,7 @@ export default function DashboardPage() {
         <div className="flex items-center justify-between sticky top-0 z-10 bg-surface-base/80 backdrop-blur-sm py-2 -mx-1 px-1 mb-2">
           <WelcomeBanner variant="grid" />
           <div className="flex items-center gap-2">
-            <PeriodToggle value={period} onChange={setPeriod} controlsId="dashboard-content" />
+            <PeriodToggle value={period} onChange={setPeriod} controlsId="dashboard-content" animate={animateReady} />
             {summary && analytics && (
               <ProtectionReport summary={summary} analytics={analytics} />
             )}

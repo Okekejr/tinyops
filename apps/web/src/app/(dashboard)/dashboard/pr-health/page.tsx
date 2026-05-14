@@ -11,7 +11,8 @@ import { IconButton } from '@/components/ui/icon-button';
 import { PageTransition } from '@/components/ui/motion';
 import { TrendDelta } from '@/components/ui/trend-delta';
 import { WidgetErrorBoundary } from '@/components/ui/widget-error-boundary';
-import { PeriodToggle, type Period } from '@/components/dashboard/period-toggle';
+import { PeriodToggle } from '@/components/dashboard/period-toggle';
+import { usePeriod } from '@/hooks/use-period';
 import { PackPreview } from '@/components/pr-health/pack-preview';
 import { HealthScoreGauge } from '@/components/pr-health/health-score-gauge';
 import { HealthSparkline } from '@/components/pr-health/health-sparkline';
@@ -38,7 +39,6 @@ import { FINDINGS_PAGE_SIZE } from '@/lib/pr-health';
 import type { PackAnalytics } from '@tinyops/shared';
 import { FeedbackLink } from '@/components/dashboard/feedback-link';
 
-const STORAGE_KEY = 'tinyops-period';
 const PR_HEALTH_PACK_ID = 'pr-health';
 
 export default function PrHealthPage() {
@@ -46,6 +46,8 @@ export default function PrHealthPage() {
   const searchParams = useSearchParams();
   const { canManagePacks } = usePermissions();
   const { activeRepo } = useRepoContext();
+  const { period, setPeriod, isHydrated } = usePeriod();
+  const [animateReady, setAnimateReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const [packStatus, setPackStatus] = useState<PackStatus | null>(null);
   const [healthScore, setHealthScore] = useState<HealthScore | null>(null);
@@ -53,24 +55,6 @@ export default function PrHealthPage() {
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [switchedRepo, setSwitchedRepo] = useState<string | null>(null);
   const [recoverySuccess, setRecoverySuccess] = useState(false);
-
-  const [period, setPeriodState] = useState<Period>(() => {
-    const url = searchParams.get('period');
-    if (url === '24h' || url === '7d' || url === '30d') return url;
-    if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored === '24h' || stored === '7d' || stored === '30d') return stored;
-    }
-    return '7d';
-  });
-
-  const setPeriod = (p: Period) => {
-    setPeriodState(p);
-    localStorage.setItem(STORAGE_KEY, p);
-    const params = new URLSearchParams(window.location.search);
-    params.set('period', p);
-    router.replace(`?${params}`, { scroll: false });
-  };
 
   const findingsHook = usePrHealthFindings({ canManage: canManagePacks });
   const scanHook = usePrHealthScan({
@@ -86,7 +70,7 @@ export default function PrHealthPage() {
   const { data: packAnalytics, refresh: refreshAnalytics } = usePoll<PackAnalytics>(
     () => apiClient.getPackAnalytics(PR_HEALTH_PACK_ID, period, repoArg),
     60_000,
-    packStatus?.activated ?? false,
+    (packStatus?.activated ?? false) && isHydrated,
   );
 
   const analyticsTimerRef = useRef<ReturnType<typeof setTimeout>>();
@@ -99,6 +83,12 @@ export default function PrHealthPage() {
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { loadData(); }, []);
+
+  useEffect(() => {
+    if (isHydrated) {
+      requestAnimationFrame(() => setAnimateReady(true));
+    }
+  }, [isHydrated]);
 
   useEffect(() => {
     const handler = () => { loadData(); };
@@ -303,7 +293,7 @@ export default function PrHealthPage() {
             onForceCancel={scanHook.handleForceCancel}
             onResetStall={scanHook.resetStallTimer}
           />
-          <PeriodToggle value={period} onChange={setPeriod} />
+          <PeriodToggle value={period} onChange={setPeriod} animate={animateReady} />
           <NotificationBell
             findings={findingsHook.findings}
             onSnooze={canManagePacks ? findingsHook.handleSnooze : undefined}
