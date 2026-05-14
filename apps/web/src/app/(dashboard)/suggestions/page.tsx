@@ -1,8 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence } from 'framer-motion';
-import { Lightbulb, RotateCw } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { CheckCircle, Lightbulb, RotateCw } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { usePoll } from '@/hooks/use-poll';
@@ -43,6 +44,14 @@ export default function SuggestionsPage() {
 
   // Focus management
   const lastRemovedIndexRef = useRef<number>(-1);
+
+  // Session stats tracking
+  const sessionStatsRef = useRef({ created: 0, dismissed: 0, snoozed: 0, gone: 0 });
+  const summaryDismissedRef = useRef(false);
+  const [showSessionSummary, setShowSessionSummary] = useState(false);
+  const [sessionStats, setSessionStats] = useState({ created: 0, dismissed: 0, snoozed: 0 });
+  const summaryTimerRef = useRef<ReturnType<typeof setTimeout>>();
+  const prefersReducedMotion = useReducedMotion();
 
   const trackTimer = (id: ReturnType<typeof setTimeout>) => {
     pendingTimersRef.current.add(id);
@@ -134,6 +143,33 @@ export default function SuggestionsPage() {
     }
   }, [data, page]);
 
+  // Session summary visibility
+  useEffect(() => {
+    const stats = sessionStatsRef.current;
+    const sessionTotal = stats.created + stats.dismissed + stats.snoozed + stats.gone;
+    const listEmpty = data !== null && data.data.length === 0 && !data.hasMore;
+
+    if (listEmpty && sessionTotal >= 2 && !summaryDismissedRef.current && !showSessionSummary) {
+      setSessionStats({ created: stats.created, dismissed: stats.dismissed, snoozed: stats.snoozed });
+      setShowSessionSummary(true);
+      if (summaryTimerRef.current) clearTimeout(summaryTimerRef.current);
+      summaryTimerRef.current = setTimeout(() => {
+        summaryDismissedRef.current = true;
+        setShowSessionSummary(false);
+      }, 8000);
+    } else if (!listEmpty && showSessionSummary) {
+      setShowSessionSummary(false);
+      summaryDismissedRef.current = false;
+      if (summaryTimerRef.current) clearTimeout(summaryTimerRef.current);
+    }
+  }, [data, showSessionSummary]);
+
+  useEffect(() => {
+    return () => {
+      if (summaryTimerRef.current) clearTimeout(summaryTimerRef.current);
+    };
+  }, []);
+
   const ACCEPT_TIMEOUT_MS = 15_000;
 
   // handleAccept — PESSIMISTIC
@@ -165,6 +201,7 @@ export default function SuggestionsPage() {
         };
       });
       recentlyRemovedRef.current.set(id, Date.now());
+      sessionStatsRef.current.created++;
       toast.success('Rule created in observe mode', {
         action: { label: 'View', onClick: () => router.push(`/rules/${result.ruleId}`) },
       });
@@ -186,6 +223,7 @@ export default function SuggestionsPage() {
           };
         });
         recentlyRemovedRef.current.set(id, Date.now());
+        sessionStatsRef.current.gone++;
         toast('This suggestion is no longer available');
       } else if (error instanceof ApiError && error.status === 409) {
         exitActionsRef.current.set(id, 'gone');
@@ -201,6 +239,7 @@ export default function SuggestionsPage() {
           };
         });
         recentlyRemovedRef.current.set(id, Date.now());
+        sessionStatsRef.current.gone++;
         toast('This suggestion was already handled');
       } else {
         showErrorToast(error, { onRetry: () => handleAccept(id) });
@@ -232,6 +271,7 @@ export default function SuggestionsPage() {
         total: prev.total - 1,
       };
     });
+    sessionStatsRef.current.dismissed++;
 
     try {
       await apiClient.dismissSuggestion(id, reason);
@@ -239,6 +279,7 @@ export default function SuggestionsPage() {
         action: {
           label: 'Undo',
           onClick: () => {
+            sessionStatsRef.current.dismissed--;
             if (removedItem) {
               setData(prev => {
                 if (!prev) return prev;
@@ -249,6 +290,7 @@ export default function SuggestionsPage() {
               recentlyRemovedRef.current.delete(id);
             }
             apiClient.restoreSuggestion(id).catch(e => {
+              sessionStatsRef.current.dismissed++;
               recentlyRemovedRef.current.set(id, Date.now());
               setData(prev => prev ? {
                 ...prev,
@@ -266,6 +308,7 @@ export default function SuggestionsPage() {
       if (error instanceof ApiError && (error.status === 404 || error.status === 409)) {
         toast(error.status === 404 ? 'This suggestion is no longer available' : 'This suggestion was already handled');
       } else {
+        sessionStatsRef.current.dismissed--;
         recentlyRemovedRef.current.delete(id);
         if (removedItem) {
           setData(prev => {
@@ -305,6 +348,7 @@ export default function SuggestionsPage() {
         total: prev.total - 1,
       };
     });
+    sessionStatsRef.current.snoozed++;
 
     try {
       await apiClient.snoozeSuggestion(id, days);
@@ -315,6 +359,7 @@ export default function SuggestionsPage() {
         action: {
           label: 'Undo',
           onClick: () => {
+            sessionStatsRef.current.snoozed--;
             if (removedItem) {
               setData(prev => {
                 if (!prev) return prev;
@@ -325,6 +370,7 @@ export default function SuggestionsPage() {
               recentlyRemovedRef.current.delete(id);
             }
             apiClient.restoreSuggestion(id).catch(e => {
+              sessionStatsRef.current.snoozed++;
               recentlyRemovedRef.current.set(id, Date.now());
               setData(prev => prev ? {
                 ...prev,
@@ -342,6 +388,7 @@ export default function SuggestionsPage() {
       if (error instanceof ApiError && (error.status === 404 || error.status === 409)) {
         toast(error.status === 404 ? 'This suggestion is no longer available' : 'This suggestion was already handled');
       } else {
+        sessionStatsRef.current.snoozed--;
         recentlyRemovedRef.current.delete(id);
         if (removedItem) {
           setData(prev => {
@@ -377,6 +424,7 @@ export default function SuggestionsPage() {
         total: prev.total - 1,
       } : null);
       recentlyRemovedRef.current.set(removedId, Date.now());
+      sessionStatsRef.current.created++;
       toast.success('Rule created in observe mode', {
         action: { label: 'View', onClick: () => router.push(`/rules/${ruleId}`) },
       });
@@ -443,13 +491,99 @@ export default function SuggestionsPage() {
           </div>
         )}
 
-        {data && data.data.length === 0 && (
-          <div className="rounded-xl border border-edge bg-surface-secondary/50 p-8 text-center">
-            <Lightbulb className="h-8 w-8 text-content-tertiary mx-auto mb-3" />
-            <p className="text-sm font-medium text-content-primary mb-1">Your setup looks healthy</p>
-            <p className="text-xs text-content-secondary">
-              We check periodically and will notify you if we spot something.
-            </p>
+        {data && data.data.length === 0 && !data.hasMore && (
+          <div aria-live="polite" aria-atomic="true">
+          <AnimatePresence mode="wait">
+            {showSessionSummary ? (
+              <motion.div
+                key="session-summary"
+                role="status"
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 8, filter: 'blur(8px)' }}
+                animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4, filter: 'blur(4px)' }}
+                transition={{ duration: prefersReducedMotion ? 0 : 0.4, ease: [0.25, 0.46, 0.45, 0.94] }}
+                className="rounded-xl border border-success/20 bg-success/5 p-8 text-center"
+              >
+                <motion.div
+                  initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.95 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: prefersReducedMotion ? 0 : 0.3, delay: 0.1 }}
+                >
+                  <CheckCircle className="h-8 w-8 text-success mx-auto mb-3" />
+                </motion.div>
+                <p className="text-sm font-semibold text-content-primary mb-4">All caught up</p>
+                <motion.div
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: prefersReducedMotion ? 0 : 0.25, delay: 0.15 }}
+                  className="flex items-center justify-center gap-6 mb-4"
+                >
+                  {sessionStats.created > 0 && (
+                    <div className="flex flex-col items-center">
+                      <span className="text-2xl font-semibold text-content-primary">{sessionStats.created}</span>
+                      <span className="text-xs text-content-secondary">rules created</span>
+                    </div>
+                  )}
+                  {sessionStats.snoozed > 0 && (
+                    <div className="flex flex-col items-center">
+                      <span className="text-2xl font-semibold text-content-primary">{sessionStats.snoozed}</span>
+                      <span className="text-xs text-content-secondary">snoozed (will return)</span>
+                    </div>
+                  )}
+                  {sessionStats.dismissed > 0 && (
+                    <div className="flex flex-col items-center">
+                      <span className="text-2xl font-semibold text-content-primary">{sessionStats.dismissed}</span>
+                      <span className="text-xs text-content-secondary">dismissed</span>
+                    </div>
+                  )}
+                </motion.div>
+                <span className="sr-only">
+                  All caught up.{' '}
+                  {[
+                    sessionStats.created > 0 && `${sessionStats.created} rules created`,
+                    sessionStats.snoozed > 0 && `${sessionStats.snoozed} snoozed`,
+                    sessionStats.dismissed > 0 && `${sessionStats.dismissed} dismissed`,
+                  ].filter(Boolean).join(', ')}{' '}
+                  this session.
+                </span>
+                <div className="flex items-center justify-center gap-4 mt-1">
+                  {sessionStats.created > 0 && (
+                    <Link
+                      href="/rules"
+                      className="rounded-lg px-3 py-1.5 text-xs font-medium text-accent hover:bg-accent/10 transition-colors"
+                    >
+                      View rules &rarr;
+                    </Link>
+                  )}
+                  <button
+                    onClick={() => {
+                      summaryDismissedRef.current = true;
+                      setShowSessionSummary(false);
+                      if (summaryTimerRef.current) clearTimeout(summaryTimerRef.current);
+                    }}
+                    className="rounded-lg px-3 py-1.5 text-xs font-medium text-content-tertiary hover:text-content-secondary transition-colors"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </motion.div>
+            ) : (
+              <motion.div
+                key="healthy-state"
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 8, filter: 'blur(8px)' }}
+                animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4 }}
+                transition={{ duration: prefersReducedMotion ? 0 : 0.4, ease: [0.25, 0.46, 0.45, 0.94] }}
+                className="rounded-xl border border-edge bg-surface-secondary/50 p-8 text-center"
+              >
+                <Lightbulb className="h-8 w-8 text-content-tertiary mx-auto mb-3" />
+                <p className="text-sm font-medium text-content-primary mb-1">Your setup looks healthy</p>
+                <p className="text-xs text-content-secondary">
+                  We check periodically and will notify you if we spot something.
+                </p>
+              </motion.div>
+            )}
+          </AnimatePresence>
           </div>
         )}
 
