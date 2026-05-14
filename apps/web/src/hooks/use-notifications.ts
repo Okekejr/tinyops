@@ -1,8 +1,10 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { toast } from 'sonner';
 import { apiClient } from '@/lib/api-client';
+import { logger } from '@/lib/logger';
+import { usePollingInterval } from '@/hooks/use-polling-interval';
 
 export interface Notification {
   id: string;
@@ -58,8 +60,9 @@ export function useNotifications(): UseNotificationsResult {
       const { count } = await apiClient.getUnreadNotificationCount();
       setUnreadCount(count);
       setError(false);
-    } catch {
-      // silent — badge just shows stale count
+    } catch (err) {
+      logger.error('Unread count poll failed', { err });
+      throw err;
     }
   }, []);
 
@@ -146,44 +149,19 @@ export function useNotifications(): UseNotificationsResult {
     fetchNotifications();
   }, [fetchUnreadCount, fetchNotifications]);
 
-  useEffect(() => {
-    fetchUnreadCount();
+  usePollingInterval(fetchUnreadCount, UNREAD_POLL_INTERVAL);
 
-    const poll = () => {
-      if (document.visibilityState === 'visible') {
-        fetchUnreadCount();
-      }
-    };
-
-    const interval = setInterval(poll, UNREAD_POLL_INTERVAL);
-    return () => clearInterval(interval);
-  }, [fetchUnreadCount]);
-
-  useEffect(() => {
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        fetchUnreadCount();
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => document.removeEventListener('visibilitychange', handleVisibility);
-  }, [fetchUnreadCount]);
-
-  useEffect(() => {
-    const check = async () => {
-      try {
-        const stats = await apiClient.getDeliveryStats();
-        setDeliveryHealth(
-          stats.sendRate !== null && stats.sendRate < DELIVERY_DEGRADED_THRESHOLD_PERCENT ? 'degraded' : 'healthy'
-        );
-      } catch {
-        // Don't change state on fetch failure — keep last known
-      }
-    };
-    check();
-    const timer = setInterval(check, DELIVERY_HEALTH_POLL_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, []);
+  usePollingInterval(async () => {
+    try {
+      const stats = await apiClient.getDeliveryStats();
+      setDeliveryHealth(
+        stats.sendRate !== null && stats.sendRate < DELIVERY_DEGRADED_THRESHOLD_PERCENT ? 'degraded' : 'healthy'
+      );
+    } catch (err) {
+      logger.error('Delivery health check failed', { err });
+      throw err;
+    }
+  }, DELIVERY_HEALTH_POLL_INTERVAL_MS);
 
   return {
     unreadCount,

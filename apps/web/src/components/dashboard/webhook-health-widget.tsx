@@ -1,12 +1,14 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { usePoll } from '@/hooks/use-poll';
 import { apiClient } from '@/lib/api-client';
+import { WidgetDataError } from '@/components/dashboard/widget-data-error';
+import { FreshnessIndicator } from '@/components/ui/freshness-indicator';
+import { cn } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TimeoutSkeleton } from '@/components/ui/timeout-skeleton';
 import { useSystemHealth } from '@/contexts/system-health-context';
-import { formatRelative } from '@/lib/format-time';
 import type { WebhookHealthStats } from '@tinyops/shared';
 
 interface KpiProps {
@@ -25,16 +27,29 @@ function Kpi({ label, value, tooltip }: KpiProps) {
 }
 
 export function WebhookHealthWidget() {
-  const { data: stats, loading } = usePoll<WebhookHealthStats>(
+  const { data: stats, loading, error, isStale, refresh, lastSuccessAt } = usePoll<WebhookHealthStats>(
     () => apiClient.getWebhookHealthStats('7d'),
     60_000,
   );
   const { data: healthData } = useSystemHealth();
-  const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
 
+  const [pulse, setPulse] = useState(false);
+  const isFirstLoad = useRef(true);
   useEffect(() => {
-    if (stats) setLastUpdatedAt(new Date());
-  }, [stats]);
+    if (lastSuccessAt) {
+      if (isFirstLoad.current) {
+        isFirstLoad.current = false;
+        return;
+      }
+      setPulse(true);
+      const t = setTimeout(() => setPulse(false), 600);
+      return () => clearTimeout(t);
+    }
+  }, [lastSuccessAt]);
+
+  if (error && !stats) {
+    return <WidgetDataError label="webhook health" onRetry={refresh} retrying={loading} />;
+  }
 
   if (loading && !stats) {
     return (
@@ -75,15 +90,10 @@ export function WebhookHealthWidget() {
   const dedupMode = healthData?.dedup?.mode;
 
   return (
-    <div className="rounded-xl border border-edge bg-surface-secondary p-5">
+    <div className={cn('rounded-xl border border-edge bg-surface-secondary p-5', pulse && 'freshness-pulse')}>
       <div className="flex items-center justify-between mb-3">
         <p className="text-xs font-medium text-content-primary">Webhook Health</p>
-        {lastUpdatedAt && (
-          <div className="flex items-center gap-1.5 text-2xs text-content-tertiary">
-            <span className="h-1.5 w-1.5 rounded-full bg-success motion-safe:animate-pulse" />
-            <span>Updated {formatRelative(lastUpdatedAt)}</span>
-          </div>
-        )}
+        <FreshnessIndicator lastUpdated={lastSuccessAt} />
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3">

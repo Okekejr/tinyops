@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { CopyButton } from '@/components/ui/copy-button';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { logger } from '@/lib/logger';
 import { apiClient } from '@/lib/api-client';
 import type { PolicyWebhookStatus, PolicyWebhookDelivery } from '@tinyops/shared';
 
@@ -47,7 +48,7 @@ export function PolicyWebhookConfig({ status, onOpenWizard, onStatusChange, onSh
   useEffect(() => {
     apiClient.getPolicyWebhookDeliveries(3, 0)
       .then((res) => setRecentDeliveries(res.data))
-      .catch(() => void 0); // intentional: recent deliveries are cosmetic enhancement
+      .catch((err) => { logger.error('Failed to load recent deliveries', { err }); });
   }, []);
 
   const handleReveal = async () => {

@@ -24,6 +24,7 @@ import { RuleStateDiff } from '@/components/billing/rule-state-diff';
 import { PaymentRecoveryPanel } from '@/components/billing/payment-recovery-panel';
 import { PLAN_LIMITS } from '@tinyops/shared';
 import type { PlanType } from '@tinyops/shared';
+import { logger } from '@/lib/logger';
 
 export function UsageMeter({ label, used, limit }: { label: string; used: number; limit: number | string }) {
   const isUnlimited = limit === -1 || limit === 'Unlimited';
@@ -75,7 +76,7 @@ export function BillingTab() {
   useEffect(() => {
     apiClient.getUsageCheckStatus()
       .then(setUsageCheckStatus)
-      .catch(() => void 0);
+      .catch((err) => { logger.error('Failed to load billing data', { err }); });
   }, []);
 
   const handleManageBilling = async () => {

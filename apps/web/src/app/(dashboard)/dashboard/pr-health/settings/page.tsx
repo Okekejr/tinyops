@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { StickyActionBar } from '@/components/ui/sticky-action-bar';
 import { ArrowLeft, Lock } from 'lucide-react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { usePermissions } from '@/hooks/use-permissions';
+import { useNavigationGuard } from '@/hooks/use-navigation-guard';
 import { PageTransition } from '@/components/ui/motion';
 import { RuleConfigCard } from '@/components/pr-health/rule-config-card';
 import { ThresholdSlider } from '@/components/pr-health/threshold-slider';
@@ -53,6 +54,8 @@ export default function PrHealthSettingsPage() {
   } | null>(null);
   const [notifPrefsLoading, setNotifPrefsLoading] = useState(true);
   const [notifPrefsError, setNotifPrefsError] = useState(false);
+
+  useNavigationGuard(hasChanges && !saving);
 
   useEffect(() => {
     loadSettings();
@@ -127,17 +130,18 @@ export default function PrHealthSettingsPage() {
       const failures = results.filter((r) => r.status === 'rejected');
 
       if (failures.length === 0) {
+        await loadSettings();
         setHasChanges(false);
-        toast.success('All thresholds saved');
+        toast.success('Thresholds saved', { description: `${toSave.length} rule${toSave.length !== 1 ? 's' : ''} verified` });
       } else if (failures.length < toSave.length) {
-        toast.warning(
-          `${toSave.length - failures.length} threshold(s) saved, but ${failures.length} failed. Reloading...`
-        );
+        toast.warning(`${toSave.length - failures.length} threshold(s) saved, ${failures.length} failed. Reloading...`);
         try { await loadSettings(); } catch { /* best-effort reload */ }
         setHasChanges(false);
       } else {
-        showErrorToast(new Error('Failed to save thresholds'), { onRetry: handleSave });
+        showErrorToast((failures[0] as PromiseRejectedResult).reason, { onRetry: handleSave });
       }
+    } catch (e) {
+      showErrorToast(e, { onRetry: handleSave });
     } finally {
       setSaving(false);
     }
@@ -149,6 +153,17 @@ export default function PrHealthSettingsPage() {
     );
     setHasChanges(false);
   };
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 's') {
+        e.preventDefault();
+        if (hasChanges && !saving) handleSave();
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleDeactivate = async () => {
     setDeactivating(true);

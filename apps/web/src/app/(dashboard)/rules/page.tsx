@@ -56,6 +56,7 @@ import { ConfigDegradationBanner } from '@/components/rules/config-degradation-b
 import { RuleConfigStatus } from '@/components/rules/rule-config-status';
 
 import { describeScheduleGuard, getScheduleLabel } from '@/lib/schedule-utils';
+import { logger } from '@/lib/logger';
 
 const triggerIcons = {
   schedule: Clock,
@@ -415,7 +416,7 @@ function RulesPageContent() {
         res.data.forEach((member) => map.set(member.userId, member));
         setMembers(map);
       })
-      .catch(() => void 0); // intentional: team member avatars are cosmetic
+      .catch((err) => { logger.error('Failed to load team member avatars', { err }); });
   }, []);
 
   useEffect(() => {

@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { Sparkles, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { logger } from '@/lib/logger';
 import type { ChangelogEntry } from '@/lib/changelog-types';
 
 const DISMISSED_KEY = 'tinyops:banner-dismissed-at';
@@ -31,7 +32,7 @@ export function AnnouncementBanner() {
         setEntry(data);
         setVisible(true);
       })
-      .catch(() => void 0); // intentional: banner is non-critical, degrade silently
+      .catch((err) => { logger.error('Failed to load announcements', { err }); });
   }, []);
 
   const dismiss = () => {

@@ -15,6 +15,7 @@ import { SectionErrorBoundary } from '@/components/ui/section-error-boundary';
 import { InlineError } from '@/components/ui/inline-error';
 import { Pagination } from '@/components/ui/pagination';
 import { apiClient } from '@/lib/api-client';
+import { logger } from '@/lib/logger';
 import { useBillingStatus } from '@/contexts/billing-status-context';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { MemberRow } from '@/components/team/member-row';
@@ -147,18 +148,23 @@ export default function TeamPage() {
       .finally(() => setLoading(false));
   }, [page, debouncedSearch, roleFilter]);
 
+  const [invitationsError, setInvitationsError] = useState(false);
+  const [statsError, setStatsError] = useState(false);
+
   const fetchInvitations = useCallback(() => {
     if (canManage) {
+      setInvitationsError(false);
       apiClient.getInvitations()
         .then((inv) => setInvitations(inv as { id: string; email: string; role: string; createdAt: string }[]))
-        .catch(() => void 0); // intentional: invitations are non-critical supplementary data
+        .catch((err) => { setInvitationsError(true); logger.error('Failed to load invitations', { err }); });
     }
   }, [canManage]);
 
   const fetchStats = useCallback(() => {
+    setStatsError(false);
     apiClient.getTeamStats()
       .then(setStats)
-      .catch(() => void 0); // intentional: stats are cosmetic, page works without them
+      .catch((err) => { setStatsError(true); logger.error('Failed to load team stats', { err }); });
   }, []);
 
   useEffect(() => { fetchMembers(); }, [fetchMembers]);
@@ -286,6 +292,14 @@ export default function TeamPage() {
         )}
       </div>
 
+      {statsError && (
+        <InlineError
+          message="Couldn't load team stats"
+          onRetry={fetchStats}
+          compact
+        />
+      )}
+
       <SectionErrorBoundary fallbackMessage="Unable to load team">
         <TeamOverview
           memberCount={totalMembers}
@@ -374,6 +388,15 @@ export default function TeamPage() {
         ) : null}
 
         {/* Pending invitations */}
+        {canManage && invitationsError && (
+          <div className="mt-8">
+            <InlineError
+              message="Couldn't load invitations"
+              onRetry={fetchInvitations}
+              compact
+            />
+          </div>
+        )}
         {canManage && invitations.length > 0 && (
           <div ref={pendingRef} className="mt-8">
             <h3 className="text-xs font-medium text-content-tertiary uppercase tracking-wider mb-3">

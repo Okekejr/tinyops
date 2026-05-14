@@ -8,6 +8,7 @@ import { StatusPulse } from '@/components/ui/status-pulse';
 import { Tooltip } from '@/components/ui/tooltip';
 import { InfraConfidenceGauge } from '@/components/infrastructure/infra-confidence-gauge';
 import { apiClient } from '@/lib/api-client';
+import { logger } from '@/lib/logger';
 import { useRulesData } from '@/hooks/use-rules-data';
 import { cn } from '@/lib/utils';
 import { formatRelative } from '@/lib/format-time';
@@ -83,7 +84,7 @@ export function OpsPulse({ className, collapsed }: OpsPulseProps) {
           setInfraConfidence(data.infraConfidence);
           setInfraLabel(data.infraConfidenceLabel);
         })
-        .catch(() => void 0); // intentional: non-critical, gauge simply won't render
+        .catch((err) => { logger.error('Failed to load ops pulse data', { err }); });
     }
   }, [isAdmin]);
 
