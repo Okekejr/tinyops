@@ -199,7 +199,7 @@ export default function PricingPage() {
                       <Button variant={ctaVariant} size="md" className="w-full">{ctaLabel}</Button>
                     </a>
                   ) : plan.id === 'free' && !currentPlan ? (
-                    <Link href="/signup">
+                    <Link href="/waitlist">
                       <Button variant={ctaVariant} size="md" className="w-full">{ctaLabel}</Button>
                     </Link>
                   ) : (

@@ -58,6 +58,7 @@ import { OwnershipTransferred } from './templates/ownership-transferred';
 import { SecurityAlert } from './templates/security-alert';
 import { PreferenceChangeAlert } from './templates/preference-change-alert';
 import { UnsubscribeLinkRefresh } from './templates/unsubscribe-link-refresh';
+import { WaitlistConfirmation } from './templates/waitlist-confirmation';
 
 export {
   Welcome, TeamInvitation, ApprovalRequest, PaymentFailed, PlanChange, DailyDigest,
@@ -70,6 +71,7 @@ export {
   SecurityAlert,
   PreferenceChangeAlert,
   UnsubscribeLinkRefresh,
+  WaitlistConfirmation,
 };
 export type { WelcomeProps } from './templates/welcome';
 export type { TeamInvitationProps } from './templates/team-invitation';
@@ -110,6 +112,7 @@ export type { AccountDeletionConfirmProps } from './templates/account-deletion-c
 export type { AccountDeletionCompleteProps } from './templates/account-deletion-complete';
 export type { OwnershipTransferredProps } from './templates/ownership-transferred';
 export type { SecurityAlertProps } from './templates/security-alert';
+export type { WaitlistConfirmationProps } from './templates/waitlist-confirmation';
 
 export interface TemplateEntry {
   component: React.ComponentType<any>;
@@ -158,6 +161,7 @@ export const templates: Record<string, TemplateEntry> = {
   'security-alert': { component: SecurityAlert, from: 'transactional' },
   'preference-change-alert': { component: PreferenceChangeAlert, from: 'transactional' },
   'unsubscribe-link-refresh': { component: UnsubscribeLinkRefresh, from: 'transactional' },
+  'waitlist-confirmation': { component: WaitlistConfirmation, from: 'transactional' },
 };
 
 export type TemplateId = keyof typeof templates;

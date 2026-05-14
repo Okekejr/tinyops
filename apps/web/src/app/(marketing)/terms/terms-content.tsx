@@ -142,15 +142,9 @@ export function TermsContent() {
             ))}
           </div>
           <div className="flex items-center gap-3">
-            <Link
-              href="/login"
-              className="hidden md:block text-sm text-content-secondary hover:text-content-primary transition-colors"
-            >
-              Log In
-            </Link>
-            <Link href="/signup" className="hidden md:block">
+            <Link href="/waitlist" className="hidden md:block">
               <Button size="sm" className="shadow-sm shadow-accent/10">
-                Get Started
+                Join Waitlist
               </Button>
             </Link>
             <button
@@ -214,13 +208,8 @@ export function TermsContent() {
                 ))}
               </div>
               <div className="flex flex-col gap-3 pt-6 border-t border-edge">
-                <Link href="/login">
-                  <Button variant="ghost" className="w-full">
-                    Log In
-                  </Button>
-                </Link>
-                <Link href="/signup">
-                  <Button className="w-full">Get Started</Button>
+                <Link href="/waitlist">
+                  <Button className="w-full">Join Waitlist</Button>
                 </Link>
               </div>
             </motion.nav>
