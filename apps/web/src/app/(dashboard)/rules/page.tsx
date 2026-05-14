@@ -58,6 +58,7 @@ import { useBillingStatus } from '@/contexts/billing-status-context';
 
 import { describeScheduleGuard, getScheduleLabel } from '@/lib/schedule-utils';
 import { logger } from '@/lib/logger';
+import { safeLocalStorage } from '@/lib/safe-storage';
 
 const triggerIcons = {
   schedule: Clock,
@@ -295,7 +296,7 @@ function RulesPageContent() {
   const currentUserId = (session as { user?: { id?: string } })?.user?.id;
   const [dismissedMigrationBanner, setDismissedMigrationBanner] = useState(() => {
     if (typeof window === 'undefined') return true;
-    return localStorage.getItem('tinyops_rules_migration_v1') === '1';
+    return safeLocalStorage.getItem('tinyops_rules_migration_v1') === '1';
   });
   const [deliveriesLoading, setDeliveriesLoading] = useState(false);
   const [deliveriesFailed, setDeliveriesFailed] = useState(false);
@@ -431,7 +432,7 @@ function RulesPageContent() {
 
   useEffect(() => {
     if (loading || rules.length === 0) return;
-    const seen = localStorage.getItem('tinyops:tools-intro-seen');
+    const seen = safeLocalStorage.getItem('tinyops:tools-intro-seen');
     if (seen) return;
     setShowIntro(true);
   }, [loading, rules.length]);
@@ -746,7 +747,7 @@ function RulesPageContent() {
           </div>
           <button
             type="button"
-            onClick={() => { localStorage.setItem('tinyops:tools-intro-seen', '1'); setShowIntro(false); }}
+            onClick={() => { safeLocalStorage.setItem('tinyops:tools-intro-seen', '1'); setShowIntro(false); }}
             className="text-content-tertiary hover:text-content-secondary shrink-0 ml-4"
           >
             <X className="h-4 w-4" />
@@ -770,7 +771,7 @@ function RulesPageContent() {
           </div>
           <button
             type="button"
-            onClick={() => { setDismissedMigrationBanner(true); localStorage.setItem('tinyops_rules_migration_v1', '1'); }}
+            onClick={() => { setDismissedMigrationBanner(true); safeLocalStorage.setItem('tinyops_rules_migration_v1', '1'); }}
             className="text-content-tertiary hover:text-content-secondary shrink-0 ml-4"
           >
             <X className="h-4 w-4" />

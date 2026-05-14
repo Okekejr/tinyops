@@ -6,10 +6,11 @@ import { ArrowRight, Mail, Check, ExternalLink, Clock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { getEmailError } from '@/lib/validators';
+import { safeLocalStorage } from '@/lib/safe-storage';
 
 type FormState = 'idle' | 'submitting' | 'success' | 'error' | 'rate-limited';
 
-const STORAGE_KEY = 'tinyops-waitlist-signed-up';
+const STORAGE_KEY = 'tinyops-waitlist-v2';
 const SOCIAL_PROOF_THRESHOLD = 50;
 
 function trackEvent(event: string) {
@@ -32,27 +33,28 @@ export function WaitlistForm({ reducedMotion }: WaitlistFormProps) {
   const [hydrated, setHydrated] = useState(false);
   const [showUnsubscribed, setShowUnsubscribed] = useState(false);
 
+  const [showRetryLink, setShowRetryLink] = useState(false);
+
   const cardRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const successRef = useRef<HTMLDivElement>(null);
   const successHeadingRef = useRef<HTMLHeadingElement>(null);
   const hasFocusedRef = useRef(false);
+  const honeypotRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setHydrated(true);
     trackEvent('waitlist_page_view');
 
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored) {
-        setIsReturning(true);
-        setFormState('success');
-      }
-    } catch { /* localStorage unavailable */ }
+    const stored = safeLocalStorage.getItem(STORAGE_KEY);
+    if (stored) {
+      setIsReturning(true);
+      setFormState('success');
+    }
 
     const params = new URLSearchParams(window.location.search);
     if (params.get('unsubscribed') === 'true') {
-      try { localStorage.removeItem(STORAGE_KEY); } catch { /* localStorage unavailable */ }
+      safeLocalStorage.removeItem(STORAGE_KEY);
       setIsReturning(false);
       setFormState('idle');
       setShowUnsubscribed(true);
@@ -92,15 +94,39 @@ export function WaitlistForm({ reducedMotion }: WaitlistFormProps) {
     }
   }, [formState, isReturning, reducedMotion]);
 
+  useEffect(() => {
+    if (formState === 'success') {
+      const timer = setTimeout(() => setShowRetryLink(true), 8000);
+      return () => clearTimeout(timer);
+    }
+    setShowRetryLink(false);
+  }, [formState]);
+
   const validateEmailInput = (value: string): string => {
     if (!value) return '';
     return getEmailError(value) ?? '';
   };
 
-  const getSource = () => {
-    if (typeof window === 'undefined') return undefined;
+  const getAttribution = () => {
+    if (typeof window === 'undefined') return { source: 'direct' };
     const params = new URLSearchParams(window.location.search);
-    return params.get('ref') || params.get('utm_source') || 'waitlist-page';
+
+    const stored = safeLocalStorage.getItem('tinyops_attribution');
+    if (stored) {
+      try { return JSON.parse(stored); } catch { /* fall through */ }
+    }
+
+    const attribution = {
+      source: params.get('utm_source') || params.get('ref') || 'waitlist-page',
+      medium: params.get('utm_medium') || undefined,
+      campaign: params.get('utm_campaign') || undefined,
+    };
+
+    if (params.get('utm_source') || params.get('ref')) {
+      safeLocalStorage.setItem('tinyops_attribution', JSON.stringify(attribution));
+    }
+
+    return attribution;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -118,13 +144,13 @@ export function WaitlistForm({ reducedMotion }: WaitlistFormProps) {
     trackEvent('waitlist_form_submit');
 
     try {
-      const honeypotField = (e.target as HTMLFormElement).querySelector<HTMLInputElement>('[name="company_url"]');
+      const honeypotField = (e.target as HTMLFormElement).querySelector<HTMLInputElement>('[name="fax_number"]');
       const res = await fetch('/api/waitlist', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: email.trim(),
-          source: getSource(),
+          source: getAttribution().source,
           honeypot: honeypotField?.value || '',
         }),
       });
@@ -147,7 +173,7 @@ export function WaitlistForm({ reducedMotion }: WaitlistFormProps) {
       setSignupCount(data.count);
       setFormState('success');
       trackEvent('waitlist_signup_success');
-      try { localStorage.setItem(STORAGE_KEY, 'true'); } catch { /* localStorage unavailable */ }
+      safeLocalStorage.setItem(STORAGE_KEY, 'true');
     } catch {
       setFormState('error');
       setErrorMessage('Network error. Please check your connection and try again.');
@@ -222,6 +248,34 @@ export function WaitlistForm({ reducedMotion }: WaitlistFormProps) {
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
           </div>
+
+          <button
+            type="button"
+            className="text-xs text-content-tertiary/70 hover:text-content-secondary underline underline-offset-2 mt-5 transition-colors"
+            style={{ opacity: showRetryLink ? 1 : 0, pointerEvents: showRetryLink ? 'auto' : 'none', transition: 'opacity 0.3s ease' }}
+            tabIndex={showRetryLink ? 0 : -1}
+            aria-hidden={!showRetryLink}
+            onClick={async () => {
+              if (honeypotRef.current) honeypotRef.current.value = '';
+              safeLocalStorage.removeItem(STORAGE_KEY);
+              if (!reducedMotion && successRef.current && formRef.current) {
+                await gsap.to(successRef.current, { opacity: 0, y: -10, duration: 0.2 });
+                formRef.current.style.display = '';
+                formRef.current.style.opacity = '0';
+                setFormState('idle');
+                gsap.to(formRef.current, { opacity: 1, y: 0, duration: 0.3, delay: 0.05 });
+              } else {
+                setFormState('idle');
+              }
+            }}
+          >
+            {isReturning ? "Never received a confirmation? Try signing up again" : "Still waiting? Try again"}
+          </button>
+          {showRetryLink && (
+            <p className="text-xs text-content-tertiary/50 mt-1">
+              Or email <a href="mailto:hello@tinyops.cc" className="underline">hello@tinyops.cc</a> to join directly.
+            </p>
+          )}
         </div>
 
         <div style={{ display: formState === 'success' ? 'none' : undefined }}>
@@ -231,8 +285,16 @@ export function WaitlistForm({ reducedMotion }: WaitlistFormProps) {
             </p>
           )}
           <form ref={formRef} onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
-            <div className="absolute opacity-0 h-0 overflow-hidden" aria-hidden="true">
-              <input type="text" name="company_url" tabIndex={-1} autoComplete="off" />
+            <div className="absolute opacity-0 h-0 overflow-hidden pointer-events-none" aria-hidden="true">
+              <input
+                ref={honeypotRef}
+                type="text"
+                name="fax_number"
+                tabIndex={-1}
+                autoComplete="off"
+                data-1p-ignore
+                data-lpignore="true"
+              />
             </div>
 
             <Input

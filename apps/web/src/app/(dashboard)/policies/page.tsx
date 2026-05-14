@@ -599,18 +599,9 @@ export default function PoliciesPage() {
         });
       } else {
         setSelectedIds(new Set());
-        // TODO: remove after 2026-06-03
-        if (typeof window !== 'undefined' && !localStorage.getItem('bulk-delete-fix-shown')) {
-          localStorage.setItem('bulk-delete-fix-shown', '1');
-          toast.success(`${result.succeeded} policies permanently deleted`, {
-            description: 'Bulk actions have been improved. Previous permission issues have been resolved.',
-            duration: 6000,
-          });
-        } else {
-          toast.success(`${result.succeeded} policies permanently deleted`, {
-            duration: 5000,
-          });
-        }
+        toast.success(`${result.succeeded} policies permanently deleted`, {
+          duration: 5000,
+        });
       }
     } catch (e) {
       toast.dismiss(deletingToast);
