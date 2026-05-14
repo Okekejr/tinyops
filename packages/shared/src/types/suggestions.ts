@@ -67,7 +67,5 @@ export interface SuggestionSnoozeRequest {
 }
 
 export interface SuggestionAcceptResponse {
-  suggestion: AISuggestion;
-  createdRuleId: string;
-  ruleName: string;
+  ruleId: string;
 }
