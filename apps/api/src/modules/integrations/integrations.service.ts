@@ -5,7 +5,7 @@ import { logger } from '../../common/logger';
 const log = logger.child({ service: 'IntegrationsService' });
 import { getDb, integrations, rules, organizations, integrationHealthTransitions } from '@tinyops/db';
 import { eq, and, or, sql, inArray, gte, lt, desc } from 'drizzle-orm';
-import { PLAN_LIMITS, RULE_MODES, TIME_MS, type Provider, type PlanType, type IntegrationBridge } from '@tinyops/shared';
+import { PLAN_LIMITS, RULE_MODES, TIME_MS, getIntegrationTier, type Provider, type PlanType, type IntegrationBridge } from '@tinyops/shared';
 import { encryptCredentials, decryptCredentials } from './credential-encryption';
 import { BaseProvider, type ProviderContext } from './base.provider';
 import { GitHubProvider } from './providers/github.provider';
@@ -85,6 +85,7 @@ export class IntegrationsService implements IntegrationBridge {
       .limit(1);
 
     if (existing.length === 0) {
+      await this.enforceIntegrationTier(orgId, providerName);
       await this.enforceIntegrationLimit(orgId);
     }
 
@@ -812,6 +813,28 @@ export class IntegrationsService implements IntegrationBridge {
           : 'healthy';
 
     return { overall, integrations: integrationStatuses, recentIncidents, uptimePercent30d, perProviderUptime };
+  }
+
+  private async enforceIntegrationTier(orgId: string, providerName: string) {
+    if (getIntegrationTier(providerName) !== 'premium') return;
+
+    const db = getDb();
+    const [org] = await db.select({ plan: organizations.plan }).from(organizations).where(eq(organizations.id, orgId)).limit(1);
+    const plan = (org?.plan ?? 'free') as PlanType;
+
+    if (plan === 'free') {
+      throw new AppException({
+        code: 'PLAN_LIMIT_EXCEEDED',
+        message: `${providerName} requires a Pro plan or higher.`,
+        status: HttpStatus.FORBIDDEN,
+        details: {
+          resource: 'integrations',
+          reason: 'premium_integration',
+          provider: providerName,
+          availableOn: ['pro', 'team', 'business'],
+        },
+      });
+    }
   }
 
   private async enforceIntegrationLimit(orgId: string) {

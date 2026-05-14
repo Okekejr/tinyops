@@ -36,11 +36,49 @@ import { ErrorCode } from '@tinyops/shared';
 import { Public } from '../auth/decorators/public.decorator';
 import { logger as rootLogger } from '../../common/logger';
 import { appConfig } from '../../common/app-config';
+import { AnalyticsThrottleGuard } from './guards/analytics-throttle.guard';
 
 const log = rootLogger.child({ service: 'BillingController' });
 
 const reconcileActionSchema = z.object({
   action: z.enum(['set_past_due', 'set_unpaid']),
+});
+
+const upgradeEventSchema = z.object({
+  type: z.enum([
+    'upgrade_prompt_viewed', 'upgrade_prompt_dismissed', 'upgrade_prompt_clicked',
+    'trial_prompt_clicked', 'checkout_started', 'checkout_completed',
+    'checkout_cancelled', 'trial_started', 'trial_converted', 'trial_expired',
+  ]),
+  resource: z.enum(['rules', 'repos', 'integrations', 'team']),
+  location: z.string().max(100),
+  plan: z.string().max(20),
+  metadata: z.record(z.string().max(200)).optional(),
+});
+
+const upgradeEventBatchSchema = z.array(upgradeEventSchema).min(1).max(20);
+
+const funnelQuerySchema = z.object({
+  days: z.coerce.number().int().min(1).max(365).default(30),
+});
+
+const ALLOWED_RETURN_PREFIXES = ['/settings', '/rules', '/pr-health', '/integrations', '/dashboard'];
+
+const checkoutSchema = z.object({
+  priceId: z.string().min(1),
+  successUrl: z.string()
+    .max(200)
+    .regex(/^\/[a-zA-Z0-9\-_/?&=%]+$/, 'Invalid URL format')
+    .refine(
+      (url) => !url.startsWith('//') && !url.includes('://') && !url.includes('\\'),
+      'URL must be a safe relative path',
+    )
+    .refine(
+      (url) => ALLOWED_RETURN_PREFIXES.some((prefix) => url.startsWith(prefix)),
+      'URL must match an allowed application path',
+    )
+    .optional(),
+  withTrial: z.boolean().optional(),
 });
 
 @Controller('api/billing')
@@ -66,7 +104,7 @@ export class BillingController {
   @Roles('owner', 'admin')
   async createCheckout(
     @Req() req: AuthenticatedRequest,
-    @Body() body: { priceId: string },
+    @Body() body: unknown,
   ) {
     if (!appConfig.isStripeConfigured) {
       throw new ServiceUnavailableException({
@@ -75,8 +113,11 @@ export class BillingController {
         retryAfter: null,
       });
     }
-    if (!body.priceId) throw new AppException({ code: 'VALIDATION_FAILED', message: 'priceId is required', status: HttpStatus.BAD_REQUEST });
-    return this.billingService.createCheckoutSession(req.user.orgId, body.priceId);
+    const parsed = validate(checkoutSchema, body);
+    return this.billingService.createCheckoutSession(req.user.orgId, parsed.priceId, {
+      successUrl: parsed.successUrl,
+      withTrial: parsed.withTrial,
+    });
   }
 
   @Post('portal')
@@ -274,6 +315,40 @@ export class BillingController {
         status: HttpStatus.SERVICE_UNAVAILABLE,
       });
     }
+  }
+
+  // ── Analytics Endpoints ─────────────────────────────────────────────
+
+  @Post('analytics/event')
+  @UseGuards(JwtGuard, OrgGuard, RolesGuard, AnalyticsThrottleGuard)
+  @Roles('owner', 'admin', 'member')
+  async trackEvent(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: unknown,
+  ) {
+    const event = validate(upgradeEventSchema, body);
+    await this.billingService.trackUpgradeEvent(req.user.orgId, req.user.userId, event);
+    return {};
+  }
+
+  @Post('analytics/events')
+  @UseGuards(JwtGuard, OrgGuard, RolesGuard, AnalyticsThrottleGuard)
+  @Roles('owner', 'admin', 'member')
+  async trackEvents(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: unknown,
+  ) {
+    const events = validate(upgradeEventBatchSchema, body);
+    await this.billingService.trackUpgradeEvents(req.user.orgId, req.user.userId, events);
+    return {};
+  }
+
+  @Get('analytics/funnel')
+  @UseGuards(JwtGuard, OrgGuard, RolesGuard)
+  @Roles('owner')
+  async getFunnel(@Req() req: AuthenticatedRequest, @Query() query: unknown) {
+    const { days } = validate(funnelQuerySchema, query);
+    return this.billingService.getUpgradeFunnel(req.user.orgId, days);
   }
 
   // ── Admin Reconciliation (Legacy — deprecated, use reconcile/* endpoints) ───────────
