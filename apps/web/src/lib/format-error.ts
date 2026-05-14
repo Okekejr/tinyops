@@ -94,6 +94,9 @@ export interface FormattedError {
 }
 
 export function formatErrorForUser(error: unknown): string {
+  if (typeof error === 'string') {
+    return error.length > 200 ? error.slice(0, 200) + '…' : error;
+  }
   return formatError(error).message;
 }
 
@@ -147,6 +150,9 @@ export function formatError(error: unknown): FormattedError {
     if (error.message.includes('network') || error.message.includes('Failed to fetch')) {
       return { message: "Couldn't reach the server. Retrying..." };
     }
+  }
+  if (typeof error === 'string') {
+    return { message: error.length > 200 ? error.slice(0, 200) + '…' : error };
   }
   return { message: 'Unexpected error. Try again.' };
 }

@@ -16,6 +16,8 @@ import { NotificationPreferences } from '@/components/dashboard/notification-pre
 import { Skeleton } from '@/components/ui/skeleton';
 import { FullPageError } from '@/components/ui/full-page-error';
 import { formatErrorForUser } from '@/lib/format-error';
+import { toast } from 'sonner';
+import { showErrorToast } from '@/lib/error-toast';
 
 interface RuleState {
   key: string;
@@ -106,15 +108,25 @@ export default function CostGuardSettingsPage() {
 
   const handleSave = async () => {
     setSaving(true);
+    let savedCount = 0;
     try {
-      for (const rule of ruleStates) {
-        if (rule.status !== 'live' || !rule.ruleId || rule.threshold === null) continue;
-        if (rule.threshold === rule.defaultThreshold) continue;
-        await apiClient.updateRuleThreshold(rule.ruleId, rule.threshold);
+      const rulesToSave = ruleStates.filter(
+        (r) => r.status === 'live' && r.ruleId && r.threshold !== null && r.threshold !== r.defaultThreshold
+      );
+      for (const rule of rulesToSave) {
+        await apiClient.updateRuleThreshold(rule.ruleId!, rule.threshold!);
+        savedCount++;
       }
       setHasChanges(false);
-    } catch {
-      // Save failed
+      toast.success('Cost Guard settings saved', { description: `${savedCount} rule${savedCount !== 1 ? 's' : ''} updated` });
+    } catch (e) {
+      if (savedCount > 0) {
+        toast.warning(`${savedCount} rule(s) saved, but an error occurred. Reloading current values…`);
+        try { await loadSettings(); } catch { /* best-effort reload */ }
+        setHasChanges(false);
+      } else {
+        showErrorToast(e, { onRetry: handleSave });
+      }
     } finally {
       setSaving(false);
     }
@@ -133,6 +145,7 @@ export default function CostGuardSettingsPage() {
       await apiClient.deactivatePack(COST_GUARD_PACK_ID);
       router.push('/dashboard/cost-guard');
     } catch {
+      toast.error('Failed to deactivate Cost Guard. Cost Guard is still active and protecting your repos.');
       setDeactivating(false);
     }
   };

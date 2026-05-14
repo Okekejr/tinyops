@@ -105,7 +105,13 @@ export function showErrorToast(
       action = { label, onClick: () => { window.location.href = formatted.recoveryUrl!; } };
     }
   } else if (options?.onRetry) {
-    action = { label: 'Retry', onClick: options.onRetry };
+    action = {
+      label: 'Retry',
+      onClick: () => {
+        toast.dismiss(toastId);
+        options.onRetry?.();
+      },
+    };
   }
 
   const persistent = formatted.persistent || !!action;
@@ -115,6 +121,5 @@ export function showErrorToast(
     description: formatted.description,
     action,
     duration: persistent ? Infinity : 5000,
-    className: action ? 'border-danger/30' : undefined,
   });
 }

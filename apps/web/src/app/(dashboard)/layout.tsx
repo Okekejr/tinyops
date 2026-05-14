@@ -69,11 +69,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         position="bottom-right"
         duration={4000}
         visibleToasts={3}
+        closeButton
         toastOptions={{
           style: {
             background: 'rgb(var(--bg-elevated))',
             border: '1px solid rgb(var(--border-subtle))',
             color: 'rgb(var(--text-primary))',
+          },
+          classNames: {
+            error: 'border-danger/20 shadow-[0_0_12px_rgb(var(--danger)/0.06)]',
+            success: 'border-success/20',
+            warning: 'border-warning/20',
           },
         }}
       />

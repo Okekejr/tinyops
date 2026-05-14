@@ -17,6 +17,8 @@ import { PR_HEALTH_RULES } from '@tinyops/shared';
 import { NotificationPreferences } from '@/components/dashboard/notification-preferences';
 import type { PackStatus } from '@/lib/pr-health';
 import { Skeleton } from '@/components/ui/skeleton';
+import { FullPageError } from '@/components/ui/full-page-error';
+import { formatErrorForUser } from '@/lib/format-error';
 
 interface RuleState {
   key: string;
@@ -39,6 +41,8 @@ export default function PrHealthSettingsPage() {
   const [hasChanges, setHasChanges] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deactivating, setDeactivating] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [errorKey, setErrorKey] = useState(0);
   const [notifPrefs, setNotifPrefs] = useState<{
     slackEnabled: boolean;
     slackChannel: string;
@@ -66,6 +70,8 @@ export default function PrHealthSettingsPage() {
   }, []);
 
   const loadSettings = async () => {
+    setLoading(true);
+    setLoadError(null);
     try {
       const status = (await apiClient.getPrHealthStatus()) as PackStatus & { rules: Array<{ id: string; name: string; conditionConfig?: { value?: number } }> };
       setPackStatus(status);
@@ -87,8 +93,9 @@ export default function PrHealthSettingsPage() {
         };
       });
       setRuleStates(states);
-    } catch {
-      // Failed to load
+    } catch (e) {
+      setLoadError(formatErrorForUser(e));
+      setErrorKey((k) => k + 1);
     } finally {
       setLoading(false);
     }
@@ -140,6 +147,7 @@ export default function PrHealthSettingsPage() {
       await apiClient.deactivatePrHealthPack();
       router.push('/dashboard/pr-health');
     } catch {
+      toast.error('Failed to deactivate PR Health. Your rules are still active.');
       setDeactivating(false);
     }
   };
@@ -153,6 +161,20 @@ export default function PrHealthSettingsPage() {
           <Skeleton className="h-20" />
           <Skeleton className="h-20" />
         </div>
+      </PageTransition>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <PageTransition>
+        <FullPageError
+          key={errorKey}
+          title="Unable to load PR Health settings"
+          detail="Your rules continue running with their last saved configuration. This page couldn't load the settings editor."
+          onRetry={loadSettings}
+          retrying={loading}
+        />
       </PageTransition>
     );
   }
