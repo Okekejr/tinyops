@@ -54,6 +54,7 @@ import type { TeamMember, ValidationWarning } from '@tinyops/shared';
 import { ValidationWarningsProvider } from '@/components/providers/validation-warnings-provider';
 import { ConfigDegradationBanner } from '@/components/rules/config-degradation-banner';
 import { RuleConfigStatus } from '@/components/rules/rule-config-status';
+import { useBillingStatus } from '@/contexts/billing-status-context';
 
 import { describeScheduleGuard, getScheduleLabel } from '@/lib/schedule-utils';
 import { logger } from '@/lib/logger';
@@ -267,6 +268,9 @@ function RulesPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { canToggleRules, canDeleteRules, canSetRulesLive, canToggleRule, canEditRule, role } = usePermissions();
+  const { billingStatus } = useBillingStatus();
+  const maxRules = billingStatus?.usage?.rules?.limit ?? -1;
+  const rulesUsed = billingStatus?.usage?.rules?.used ?? 0;
   const [search, setSearch] = useState('');
   const [rules, setRules] = useState<RuleRow[]>([]);
   const [warnings, setWarnings] = useState<ValidationWarning[]>([]);
@@ -679,14 +683,42 @@ function RulesPageContent() {
             : `${rules.length} rule${rules.length !== 1 ? 's' : ''} configured${rules.some((r) => r.packId) ? ` · ${rules.filter((r) => r.packId).length} from PR Health` : ''}`
         }
         actions={
-          <Link href="/rules/new">
-            <Button>
-              <Plus className="h-3.5 w-3.5" />
-              New Rule
-            </Button>
-          </Link>
+          <div className="flex items-center gap-3">
+            {maxRules > 0 && (
+              <span
+                role="status"
+                aria-label={`${rulesUsed} of ${maxRules} rules used`}
+                className={cn(
+                  'text-xs px-2 py-0.5 rounded-full',
+                  rulesUsed < Math.ceil(maxRules * 0.6) && 'text-content-tertiary bg-surface-secondary',
+                  rulesUsed >= Math.ceil(maxRules * 0.6) && rulesUsed < maxRules && 'text-amber-600 dark:text-amber-400 bg-amber-500/10',
+                  rulesUsed >= maxRules && 'text-red-600 dark:text-red-400 bg-red-500/10',
+                )}
+              >
+                {rulesUsed}/{maxRules}
+              </span>
+            )}
+            <Link href="/rules/new">
+              <Button disabled={maxRules > 0 && rulesUsed >= maxRules}>
+                <Plus className="h-3.5 w-3.5" />
+                New Rule
+              </Button>
+            </Link>
+          </div>
         }
       />
+
+      {maxRules > 0 && rulesUsed >= Math.ceil(maxRules * 0.8) && (
+        <div className="rounded-lg border border-warning/20 bg-warning/5 px-4 py-3 mb-6">
+          <p className="text-sm text-content-secondary">
+            You&apos;re using {rulesUsed} of {maxRules} rules on the {billingStatus?.plan ?? 'free'} plan.
+            {rulesUsed >= maxRules ? ' You’ve reached your limit.' : ' Some checks may be limited.'}
+          </p>
+          <Link href="/settings?tab=billing" className="text-xs text-accent mt-1 inline-block">
+            Upgrade plan
+          </Link>
+        </div>
+      )}
 
       <div className="mb-6">
         <ConfigDegradationBanner onFilter={handleFilterDegraded} />

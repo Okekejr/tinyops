@@ -24,9 +24,13 @@ import { buildYaml, parseYamlToState, validateYamlSchema, mergeUnsupportedFields
 import { describeCron, nextRunTime } from '@/lib/rule-sentence';
 import type { RuleFormState } from '@/lib/rule-yaml';
 import type { RuleMode } from '@tinyops/shared';
+import { PLAN_LIMITS } from '@tinyops/shared';
 import { cn } from '@/lib/utils';
 import { formatErrorForUser } from '@/lib/format-error';
 import { usePermissions } from '@/hooks/use-permissions';
+import { useBillingStatus } from '@/contexts/billing-status-context';
+import { useUpgrade } from '@/hooks/use-upgrade';
+import { UpgradePromptCard } from '@/components/billing/upgrade-prompt-card';
 
 const CodeEditor = dynamic(() => import('@/components/rule-builder/code-editor').then((m) => ({ default: m.CodeEditor })), { ssr: false });
 
@@ -77,6 +81,8 @@ export default function NewRulePage() {
   const [showLeaveModal, setShowLeaveModal] = useState(false);
   const router = useRouter();
   const reducedMotion = useReducedMotion();
+  const { billingStatus } = useBillingStatus();
+  const { upgrade, startTrial, loading: upgradeLoading } = useUpgrade();
   const validationTimeoutRef = useRef<NodeJS.Timeout>();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -311,6 +317,47 @@ export default function NewRulePage() {
   }, [action]);
 
   const staggerDelay = reducedMotion ? 0 : 0.05;
+
+  const maxRules = billingStatus?.usage?.rules?.limit ?? -1;
+  const rulesUsed = billingStatus?.usage?.rules?.used ?? 0;
+  const atRuleLimit = maxRules > 0 && rulesUsed >= maxRules;
+  const plan = billingStatus?.plan ?? 'free';
+  const trialEligible = billingStatus?.trialEligible ?? false;
+
+  if (atRuleLimit) {
+    const nextTier = plan === 'free' ? 'pro' : plan === 'pro' ? 'team' : 'business';
+    const nextTierLimit = PLAN_LIMITS[nextTier as keyof typeof PLAN_LIMITS]?.maxRules ?? -1;
+    return (
+      <PageTransition>
+        <div className="max-w-2xl mx-auto">
+          <div className="flex items-center gap-3 mb-6">
+            <button
+              onClick={() => router.back()}
+              className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-surface-tertiary transition-colors"
+            >
+              <ArrowLeft className="h-4 w-4 text-content-tertiary" />
+            </button>
+            <div className="flex-1">
+              <h2 className="text-lg font-semibold text-content-primary tracking-tight">Create Rule</h2>
+              <p className="text-xs text-content-tertiary">Define a trigger → condition → action workflow</p>
+            </div>
+          </div>
+          <UpgradePromptCard
+            resource="rules"
+            currentUsage={rulesUsed}
+            limit={maxRules}
+            nextTier={nextTier}
+            nextTierLimit={nextTierLimit}
+            trialAvailable={trialEligible}
+            onUpgrade={() => upgrade('pro', 'monthly', { action: 'create-rule', returnPath: '/rules/new' })}
+            onStartTrial={() => startTrial({ action: 'create-rule', returnPath: '/rules/new' })}
+            onDismiss={() => router.back()}
+            reassurance="Your existing rules continue running normally."
+          />
+        </div>
+      </PageTransition>
+    );
+  }
 
   return (
     <PageTransition>

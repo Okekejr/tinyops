@@ -31,9 +31,9 @@ export function CTABanner() {
           No credit card. No configuration headaches.
         </p>
         <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-          <Link href="/signup">
+          <Link href="/waitlist">
             <Button size="lg" className="text-base px-8 h-12 shadow-xl shadow-accent/15">
-              Get Started Free
+              Join Waitlist
               <ArrowRight className="h-4 w-4" />
             </Button>
           </Link>

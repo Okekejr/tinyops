@@ -105,7 +105,7 @@ export function MarketingFooter() {
               <span className="sr-only">GitHub</span>
             </a>
             <a
-              href="https://x.com/tinyopscc"
+              href="https://x.com/dylanokeks"
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center justify-center h-9 w-9 rounded-md text-content-tertiary hover:text-content-secondary hover:bg-surface-secondary/50 transition-colors"

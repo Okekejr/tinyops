@@ -29,5 +29,7 @@ export { failedOperations } from './failed-operations';
 export { notificationDeliveryLog } from './notification-delivery-log';
 export { integrationHealthTransitions } from './integration-health-transitions';
 export { notifyInterest } from './notify-interest';
+export { upgradeAnalytics } from './upgrade-analytics';
+export { waitlist } from './waitlist';
 export { suggestions } from './suggestions';
 export { scanSnapshots } from './scan-snapshots';
