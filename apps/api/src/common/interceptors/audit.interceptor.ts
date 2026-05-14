@@ -7,6 +7,7 @@ import {
 import { Observable, tap } from 'rxjs';
 import type { AuthenticatedRequest } from '../../modules/auth/guards/jwt.guard';
 import { AuditWriterService } from '../services/audit-writer.service';
+import { logger } from '../logger';
 
 interface AuditMeta {
   action: string;
@@ -43,11 +44,19 @@ export class AuditInterceptor implements NestInterceptor {
     const user = request.user;
     if (!user?.orgId) return next.handle();
 
+    const apiKeyCtx = (request as unknown as { apiKey?: { id: string; orgId: string; scope: string } }).apiKey;
+
     return next.handle().pipe(
       tap((result) => {
+        const baseMetadata = meta.getMetadata?.(request.body, result) ?? null;
+        const actorId = apiKeyCtx ? null : user.userId;
+        const enrichedMetadata = apiKeyCtx
+          ? { ...baseMetadata, apiKeyId: apiKeyCtx.id, apiKeyScope: apiKeyCtx.scope, source: 'mcp' }
+          : baseMetadata;
+
         void this.auditWriter.write({
           orgId: user.orgId,
-          actorId: user.userId,
+          actorId,
           action: meta.action,
           resourceType: meta.resourceType,
           resourceId:
@@ -58,8 +67,8 @@ export class AuditInterceptor implements NestInterceptor {
             meta.getResourceName?.(request.body, result) ??
             (result as { name?: string })?.name ??
             null,
-          metadata: meta.getMetadata?.(request.body, result) ?? null,
-        });
+          metadata: enrichedMetadata,
+        }).catch((err: unknown) => logger.error({ err }, 'Audit write failed'));
       }),
     );
   }

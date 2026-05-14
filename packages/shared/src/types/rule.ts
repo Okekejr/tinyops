@@ -34,6 +34,7 @@ export interface Rule {
   previousMode: string | null;
   createdBy: string | null;
   updatedBy: string | null;
+  source: string | null;
   createdAt: string | null;
   updatedAt: string | null;
 }

@@ -46,6 +46,7 @@ export const rules = pgTable(
     scheduleGuard: jsonb('schedule_guard').$type<{ duringBusinessHours?: boolean; excludeFreezeWindows?: boolean; daysOfWeek?: number[] } | null>(),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+    source: varchar('source', { length: 20 }),
     disabledByDowngrade: boolean('disabled_by_downgrade').default(false).notNull(),
     webhookRateLimit: integer('webhook_rate_limit'),
     previousMode: varchar('previous_mode', { length: 10 }),

@@ -28,4 +28,8 @@ export const ERROR_ACTION_MAP: Record<ErrorCode, ErrorAction> = {
   ACCOUNT_PENDING_DELETION: 'show_message',
   ORG_PENDING_DELETION: 'show_message',
   CONFIG_VALIDATION_FAILED: 'show_inline',
+  API_KEY_INVALID: 'show_message',
+  SCOPE_INSUFFICIENT: 'show_message',
+  API_KEY_EXPIRED: 'show_message',
+  API_KEY_REVOKED: 'show_message',
 };
