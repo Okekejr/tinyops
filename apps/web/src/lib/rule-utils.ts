@@ -1,6 +1,5 @@
-export function getRuleRepo(rule: { conditionConfig?: unknown; actionConfig?: unknown }): string | null {
-  const cc = rule.conditionConfig as Record<string, unknown> | null;
-  const ac = rule.actionConfig as Record<string, unknown> | undefined;
-  const repo = cc?.repo ?? ac?.repo;
-  return typeof repo === 'string' ? repo : null;
+import { type RuleResponse } from '@tinyops/shared';
+
+export function getRuleRepo(rule: Pick<RuleResponse, 'conditionConfig' | 'actionConfig'>): string | null {
+  return rule.conditionConfig?.repo ?? rule.actionConfig?.repo ?? null;
 }

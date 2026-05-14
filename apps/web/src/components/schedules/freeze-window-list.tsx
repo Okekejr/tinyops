@@ -61,8 +61,7 @@ export function FreezeWindowList({ initialShowForm }: { initialShowForm?: boolea
   const { canManageOrg } = usePermissions();
   const { ruleMap } = useRulesData();
   const affectedRuleCount = Array.from(ruleMap.values()).filter((r) => {
-    const guard = r.scheduleGuard as Record<string, unknown> | null;
-    return guard?.excludeFreezeWindows === true;
+    return r.scheduleGuard?.excludeFreezeWindows === true;
   }).length;
 
   const refresh = async () => {
