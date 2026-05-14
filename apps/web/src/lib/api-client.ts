@@ -274,7 +274,8 @@ export const apiClient = {
   adminInvalidateUserSessions: (userId: string) =>
     request<{ success: boolean; revokedCount: number }>(`/api/auth/admin/invalidate-sessions/${userId}`, { method: 'POST' }),
 
-  getRules: () => request<{ data: RuleResponse[]; total: number; warnings?: ValidationWarning[] }>('/api/rules'),
+  getRules: (opts?: { signal?: AbortSignal }) =>
+    request<{ data: RuleResponse[]; total: number; warnings?: ValidationWarning[] }>('/api/rules', { signal: opts?.signal }),
   getRuleEvaluations: (ruleId: string, limit?: number, before?: string) => {
     const params = new URLSearchParams();
     if (limit) params.set('limit', String(limit));

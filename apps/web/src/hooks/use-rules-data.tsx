@@ -31,46 +31,81 @@ export function RulesDataProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const lastFetchRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+  const retryCountRef = useRef(0);
+  const retryTimerRef = useRef<NodeJS.Timeout>();
+  const mountedRef = useRef(true);
 
-  const fetchRules = useCallback(() => {
+  const fetchRules = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     setLoading(true);
-    setError(false);
-    apiClient.getRules()
-      .then((res) => {
-        const map = new Map<string, RuleData>();
-        for (const r of res.data ?? []) {
-          map.set(r.id, {
-            name: r.name,
-            id: r.id,
-            scheduleGuard: r.scheduleGuard ?? null,
-            mode: r.mode ?? 'live',
-            lastStatus: r.lastStatus ?? null,
-            repo: getRuleRepo(r),
-          });
-        }
-        setRuleMap(map);
-        lastFetchRef.current = Date.now();
-      })
-      .catch(() => setError(true))
-      .finally(() => setLoading(false));
+
+    try {
+      const res = await apiClient.getRules({ signal: controller.signal });
+      if (!mountedRef.current) return;
+      const rules = res.data ?? [];
+      const map = new Map<string, RuleData>();
+      for (const r of rules) {
+        map.set(r.id, {
+          name: r.name,
+          id: r.id,
+          scheduleGuard: r.scheduleGuard ?? null,
+          mode: r.mode ?? 'live',
+          lastStatus: r.lastStatus ?? null,
+          repo: getRuleRepo(r),
+        });
+      }
+      setRuleMap(map);
+      setError(false);
+      setLoading(false);
+      lastFetchRef.current = Date.now();
+      retryCountRef.current = 0;
+    } catch (e) {
+      if ((e as Error).name === 'AbortError' || !mountedRef.current) return;
+      setLoading(false);
+      if (retryCountRef.current < 3) {
+        retryCountRef.current++;
+        const delay = Math.min(1000 * Math.pow(2, retryCountRef.current), 10000);
+        retryTimerRef.current = setTimeout(() => {
+          if (mountedRef.current) fetchRules();
+        }, delay);
+        setLoading(true);
+      } else {
+        setError(true);
+      }
+    }
   }, []);
 
-  useEffect(() => {
+  const refetch = useCallback(() => {
+    retryCountRef.current = 0;
+    clearTimeout(retryTimerRef.current);
     fetchRules();
   }, [fetchRules]);
 
   useEffect(() => {
-    const handleFocus = () => {
-      if (Date.now() - lastFetchRef.current > REFETCH_TTL_MS) {
-        fetchRules();
-      }
-    };
-    window.addEventListener('focus', handleFocus);
-    window.addEventListener('tinyops:integrations-changed', fetchRules);
+    mountedRef.current = true;
+    fetchRules();
     return () => {
-      window.removeEventListener('focus', handleFocus);
-      window.removeEventListener('tinyops:integrations-changed', fetchRules);
+      mountedRef.current = false;
+      abortRef.current?.abort();
+      clearTimeout(retryTimerRef.current);
     };
+  }, [fetchRules]);
+
+  useEffect(() => {
+    const onFocus = () => {
+      if (Date.now() - lastFetchRef.current > REFETCH_TTL_MS) fetchRules();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [fetchRules]);
+
+  useEffect(() => {
+    const onIntegrationsChanged = () => fetchRules();
+    window.addEventListener('tinyops:integrations-changed', onIntegrationsChanged);
+    return () => window.removeEventListener('tinyops:integrations-changed', onIntegrationsChanged);
   }, [fetchRules]);
 
   const getName = useCallback((ruleId: string): string => {
@@ -81,7 +116,7 @@ export function RulesDataProvider({ children }: { children: ReactNode }) {
   }, [ruleMap]);
 
   return (
-    <RulesDataContext.Provider value={{ getName, loading, error, ruleMap, refetch: fetchRules }}>
+    <RulesDataContext.Provider value={{ getName, loading, error, ruleMap, refetch }}>
       {children}
     </RulesDataContext.Provider>
   );
