@@ -101,7 +101,7 @@ export function WaitlistHero() {
           <a href="/changelog" className="text-content-secondary hover:text-content-primary transition-colors underline underline-offset-2 py-2 -my-2 inline-block">
             See what we&apos;re building
           </a>
-          <a href="https://x.com/tinyopscc" className="text-content-secondary hover:text-content-primary transition-colors underline underline-offset-2 py-2 -my-2 inline-block">
+          <a href="https://x.com/dylanokeks" className="text-content-secondary hover:text-content-primary transition-colors underline underline-offset-2 py-2 -my-2 inline-block">
             Follow on X
           </a>
         </p>

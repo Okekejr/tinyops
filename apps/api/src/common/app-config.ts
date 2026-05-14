@@ -128,6 +128,15 @@ export const appConfig = {
     const parsed = parseInt(raw, 10);
     return Number.isNaN(parsed) ? 512 : parsed;
   },
+  get awsBedrockRegion(): string {
+    return process.env.AWS_BEDROCK_REGION ?? 'us-east-1';
+  },
+  get aiModel(): string {
+    return process.env.AI_MODEL ?? 'us.anthropic.claude-haiku-4-5-20251001-v1:0';
+  },
+  get aiEnabled(): boolean {
+    return process.env.AI_ENABLED === 'true';
+  },
   get unsubscribeTokenTtlMs(): number {
     return 30 * 24 * 60 * 60 * 1000; // 30 days
   },

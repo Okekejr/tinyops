@@ -1,6 +1,9 @@
 import { Injectable, HttpStatus, Inject } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
 import type IORedis from 'ioredis';
 import { logger } from '../../common/logger';
+import { QUEUE_NAMES } from '../../common/queue-config';
 
 const log = logger.child({ service: 'IntegrationsService' });
 import { getDb, integrations, rules, organizations, integrationHealthTransitions } from '@tinyops/db';
@@ -47,6 +50,7 @@ export class IntegrationsService implements IntegrationBridge {
     private readonly notificationsService: NotificationsService,
     private readonly recipientResolver: RecipientResolver,
     @Inject('REDIS') private readonly redis: IORedis | null,
+    @InjectQueue(QUEUE_NAMES.SUGGESTIONS_SCAN) private readonly suggestionsScanQueue: Queue,
   ) {
     const providerInstances: BaseProvider[] = [
       new GitHubProvider(),
@@ -159,6 +163,9 @@ export class IntegrationsService implements IntegrationBridge {
       recipients: await this.recipientResolver.resolve(orgId, 'integration_issues'),
     }).catch((error) => log.error({ error: String(error) }, 'Failed to send integration notification'));
 
+    this.suggestionsScanQueue.add('scan-org', { orgId, trigger: 'onboard' })
+      .catch((error) => log.error({ error: String(error) }, 'Failed to enqueue post-connect suggestion scan'));
+
     return {
       id: created.id,
       provider: created.provider,
@@ -204,10 +211,22 @@ export class IntegrationsService implements IntegrationBridge {
 
     await db.delete(integrations).where(eq(integrations.id, integration.id));
 
+    this.markStaleSuggestions(orgId, providerName);
+
     return {
       disconnected: true,
       disabledRules: dependentRules.map((r) => ({ id: r.id, name: r.name })),
     };
+  }
+
+  private markStaleSuggestions(orgId: string, provider: string): void {
+    const { suggestions } = require('@tinyops/db');
+    const db = getDb();
+    db.update(suggestions)
+      .set({ status: 'expired', updatedAt: new Date() })
+      .where(and(eq(suggestions.orgId, orgId), eq(suggestions.source, provider), eq(suggestions.status, 'active')))
+      .then(() => log.info({ orgId, provider }, 'Marked suggestions stale after disconnect'))
+      .catch((err: unknown) => log.error({ err, orgId, provider }, 'Failed to mark suggestions stale'));
   }
 
   async listByOrg(orgId: string) {

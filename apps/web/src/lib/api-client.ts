@@ -1349,4 +1349,33 @@ export const apiClient = {
 
   getInfrastructureHealth: () =>
     request<import('@tinyops/shared').InfraHealthDetail>('/api/system/health/infrastructure'),
+
+  // Suggestions
+  getSuggestions: (filters?: { page?: number; pageSize?: number; source?: string; category?: string; sort?: string }) => {
+    const params = new URLSearchParams();
+    if (filters?.page) params.set('page', String(filters.page));
+    if (filters?.pageSize) params.set('pageSize', String(filters.pageSize));
+    if (filters?.source) params.set('source', filters.source);
+    if (filters?.category) params.set('category', filters.category);
+    if (filters?.sort) params.set('sort', filters.sort);
+    return request<import('@tinyops/shared').SuggestionListResponse>(`/api/suggestions?${params}`);
+  },
+  getSuggestionCount: () =>
+    request<{ count: number }>('/api/suggestions/count'),
+  dismissSuggestion: (id: string, reason?: string) =>
+    request<{ success: boolean }>(`/api/suggestions/${id}/dismiss`, {
+      method: 'POST',
+      body: JSON.stringify(reason ? { reason } : {}),
+    }),
+  snoozeSuggestion: (id: string, days: 7 | 14 | 30) =>
+    request<{ success: boolean }>(`/api/suggestions/${id}/snooze`, {
+      method: 'POST',
+      body: JSON.stringify({ days }),
+    }),
+  acceptSuggestion: (id: string) =>
+    request<{ ruleId: string }>(`/api/suggestions/${id}/accept`, { method: 'POST' }),
+  restoreSuggestion: (id: string) =>
+    request<{ success: boolean }>(`/api/suggestions/${id}/restore`, { method: 'POST' }),
+  getDismissedSuggestions: (page = 1, pageSize = 20) =>
+    request<import('@tinyops/shared').SuggestionListResponse>(`/api/suggestions/dismissed?page=${page}&pageSize=${pageSize}`),
 };

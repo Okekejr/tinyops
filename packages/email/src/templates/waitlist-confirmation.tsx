@@ -44,7 +44,7 @@ export function WaitlistConfirmation({ unsubscribeUrl }: WaitlistConfirmationPro
 
       <Text style={{ ...text.bodySmall, marginTop: '16px' }}>
         You can also follow{' '}
-        <Link href="https://x.com/tinyopscc" style={{ color: colors.accent }}>@tinyopscc on X</Link>
+        <Link href="https://x.com/dylanokeks" style={{ color: colors.accent }}>@dylanokeks on X</Link>
         {' '}for daily progress.
       </Text>
     </Layout>

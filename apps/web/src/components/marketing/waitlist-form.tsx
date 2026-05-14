@@ -157,7 +157,7 @@ export function WaitlistForm({ reducedMotion }: WaitlistFormProps) {
 
   const shareOnX = () => {
     const text = encodeURIComponent(
-      "I just signed up for early access to @tinyopscc — automated DevOps guardrails for engineering teams. Check it out:"
+      "I just signed up for early access to @dylanokeks — automated DevOps guardrails for engineering teams. Check it out:"
     );
     const url = encodeURIComponent('https://tinyops.cc/waitlist');
     window.open(`https://x.com/intent/tweet?text=${text}&url=${url}`, '_blank', 'noopener');
