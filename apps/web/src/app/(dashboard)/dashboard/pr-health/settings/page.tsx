@@ -127,6 +127,13 @@ export default function PrHealthSettingsPage() {
     const toSave = ruleStates.filter(
       (r) => r.status === 'live' && r.ruleId && r.threshold !== null && r.threshold !== r.defaultThreshold,
     );
+
+    if (toSave.length === 0) {
+      setHasChanges(false);
+      setSaving(false);
+      return;
+    }
+
     const results: SaveResult[] = [];
 
     for (const rule of toSave) {
