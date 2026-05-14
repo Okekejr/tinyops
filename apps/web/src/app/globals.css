@@ -500,6 +500,13 @@ html {
   .api-key-card-border { animation: none; opacity: 0.5; }
 }
 
+@media (max-width: 768px) {
+  .api-key-card-border {
+    animation: none;
+    background: rgb(var(--accent) / 0.3);
+  }
+}
+
 /* Skeleton shimmer — reusable loading state */
 :root { --skeleton-base: rgb(229 231 235); --skeleton-highlight: rgb(243 244 246); }
 .dark, [data-theme="dark"] { --skeleton-base: rgb(26 26 31); --skeleton-highlight: rgb(35 35 42); }
