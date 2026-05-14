@@ -75,8 +75,6 @@ export function HowItWorks() {
 
         {/* Steps grid with connectors */}
         <div className="relative">
-          {/* Mobile vertical timeline connector */}
-          <div className="md:hidden absolute left-6 top-6 bottom-6 w-px bg-gradient-to-b from-accent/40 via-accent/20 to-transparent" />
 
           {/* Desktop overlaid connector (positioned at vertical center of cards) */}
           <div className="hidden md:block absolute inset-x-0 top-1/2 -translate-y-1/2 z-0 pointer-events-none px-12">

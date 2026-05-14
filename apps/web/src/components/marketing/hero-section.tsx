@@ -14,11 +14,11 @@ export function HeroSection() {
           initial={{ opacity: 0, y: 30 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-          className="text-5xl md:text-7xl lg:text-8xl font-bold tracking-tight text-content-primary leading-[1.05]"
+          className="text-4xl md:text-7xl lg:text-8xl font-bold tracking-tight text-content-primary leading-[1.05]"
         >
-          Automated guardrails
+          The enforcement layer
           <br />
-          for your dev stack
+          for your dev stack.
         </motion.h1>
 
         <motion.p
@@ -27,7 +27,7 @@ export function HeroSection() {
           transition={{ duration: 0.8, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
           className="text-base md:text-lg text-content-tertiary max-w-xl mx-auto leading-relaxed"
         >
-          Define rules in YAML. Connect GitHub, Vercel, Slack. TinyOps watches costs, PRs, and deploys while you ship.
+          Policies as code. AI-powered intelligence. TinyOps enforces standards, catches cost spikes, and blocks risky deploys before they hit production.
         </motion.p>
       </div>
 

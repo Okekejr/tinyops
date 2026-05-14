@@ -77,6 +77,7 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
   orgIdRef.current = options.orgId;
 
   const cancelledRef = useRef(false);
+  const ttlExpiresAtRef = useRef<string | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout>>();
   const startTimeRef = useRef(0);
   const lastProgressRef = useRef({ scanned: 0, at: Date.now() });
@@ -99,6 +100,12 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
     if (!running) return;
     const handler = () => {
       if (document.visibilityState === 'visible' && runningRef.current) {
+        const ttl = ttlExpiresAtRef.current;
+        if (ttl && new Date(ttl).getTime() < Date.now()) {
+          setError('Scan expired while this tab was inactive. Start a new scan.');
+          setRunning(false);
+          return;
+        }
         const elapsed = Date.now() - startTimeRef.current;
         const isAnalyzing = phaseRef.current === 'analyzing';
         const timeout = options.hardTimeoutMs ?? (isAnalyzing ? 90_000 : 45_000);
@@ -110,6 +117,7 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
         lastProgressRef.current = { ...lastProgressRef.current, at: Date.now() };
         setStallLevel('none');
         apiClient.getPrScanStatus().then((s) => {
+          if (cancelledRef.current) return;
           if (s.status !== 'not_found') {
             setPhase(s.phase);
             if (s.progress) setProgress(s.progress);
@@ -149,7 +157,7 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
         notFoundCountRef.current = 0;
 
         if (s.startedAt) setStartedAt(s.startedAt);
-        if (s.ttlExpiresAt) setTtlExpiresAt(s.ttlExpiresAt);
+        if (s.ttlExpiresAt) { setTtlExpiresAt(s.ttlExpiresAt); ttlExpiresAtRef.current = s.ttlExpiresAt; }
         if ((s as { actorId?: string }).actorId) setActorId((s as { actorId?: string }).actorId!);
 
         if (s.status === 'abandoned') {

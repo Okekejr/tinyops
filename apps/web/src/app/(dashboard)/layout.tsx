@@ -7,6 +7,7 @@ import { ConnectionBanner } from '@/components/dashboard/connection-banner';
 import { DeletionBanner } from '@/components/layout/deletion-banner';
 import { DashboardContent } from '@/components/dashboard/dashboard-content';
 import { LoadingBar } from '@/components/dashboard/loading-bar';
+import { HeartbeatBar } from '@/components/ui/heartbeat-bar';
 import { SidebarProvider } from '@/contexts/sidebar-context';
 import { RepoProvider } from '@/contexts/repo-context';
 import { CommandPaletteProvider } from '@/hooks/use-command-palette';
@@ -40,6 +41,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <DashboardContent>
             <Header />
             <LoadingBar />
+            <HeartbeatBar />
             <ConnectionBanner />
             <DegradationBanner />
             <DeletionBanner />

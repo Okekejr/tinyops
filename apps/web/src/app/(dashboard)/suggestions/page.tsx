@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { usePoll } from '@/hooks/use-poll';
 import { apiClient, ApiError } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
+import { safeLocalStorage } from '@/lib/safe-storage';
 import { FullSuggestionCard } from '@/components/suggestions/full-suggestion-card';
 import { CustomizeRuleSheet } from '@/components/suggestions/customize-rule-sheet';
 import { PageTransition } from '@/components/ui/motion';
@@ -69,7 +70,7 @@ export default function SuggestionsPage() {
   useEffect(() => {
     const hash = window.location.hash.slice(1);
     if (hash) scrollTargetRef.current = hash;
-    localStorage.setItem('suggestions_last_visited', Date.now().toString());
+    safeLocalStorage.setItem('suggestions_last_visited', Date.now().toString());
   }, []);
 
   // Timer cleanup on unmount

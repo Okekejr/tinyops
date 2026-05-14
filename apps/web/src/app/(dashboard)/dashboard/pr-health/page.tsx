@@ -11,7 +11,8 @@ import { IconButton } from '@/components/ui/icon-button';
 import { PageTransition } from '@/components/ui/motion';
 import { TrendDelta } from '@/components/ui/trend-delta';
 import { WidgetErrorBoundary } from '@/components/ui/widget-error-boundary';
-import { PeriodToggle, type Period } from '@/components/dashboard/period-toggle';
+import { PeriodToggle } from '@/components/dashboard/period-toggle';
+import { usePeriod } from '@/hooks/use-period';
 import { PackPreview } from '@/components/pr-health/pack-preview';
 import { HealthScoreGauge } from '@/components/pr-health/health-score-gauge';
 import { HealthSparkline } from '@/components/pr-health/health-sparkline';
@@ -33,12 +34,12 @@ import { usePrHealthFindings } from '@/hooks/use-pr-health-findings';
 import { useRepoContext } from '@/contexts/repo-context';
 import { ScopeBadge } from '@/components/dashboard/scope-badge';
 import { Skeleton } from '@/components/ui/skeleton';
+import { DataFreshness } from '@/components/ui/data-freshness';
 import type { PackStatus, HealthScore, Finding } from '@/lib/pr-health';
 import { FINDINGS_PAGE_SIZE } from '@/lib/pr-health';
 import type { PackAnalytics } from '@tinyops/shared';
 import { FeedbackLink } from '@/components/dashboard/feedback-link';
 
-const STORAGE_KEY = 'tinyops-period';
 const PR_HEALTH_PACK_ID = 'pr-health';
 
 export default function PrHealthPage() {
@@ -46,6 +47,8 @@ export default function PrHealthPage() {
   const searchParams = useSearchParams();
   const { canManagePacks } = usePermissions();
   const { activeRepo } = useRepoContext();
+  const { period, setPeriod, isHydrated } = usePeriod();
+  const [animateReady, setAnimateReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const [packStatus, setPackStatus] = useState<PackStatus | null>(null);
   const [healthScore, setHealthScore] = useState<HealthScore | null>(null);
@@ -53,24 +56,9 @@ export default function PrHealthPage() {
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [switchedRepo, setSwitchedRepo] = useState<string | null>(null);
   const [recoverySuccess, setRecoverySuccess] = useState(false);
-
-  const [period, setPeriodState] = useState<Period>(() => {
-    const url = searchParams.get('period');
-    if (url === '24h' || url === '7d' || url === '30d') return url;
-    if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored === '24h' || stored === '7d' || stored === '30d') return stored;
-    }
-    return '7d';
-  });
-
-  const setPeriod = (p: Period) => {
-    setPeriodState(p);
-    localStorage.setItem(STORAGE_KEY, p);
-    const params = new URLSearchParams(window.location.search);
-    params.set('period', p);
-    router.replace(`?${params}`, { scroll: false });
-  };
+  const recoveryTimerRef = useRef<ReturnType<typeof setTimeout>>();
+  const switchedRepoTimerRef = useRef<ReturnType<typeof setTimeout>>();
+  const mountedRef = useRef(true);
 
   const findingsHook = usePrHealthFindings({ canManage: canManagePacks });
   const scanHook = usePrHealthScan({
@@ -83,10 +71,10 @@ export default function PrHealthPage() {
   });
 
   const repoArg = activeRepo ?? undefined;
-  const { data: packAnalytics, refresh: refreshAnalytics } = usePoll<PackAnalytics>(
+  const { data: packAnalytics, refresh: refreshAnalytics, isStale: analyticsStale, isWarning: analyticsWarning, isFetching: analyticsFetching, lastSuccessAt: analyticsLastSuccess } = usePoll<PackAnalytics>(
     () => apiClient.getPackAnalytics(PR_HEALTH_PACK_ID, period, repoArg),
     60_000,
-    packStatus?.activated ?? false,
+    (packStatus?.activated ?? false) && isHydrated,
   );
 
   const analyticsTimerRef = useRef<ReturnType<typeof setTimeout>>();
@@ -97,8 +85,23 @@ export default function PrHealthPage() {
     return () => clearTimeout(analyticsTimerRef.current);
   }, [period, activeRepo, packStatus?.activated, refreshAnalytics]);
 
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      clearTimeout(recoveryTimerRef.current);
+      clearTimeout(switchedRepoTimerRef.current);
+    };
+  }, []);
+
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { loadData(); }, []);
+
+  useEffect(() => {
+    if (isHydrated) {
+      requestAnimationFrame(() => setAnimateReady(true));
+    }
+  }, [isHydrated]);
 
   useEffect(() => {
     const handler = () => { loadData(); };
@@ -118,7 +121,10 @@ export default function PrHealthPage() {
   useEffect(() => {
     if (prevMonitoringStatusRef.current === 'broken' && packStatus?.monitoringStatus === 'active') {
       setRecoverySuccess(true);
-      setTimeout(() => setRecoverySuccess(false), 5000);
+      clearTimeout(recoveryTimerRef.current);
+      recoveryTimerRef.current = setTimeout(() => {
+        if (mountedRef.current) setRecoverySuccess(false);
+      }, 5000);
     }
     prevMonitoringStatusRef.current = packStatus?.monitoringStatus;
   }, [packStatus?.monitoringStatus]);
@@ -187,7 +193,10 @@ export default function PrHealthPage() {
         });
 
         setSwitchedRepo(newStatus.repo);
-        setTimeout(() => setSwitchedRepo(null), 4000);
+        clearTimeout(switchedRepoTimerRef.current);
+        switchedRepoTimerRef.current = setTimeout(() => {
+          if (mountedRef.current) setSwitchedRepo(null);
+        }, 4000);
       } else {
         setPackStatus(newStatus);
         setHealthScore(null);
@@ -303,7 +312,7 @@ export default function PrHealthPage() {
             onForceCancel={scanHook.handleForceCancel}
             onResetStall={scanHook.resetStallTimer}
           />
-          <PeriodToggle value={period} onChange={setPeriod} />
+          <PeriodToggle value={period} onChange={setPeriod} animate={animateReady} />
           <NotificationBell
             findings={findingsHook.findings}
             onSnooze={canManagePacks ? findingsHook.handleSnooze : undefined}
@@ -403,8 +412,17 @@ export default function PrHealthPage() {
         )}
       </AnimatePresence>
 
+      <DataFreshness
+        lastSuccessAt={analyticsLastSuccess}
+        isStale={analyticsStale}
+        isWarning={analyticsWarning}
+        isFetching={analyticsFetching}
+        onRetry={refreshAnalytics}
+        className="mb-2"
+      />
+
       {healthScore && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <section aria-busy={analyticsFetching} className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="rounded-xl border border-edge bg-surface-secondary p-5 flex flex-col items-center justify-center">
             <HealthScoreGauge
               score={healthScore.score}
@@ -438,7 +456,7 @@ export default function PrHealthPage() {
             })()}
             inverted
           />
-        </div>
+        </section>
       )}
 
       {healthScore && (

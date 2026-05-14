@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react';
 interface UsePollingIntervalOptions {
   enabled?: boolean;
   onConnectionRetry?: boolean;
+  lastSuccessAt?: Date | null;
 }
 
 export function usePollingInterval(
@@ -12,10 +13,13 @@ export function usePollingInterval(
   intervalMs: number,
   options: UsePollingIntervalOptions = {},
 ) {
-  const { enabled = true, onConnectionRetry = true } = options;
+  const { enabled = true, onConnectionRetry = true, lastSuccessAt } = options;
   const fnRef = useRef(fn);
   fnRef.current = fn;
   const consecutiveErrorsRef = useRef(0);
+  const lastSuccessAtRef = useRef(lastSuccessAt);
+  lastSuccessAtRef.current = lastSuccessAt;
+  const fetchingRef = useRef(false);
 
   useEffect(() => {
     if (!enabled) return;
@@ -29,11 +33,15 @@ export function usePollingInterval(
     };
 
     const execute = async () => {
+      if (fetchingRef.current) return;
+      fetchingRef.current = true;
       try {
         await fnRef.current();
         consecutiveErrorsRef.current = 0;
       } catch {
         consecutiveErrorsRef.current += 1;
+      } finally {
+        fetchingRef.current = false;
       }
     };
 
@@ -49,8 +57,27 @@ export function usePollingInterval(
       }, getInterval());
     };
 
-    void execute().then(() => { if (!cancelled) schedule(); });
-    return () => { cancelled = true; clearTimeout(timer); };
+    const handleVisibility = () => {
+      if (cancelled) return;
+      if (document.visibilityState !== 'visible') return;
+      const last = lastSuccessAtRef.current;
+      if (!last) return;
+      const timeSinceSuccess = Date.now() - last.getTime();
+      if (timeSinceSuccess > 5 * 60_000) {
+        window.dispatchEvent(new Event('poll-stale-return'));
+      }
+      if (timeSinceSuccess > intervalMs * 2) {
+        void execute();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    void execute().then(() => { if (!cancelled) schedule(); }).catch(() => { if (!cancelled) schedule(); });
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [enabled, intervalMs]);
 
   useEffect(() => {

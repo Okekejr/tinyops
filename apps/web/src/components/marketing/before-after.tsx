@@ -66,7 +66,7 @@ export function BeforeAfter() {
         <GSAPReveal className="text-center mb-14 md:mb-20">
           <p className="text-sm text-accent font-medium mb-4">The difference</p>
           <h2 className="text-3xl md:text-5xl lg:text-6xl font-bold text-content-primary tracking-tighter leading-[0.95]">
-            From duct tape to declarative.
+            From scripts nobody owns to enforcement that never sleeps.
           </h2>
         </GSAPReveal>
 

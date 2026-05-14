@@ -22,37 +22,37 @@ const features: Feature[] = [
     icon: <GitPullRequest className="h-5 w-5" />,
     title: 'PR Health',
     description:
-      'Monitor stale PRs, missing reviews, and risky merges. Get notified before problems compound.',
+      'Enforce merge standards. Block stale PRs, require reviews, catch risky Friday merges before they land.',
   },
   {
     icon: <DollarSign className="h-5 w-5" />,
     title: 'Cost Guard',
     description:
-      'Track Vercel and Supabase billing in real time. Alerts fire before overages hit.',
+      'Enforce budget limits. Kill cost spikes the moment they breach your threshold.',
   },
   {
     icon: <Rocket className="h-5 w-5" />,
     title: 'Deploy Safety',
     description:
-      'Block risky deploys outside approved windows. Notify your team on every production push.',
+      'Enforce deploy windows. Production pushes outside approved hours get blocked and your team gets notified.',
   },
   {
     icon: <Workflow className="h-5 w-5" />,
     title: 'Rule Engine',
     description:
-      'Define trigger, condition, action rules in YAML or the visual builder. No code required.',
+      'Define enforcement logic in YAML or the visual builder. No code required.',
   },
   {
     icon: <ShieldCheck className="h-5 w-5" />,
     title: 'Policy Enforcement',
     description:
-      'Require approvals, coverage thresholds, and naming conventions. Enforced as code.',
+      'Approval gates, coverage thresholds, and naming conventions enforced on every push.',
   },
   {
     icon: <Clock className="h-5 w-5" />,
     title: 'Schedules',
     description:
-      'Pause automations during incidents, deploys, or off-hours. Resumes automatically.',
+      'Context-aware enforcement. Rules respect freeze windows, incidents, and business hours automatically.',
   },
 ];
 
@@ -75,9 +75,9 @@ export function ScrollFeatures() {
         {/* Header */}
         <GSAPReveal className="text-center mb-14 md:mb-20">
           <h2 className="text-3xl md:text-4xl lg:text-5xl font-bold text-content-primary tracking-tight leading-[1.1]">
-            Guardrails done right.
+            Enforce. Detect. Govern. Observe.
             <br />
-            And everything else too.
+            All on autopilot.
           </h2>
         </GSAPReveal>
 
@@ -87,13 +87,13 @@ export function ScrollFeatures() {
           initial="hidden"
           whileInView="visible"
           viewport={{ once: true, margin: '-80px' }}
-          className="grid grid-cols-1 md:grid-cols-3 gap-x-12 gap-y-12 md:gap-y-16"
+          className="grid grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-10 md:gap-x-12 md:gap-y-16"
         >
           {features.map((feature) => (
             <motion.div key={feature.title} variants={itemVariants} className="space-y-3">
               <div className="text-content-secondary">{feature.icon}</div>
               <h3 className="text-base font-semibold text-content-primary">{feature.title}</h3>
-              <p className="text-sm text-content-tertiary leading-relaxed max-w-[280px]">
+              <p className="text-sm text-content-tertiary leading-relaxed">
                 {feature.description}
               </p>
             </motion.div>

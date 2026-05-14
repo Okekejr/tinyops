@@ -98,12 +98,13 @@ export function OptimizeCards() {
     <section className="py-28 md:py-36 px-6 bg-surface-secondary/10 border-y border-edge/20">
       <div className="max-w-6xl mx-auto">
         <GSAPReveal className="mb-14 md:mb-20">
-          <p className="text-sm text-accent font-medium mb-4">Optimize</p>
+          <p className="text-sm text-accent font-medium mb-4">Observe</p>
           <h2 className="text-3xl md:text-5xl lg:text-6xl font-bold text-content-primary tracking-tighter leading-[0.95]">
-            Know what&apos;s working.
-            <br />
-            Fix what isn&apos;t.
+            Every action. Logged and measured.
           </h2>
+          <p className="text-base text-content-secondary mt-4 max-w-lg leading-relaxed">
+            Ready to prove your standards hold in every sprint retro, audit, or incident review.
+          </p>
         </GSAPReveal>
 
         <GSAPStagger className="grid grid-cols-1 md:grid-cols-2 gap-4" stagger={0.1}>

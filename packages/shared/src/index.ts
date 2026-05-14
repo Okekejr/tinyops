@@ -69,3 +69,5 @@ export type { ValidationWarning } from './types/validation-warning';
 export * from './types/analytics-events';
 export * from './types/suggestions';
 export * from './constants/suggestions';
+export * from './types/api-key';
+export * from './validation/api-key-schema';

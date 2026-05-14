@@ -256,20 +256,25 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
     return rule ?? null;
   }
 
-  async findByOrg(orgId: string, page = 1, pageSize = 20) {
+  async findByOrg(orgId: string, page = 1, pageSize = 20, filters?: { mode?: string; triggerType?: string }) {
     const db = getDb();
     const offset = (page - 1) * pageSize;
+    const conditions = [eq(rules.orgId, orgId)];
+    if (filters?.mode) conditions.push(eq(rules.mode, filters.mode));
+    if (filters?.triggerType) conditions.push(eq(rules.triggerType, filters.triggerType));
+    const whereClause = and(...conditions)!;
+
     const data = await db
       .select()
       .from(rules)
-      .where(eq(rules.orgId, orgId))
+      .where(whereClause)
       .limit(pageSize)
       .offset(offset);
 
     const [{ count }] = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(rules)
-      .where(eq(rules.orgId, orgId));
+      .where(whereClause);
 
     return { data, total: count, page, pageSize, totalPages: Math.ceil(count / pageSize) };
   }

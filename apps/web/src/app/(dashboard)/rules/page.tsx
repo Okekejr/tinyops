@@ -96,6 +96,7 @@ interface RuleRow {
   schedulerStatus?: string | null;
   createdBy: string | null;
   disabledByDowngrade?: boolean;
+  source?: string | null;
 }
 
 function getRuleRepo(rule: RuleRow): string | null {
@@ -387,6 +388,7 @@ function RulesPageContent() {
           schedulerStatus: r.schedulerStatus ?? null,
           disabledByDowngrade: r.disabledByDowngrade ?? false,
           createdBy: r.createdBy ?? null,
+          source: r.source ?? null,
         }));
         setRules(mapped);
         setWarnings(res.warnings ?? []);
@@ -400,14 +402,17 @@ function RulesPageContent() {
       .finally(() => setLoading(false));
   }, [fetchDeliveries]);
 
+  const fetchRulesRef = useRef(fetchRules);
+  useEffect(() => { fetchRulesRef.current = fetchRules; }, [fetchRules]);
+
   useEffect(() => { fetchRules(); }, [fetchRules]);
 
   const hasRetryingRules = rules.some((r) => r.schedulerStatus === 'registration_failed');
   useEffect(() => {
     if (!hasRetryingRules) return;
-    const interval = setInterval(() => fetchRules(), 30_000);
+    const interval = setInterval(() => fetchRulesRef.current(), 30_000);
     return () => clearInterval(interval);
-  }, [hasRetryingRules, fetchRules]);
+  }, [hasRetryingRules]);
 
   useEffect(() => {
     window.addEventListener('tinyops:integrations-changed', fetchRules);
@@ -1015,6 +1020,14 @@ function RulesPageContent() {
                           <ShieldCheck className="h-2.5 w-2.5" />
                           PR Health
                         </span>
+                      )}
+                      {rule.source === 'mcp' && (
+                        <Tooltip content="Created via MCP (AI agent)">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/10 px-2 py-0.5 text-2xs text-purple-400 font-medium shrink-0">
+                            <Zap className="h-2.5 w-2.5" />
+                            MCP
+                          </span>
+                        </Tooltip>
                       )}
                       <RuleConfigStatus ruleId={rule.id} />
                     </div>

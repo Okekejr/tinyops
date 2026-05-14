@@ -46,7 +46,7 @@ export function WaitlistHero() {
         </span>
 
         <h1 data-animate="headline" className="text-4xl md:text-5xl lg:text-6xl font-bold tracking-tight text-content-primary leading-[1.1] mb-4">
-          Automated guardrails{' '}
+          The enforcement layer{' '}
           <br className="hidden sm:block" />
           for your dev stack.
         </h1>

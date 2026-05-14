@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import { useRepoContext } from '@/contexts/repo-context';
 import { ScopeBadge } from '@/components/dashboard/scope-badge';
 import { FeatureCallout } from '@/components/dashboard/feature-callout';
@@ -17,7 +17,8 @@ import { MiniSparkline } from '@/components/ui/mini-sparkline';
 import { TrendDelta } from '@/components/ui/trend-delta';
 import { StatusPulse } from '@/components/ui/status-pulse';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
-import { PeriodToggle, type Period } from '@/components/dashboard/period-toggle';
+import { PeriodToggle } from '@/components/dashboard/period-toggle';
+import { usePeriod } from '@/hooks/use-period';
 import { WaitingForDataState } from '@/components/dashboard/waiting-for-data';
 import { SafeToDeployBanner } from '@/components/deploy-safety/safe-to-deploy';
 import { DeployTimeline, type DeployEvent } from '@/components/deploy-safety/deploy-timeline';
@@ -34,8 +35,6 @@ import { formatRelative } from '@/lib/format-time';
 import { FeedbackLink } from '@/components/dashboard/feedback-link';
 import { DEPLOY_SAFETY_PACK_ID, DEPLOY_SAFETY_RULES } from '@tinyops/shared';
 import type { PackAnalytics, DeploySafetyStatus } from '@tinyops/shared';
-
-const STORAGE_KEY = 'tinyops-period';
 
 interface PackStatusResponse {
   packId: string;
@@ -202,30 +201,13 @@ function buildTimelineEvents(analytics: PackAnalytics | null): DeployEvent[] {
 
 export default function DeploySafetyPage() {
   const router = useRouter();
-  const searchParams = useSearchParams();
   const { canManagePacks } = usePermissions();
+  const { period, setPeriod, isHydrated } = usePeriod();
+  const [animateReady, setAnimateReady] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [packStatus, setPackStatus] = useState<PackStatusResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  const [period, setPeriodState] = useState<Period>(() => {
-    const url = searchParams.get('period');
-    if (url === '24h' || url === '7d' || url === '30d') return url;
-    if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored === '24h' || stored === '7d' || stored === '30d') return stored;
-    }
-    return '7d';
-  });
-
-  const setPeriod = (p: Period) => {
-    setPeriodState(p);
-    localStorage.setItem(STORAGE_KEY, p);
-    const params = new URLSearchParams(window.location.search);
-    params.set('period', p);
-    router.replace(`?${params}`, { scroll: false });
-  };
 
   const loadPackStatus = () => {
     setLoading(true);
@@ -238,6 +220,12 @@ export default function DeploySafetyPage() {
   };
 
   useEffect(() => { loadPackStatus(); }, []);
+
+  useEffect(() => {
+    if (isHydrated) {
+      requestAnimationFrame(() => setAnimateReady(true));
+    }
+  }, [isHydrated]);
 
   const { activeRepo } = useRepoContext();
   const repoArg = activeRepo ?? undefined;
@@ -301,7 +289,7 @@ export default function DeploySafetyPage() {
       };
     },
     60_000,
-    packStatus?.activated ?? false,
+    (packStatus?.activated ?? false) && isHydrated,
   );
 
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout>>();
@@ -479,7 +467,7 @@ export default function DeploySafetyPage() {
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <PeriodToggle value={period} onChange={setPeriod} />
+          <PeriodToggle value={period} onChange={setPeriod} animate={animateReady} />
           <IconButton
             icon={<Settings className="h-4 w-4" />}
             label="Deploy Safety settings"
