@@ -4,6 +4,7 @@ import { MarketingFooter } from '@/components/marketing/marketing-footer';
 import { HeroSection } from '@/components/marketing/hero-section';
 import { ScrollFeatures } from '@/components/marketing/scroll-features';
 import { BeforeAfter } from '@/components/marketing/before-after';
+import { HowItWorks } from '@/components/marketing/how-it-works';
 import { BentoProtect } from '@/components/marketing/bento-protect';
 import { SectionAutomate } from '@/components/marketing/section-automate';
 import { BentoGovern } from '@/components/marketing/bento-govern';
@@ -20,6 +21,8 @@ export const metadata: Metadata = {
 };
 
 const homeNavLinks = [
+  { href: '/#features', label: 'Features' },
+  { href: '/#how-it-works', label: 'How It Works' },
   { href: '/pricing', label: 'Pricing' },
   { href: '/changelog', label: 'Changelog' },
   { href: 'https://docs.tinyops.cc', label: 'Docs' },
@@ -40,8 +43,11 @@ export default function HomePage() {
       {/* Problem statement */}
       <BeforeAfter />
 
+      {/* How it works */}
+      <HowItWorks />
+
       {/* Feature deep dives */}
-      <div id="features">
+      <div id="features" className="scroll-mt-24">
         <BentoProtect />
         <SectionAutomate />
         <BentoGovern />

@@ -30,6 +30,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable}`}>
       <body className="font-sans">
+        <noscript>
+          <style>{`[style*="opacity"] { opacity: 1 !important; } .how-it-works-notifications .notification-row { opacity: 1; transform: none; }`}</style>
+        </noscript>
         {children}
         <SpeedInsights />
       </body>
