@@ -1,16 +1,19 @@
 'use client';
 
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { Lightbulb } from 'lucide-react';
 import Link from 'next/link';
+import { toast } from 'sonner';
 import { usePoll } from '@/hooks/use-poll';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, ApiError } from '@/lib/api-client';
+import { showErrorToast } from '@/lib/error-toast';
 import { CompactSuggestionCard } from '@/components/suggestions/compact-suggestion-card';
 import type { AISuggestion, SuggestionListResponse } from '@tinyops/shared';
 
 export function AISuggestionsWidget() {
   const removedIds = useRef<Set<string>>(new Set());
+  const [widgetAction, setWidgetAction] = useState<{ id: string; type: 'accepting' | 'dismissing' } | null>(null);
 
   const fetchSuggestions = useCallback(async (): Promise<SuggestionListResponse> => {
     return apiClient.getSuggestions({ pageSize: 4, sort: 'priority' });
@@ -23,26 +26,73 @@ export function AISuggestionsWidget() {
   const totalActive = data?.activeCount ?? 0;
 
   const handleAccept = useCallback(async (id: string) => {
+    if (widgetAction) return;
+    setWidgetAction({ id, type: 'accepting' });
+
+    const removedItem = data?.data.find((s: AISuggestion) => s.id === id);
+
     removedIds.current.add(id);
-    setData(data ? { ...data, data: data.data.filter((s: AISuggestion) => s.id !== id), activeCount: data.activeCount - 1 } : null);
+    setData(prev => prev ? {
+      ...prev,
+      data: prev.data.filter((s: AISuggestion) => s.id !== id),
+      activeCount: prev.activeCount - 1,
+    } : null);
+
     try {
       await apiClient.acceptSuggestion(id);
-    } catch {
-      removedIds.current.delete(id);
-      setData(data);
+      toast.success('Rule created in observe mode');
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 404 || error.status === 409)) {
+        toast('This suggestion is no longer available');
+      } else {
+        removedIds.current.delete(id);
+        if (removedItem) {
+          setData(prev => prev ? {
+            ...prev,
+            data: [...prev.data, removedItem],
+            activeCount: prev.activeCount + 1,
+          } : null);
+        }
+        showErrorToast(error);
+      }
+    } finally {
+      setWidgetAction(null);
     }
-  }, [data, setData]);
+  }, [data, setData, widgetAction]);
 
   const handleDismiss = useCallback(async (id: string) => {
+    if (widgetAction) return;
+    setWidgetAction({ id, type: 'dismissing' });
+
+    const removedItem = data?.data.find((s: AISuggestion) => s.id === id);
+
     removedIds.current.add(id);
-    setData(data ? { ...data, data: data.data.filter((s: AISuggestion) => s.id !== id), activeCount: data.activeCount - 1 } : null);
+    setData(prev => prev ? {
+      ...prev,
+      data: prev.data.filter((s: AISuggestion) => s.id !== id),
+      activeCount: prev.activeCount - 1,
+    } : null);
+
     try {
       await apiClient.dismissSuggestion(id);
-    } catch {
-      removedIds.current.delete(id);
-      setData(data);
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 404 || error.status === 409)) {
+        toast('This suggestion is no longer available');
+      } else {
+        removedIds.current.delete(id);
+        if (removedItem) {
+          setData(prev => prev ? {
+            ...prev,
+            data: [...prev.data, removedItem],
+            activeCount: prev.activeCount + 1,
+          } : null);
+        }
+        showErrorToast(error);
+      }
+    } finally {
+      setWidgetAction(null);
     }
-  }, [data, setData]);
+  }, [data, setData, widgetAction]);
 
   if (displayedSuggestions.length === 0) return null;
 
@@ -71,6 +121,9 @@ export function AISuggestionsWidget() {
               suggestion={suggestion}
               onAccept={handleAccept}
               onDismiss={handleDismiss}
+              actionInProgress={
+                widgetAction?.id === suggestion.id ? widgetAction.type : null
+              }
             />
           ))}
         </AnimatePresence>
