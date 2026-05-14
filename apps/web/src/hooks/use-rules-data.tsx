@@ -1,15 +1,16 @@
 'use client';
 
 import { createContext, useContext, useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
+import { type ScheduleGuard, type RuleMode, type RuleStatus } from '@tinyops/shared';
 import { apiClient } from '@/lib/api-client';
 import { getRuleRepo } from '@/lib/rule-utils';
 
 export interface RuleData {
   name: string;
   id: string;
-  scheduleGuard: unknown;
-  mode: string;
-  lastStatus: string | null;
+  scheduleGuard: ScheduleGuard | null;
+  mode: RuleMode;
+  lastStatus: RuleStatus | null;
   repo: string | null;
 }
 
@@ -41,10 +42,10 @@ export function RulesDataProvider({ children }: { children: ReactNode }) {
           map.set(r.id, {
             name: r.name,
             id: r.id,
-            scheduleGuard: (r as unknown as { scheduleGuard: unknown }).scheduleGuard ?? null,
-            mode: (r as unknown as { mode: string }).mode ?? 'live',
-            lastStatus: (r as unknown as { lastStatus: string | null }).lastStatus ?? null,
-            repo: getRuleRepo(r as unknown as { conditionConfig?: unknown; actionConfig?: unknown }),
+            scheduleGuard: r.scheduleGuard ?? null,
+            mode: r.mode ?? 'live',
+            lastStatus: r.lastStatus ?? null,
+            repo: getRuleRepo(r),
           });
         }
         setRuleMap(map);

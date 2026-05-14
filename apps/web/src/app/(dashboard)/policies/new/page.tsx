@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { Suspense, useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { ArrowLeft, ArrowRight, Check, X, Play } from 'lucide-react';
@@ -15,7 +15,6 @@ import { ScopePicker } from '@/components/policy-builder/scope-picker';
 import { PolicyCard } from '@/components/policies/policy-card';
 import { computeHealth } from '@/lib/policy-health';
 import { generatePolicyPreview } from '@/lib/policy-preview';
-import { ENFORCEMENT_LABELS } from '@/lib/policy-labels';
 import { apiClient, ApiError } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import { generatePolicyName } from '@tinyops/shared';
@@ -83,7 +82,34 @@ function PostCreationResultRow({
   );
 }
 
+function NewPolicySkeleton() {
+  return (
+    <div className="max-w-2xl mx-auto py-8 px-4">
+      <div className="h-8 w-48 rounded-lg bg-surface-tertiary animate-pulse mb-6" />
+      <div className="h-4 w-64 rounded bg-surface-tertiary animate-pulse mb-4" />
+      <div className="flex items-center gap-2 mb-8">
+        {[1, 2, 3, 4].map((i) => (
+          <div key={i} className="flex items-center gap-2">
+            <div className="h-8 w-8 rounded-full bg-surface-tertiary animate-pulse" />
+            <div className="h-3 w-12 rounded bg-surface-tertiary animate-pulse hidden sm:block" />
+            {i < 4 && <div className="h-px w-8 bg-surface-tertiary" />}
+          </div>
+        ))}
+      </div>
+      <div className="h-64 w-full rounded-xl bg-surface-tertiary animate-pulse" />
+    </div>
+  );
+}
+
 export default function NewPolicyPage() {
+  return (
+    <Suspense fallback={<NewPolicySkeleton />}>
+      <NewPolicyContent />
+    </Suspense>
+  );
+}
+
+function NewPolicyContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const prefersReducedMotion = useReducedMotion();
@@ -124,6 +150,7 @@ export default function NewPolicyPage() {
   // Load templates
   const [templateError, setTemplateError] = useState(false);
   const [templateRetrying, setTemplateRetrying] = useState(false);
+  const [templateMissing, setTemplateMissing] = useState(false);
 
   useEffect(() => {
     apiClient.getPolicyTemplates()
@@ -136,7 +163,12 @@ export default function NewPolicyPage() {
     const templateIdParam = searchParams.get('template');
     if (!templateIdParam || templates.length === 0) return;
     const t = templates.find((tp) => tp.id === templateIdParam);
-    if (t) handleSelectTemplate(t);
+    if (t) {
+      handleSelectTemplate(t);
+    } else {
+      setTemplateMissing(true);
+      router.replace('/policies/new', { scroll: false });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, templates]);
 
@@ -178,9 +210,7 @@ export default function NewPolicyPage() {
     setName(template.name);
     setTemplateId(template.id);
     setRepos([]);
-    const scopeLabel = 'All repos';
-    const enfLabel = ENFORCEMENT_LABELS[template.conditions.conditions.length > 0 ? 'advisory' : 'advisory'] ?? 'Observe';
-    setTemplateBanner(`Pre-filled from template: ${template.name}. Scope: ${scopeLabel}, Enforcement: ${enfLabel}.`);
+    setTemplateBanner(`Pre-filled from "${template.name}". Review conditions, then choose enforcement on the next step.`);
     setStep(3);
   };
 
@@ -308,6 +338,34 @@ export default function NewPolicyPage() {
     circuitBreakerTripCount: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
   } satisfies Policy : null;
 
+  // Template loading from URL param
+  const templateIdParam = searchParams.get('template');
+  const waitingForTemplate = templateIdParam && templates.length === 0 && !templateError;
+  if (waitingForTemplate) {
+    return (
+      <PageTransition>
+        <div className="max-w-2xl mx-auto">
+          <div className="flex items-center gap-3 mb-8">
+            <div className="h-8 w-8 rounded-lg bg-surface-tertiary animate-pulse" />
+            <div className="space-y-1.5">
+              <div className="h-5 w-32 rounded bg-surface-tertiary animate-pulse" />
+              <div className="h-3 w-48 rounded bg-surface-tertiary animate-pulse" />
+            </div>
+          </div>
+          <div className="flex items-center gap-2 mb-8">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="flex items-center gap-2">
+                <div className="h-8 w-8 rounded-full bg-surface-tertiary animate-pulse" />
+                {i < 4 && <div className="h-px w-8 bg-surface-tertiary" />}
+              </div>
+            ))}
+          </div>
+          <div className="h-64 w-full rounded-xl bg-surface-tertiary animate-pulse" />
+        </div>
+      </PageTransition>
+    );
+  }
+
   // Step 5: Post-creation confirmation
   if (step === 5 && createdPolicy) {
     return (
@@ -425,6 +483,24 @@ export default function NewPolicyPage() {
             </div>
           ))}
         </div>
+
+        {templateMissing && (
+          <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-4 py-3 mb-4 flex items-center justify-between">
+            <p className="text-xs text-content-secondary">
+              The linked template wasn&apos;t found.{' '}
+              <button
+                onClick={() => { setTemplateMissing(false); setStep(1); }}
+                className="text-accent hover:underline"
+              >
+                Browse templates
+              </button>{' '}
+              or build from scratch.
+            </p>
+            <button onClick={() => setTemplateMissing(false)} className="text-content-tertiary hover:text-content-primary ml-3">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* Step Content */}
         <div className="rounded-xl border border-edge p-6 bg-surface-secondary/30">

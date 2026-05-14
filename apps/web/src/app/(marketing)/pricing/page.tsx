@@ -2,8 +2,9 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Check, Minus, Plus, ArrowRight } from 'lucide-react';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { Check, Minus, Plus, ArrowRight, Info } from 'lucide-react';
+import { toast, Toaster } from 'sonner';
 import { MarketingNav } from '@/components/marketing/marketing-nav';
 import { MarketingFooter } from '@/components/marketing/marketing-footer';
 import { ScrollFadeIn } from '@/components/motion/scroll-fade-in';
@@ -15,15 +16,26 @@ import { useUpgrade } from '@/hooks/use-upgrade';
 import { PLANS, FEATURES, BILLING_FAQS } from '@/lib/pricing-data';
 import type { PlanType } from '@tinyops/shared';
 
+const VALID_PLANS: PlanType[] = ['free', 'pro', 'team', 'business'];
+
 export default function PricingPage() {
   const [annual, setAnnual] = useState(false);
   const [openFaq, setOpenFaq] = useState<number | null>(null);
-  const { billingStatus } = useBillingStatus();
+  const { billingStatus, loading: billingLoading } = useBillingStatus();
   const { upgrade, loading } = useUpgrade();
-  const currentPlan = (billingStatus?.plan ?? null) as PlanType | null;
-  const stripeConfigured = billingStatus ? (billingStatus as Record<string, unknown>).stripeConfigured !== false : false;
+  const prefersReducedMotion = useReducedMotion();
+
+  const currentPlan: PlanType | null = billingStatus?.plan && VALID_PLANS.includes(billingStatus.plan as PlanType)
+    ? (billingStatus.plan as PlanType)
+    : null;
+  const stripeConfigured = billingStatus?.stripeConfigured === true;
+  const billingResolved = billingStatus !== null && !billingLoading;
 
   const handleUpgrade = (plan: Exclude<PlanType, 'free'>) => {
+    if (billingLoading) {
+      toast.info('Loading your plan info...');
+      return;
+    }
     if (!stripeConfigured && !currentPlan) {
       window.location.href = '/signup';
       return;
@@ -101,14 +113,28 @@ export default function PricingPage() {
 
       {/* Plan Cards */}
       <section className="pb-20 px-6">
-        <div className="max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-start">
+        <div className="max-w-5xl mx-auto">
+          {billingResolved && !stripeConfigured && (
+            <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-4 py-3 mb-6 flex items-center gap-3">
+              <Info className="h-4 w-4 text-amber-500 shrink-0" />
+              <p className="text-xs text-content-secondary">
+                Billing is being set up for your organization. Upgrades will be available shortly.{' '}
+                <a href="mailto:hello@tinyops.cc" className="text-accent hover:underline">Contact us</a> if you need help.
+              </p>
+            </div>
+          )}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-start">
           {PLANS.map((plan, i) => {
             const price = annual ? plan.annual : plan.monthly;
             const isPro = plan.id === 'pro';
-            const isCurrent = currentPlan === plan.id;
+            const isCurrent = billingResolved && currentPlan === plan.id;
             const tierOrder: PlanType[] = ['free', 'pro', 'team', 'business'];
-            const isUpgrade = currentPlan ? tierOrder.indexOf(plan.id) > tierOrder.indexOf(currentPlan) : false;
-            const isLower = currentPlan ? tierOrder.indexOf(plan.id) < tierOrder.indexOf(currentPlan) : false;
+            const isUpgrade = billingResolved && currentPlan
+              ? tierOrder.indexOf(plan.id) > tierOrder.indexOf(currentPlan)
+              : false;
+            const isLower = billingResolved && currentPlan
+              ? tierOrder.indexOf(plan.id) < tierOrder.indexOf(currentPlan)
+              : false;
 
             let ctaLabel = plan.cta;
             let ctaDisabled = false;
@@ -116,7 +142,7 @@ export default function PricingPage() {
             if (isCurrent) { ctaLabel = 'Current Plan'; ctaDisabled = true; ctaVariant = 'secondary'; }
             else if (isLower) { ctaLabel = 'Included'; ctaDisabled = true; ctaVariant = 'secondary'; }
             else if (plan.id === 'business') { ctaLabel = 'Contact Sales'; ctaVariant = 'secondary'; }
-            else if (currentPlan && isUpgrade) { ctaLabel = `Upgrade to ${plan.name}`; }
+            else if (billingResolved && currentPlan && isUpgrade) { ctaLabel = `Upgrade to ${plan.name}`; }
 
             return (
               <ScrollFadeIn key={plan.id} delay={i * 0.06}>
@@ -164,7 +190,11 @@ export default function PricingPage() {
                     ))}
                   </ul>
 
-                  {plan.id === 'business' && !isCurrent ? (
+                  {billingLoading && billingStatus === null ? (
+                    <Button variant={ctaVariant} size="md" className="w-full pointer-events-none" aria-busy="true" aria-label="Loading plan information">
+                      <div className="h-2 w-16 rounded bg-content-tertiary/30 animate-pulse" aria-hidden="true" />
+                    </Button>
+                  ) : plan.id === 'business' && !isCurrent ? (
                     <a href="mailto:hello@tinyops.cc?subject=TinyOps%20Business%20Plan">
                       <Button variant={ctaVariant} size="md" className="w-full">{ctaLabel}</Button>
                     </a>
@@ -176,12 +206,12 @@ export default function PricingPage() {
                     <Button
                       variant={ctaVariant}
                       size="md"
-                      className="w-full"
+                      className={cn('w-full', billingResolved && !stripeConfigured && plan.id !== 'free' && 'pointer-events-none opacity-60')}
                       disabled={ctaDisabled}
                       loading={loading === plan.id}
                       onClick={() => {
                         if (!ctaDisabled && plan.id !== 'free') {
-                          handleUpgrade(plan.id as Exclude<PlanType, 'free'>);
+                          handleUpgrade(plan.id);
                         }
                       }}
                     >
@@ -192,6 +222,7 @@ export default function PricingPage() {
               </ScrollFadeIn>
             );
           })}
+          </div>
         </div>
       </section>
 
@@ -293,8 +324,10 @@ export default function PricingPage() {
               return (
                 <div key={i} className="bg-surface-secondary/20 border-b border-edge/20 last:border-b-0">
                   <button
+                    id={`faq-trigger-${i}`}
                     onClick={() => setOpenFaq(isOpen ? null : i)}
                     aria-expanded={isOpen}
+                    aria-controls={`faq-panel-${i}`}
                     className="flex items-center justify-between w-full px-6 py-5 text-left group"
                   >
                     <span className="text-sm font-medium text-content-primary pr-4 group-hover:text-accent transition-colors">{faq.q}</span>
@@ -306,10 +339,13 @@ export default function PricingPage() {
                   <AnimatePresence initial={false}>
                     {isOpen && (
                       <motion.div
+                        id={`faq-panel-${i}`}
+                        role="region"
+                        aria-labelledby={`faq-trigger-${i}`}
                         initial={{ height: 0, opacity: 0 }}
                         animate={{ height: 'auto', opacity: 1 }}
                         exit={{ height: 0, opacity: 0 }}
-                        transition={{ duration: 0.25, ease: [0.25, 0.46, 0.45, 0.94] }}
+                        transition={{ duration: prefersReducedMotion ? 0 : 0.25, ease: [0.25, 0.46, 0.45, 0.94] }}
                         className="overflow-hidden"
                       >
                         <p className="px-6 pb-5 text-sm text-content-tertiary leading-relaxed max-w-[60ch]">
@@ -356,6 +392,13 @@ export default function PricingPage() {
       </section>
 
       <MarketingFooter />
+      <Toaster
+        theme="dark"
+        position="top-center"
+        toastOptions={{
+          className: 'bg-surface-secondary border-edge text-content-primary text-sm',
+        }}
+      />
     </main>
   );
 }

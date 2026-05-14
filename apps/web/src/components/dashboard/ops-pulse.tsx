@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
+import { AlertTriangle } from 'lucide-react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { StatusPulse } from '@/components/ui/status-pulse';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -35,7 +36,7 @@ interface OpsPulseProps {
 export function OpsPulse({ className, collapsed }: OpsPulseProps) {
   const prefersReducedMotion = useReducedMotion();
   const { data: session } = useSession();
-  const { getName } = useRulesData();
+  const { getName, error: rulesError, refetch } = useRulesData();
   const systemHealth = useSystemHealth();
   const isAdmin = session?.user.orgRole === 'owner' || session?.user.orgRole === 'admin';
   const [infraConfidence, setInfraConfidence] = useState<number | null>(null);
@@ -219,6 +220,16 @@ export function OpsPulse({ className, collapsed }: OpsPulseProps) {
                   Since you were last here ({formatLastVisit(sinceLastVisit.elapsed)} ago): {sinceLastVisit.failureCount} failure{sinceLastVisit.failureCount !== 1 ? 's' : ''}
                 </p>
               </div>
+            )}
+
+            {rulesError && (
+              <button
+                onClick={refetch}
+                className="flex items-center gap-1.5 text-2xs text-amber-500 mb-2 hover:underline"
+              >
+                <AlertTriangle className="h-3 w-3" />
+                Rule names unavailable. Tap to retry.
+              </button>
             )}
 
             {recentFailures.length === 0 ? (
