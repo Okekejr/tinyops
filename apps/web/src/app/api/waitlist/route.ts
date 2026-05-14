@@ -56,7 +56,13 @@ export async function POST(req: NextRequest) {
   const normalizedEmail = email.toLowerCase();
 
   if (honeypot) {
-    return NextResponse.json({ success: true, count: 0 });
+    try {
+      const db = getDb();
+      const [{ value: totalCount }] = await db.select({ value: count() }).from(waitlist);
+      return NextResponse.json({ success: true, count: totalCount });
+    } catch {
+      return NextResponse.json({ success: true, count: 0 });
+    }
   }
 
   try {

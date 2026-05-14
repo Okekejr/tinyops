@@ -155,7 +155,7 @@ export function BillingTab() {
   }
 
   const { plan, paymentStatus, usage, isBillingManager, hasStripeCustomer } = billingStatus;
-  const stripeConfigured = (billingStatus as Record<string, unknown>).stripeConfigured !== false;
+  const stripeConfigured = (billingStatus as Record<string, unknown>).stripeConfigured === true;
   const planLabel = plan.charAt(0).toUpperCase() + plan.slice(1);
   const isPastDue = paymentStatus === 'past_due';
   const isUnpaid = paymentStatus === 'unpaid';

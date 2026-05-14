@@ -27,6 +27,7 @@ import { GhostData } from '@/components/ui/ghost-data';
 import { RetryButton } from '@/components/approvals/retry-button';
 import { formatError } from '@/lib/format-error';
 import { cn } from '@/lib/utils';
+import { safeLocalStorage } from '@/lib/safe-storage';
 import type { ApprovalSummary, TeamMember } from '@tinyops/shared';
 
 type PollData = { data: ApprovalSummary[]; page: number; pageSize: number; total?: number; totalPages?: number };
@@ -169,10 +170,10 @@ function ApprovalsContent() {
   useEffect(() => {
     if (!hasData) return;
     const key = 'tinyops:approvals-shortcuts-seen';
-    if (localStorage.getItem(key)) return;
+    if (safeLocalStorage.getItem(key)) return;
     const timer = setTimeout(() => {
       toast('Pro tip: Use keyboard shortcuts to process approvals faster. Press ? for help.', { duration: 6000 });
-      localStorage.setItem(key, '1');
+      safeLocalStorage.setItem(key, '1');
     }, 1500);
     return () => clearTimeout(timer);
   }, [hasData]);

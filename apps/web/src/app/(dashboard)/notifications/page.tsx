@@ -31,6 +31,7 @@ import { InlineError } from '@/components/ui/inline-error';
 import { Button } from '@/components/ui/button';
 import { useNotificationShortcuts } from '@/hooks/use-notification-shortcuts';
 import { cn } from '@/lib/utils';
+import { safeLocalStorage } from '@/lib/safe-storage';
 import { toast } from 'sonner';
 
 const CATEGORIES = [
@@ -91,7 +92,7 @@ export default function NotificationsPage() {
     apiClient.getDigestStatus().then(setDigestStatus).catch(() => {
       setDigestStatusError(true);
     });
-    setShortcutsSeen(!!localStorage.getItem('tinyops:notification-shortcuts-seen'));
+    setShortcutsSeen(!!safeLocalStorage.getItem('tinyops:notification-shortcuts-seen'));
   }, []);
 
   useEffect(() => {
@@ -288,7 +289,7 @@ export default function NotificationsPage() {
               <button
                 className="text-accent hover:underline ml-auto"
                 onClick={() => {
-                  localStorage.setItem('tinyops:notification-shortcuts-seen', '1');
+                  safeLocalStorage.setItem('tinyops:notification-shortcuts-seen', '1');
                   setShortcutsSeen(true);
                   setShowShortcuts(false);
                 }}

@@ -94,6 +94,7 @@ export default function PrHealthPage() {
     };
   }, []);
 
+  // loadData reference changes on each render — only call on mount
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { loadData(); }, []);
 
@@ -107,6 +108,7 @@ export default function PrHealthPage() {
     const handler = () => { loadData(); };
     window.addEventListener('tinyops:integrations-changed', handler);
     return () => window.removeEventListener('tinyops:integrations-changed', handler);
+  // Listener attached once on mount; loadData is stable via closure
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -114,6 +116,7 @@ export default function PrHealthPage() {
     if (packStatus?.monitoringStatus !== 'broken') return;
     const interval = setInterval(() => loadData(), 60_000);
     return () => clearInterval(interval);
+  // Re-poll only when monitoringStatus changes; loadData is stable
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [packStatus?.monitoringStatus]);
 
@@ -139,6 +142,7 @@ export default function PrHealthPage() {
     params.delete('repo');
     const qs = params.toString();
     router.replace(`${window.location.pathname}${qs ? `?${qs}` : ''}`, { scroll: false });
+  // Only re-run when search params change or pack activates; other deps are stable refs
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, packStatus?.activated]);
 
