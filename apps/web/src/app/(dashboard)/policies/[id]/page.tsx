@@ -195,6 +195,7 @@ export default function PolicyDetailPage() {
   const [lastModified, setLastModified] = useState<string | null>(null);
   const [dryRunning, setDryRunning] = useState(false);
   const [dryRunResults, setDryRunResults] = useState<Awaited<ReturnType<typeof apiClient.testEvaluatePolicy>> | null>(null);
+  const [dryRunStale, setDryRunStale] = useState(false);
   const [showSimulation, setShowSimulation] = useState(false);
   const [prState, setPrState] = useState<'open' | 'merged'>('open');
   const currentRequestRef = useRef(0);
@@ -406,7 +407,9 @@ export default function PolicyDetailPage() {
       setLastModified(fresh.updatedAt);
       setEditing(false);
       setShowDiff(false);
-      setDryRunResults(null);
+      if (dryRunResults) {
+        setDryRunStale(true);
+      }
       toast.success('Policy updated. Simulate again to verify your changes.', {
         duration: 8000,
         action: { label: 'Simulate', onClick: () => handleDryRun() },
@@ -435,6 +438,7 @@ export default function PolicyDetailPage() {
     setShowSimulation(true);
     setDryRunning(true);
     setDryRunResults(null);
+    setDryRunStale(false);
     const requestId = ++dryRunRequestRef.current;
     try {
       const result = await apiClient.testEvaluatePolicy(id, 10, stateOverride ?? prState);
@@ -1145,6 +1149,26 @@ export default function PolicyDetailPage() {
             </div>
           )}
         </Tabs>
+
+        {showSimulation && dryRunResults && dryRunStale && (
+          <div
+            className="flex items-center gap-2 rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-sm mb-3"
+            role="status"
+            aria-live="polite"
+          >
+            <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" aria-hidden="true" />
+            <span className="text-amber-200/80">
+              Policy was updated since this simulation ran. Results may not reflect current conditions.
+            </span>
+            <button
+              onClick={() => handleDryRun()}
+              className="ml-auto text-xs font-medium text-primary hover:underline shrink-0"
+              aria-label="Re-run simulation with updated policy"
+            >
+              Re-simulate
+            </button>
+          </div>
+        )}
 
         <SimulationPanel
           open={showSimulation}

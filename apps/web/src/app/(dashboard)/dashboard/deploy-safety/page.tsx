@@ -44,6 +44,50 @@ interface PackStatusResponse {
   missingOptionalRules: string[];
 }
 
+type SourceStatus = 'ok' | 'stale' | 'failed';
+interface SourceHealth {
+  analytics: SourceStatus;
+  businessHours: SourceStatus;
+  freeze: SourceStatus;
+  timezone: SourceStatus;
+  ci: SourceStatus;
+  deploy: SourceStatus;
+  config: SourceStatus;
+}
+
+function DataSourceIndicator({
+  status,
+  label,
+  onRetry,
+}: {
+  status: SourceStatus;
+  label: string;
+  onRetry?: () => void;
+}) {
+  if (status === 'ok') return null;
+  const message = status === 'stale' ? `${label} data may be stale` : `${label} unavailable`;
+  return (
+    <div className="flex items-center gap-1.5 text-xs mt-2" role="status" aria-live="polite">
+      <StatusPulse
+        status={status === 'stale' ? 'warning' : 'critical'}
+        size="sm"
+      />
+      <span className="text-content-secondary">
+        {message}
+      </span>
+      {onRetry && (
+        <button
+          onClick={onRetry}
+          className="text-xs text-primary hover:underline ml-1"
+          aria-label={`Retry loading ${label} data`}
+        >
+          Retry
+        </button>
+      )}
+    </div>
+  );
+}
+
 function computeSafetyStatus(
   analytics: PackAnalytics | null,
   businessHours: boolean,
@@ -208,6 +252,7 @@ export default function DeploySafetyPage() {
     ciFetchFailed: boolean;
     deployStatus: { latestDeploy: Record<string, unknown> | null; vercelConnected: boolean; errorType?: 'fetch_failed' };
     packConfig: { healthUrl?: string; vercelProject?: string };
+    sourceHealth: SourceHealth;
   }>(
     async () => {
       const results = await Promise.allSettled([
@@ -228,6 +273,20 @@ export default function DeploySafetyPage() {
       const deployData = results[5].status === 'fulfilled' ? results[5].value : { latestDeploy: null, vercelConnected: false, errorType: 'fetch_failed' as const };
       const configData = results[6].status === 'fulfilled' ? results[6].value : {};
 
+      const sourceHealth: SourceHealth = {
+        analytics: results[0].status === 'fulfilled' ? 'ok' : 'failed',
+        businessHours: results[1].status === 'fulfilled' ? 'ok' : 'failed',
+        freeze: results[2].status === 'fulfilled' ? 'ok' : 'failed',
+        timezone: results[3].status === 'fulfilled' ? 'ok' : 'failed',
+        ci: results[4].status === 'fulfilled'
+          ? ((results[4].value as typeof ciData).errorType === 'fetch_failed' ? 'stale' : 'ok')
+          : 'failed',
+        deploy: results[5].status === 'fulfilled'
+          ? ((results[5].value as typeof deployData).errorType === 'fetch_failed' ? 'stale' : 'ok')
+          : 'failed',
+        config: results[6].status === 'fulfilled' ? 'ok' : 'failed',
+      };
+
       return {
         analytics: analytics as PackAnalytics,
         businessHours: bhStatus.isBusinessHours,
@@ -238,6 +297,7 @@ export default function DeploySafetyPage() {
         ciFetchFailed: results[4].status === 'rejected' || ciData.errorType === 'fetch_failed',
         deployStatus: { latestDeploy: deployData.latestDeploy, vercelConnected: deployData.vercelConnected, errorType: deployData.errorType },
         packConfig: configData as { healthUrl?: string; vercelProject?: string },
+        sourceHealth,
       };
     },
     60_000,
@@ -513,6 +573,11 @@ export default function DeploySafetyPage() {
                   )}
                 </div>
                 {trendValues.length > 1 && <MiniSparkline data={trendValues} width={60} height={18} />}
+                <DataSourceIndicator
+                  status={pollData?.sourceHealth.analytics ?? 'ok'}
+                  label="Analytics"
+                  onRetry={refresh}
+                />
               </div>
             </StaggerItem>
             <StaggerItem>
@@ -522,6 +587,11 @@ export default function DeploySafetyPage() {
                   <p className="text-xl font-mono font-semibold text-content-primary">{successRate}%</p>
                   {prevSuccessRate > 0 && <TrendDelta current={successRate} previous={prevSuccessRate} />}
                 </div>
+                <DataSourceIndicator
+                  status={pollData?.sourceHealth.ci ?? 'ok'}
+                  label="CI"
+                  onRetry={refresh}
+                />
               </div>
             </StaggerItem>
             <StaggerItem>
@@ -543,6 +613,11 @@ export default function DeploySafetyPage() {
                     <p className="text-sm text-content-tertiary">None yet</p>
                   )}
                 </div>
+                <DataSourceIndicator
+                  status={pollData?.sourceHealth.deploy ?? 'ok'}
+                  label="Deploy"
+                  onRetry={refresh}
+                />
               </div>
             </StaggerItem>
           </StaggerList>

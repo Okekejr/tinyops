@@ -34,6 +34,8 @@ export function getScoreColor(score: number): string {
   return 'text-danger';
 }
 
+export const FINDINGS_PAGE_SIZE = 25;
+
 export const RULE_ACTIONS: Record<string, { primary: string; label: string }> = {
   stale_pr: { primary: 'Nudge on Slack', label: 'Stale' },
   oversized_pr: { primary: 'Suggest split', label: 'Oversized' },
