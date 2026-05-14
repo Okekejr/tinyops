@@ -88,7 +88,7 @@ export function usePollingInterval(
     const handler = () => {
       const stagger = Math.random() * 2000;
       staggerTimer = setTimeout(() => {
-        if (active) fnRef.current().catch(() => {});
+        if (active) fnRef.current().catch(() => undefined);
       }, stagger);
     };
 
