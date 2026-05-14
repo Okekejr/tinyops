@@ -748,6 +748,17 @@ export const apiClient = {
     request<{ success: boolean }>(`/api/team/invitations/${id}/resend`, { method: 'POST' }),
   revokeInvitation: (id: string) =>
     request<{ success: boolean }>(`/api/team/invitations/${id}`, { method: 'DELETE' }),
+  getInvitationPreview: (token: string) =>
+    request<{
+      orgName: string;
+      plan: string;
+      role: string;
+      inviterEmail: string;
+      memberCount: number;
+      status: string;
+      expired: boolean;
+      alreadyMember: boolean;
+    }>(`/api/team/invitations/preview?token=${encodeURIComponent(token)}`),
   acceptInvitation: (token: string) =>
     request<{ success: boolean; orgId: string; role: string }>('/api/team/invitations/accept', {
       method: 'POST',

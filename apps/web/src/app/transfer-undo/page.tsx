@@ -280,7 +280,10 @@ function TransferUndoContent() {
                   <ExpiryCountdown expiresAt={state.expiresAt} onExpire={() => {}} />
                 </p>
               )}
-              <Button variant="secondary" size="sm" onClick={() => setState({ step: 'loading' })}>
+              <Button variant="secondary" size="sm" onClick={() => {
+                setState({ step: 'loading' });
+                setFetchTrigger(prev => prev + 1);
+              }}>
                 Try Again
               </Button>
             </div>

@@ -3,6 +3,7 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Check, Minus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useUpgrade } from '@/hooks/use-upgrade';
 import { PLAN_LIMITS } from '@tinyops/shared';
 
 interface UpgradeModalProps {
@@ -43,6 +44,8 @@ const plans = [
 ];
 
 export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
+  const { upgrade, loading: upgradeLoading } = useUpgrade();
+
   return (
     <AnimatePresence>
       {isOpen && (
@@ -111,7 +114,12 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                         Current Plan
                       </Button>
                     ) : (
-                      <Button size="sm" className="w-full">
+                      <Button
+                        size="sm"
+                        className="w-full"
+                        onClick={() => upgrade('pro')}
+                        loading={upgradeLoading === 'pro'}
+                      >
                         Upgrade to Pro
                       </Button>
                     )}

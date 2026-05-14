@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { ShieldCheck, Clock, AlertTriangle, FileWarning, TestTubeDiagonal } from 'lucide-react';
 import { PR_HEALTH_RULES } from '@tinyops/shared';
@@ -11,6 +12,33 @@ const ruleIcons: Record<string, typeof ShieldCheck> = {
   reviewSla: AlertTriangle,
   riskyMerge: AlertTriangle,
 };
+
+function NotifyButton({ ruleKey }: { ruleKey: string }) {
+  const [subscribed, setSubscribed] = useState(() =>
+    typeof window !== 'undefined' && localStorage.getItem(`tinyops:notify-${ruleKey}`) === 'true'
+  );
+
+  if (subscribed) {
+    return (
+      <span className="text-2xs text-content-tertiary" title="We'll notify you in-app when this rule launches">
+        Subscribed
+      </span>
+    );
+  }
+
+  return (
+    <button
+      onClick={(e) => {
+        e.stopPropagation();
+        localStorage.setItem(`tinyops:notify-${ruleKey}`, 'true');
+        setSubscribed(true);
+      }}
+      className="text-2xs text-accent hover:text-accent-muted transition-colors"
+    >
+      Notify me
+    </button>
+  );
+}
 
 export function PackPreview() {
   const rules = Object.entries(PR_HEALTH_RULES);
@@ -45,17 +73,7 @@ export function PackPreview() {
                 <span className="inline-flex items-center gap-1 rounded-full bg-surface-tertiary px-1.5 py-0.5 text-2xs text-content-tertiary">
                   <Clock className="h-2.5 w-2.5" /> Soon
                 </span>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    localStorage.setItem(`tinyops:notify-${key}`, 'true');
-                    (e.target as HTMLButtonElement).textContent = 'Subscribed';
-                    (e.target as HTMLButtonElement).disabled = true;
-                  }}
-                  className="text-2xs text-accent hover:text-accent-muted transition-colors"
-                >
-                  Notify me
-                </button>
+                <NotifyButton ruleKey={key} />
               </>
             )}
           </motion.div>

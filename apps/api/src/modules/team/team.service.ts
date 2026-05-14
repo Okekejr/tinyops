@@ -331,6 +331,71 @@ export class TeamService {
     return { success: true };
   }
 
+  async getInvitationPreview(token: string, userId: string) {
+    const db = getDb();
+    const [invitation] = await db
+      .select({
+        id: teamInvitations.id,
+        orgId: teamInvitations.orgId,
+        email: teamInvitations.email,
+        role: teamInvitations.role,
+        status: teamInvitations.status,
+        expiresAt: teamInvitations.expiresAt,
+        invitedBy: teamInvitations.invitedBy,
+      })
+      .from(teamInvitations)
+      .where(eq(teamInvitations.token, token))
+      .limit(1);
+
+    if (!invitation) {
+      throw new AppException({
+        code: 'NOT_FOUND',
+        message: 'Invitation not found',
+        status: HttpStatus.NOT_FOUND,
+        recoverable: false,
+      });
+    }
+
+    const [org] = await db
+      .select({ name: organizations.name, plan: organizations.plan })
+      .from(organizations)
+      .where(eq(organizations.id, invitation.orgId))
+      .limit(1);
+
+    let inviterEmail: string | null = null;
+    if (invitation.invitedBy) {
+      const [inviter] = await db
+        .select({ email: users.email })
+        .from(users)
+        .where(eq(users.id, invitation.invitedBy))
+        .limit(1);
+      inviterEmail = inviter?.email ?? null;
+    }
+
+    const [memberCountResult] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(orgMembers)
+      .where(eq(orgMembers.orgId, invitation.orgId))
+      .limit(1);
+
+    const [existingMember] = await db
+      .select({ id: orgMembers.id })
+      .from(orgMembers)
+      .where(and(eq(orgMembers.orgId, invitation.orgId), eq(orgMembers.userId, userId)))
+      .limit(1);
+
+    return {
+      orgName: org?.name ?? 'Unknown team',
+      plan: org?.plan ?? 'free',
+      role: invitation.role,
+      inviterEmail: inviterEmail ?? 'A team member',
+      memberCount: memberCountResult?.count ?? 0,
+      status: invitation.status,
+      expired: invitation.expiresAt < new Date(),
+      alreadyMember: !!existingMember,
+    };
+  }
+
   async acceptInvitation(token: string, userId: string, userEmail: string) {
     const db = getDb();
     const [invitation] = await db
