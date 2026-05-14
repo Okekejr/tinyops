@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useRef } from 'react';
 import { toast } from 'sonner';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, ApiError } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
 import { logger } from '@/lib/logger';
 import { usePollingInterval } from '@/hooks/use-polling-interval';
@@ -95,6 +95,7 @@ export function useNotifications(): UseNotificationsResult {
 
   const markRead = useCallback(
     async (ids: string[]) => {
+      if (ids.length === 0) return;
       const prevNotifications = notificationsRef.current;
       const prevCount = unreadCountRef.current;
       setNotifications((prev) =>
@@ -105,10 +106,12 @@ export function useNotifications(): UseNotificationsResult {
       setUnreadCount((c) => Math.max(0, c - ids.length));
       try {
         await apiClient.markNotificationsRead(ids);
-      } catch (err) {
+      } catch (e) {
         setNotifications(prevNotifications);
         setUnreadCount(prevCount);
-        showErrorToast(err, { onRetry: () => markRead(ids) });
+        if (ids.length > 1 || (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 404)) {
+          showErrorToast(e, { onRetry: () => markRead(ids) });
+        }
       }
     },
     [],

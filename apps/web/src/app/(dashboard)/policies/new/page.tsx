@@ -7,6 +7,7 @@ import { ArrowLeft, ArrowRight, Check, X, Play } from 'lucide-react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { InlineError } from '@/components/ui/inline-error';
+import { SectionErrorBoundary } from '@/components/ui/section-error-boundary';
 import { PageTransition } from '@/components/ui/motion';
 import { PolicyTypePicker } from '@/components/policy-builder/policy-type-picker';
 import { ClauseBuilder } from '@/components/policy-builder/clause-builder';
@@ -249,8 +250,11 @@ function NewPolicyContent() {
     else setNameError('');
   };
 
+  const creatingRef = useRef(false);
+
   const handleCreate = useCallback(async () => {
-    if (!isCreateReady) return;
+    if (!isCreateReady || creatingRef.current) return;
+    creatingRef.current = true;
     setCreating(true);
     setError('');
     setFieldErrors(null);
@@ -282,6 +286,7 @@ function NewPolicyContent() {
       }
       requestAnimationFrame(() => errorRef.current?.focus());
     } finally {
+      creatingRef.current = false;
       setCreating(false);
     }
   }, [isCreateReady, name, policyType, enforcementLevel, logic, conditions, repos, message, templateId, dataUnavailableBehavior]);
@@ -313,7 +318,7 @@ function NewPolicyContent() {
         const hint = getStepHint();
         if (!hint) setStep(step + 1);
       }
-      if (e.key === 'Enter' && e.metaKey && isCreateReady) {
+      if (e.key === 'Enter' && e.metaKey && isCreateReady && !creatingRef.current) {
         e.preventDefault();
         handleCreate();
       }
@@ -504,6 +509,10 @@ function NewPolicyContent() {
 
         {/* Step Content */}
         <div className="rounded-xl border border-edge p-6 bg-surface-secondary/30">
+          <SectionErrorBoundary
+            key={step}
+            fallbackMessage="Something went wrong displaying this step. Your progress is saved. Press Retry to continue."
+          >
           <AnimatePresence mode="wait">
             <motion.div
               key={step}
@@ -625,6 +634,7 @@ function NewPolicyContent() {
               )}
             </motion.div>
           </AnimatePresence>
+          </SectionErrorBoundary>
         </div>
 
         {/* Warnings */}
@@ -710,7 +720,7 @@ function NewPolicyContent() {
                 </div>
               </div>
             ) : (
-              <Button size="md" onClick={handleCreate} disabled={creating || !isCreateReady} loading={creating}>
+              <Button size="md" onClick={handleCreate} disabled={creating || !isCreateReady} loading={creating} aria-busy={creating}>
                 {creating ? 'Creating...' : 'Create Policy'}
               </Button>
             )}

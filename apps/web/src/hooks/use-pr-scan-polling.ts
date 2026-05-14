@@ -43,6 +43,7 @@ interface UsePrScanPollingReturn {
   actorId: string | null;
 }
 
+const START_DEBOUNCE_MS = 2000;
 const STALL_TIER_SLOW_MS = 10_000;
 const STALL_TIER_STALLED_MS = 20_000;
 const STALL_TIER_STUCK_MS = 45_000;
@@ -87,6 +88,8 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
   const notFoundCountRef = useRef(0);
   const phaseRef = useRef<PrScanPhase | null>(null);
   const runningRef = useRef(false);
+  const startingRef = useRef(false);
+  const lastStartRef = useRef(0);
   const setPhase = useCallback((p: PrScanPhase | null) => { phaseRef.current = p; _setPhase(p); }, []);
 
   useEffect(() => { runningRef.current = running; }, [running]);
@@ -248,6 +251,12 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
   }, [options.hardTimeoutMs]);
 
   const start = useCallback((repo: string) => {
+    if (startingRef.current || runningRef.current) return;
+    const now = Date.now();
+    if (now - lastStartRef.current < START_DEBOUNCE_MS) return;
+
+    startingRef.current = true;
+    lastStartRef.current = now;
     cancelledRef.current = false;
     pollFailCountRef.current = 0;
     notFoundCountRef.current = 0;
@@ -271,6 +280,8 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
       setError(msg);
       setRunning(false);
       onErrorRef.current?.(msg);
+    }).finally(() => {
+      startingRef.current = false;
     });
   }, [startPolling]);
 

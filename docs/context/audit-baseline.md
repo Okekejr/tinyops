@@ -104,6 +104,14 @@ These are open GitHub issues from audit findings. They will be fixed. Do not cre
 | #446 | Security and validation gaps in auth flows and token handling | Open |
 | #447 | Design system violations, type safety, and cross-module patterns (frontend) | Open |
 | #448 | Performance issues and missing test coverage in frontend | Open |
+| #497 | Suggestions page: unhandled API errors cause silent data loss on accept/dismiss/snooze | Open |
+| #498 | Async flow: polling leaks, timer cleanup, and race conditions across dashboard | Open |
+| #499 | localStorage hydration mismatch and inconsistent safe-storage usage | Open |
+| #500 | Missing user feedback, loading states, and error recovery across frontend | Open |
+| #501 | Validation gaps: input bounds, double-submit, and form handling | Open |
+| #502 | Frontend cross-module patterns: error handling, loading states, timer management | Open |
+| #503 | Performance and caching gaps: missing HTTP cache headers, aggressive polling | Open |
+| #504 | Dead code, stale TODOs, and minor code quality findings | Open |
 
 ---
 
