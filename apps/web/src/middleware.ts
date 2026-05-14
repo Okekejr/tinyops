@@ -4,7 +4,7 @@ import { sanitizeCallbackUrl } from '@/lib/sanitize-callback-url';
 
 const AUTH_PAGES = new Set(['/login', '/signup', '/forgot-password', '/reset-password']);
 const PUBLIC_PAGES = new Set(['/', '/pricing', '/docs', '/terms', '/privacy']);
-const PUBLIC_PREFIXES = ['/changelog'];
+const PUBLIC_PREFIXES = ['/changelog', '/unsubscribe'];
 
 function isPublicPage(pathname: string) {
   return PUBLIC_PAGES.has(pathname) || pathname.startsWith('/api/') || pathname.startsWith('/transfer-undo') || PUBLIC_PREFIXES.some((p) => pathname.startsWith(p));
@@ -40,7 +40,8 @@ export async function middleware(request: NextRequest) {
     // Unauthenticated user on a protected page → login
     if (!isPublicPage(pathname) && !AUTH_PAGES.has(pathname)) {
       const loginUrl = new URL('/login', request.url);
-      loginUrl.searchParams.set('callbackUrl', pathname);
+      const fullPath = pathname + (request.nextUrl.search || '');
+      loginUrl.searchParams.set('callbackUrl', fullPath);
       return NextResponse.redirect(loginUrl);
     }
   }

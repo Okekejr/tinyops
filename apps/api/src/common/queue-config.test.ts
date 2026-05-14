@@ -15,7 +15,7 @@ describe('queue-config', () => {
   describe('QUEUE_NAMES', () => {
     it('exports all queue name constants as non-empty strings', async () => {
       const { QUEUE_NAMES } = await import('./queue-config');
-      expect(Object.keys(QUEUE_NAMES).length).toBe(20);
+      expect(Object.keys(QUEUE_NAMES).length).toBe(21);
       for (const value of Object.values(QUEUE_NAMES)) {
         expect(typeof value).toBe('string');
         expect(value.length).toBeGreaterThan(0);

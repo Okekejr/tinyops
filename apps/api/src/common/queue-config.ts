@@ -22,6 +22,7 @@ export const QUEUE_NAMES = {
   RULES: 'rules',
   CLEANUP: 'cleanup',
   AVATAR_CLEANUP: 'avatar-cleanup',
+  LIFECYCLE_EMAILS: 'lifecycle-emails',
 } as const;
 
 export type QueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];

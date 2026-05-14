@@ -13,6 +13,7 @@ export const NOTIFICATION_CATEGORIES = {
   SYSTEM_ALERTS: 'system_alerts',
   OWNERSHIP_TRANSFER: 'ownership_transfer',
   PRODUCT_UPDATES: 'product_updates',
+  ONBOARDING: 'onboarding',
 } as const;
 
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[keyof typeof NOTIFICATION_CATEGORIES];
@@ -32,4 +33,5 @@ export const CATEGORY_LABELS: Record<string, string> = {
   system_alerts: 'System Alerts',
   ownership_transfer: 'Ownership Transfer',
   product_updates: 'Product Updates',
+  onboarding: 'Getting started sequence',
 };

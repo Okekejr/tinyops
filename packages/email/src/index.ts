@@ -58,6 +58,10 @@ import { OwnershipTransferred } from './templates/ownership-transferred';
 import { SecurityAlert } from './templates/security-alert';
 import { PreferenceChangeAlert } from './templates/preference-change-alert';
 import { UnsubscribeLinkRefresh } from './templates/unsubscribe-link-refresh';
+import { LifecycleActivation } from './templates/lifecycle-activation';
+import { LifecycleValueDemo } from './templates/lifecycle-value-demo';
+import { LifecycleCaseStudy } from './templates/lifecycle-case-study';
+import { LifecycleUpgradeOffer } from './templates/lifecycle-upgrade-offer';
 
 export {
   Welcome, TeamInvitation, ApprovalRequest, PaymentFailed, PlanChange, DailyDigest,
@@ -70,6 +74,10 @@ export {
   SecurityAlert,
   PreferenceChangeAlert,
   UnsubscribeLinkRefresh,
+  LifecycleActivation,
+  LifecycleValueDemo,
+  LifecycleCaseStudy,
+  LifecycleUpgradeOffer,
 };
 export type { WelcomeProps } from './templates/welcome';
 export type { TeamInvitationProps } from './templates/team-invitation';
@@ -110,6 +118,10 @@ export type { AccountDeletionConfirmProps } from './templates/account-deletion-c
 export type { AccountDeletionCompleteProps } from './templates/account-deletion-complete';
 export type { OwnershipTransferredProps } from './templates/ownership-transferred';
 export type { SecurityAlertProps } from './templates/security-alert';
+export type { LifecycleActivationProps } from './templates/lifecycle-activation';
+export type { LifecycleValueDemoProps } from './templates/lifecycle-value-demo';
+export type { LifecycleCaseStudyProps } from './templates/lifecycle-case-study';
+export type { LifecycleUpgradeOfferProps } from './templates/lifecycle-upgrade-offer';
 
 export interface TemplateEntry {
   component: React.ComponentType<any>;
@@ -158,6 +170,10 @@ export const templates: Record<string, TemplateEntry> = {
   'security-alert': { component: SecurityAlert, from: 'transactional' },
   'preference-change-alert': { component: PreferenceChangeAlert, from: 'transactional' },
   'unsubscribe-link-refresh': { component: UnsubscribeLinkRefresh, from: 'transactional' },
+  'lifecycle-activation': { component: LifecycleActivation, from: 'transactional' },
+  'lifecycle-value-demo': { component: LifecycleValueDemo, from: 'transactional' },
+  'lifecycle-case-study': { component: LifecycleCaseStudy, from: 'transactional' },
+  'lifecycle-upgrade-offer': { component: LifecycleUpgradeOffer, from: 'transactional' },
 };
 
 export type TemplateId = keyof typeof templates;

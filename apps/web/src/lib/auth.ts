@@ -141,7 +141,7 @@ export const authOptions: AuthOptions = {
             })
             .returning();
           const { orgId, orgRole } = await findOrCreateOrgForUser(user.id, user.email);
-          return { id: user.id, email: user.email, name: user.name, defaultOrgId: orgId, orgRole };
+          return { id: user.id, email: user.email, name: user.name, defaultOrgId: orgId, orgRole, isNewUser: true };
         }
 
         if (existing && !existing.passwordHash && existing.githubId) {
@@ -177,6 +177,17 @@ export const authOptions: AuthOptions = {
           token.orgId = user.defaultOrgId;
           token.orgRole = user.orgRole ?? 'member';
         }
+
+        if ((user as any).isNewUser && token.orgId) {
+          fetch(`${process.env.NEXT_PUBLIC_API_URL}/lifecycle/start`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-internal-secret': env.INTERNAL_API_SECRET ?? '',
+            },
+            body: JSON.stringify({ userId: token.userId, orgId: token.orgId }),
+          }).catch((err) => console.error('[lifecycle] Failed to trigger sequence:', err));
+        }
       }
 
       if (account?.provider === 'github' && account.providerAccountId) {
@@ -187,6 +198,7 @@ export const authOptions: AuthOptions = {
           .where(eq(users.githubId, account.providerAccountId))
           .limit(1);
 
+        const isNewGitHubUser = !existingUser;
         if (!existingUser) {
           [existingUser] = await db
             .insert(users)
@@ -206,6 +218,17 @@ export const authOptions: AuthOptions = {
         );
         token.orgId = orgId;
         token.orgRole = orgRole;
+
+        if (isNewGitHubUser) {
+          fetch(`${process.env.NEXT_PUBLIC_API_URL}/lifecycle/start`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-internal-secret': env.INTERNAL_API_SECRET ?? '',
+            },
+            body: JSON.stringify({ userId: existingUser.id, orgId }),
+          }).catch((err) => console.error('[lifecycle] Failed to trigger sequence:', err));
+        }
       }
 
       if (trigger === 'update' && session?.name) {
