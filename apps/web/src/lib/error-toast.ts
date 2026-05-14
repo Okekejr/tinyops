@@ -18,6 +18,7 @@ export function recoveryLabelFromPath(url: string): string {
 
 interface ErrorToastOptions {
   onRetry?: () => void;
+  onUpgrade?: () => void;
 }
 
 export function showErrorToast(
@@ -54,31 +55,24 @@ export function showErrorToast(
       },
     };
   } else if (code === 'PLAN_LIMIT_EXCEEDED') {
-    apiClient.refreshOrgPlan()
-      .then(() => {
-        toast.success('Plan data refreshed. Please try your action again.', {
-          id: 'plan-refreshed',
-          duration: 5000,
+    if (options?.onUpgrade) {
+      action = { label: 'Upgrade', onClick: options.onUpgrade };
+    } else {
+      apiClient.refreshOrgPlan()
+        .then(() => {
+          toast.success('Plan data refreshed. Please try your action again.', {
+            id: 'plan-refreshed',
+            duration: 5000,
+          });
+        })
+        .catch((err) => {
+          logger.error('Failed to auto-refresh org plan', { err });
         });
-      })
-      .catch((err) => {
-        logger.error('Failed to auto-refresh org plan', { err });
-        toast.warning('Automatic refresh failed. Use the "Refresh plan" button to try manually.', {
-          id: 'plan-refresh-failed',
-          duration: 8000,
-        });
-      });
-    action = {
-      label: 'Refresh plan',
-      onClick: async () => {
-        try {
-          await apiClient.refreshOrgPlan();
-          toast.success('Plan data refreshed. Please try again.');
-        } catch {
-          toast.error('Could not refresh. Please reload the page.');
-        }
-      },
-    };
+      action = {
+        label: 'Upgrade',
+        onClick: () => { window.location.href = '/settings?tab=billing'; },
+      };
+    }
   } else if (status === 402) {
     const href = '/settings?tab=billing';
     const currentPath = window.location.pathname + window.location.search;
