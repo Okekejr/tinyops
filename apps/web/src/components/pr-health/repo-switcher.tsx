@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useRef, useEffect, useCallback } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { RepoPickerCombobox } from '@/components/rule-builder/repo-picker';
@@ -23,14 +23,6 @@ interface RepoSwitcherProps {
   disabledTooltip?: string;
 }
 
-const prefersReducedMotion =
-  typeof window !== 'undefined' &&
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-const transition = prefersReducedMotion
-  ? { duration: 0 }
-  : { duration: 0.15, ease: 'easeOut' as const };
-
 export function RepoSwitcher({
   currentRepo,
   healthScore,
@@ -41,6 +33,12 @@ export function RepoSwitcher({
   disabled,
   disabledTooltip,
 }: RepoSwitcherProps) {
+  const prefersReducedMotion = useReducedMotion();
+  const transition = useMemo(
+    () => prefersReducedMotion ? { duration: 0 } : { duration: 0.15, ease: 'easeOut' as const },
+    [prefersReducedMotion],
+  );
+
   const [open, setOpen] = useState(false);
   const [selectedRepo, setSelectedRepo] = useState<string | null>(null);
   const [showRepoPickerOverride, setShowRepoPickerOverride] = useState(false);

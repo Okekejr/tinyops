@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, Suspense } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import Link from 'next/link';
@@ -185,6 +185,14 @@ function describeRule(rule: { triggerType: string; triggerConfig: unknown; condi
 }
 
 export default function RuleDetailPage() {
+  return (
+    <Suspense fallback={null}>
+      <RuleDetailContent />
+    </Suspense>
+  );
+}
+
+function RuleDetailContent() {
   const params = useParams();
   const router = useRouter();
   const searchParams = useSearchParams();

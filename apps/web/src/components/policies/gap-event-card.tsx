@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useLayoutEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronDown, RefreshCw } from 'lucide-react';
 import type { EnforcementGapWindow } from '@tinyops/shared';
@@ -42,9 +42,16 @@ export function GapEventCard({
 }: GapEventCardProps) {
   const [expanded, setExpanded] = useState(() => {
     if (defaultExpanded !== undefined) return defaultExpanded;
-    if (typeof window !== 'undefined' && window.innerWidth < 768) return false;
     return gap.affectedPRs.length <= 3;
   });
+
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally mount-only: adjusts for mobile viewport after hydration
+  useLayoutEffect(() => {
+    if (defaultExpanded !== undefined) return;
+    if (window.innerWidth < 768 && gap.affectedPRs.length > 3) {
+      setExpanded(false);
+    }
+  }, []);
   const [guidanceDismissed, setGuidanceDismissed] = useState(false);
 
   const dateStr = new Date(gap.startedAt).toLocaleString([], {

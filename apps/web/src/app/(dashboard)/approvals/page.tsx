@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { Check, AlertTriangle, ChevronDown, Trash2, X, TimerOff } from 'lucide-react';
 import Link from 'next/link';
@@ -32,6 +32,14 @@ type PollData = { data: ApprovalSummary[]; page: number; pageSize: number; total
 const HISTORY_PAGE_SIZE = 25;
 
 export default function ApprovalsPage() {
+  return (
+    <Suspense fallback={null}>
+      <ApprovalsContent />
+    </Suspense>
+  );
+}
+
+function ApprovalsContent() {
   const router = useRouter();
   const prefersReducedMotion = useReducedMotion();
   const permissions = usePermissions();

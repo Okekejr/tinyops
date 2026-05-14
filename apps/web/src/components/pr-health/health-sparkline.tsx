@@ -1,6 +1,7 @@
 'use client';
 
-import { motion } from 'framer-motion';
+import { useId } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 
 interface HealthSparklineProps {
   data: number[];
@@ -10,6 +11,9 @@ interface HealthSparklineProps {
 }
 
 export function HealthSparkline({ data, currentValue, delta, height = 80 }: HealthSparklineProps) {
+  const gradientId = useId();
+  const prefersReducedMotion = useReducedMotion();
+
   if (data.length < 2) {
     return (
       <div className="flex items-center justify-center text-xs text-content-tertiary" style={{ height }}>
@@ -50,12 +54,12 @@ export function HealthSparkline({ data, currentValue, delta, height = 80 }: Heal
     <div>
       <svg viewBox={`0 0 ${width} ${height}`} className="w-full" style={{ height }}>
         <defs>
-          <linearGradient id="sparkline-fill" x1="0" y1="0" x2="0" y2="1">
+          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="rgb(var(--accent))" stopOpacity="0.15" />
             <stop offset="100%" stopColor="rgb(var(--accent))" stopOpacity="0" />
           </linearGradient>
         </defs>
-        <path d={fillD} fill="url(#sparkline-fill)" />
+        <path d={fillD} fill={`url(#${gradientId})`} />
         <motion.path
           d={pathD}
           fill="none"
@@ -63,9 +67,9 @@ export function HealthSparkline({ data, currentValue, delta, height = 80 }: Heal
           strokeWidth={1.5}
           strokeLinecap="round"
           strokeDasharray={totalLength}
-          initial={{ strokeDashoffset: totalLength }}
+          initial={{ strokeDashoffset: prefersReducedMotion ? 0 : totalLength }}
           animate={{ strokeDashoffset: 0 }}
-          transition={{ duration: 0.6, ease: 'easeOut' }}
+          transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.6, ease: 'easeOut' }}
         />
       </svg>
       <div className="flex items-baseline gap-2 mt-1">

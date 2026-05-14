@@ -10,31 +10,41 @@ interface ExpiryCountdownProps {
 export function ExpiryCountdown({ expiresAt, onExpire }: ExpiryCountdownProps) {
   const expiresAtMs = new Date(expiresAt).getTime();
   const expiredRef = useRef(false);
+  const onExpireRef = useRef(onExpire);
+  onExpireRef.current = onExpire;
 
   const [remaining, setRemaining] = useState(() => Math.max(0, expiresAtMs - Date.now()));
 
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+
     function recalculate() {
       const left = Math.max(0, expiresAtMs - Date.now());
       setRemaining(left);
       if (left === 0 && !expiredRef.current) {
         expiredRef.current = true;
-        onExpire();
+        onExpireRef.current();
+        return;
       }
+      const nextTick = left <= 5 * 60_000 ? 1_000 : 60_000;
+      timer = setTimeout(recalculate, nextTick);
     }
 
-    const interval = setInterval(recalculate, 60_000);
+    recalculate();
 
     function handleVisibility() {
-      if (document.visibilityState === 'visible') recalculate();
+      if (document.visibilityState === 'visible') {
+        clearTimeout(timer);
+        recalculate();
+      }
     }
     document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
-      clearInterval(interval);
+      clearTimeout(timer);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [expiresAtMs, onExpire]);
+  }, [expiresAtMs]);
 
   if (remaining <= 0) {
     return <span className="text-content-secondary font-medium">Expired</span>;
@@ -48,7 +58,16 @@ export function ExpiryCountdown({ expiresAt, onExpire }: ExpiryCountdownProps) {
     return <span className="text-content-secondary font-medium">Available for 24 hours from the transfer</span>;
   }
 
-  const display = hours > 0 ? `${hours}h ${minutes}m` : minutes > 0 ? `${minutes}m` : '< 1m';
+  if (remaining < 60_000) {
+    const seconds = Math.ceil(remaining / 1000);
+    return (
+      <span className="text-content-secondary font-medium">
+        Expires in {seconds}s
+      </span>
+    );
+  }
+
+  const display = hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
 
   return (
     <span className="text-content-secondary font-medium">
