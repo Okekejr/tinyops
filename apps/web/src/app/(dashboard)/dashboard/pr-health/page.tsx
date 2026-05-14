@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ShieldCheck, ArrowRight, Check, Lock } from 'lucide-react';
@@ -40,6 +40,7 @@ import { formatRelative } from '@/lib/format-time';
 import { formatDuration } from '@/lib/format-duration';
 import { OperationStuckWarning } from '@/components/pr-health/operation-stuck-warning';
 import { useAutoRecoveryToast } from '@/hooks/use-auto-recovery-toast';
+import { usePrScanPolling } from '@/hooks/use-pr-scan-polling';
 import { RefreshCw, Settings, AlertCircle, AlertTriangle, Moon, ChevronDown } from 'lucide-react';
 
 const STORAGE_KEY = 'tinyops-period';
@@ -54,12 +55,12 @@ export default function PrHealthPage() {
   const [packStatus, setPackStatus] = useState<PackStatus | null>(null);
   const [healthScore, setHealthScore] = useState<HealthScore | null>(null);
   const [findings, setFindings] = useState<Finding[]>([]);
-  const [refreshing, setRefreshing] = useState(false);
+  const [loadingResults, setLoadingResults] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [switchedRepo, setSwitchedRepo] = useState<string | null>(null);
   const [scanInProgress, setScanInProgress] = useState(false);
-  const [scanPartial, setScanPartial] = useState(false);
+  const [historicalPartial, setHistoricalPartial] = useState(false);
   const [scanScannedCount, setScanScannedCount] = useState<number | undefined>();
   const [scanTotalCount, setScanTotalCount] = useState<number | undefined>();
   const [scanStartedAt, setScanStartedAt] = useState<string | null>(null);
@@ -81,8 +82,7 @@ export default function PrHealthPage() {
     return false;
   });
   const prevMonitoringStatusRef = useRef<string | undefined>();
-  const pollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pollCancelledRef = useRef(false);
+  const mountedRef = useRef(true);
 
   const [period, setPeriodState] = useState<Period>(() => {
     const url = searchParams.get('period');
@@ -124,12 +124,8 @@ export default function PrHealthPage() {
   }, []);
 
   useEffect(() => {
-    return () => {
-      pollCancelledRef.current = true;
-      if (pollTimeoutRef.current) {
-        clearTimeout(pollTimeoutRef.current);
-      }
-    };
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
   }, []);
 
   useEffect(() => {
@@ -200,7 +196,7 @@ export default function PrHealthPage() {
             setScanWasAbandoned(true);
             setScanAbandonReason(scanStatus.abandonReason ?? null);
           } else if (scanStatus.status === 'completed' && scanStatus.result?.partial) {
-            setScanPartial(true);
+            setHistoricalPartial(true);
             setScanScannedCount(scanStatus.result.totalPrs);
             setScanTotalCount(scanStatus.result.totalPrs);
           }
@@ -232,56 +228,42 @@ export default function PrHealthPage() {
     }
   };
 
-  const handleRefresh = async () => {
+  const { start: startScan, running: scanRunning, partial, cancel: cancelScan } = usePrScanPolling({
+    onComplete: async () => {
+      if (!mountedRef.current || !packStatus?.repo) return;
+      setLoadingResults(true);
+      try {
+        const [score, activeFindingsRes, snoozedRes] = await Promise.all([
+          apiClient.getPrHealthScore(packStatus.repo) as Promise<HealthScore>,
+          apiClient.getPrHealthFindings(packStatus.repo, { limit: FINDINGS_PAGE_SIZE, offset: 0 }),
+          apiClient.getSnoozedFindings().catch(() => ({ data: [] as Finding[], total: 0 })),
+        ]);
+        if (!mountedRef.current) return;
+        setHealthScore(score);
+        setFindings(activeFindingsRes.data);
+        setFindingsTotal(activeFindingsRes.total);
+        setFindingsOffset(activeFindingsRes.data.length);
+        setSnoozedFindings(snoozedRes.data);
+        setSnoozedTotal(snoozedRes.total);
+        setScanInProgress(false);
+      } finally {
+        if (mountedRef.current) setLoadingResults(false);
+      }
+    },
+    onError: (msg) => {
+      if (!mountedRef.current) return;
+      toast.error(msg);
+    },
+  });
+
+  const refreshing = scanRunning || loadingResults;
+  const scanPartial = partial || historicalPartial;
+
+  const handleRefresh = useCallback(() => {
     if (!packStatus?.repo || refreshing) return;
-    setRefreshing(true);
-    setScanPartial(false);
-    pollCancelledRef.current = false;
-    let pollCount = 0;
-    const MAX_POLLS = 45;
-    try {
-      await apiClient.startPrScan(packStatus.repo);
-      const pollUntilDone = async () => {
-        if (pollCancelledRef.current) return;
-        pollCount++;
-        try {
-          const status = await apiClient.getPrScanStatus();
-          if (pollCancelledRef.current) return;
-          if (status.status === 'running' && pollCount < MAX_POLLS) {
-            pollTimeoutRef.current = setTimeout(pollUntilDone, 2000);
-            return;
-          }
-          if (status.status === 'running' && pollCount >= MAX_POLLS) {
-            setScanPartial(true);
-            toast.info('Scan is taking longer than expected. Results may be incomplete.');
-          }
-          const [score, activeFindingsRes, snoozedRes] = await Promise.all([
-            apiClient.getPrHealthScore(packStatus.repo!) as Promise<HealthScore>,
-            apiClient.getPrHealthFindings(packStatus.repo!, { limit: FINDINGS_PAGE_SIZE, offset: 0 }),
-            apiClient.getSnoozedFindings().catch(() => ({ data: [] as Finding[], total: 0 })),
-          ]);
-          if (pollCancelledRef.current) return;
-          setHealthScore(score);
-          setFindings(activeFindingsRes.data);
-          setFindingsTotal(activeFindingsRes.total);
-          setFindingsOffset(activeFindingsRes.data.length);
-          setSnoozedFindings(snoozedRes.data);
-          setSnoozedTotal(snoozedRes.total);
-          setScanInProgress(false);
-        } catch {
-          if (pollCancelledRef.current) return;
-          if (pollCount < 3) {
-            pollTimeoutRef.current = setTimeout(pollUntilDone, 2000);
-            return;
-          }
-        }
-        if (!pollCancelledRef.current) setRefreshing(false);
-      };
-      pollUntilDone();
-    } catch {
-      setRefreshing(false);
-    }
-  };
+    setHistoricalPartial(false);
+    startScan(packStatus.repo);
+  }, [packStatus?.repo, refreshing, startScan]);
 
   const handleSnooze = async (findingId: string, days = 3) => {
     if (pendingIds.has(findingId)) return;

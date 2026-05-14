@@ -198,6 +198,8 @@ export default function PolicyDetailPage() {
   const [showSimulation, setShowSimulation] = useState(false);
   const [prState, setPrState] = useState<'open' | 'merged'>('open');
   const currentRequestRef = useRef(0);
+  const dryRunRequestRef = useRef(0);
+  const mountedRef = useRef(true);
   const [knownRepos, setKnownRepos] = useState<string[]>([]);
   const [reposFetchFailed, setReposFetchFailed] = useState(false);
   const [showStaleConfirm, setShowStaleConfirm] = useState(false);
@@ -239,6 +241,12 @@ export default function PolicyDetailPage() {
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, [policy, showSimulation, dryRunning]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
   const [recentFailures, setRecentFailures] = useState<PolicyEvaluation[]>([]);
 
   const health = useMemo(() => policy ? computeHealth(policy) : null, [policy]);
@@ -281,6 +289,7 @@ export default function PolicyDetailPage() {
   const checkStaleness = async (onProceed?: () => void): Promise<boolean> => {
     try {
       const fresh = await apiClient.getPolicy(id);
+      if (!mountedRef.current) return false;
       if (lastModified && fresh.updatedAt !== lastModified) {
         if (onProceed) {
           pendingStaleSaveRef.current = onProceed;
@@ -426,13 +435,15 @@ export default function PolicyDetailPage() {
     setShowSimulation(true);
     setDryRunning(true);
     setDryRunResults(null);
+    const requestId = ++dryRunRequestRef.current;
     try {
       const result = await apiClient.testEvaluatePolicy(id, 10, stateOverride ?? prState);
+      if (dryRunRequestRef.current !== requestId || !mountedRef.current) return;
       setDryRunResults(result);
     } catch {
       // Panel shows inline error state with retry + integrations link
     } finally {
-      setDryRunning(false);
+      if (dryRunRequestRef.current === requestId && mountedRef.current) setDryRunning(false);
     }
   };
 
@@ -443,11 +454,12 @@ export default function PolicyDetailPage() {
     const requestId = ++currentRequestRef.current;
     try {
       const result = await apiClient.testEvaluatePolicy(id, 10, newState);
-      if (currentRequestRef.current === requestId) setDryRunResults(result);
+      if (currentRequestRef.current !== requestId || !mountedRef.current) return;
+      setDryRunResults(result);
     } catch {
       // Panel shows inline error state
     } finally {
-      if (currentRequestRef.current === requestId) setDryRunning(false);
+      if (currentRequestRef.current === requestId && mountedRef.current) setDryRunning(false);
     }
   };
 

@@ -73,6 +73,8 @@ function ApprovalsContent() {
   const [contextOpenId, setContextOpenId] = useState<string | null>(null);
 
   const actionInFlightRef = useRef(false);
+  const batchInFlightRef = useRef(false);
+  const [batchProcessing, setBatchProcessing] = useState(false);
   const confirmTimeoutRef = useRef<NodeJS.Timeout>();
   const countdownIntervalRef = useRef<NodeJS.Timeout>();
   const skipNextPollRef = useRef(false);
@@ -193,6 +195,7 @@ function ApprovalsContent() {
   }, [activeTab, historyPage]);
 
   useEffect(() => {
+    if (batchInFlightRef.current) return;
     const currentIds = new Set(approvals.map((a) => a.id));
     setSelectedApprovalIds((prev) => {
       const pruned = new Set([...prev].filter((id) => currentIds.has(id)));
@@ -201,51 +204,83 @@ function ApprovalsContent() {
   }, [approvals]);
 
   const handleBatchApprove = useCallback(async () => {
+    if (batchInFlightRef.current) return;
     const ids = Array.from(selectedApprovalIds);
-    const results = await Promise.allSettled(
-      ids.map((id) => apiClient.approveRequest(id)),
-    );
-    const fulfilled = results.filter((r): r is PromiseFulfilledResult<ApprovalSummary> => r.status === 'fulfilled');
-    const rejected = results.filter((r) => r.status === 'rejected');
-    const executionFailed = fulfilled.filter((r) => r.value.status === 'approved_execution_failed');
-    const succeeded = fulfilled.length - executionFailed.length;
-
-    if (executionFailed.length > 0) {
-      toast.warning(
-        `${succeeded} approved, ${executionFailed.length} action${executionFailed.length > 1 ? 's' : ''} failed`,
-        {
-          duration: Infinity,
-          action: {
-            label: 'View failed',
-            onClick: () => setActiveTab('history'),
-          },
-        },
+    if (ids.length === 0) return;
+    batchInFlightRef.current = true;
+    setBatchProcessing(true);
+    skipNextPollRef.current = true;
+    try {
+      const results = await Promise.allSettled(
+        ids.map((id) => apiClient.approveRequest(id)),
       );
-    } else if (rejected.length > 0) {
-      toast.error(`${succeeded} approved, ${rejected.length} failed`);
-    } else {
-      toast.success(`${succeeded} approval${succeeded !== 1 ? 's' : ''} approved`);
+      const fulfilled = results.filter(
+        (r): r is PromiseFulfilledResult<ApprovalSummary> => r.status === 'fulfilled',
+      );
+      const rejected = results.filter((r) => r.status === 'rejected');
+      const executionFailed = fulfilled.filter(
+        (r) => r.value.status === 'approved_execution_failed',
+      );
+      const succeeded = fulfilled.length - executionFailed.length;
+
+      const failedIds = new Set<string>();
+      results.forEach((r, i) => {
+        if (r.status === 'rejected') {
+          failedIds.add(ids[i]);
+        } else if (r.status === 'fulfilled' && r.value.status === 'approved_execution_failed') {
+          failedIds.add(ids[i]);
+        }
+      });
+
+      if (executionFailed.length > 0) {
+        toast.warning(
+          `${succeeded} approved, ${executionFailed.length} action${executionFailed.length > 1 ? 's' : ''} failed`,
+          { duration: Infinity, action: { label: 'View failed', onClick: () => setActiveTab('history') } },
+        );
+      } else if (rejected.length > 0) {
+        toast.error(`${succeeded} approved, ${rejected.length} failed — failed items remain selected`);
+      } else {
+        toast.success(`${succeeded} approval${succeeded !== 1 ? 's' : ''} approved`);
+      }
+
+      setSelectedApprovalIds(failedIds.size > 0 ? failedIds : new Set());
+    } finally {
+      batchInFlightRef.current = false;
+      setBatchProcessing(false);
+      skipNextPollRef.current = false;
+      refresh();
     }
-    setSelectedApprovalIds(new Set());
-    skipNextPollRef.current = false;
-    refresh();
-  }, [selectedApprovalIds, approvals, refresh]);
+  }, [selectedApprovalIds, refresh]);
 
   const handleBatchDeny = useCallback(async () => {
+    if (batchInFlightRef.current) return;
     if (!batchDenyTarget) return;
-    const results = await Promise.allSettled(
-      batchDenyTarget.map((a) => apiClient.denyRequest(a.id)),
-    );
-    const succeeded = results.filter((r) => r.status === 'fulfilled').length;
-    const failed = results.filter((r) => r.status === 'rejected').length;
-    if (failed === 0) {
-      toast.success(`${succeeded} approval${succeeded !== 1 ? 's' : ''} denied`);
-    } else {
-      toast.error(`${succeeded} denied, ${failed} failed.`);
+    batchInFlightRef.current = true;
+    setBatchProcessing(true);
+    skipNextPollRef.current = true;
+    try {
+      const results = await Promise.allSettled(
+        batchDenyTarget.map((a) => apiClient.denyRequest(a.id)),
+      );
+      const succeeded = results.filter((r) => r.status === 'fulfilled').length;
+      const failed = results.filter((r) => r.status === 'rejected').length;
+      if (failed === 0) {
+        toast.success(`${succeeded} approval${succeeded !== 1 ? 's' : ''} denied`);
+        setSelectedApprovalIds(new Set());
+      } else {
+        toast.error(`${succeeded} denied, ${failed} failed.`);
+        const failedIndices = results
+          .map((r, i) => r.status === 'rejected' ? batchDenyTarget[i]?.id : null)
+          .filter(Boolean) as string[];
+        setSelectedApprovalIds(new Set(failedIndices));
+      }
+      setBatchDenyTarget(null);
+    } finally {
+      batchInFlightRef.current = false;
+      setBatchProcessing(false);
+      skipNextPollRef.current = false;
+      refresh();
     }
-    setSelectedApprovalIds(new Set());
-    setBatchDenyTarget(null);
-    refresh();
   }, [batchDenyTarget, refresh]);
 
   const clearDenyState = useCallback(() => {
@@ -903,8 +938,10 @@ function ApprovalsContent() {
               className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 rounded-xl border border-edge bg-surface-secondary px-5 py-3 shadow-lg"
             >
               <span className="text-sm text-content-secondary">{selectedApprovalIds.size} selected</span>
-              <Button size="sm" onClick={handleBatchApprove}>Approve all</Button>
-              <Button variant="danger" size="sm" onClick={() => {
+              <Button size="sm" onClick={handleBatchApprove} disabled={batchProcessing} loading={batchProcessing}>
+                {batchProcessing ? 'Approving...' : 'Approve all'}
+              </Button>
+              <Button variant="danger" size="sm" disabled={batchProcessing} onClick={() => {
                 const targets = approvals.filter((a) => selectedApprovalIds.has(a.id));
                 setBatchDenyTarget(targets);
               }}>

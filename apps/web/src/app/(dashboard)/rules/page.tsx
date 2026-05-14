@@ -349,6 +349,7 @@ function RulesPageContent() {
     apiClient
       .getRuleDeliveriesBatch(webhookIds, controller.signal)
       .then((results) => {
+        if (controller.signal.aborted) return;
         setCachedDeliveries(results);
         setRules((prev) =>
           prev.map((r) => (r.id in results ? { ...r, lastWebhookReceivedAt: results[r.id] } : r)),
@@ -359,7 +360,7 @@ function RulesPageContent() {
         setDeliveriesFailed(true);
       })
       .finally(() => {
-        setDeliveriesLoading(false);
+        if (!controller.signal.aborted) setDeliveriesLoading(false);
       });
   }, []);
 
