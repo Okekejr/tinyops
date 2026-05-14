@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { eq, and, inArray, lt, sql, desc, count } from 'drizzle-orm';
-import { getDb, suggestions, organizations } from '@tinyops/db';
+import { getDb, suggestions, organizations, rules } from '@tinyops/db';
 import { PLAN_LIMITS } from '@tinyops/shared';
 import { SUGGESTION_LIMITS } from '@tinyops/shared';
 import type {
@@ -163,7 +163,6 @@ export class SuggestionsService {
       }
 
       if (planLimits.maxRules !== -1) {
-        const { rules } = await import('@tinyops/db');
         const [{ count: ruleCount }] = await tx
           .select({ count: count() })
           .from(rules)
@@ -174,17 +173,37 @@ export class SuggestionsService {
         }
       }
 
+      const ruleConfig = suggestion.suggestedRule as SuggestedRuleConfig;
+      const [createdRule] = await tx
+        .insert(rules)
+        .values({
+          orgId,
+          name: ruleConfig.name,
+          description: `Created from suggestion: ${suggestion.title}`,
+          yamlSource: JSON.stringify(ruleConfig),
+          parsedRule: ruleConfig as unknown as Record<string, unknown>,
+          enabled: true,
+          mode: 'shadow',
+          triggerType: ruleConfig.triggerType,
+          triggerConfig: ruleConfig.triggerConfig,
+          conditionConfig: ruleConfig.conditionConfig,
+          actionConfig: ruleConfig.actionConfig,
+          createdBy: userId,
+        })
+        .returning({ id: rules.id });
+
       await tx
         .update(suggestions)
         .set({
           status: 'accepted',
           acceptedBy: userId,
           acceptedAt: new Date(),
+          acceptedRuleId: createdRule.id,
           updatedAt: new Date(),
         })
         .where(eq(suggestions.id, id));
 
-      return { ruleId: 'pending' };
+      return { ruleId: createdRule.id };
     });
   }
 

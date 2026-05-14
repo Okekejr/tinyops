@@ -1,14 +1,18 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type IORedis from 'ioredis';
+import { eq } from 'drizzle-orm';
+import { getDb, organizations } from '@tinyops/db';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { SuggestionsService } from './suggestions.service';
 import { ScanSnapshotService } from './scan-snapshot.service';
+import { SuggestionsAIService } from './ai/suggestions-ai.service';
 import { GitHubAnalyzer } from './analyzers/github.analyzer';
 import { VercelAnalyzer } from './analyzers/vercel.analyzer';
 import { SupabaseAnalyzer } from './analyzers/supabase.analyzer';
+import { CollaborativeAnalyzer } from './collaborative/collaborative.analyzer';
 import { RedisStateStore } from '../../common/redis-state-store';
 import { TIMEOUTS } from '../../common/queue-config';
-import { SUGGESTION_LIMITS, CATEGORY_WEIGHTS } from '@tinyops/shared';
+import { SUGGESTION_LIMITS, CATEGORY_WEIGHTS, PLAN_LIMITS } from '@tinyops/shared';
 import type { AISuggestion, SuggestionTrigger } from '@tinyops/shared';
 import type { AnalyzerResult } from './analyzers/types';
 
@@ -25,6 +29,8 @@ export class SuggestionsScanService {
     private readonly integrationsService: IntegrationsService,
     private readonly suggestionsService: SuggestionsService,
     private readonly snapshotService: ScanSnapshotService,
+    private readonly aiService: SuggestionsAIService,
+    private readonly collaborativeAnalyzer: CollaborativeAnalyzer,
   ) {
     this.lockStore = new RedisStateStore<boolean>(
       redis,
@@ -72,6 +78,8 @@ export class SuggestionsScanService {
         analyzerPromises.push(this.supabaseAnalyzer.analyze(orgId));
       }
 
+      analyzerPromises.push(this.collaborativeAnalyzer.analyze(orgId));
+
       const analyzerResults = await Promise.allSettled(analyzerPromises);
       const allResults: AnalyzerResult[] = [];
 
@@ -91,7 +99,13 @@ export class SuggestionsScanService {
         return scoreB - scoreA;
       });
 
-      const capped = sorted.slice(0, SUGGESTION_LIMITS.MAX_NEW_PER_SCAN);
+      let capped = sorted.slice(0, SUGGESTION_LIMITS.MAX_NEW_PER_SCAN);
+
+      const plan = await this.getOrgPlan(orgId);
+      const planLimits = PLAN_LIMITS[plan as keyof typeof PLAN_LIMITS];
+      if (planLimits?.aiDescriptions) {
+        capped = await this.aiService.enhanceBatch(capped, orgId, plan);
+      }
 
       const upsertItems = capped.map((r) => ({
         source: r.source,
@@ -112,6 +126,16 @@ export class SuggestionsScanService {
     } finally {
       await this.lockStore.delete(lockKey);
     }
+  }
+
+  private async getOrgPlan(orgId: string): Promise<string> {
+    const db = getDb();
+    const [org] = await db
+      .select({ plan: organizations.plan })
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1);
+    return org?.plan ?? 'free';
   }
 
   private async loadGitHubRepos(orgId: string): Promise<Array<{ fullName: string; name: string; defaultBranch: string }>> {

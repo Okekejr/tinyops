@@ -6,6 +6,7 @@ import { Lightbulb, RotateCw } from 'lucide-react';
 import { usePoll } from '@/hooks/use-poll';
 import { apiClient } from '@/lib/api-client';
 import { FullSuggestionCard } from '@/components/suggestions/full-suggestion-card';
+import { CustomizeRuleSheet } from '@/components/suggestions/customize-rule-sheet';
 import { PageTransition } from '@/components/ui/motion';
 import type { AISuggestion, SuggestionListResponse, SuggestionSource } from '@tinyops/shared';
 
@@ -54,9 +55,18 @@ export default function SuggestionsPage() {
     await apiClient.snoozeSuggestion(id, days);
   }, [data, setData]);
 
-  const handleCustomize = useCallback((_suggestion: AISuggestion) => {
-    // Phase 4 will implement the customization Sheet
+  const [customizeSuggestion, setCustomizeSuggestion] = useState<AISuggestion | null>(null);
+
+  const handleCustomize = useCallback((suggestion: AISuggestion) => {
+    setCustomizeSuggestion(suggestion);
   }, []);
+
+  const handleCustomizeAccepted = useCallback((ruleId: string) => {
+    if (customizeSuggestion && data) {
+      setData({ ...data, data: data.data.filter((s: AISuggestion) => s.id !== customizeSuggestion.id), activeCount: data.activeCount - 1, total: data.total - 1 });
+    }
+    setCustomizeSuggestion(null);
+  }, [customizeSuggestion, data, setData]);
 
   const sources: { value: SuggestionSource | undefined; label: string }[] = [
     { value: undefined, label: 'All' },
@@ -154,6 +164,15 @@ export default function SuggestionsPage() {
           </div>
         )}
       </div>
+
+      {customizeSuggestion && (
+        <CustomizeRuleSheet
+          suggestion={customizeSuggestion}
+          open={!!customizeSuggestion}
+          onClose={() => setCustomizeSuggestion(null)}
+          onAccepted={handleCustomizeAccepted}
+        />
+      )}
     </PageTransition>
   );
 }

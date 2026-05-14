@@ -185,6 +185,7 @@ function createService() {
     { notify: mockNotify } as never,
     { resolve: mockResolveRecipients } as never,
     null,
+    { add: vi.fn().mockResolvedValue({}) } as never,
   );
 }
 

@@ -128,6 +128,15 @@ export const appConfig = {
     const parsed = parseInt(raw, 10);
     return Number.isNaN(parsed) ? 512 : parsed;
   },
+  get anthropicApiKey(): string | undefined {
+    return process.env.ANTHROPIC_API_KEY;
+  },
+  get aiModel(): string {
+    return process.env.AI_MODEL ?? 'claude-haiku-4-5-20251001';
+  },
+  get aiEnabled(): boolean {
+    return !!process.env.ANTHROPIC_API_KEY;
+  },
   get unsubscribeTokenTtlMs(): number {
     return 30 * 24 * 60 * 60 * 1000; // 30 days
   },
