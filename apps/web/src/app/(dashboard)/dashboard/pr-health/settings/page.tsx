@@ -110,24 +110,33 @@ export default function PrHealthSettingsPage() {
 
   const handleSave = async () => {
     setSaving(true);
-    let savedCount = 0;
     try {
       const toSave = ruleStates.filter(
         (r) => r.status === 'live' && r.ruleId && r.threshold !== null && r.threshold !== r.defaultThreshold,
       );
-      for (const rule of toSave) {
-        await apiClient.updateRuleThreshold(rule.ruleId!, rule.threshold!);
-        savedCount++;
+
+      if (toSave.length === 0) {
+        setHasChanges(false);
+        return;
       }
-      setHasChanges(false);
-      toast.success('Thresholds saved');
-    } catch (e) {
-      if (savedCount > 0) {
-        toast.warning('Some thresholds saved, but an error occurred. Reloading current values...');
+
+      const results = await Promise.allSettled(
+        toSave.map((rule) => apiClient.updateRuleThreshold(rule.ruleId!, rule.threshold!))
+      );
+
+      const failures = results.filter((r) => r.status === 'rejected');
+
+      if (failures.length === 0) {
+        setHasChanges(false);
+        toast.success('All thresholds saved');
+      } else if (failures.length < toSave.length) {
+        toast.warning(
+          `${toSave.length - failures.length} threshold(s) saved, but ${failures.length} failed. Reloading...`
+        );
         try { await loadSettings(); } catch { /* best-effort reload */ }
         setHasChanges(false);
       } else {
-        showErrorToast(e, { onRetry: handleSave });
+        showErrorToast(new Error('Failed to save thresholds'), { onRetry: handleSave });
       }
     } finally {
       setSaving(false);
