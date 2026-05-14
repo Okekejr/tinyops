@@ -169,7 +169,7 @@ export function Sidebar() {
 
       apiClient.getSuggestionCount()
         .then((r) => { setSuggestionCount(r.count); })
-        .catch(() => { /* keep previous count */ });
+        .catch(() => { void 0; });
     };
 
     poll();
