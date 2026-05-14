@@ -66,7 +66,12 @@ Then wait for the user's input.
    - **CRITICAL**: DO NOT spawn sub-tasks before reading these files yourself in the main context
    - **NEVER** read files partially - if a file is mentioned, read it completely
 
-2. **Spawn initial research tasks to gather context**:
+2. **Read quality rules and baseline** (MANDATORY):
+   - Read `docs/context/quality-rules.md` — the plan MUST comply with every relevant rule
+   - Read `docs/context/audit-baseline.md` — understand what's already tracked/fixed
+   - Read `docs/context/dev-workflow.md` — understand the full pipeline this plan feeds into
+
+3. **Spawn initial research tasks to gather context**:
    Before asking the user any questions, use specialized agents to research in parallel:
 
    - Use the **codebase-locator** agent to find all files related to the ticket/task
@@ -277,6 +282,42 @@ Tests are **not** optional or a trailing follow-up. The preferred approach is **
 
 [Any performance implications or optimizations needed]
 
+## Quality Rules Compliance (REQUIRED)
+
+This section MUST be included in every plan. List each relevant rule from `docs/context/quality-rules.md` and confirm how the implementation satisfies it. If a rule is not applicable, state why.
+
+| Rule | Relevant? | How Satisfied |
+|------|-----------|---------------|
+| QR-001: No sequential loop updates | Yes/No | [How this plan avoids it, or N/A] |
+| QR-002: All queries must have limits | Yes/No | [Which queries, what limits] |
+| QR-003: No raw parseInt | Yes/No | [Using Zod coercion / validated] |
+| ... | ... | ... |
+
+If ANY rule cannot be satisfied, explain the tradeoff and get explicit user approval before proceeding.
+
+## ESLint Rules Compliance (REQUIRED)
+
+The backend (`apps/api`) enforces QR rules via custom ESLint rules that run in CI. Any new code MUST pass lint without needing `eslint-disable` comments (unless explicitly justified and approved).
+
+| ESLint Rule | Maps To | What It Catches |
+|-------------|---------|-----------------|
+| `tinyops/no-parseint-without-validation` | QR-003 | `parseInt()` in controllers/crons/processors without NaN guard |
+| `tinyops/no-unbounded-query` | QR-002 | `db.select()...from()` chains missing `.limit()` |
+| `tinyops/no-await-in-loop` | QR-001/QR-015 | `await` inside for/while loops in services/crons/processors |
+| `tinyops/no-new-map-without-bounded` | QR-005/QR-010 | Class properties using `new Map()` instead of BoundedMap |
+| `no-restricted-syntax` (process.env) | QR-013 | Direct `process.env.X` access outside config files |
+| `no-restricted-syntax` (empty catch) | QR-009 | Empty `.catch(() => {})` handlers |
+
+**When planning new code**: confirm each of these rules will pass. If a legitimate exception is needed (e.g., retry loops), note it in the plan with the justification for the `eslint-disable` comment.
+
+## Changelog
+
+**Include entry:** Yes / No
+**Reason:** [Why this does or doesn't warrant a changelog entry]
+**Category:** feature | improvement | fix | integration | security
+**Draft title:** "[User-friendly title]"
+**Draft summary:** "[One sentence for the changelog card]"
+
 ## Migration Notes
 
 [If applicable, how to handle existing data/systems]
@@ -288,7 +329,38 @@ Tests are **not** optional or a trailing follow-up. The preferred approach is **
 - Similar implementation: `[file:line]`
 ````
 
-### Step 5: Present and Review
+### Step 5: Changelog Assessment
+
+Before presenting the plan, determine whether this work warrants a changelog entry. Add a `## Changelog` section to the plan with the decision.
+
+**Include a changelog entry when the work is:**
+- A new user-facing feature
+- A meaningful improvement to existing functionality
+- A security fix or hardening
+- A new integration
+- A significant bug fix that users would have noticed
+
+**Skip a changelog entry when:**
+- Internal refactoring with no user-visible change
+- Dev tooling, CI/CD, or infrastructure-only changes
+- Minor bug fixes (typos, off-by-one, cosmetic)
+- Test additions without feature changes
+- Dependency updates
+
+**Format in the plan:**
+```markdown
+## Changelog
+
+**Include entry:** Yes / No
+**Reason:** [One sentence explaining why this does or doesn't warrant an entry]
+**Category:** feature | improvement | fix | integration | security
+**Draft title:** "[Short, user-friendly title]"
+**Draft summary:** "[One sentence summary for the changelog card]"
+```
+
+If "No", still include the section with the reason so the decision is documented.
+
+### Step 6: Present and Review
 
 1. **Present the draft plan location**:
    ```
@@ -344,6 +416,20 @@ Tests are **not** optional or a trailing follow-up. The preferred approach is **
    - For each phase, invoke the `manage-tests` skill in **embedded mode (planning mode)** to generate test specs
    - Each phase must have a "Tests" sub-section covering unit and integration tests
    - A phase is not considered complete until its tests are written and passing
+
+7. **Identify Long-Running Operations Early**:
+   - Any endpoint that calls external APIs in a loop, scans multiple items, or processes batches is a long-running operation
+   - Long-running operations MUST NOT block the HTTP response — return a job/scan ID immediately and let the client poll for progress
+   - Plan the async pattern explicitly: start endpoint (returns ID) → status/progress endpoint (polls) → result endpoint (fetches on completion)
+   - Progress tracking must use real server state, not synthetic frontend animations or timer-based status messages
+   - Plan for: stall detection, client-side timeouts, cancel/abort propagation, partial failure visibility, and page refresh recovery
+   - If progress state is in-memory (Map), note it as a scaling concern and design the structure to be Redis-portable
+   - **Why this matters:** Synchronous blocking endpoints that await batch operations are conversion killers — they freeze the UI with no feedback. See #140, #145, #146 for real examples in this codebase.
+
+8. **Plan for React Strict Mode and Null Responses**:
+   - React dev mode double-mounts components. Any `useEffect` cleanup that aborts an `AbortController` will kill in-flight fire-and-forget requests on the second mount. Plan: don't pass AbortSignal to POST requests that return immediately.
+   - NestJS controllers that return `null` produce empty HTTP bodies, not JSON `null`. The client's `res.json()` will throw. Plan: return `?? {}` from controllers and check for empty objects on the client.
+   - Polling loops must continue retrying when the status endpoint returns null (transient race at startup). Never exit the poll loop on null — only on terminal states (completed, failed) or explicit cancellation.
 
 ## Success Criteria Guidelines
 

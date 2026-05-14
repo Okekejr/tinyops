@@ -1,216 +1,157 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useCallback, useEffect, useRef, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
   User,
-  Users,
+  Building2,
   CreditCard,
   Key,
   AlertTriangle,
-  Copy,
-  Check,
-  Zap,
+  Bell,
+  Shield,
 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { PageTransition } from '@/components/ui/motion';
 import { cn } from '@/lib/utils';
+import { useTabSync } from '@/hooks/use-tab-sync';
+import { ProfileTab } from '@/components/settings/profile-tab';
+import { OrganizationTab } from '@/components/settings/organization-tab';
+import { BillingTab } from '@/components/settings/billing-tab';
+import { NotificationsTab } from '@/components/settings/notifications-tab';
+import { ApiTab } from '@/components/settings/api-tab';
+import { DangerTab } from '@/components/settings/danger-tab';
+import { SecurityTab } from '@/components/settings/security-tab';
 
 const tabs = [
   { id: 'profile', label: 'Profile', icon: User },
-  { id: 'team', label: 'Team', icon: Users },
+  { id: 'organization', label: 'Organization', icon: Building2 },
   { id: 'billing', label: 'Billing', icon: CreditCard },
+  { id: 'notifications', label: 'Notifications', icon: Bell },
+  { id: 'security', label: 'Security', icon: Shield },
   { id: 'api', label: 'API', icon: Key },
   { id: 'danger', label: 'Danger Zone', icon: AlertTriangle },
-];
+] as const;
 
-const inputClass =
-  'w-full h-9 px-3 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all';
+type TabId = (typeof tabs)[number]['id'];
 
-function UsageMeter({ label, used, limit }: { label: string; used: number; limit: number | string }) {
-  const isUnlimited = limit === -1 || limit === 'Unlimited';
-  const percentage = isUnlimited ? 10 : (used / (limit as number)) * 100;
-  const isNearLimit = !isUnlimited && percentage > 80;
+const TAB_IDS = tabs.map((t) => t.id) as unknown as readonly TabId[];
 
-  return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between">
-        <span className="text-xs text-content-secondary">{label}</span>
-        <span className="text-xs font-mono text-content-tertiary">
-          {used} / {isUnlimited ? '∞' : limit}
-        </span>
-      </div>
-      <div className="h-1.5 rounded-full bg-surface-tertiary overflow-hidden">
-        <motion.div
-          initial={{ width: 0 }}
-          animate={{ width: `${Math.min(percentage, 100)}%` }}
-          transition={{ duration: 0.8, ease: [0.25, 0.46, 0.45, 0.94] }}
-          className={cn('h-full rounded-full', isNearLimit ? 'bg-warning' : 'bg-accent')}
-        />
-      </div>
-    </div>
-  );
-}
-
-function ProfileTab() {
-  return (
-    <div className="space-y-6 max-w-lg">
-      <div className="space-y-1.5">
-        <label className="text-xs font-medium text-content-secondary">Display Name</label>
-        <input type="text" defaultValue="Emmanuel" className={inputClass} />
-      </div>
-      <div className="space-y-1.5">
-        <label className="text-xs font-medium text-content-secondary">Email</label>
-        <input type="email" defaultValue="emmanuel@example.com" className={inputClass} />
-      </div>
-      <div className="space-y-1.5">
-        <label className="text-xs font-medium text-content-secondary">New Password</label>
-        <input type="password" placeholder="Leave blank to keep current" className={inputClass} />
-      </div>
-      <Button size="md">Save Changes</Button>
-    </div>
-  );
-}
-
-function TeamTab() {
-  return (
-    <div className="space-y-6">
-      <div className="rounded-xl border border-edge p-5 bg-surface-secondary/30">
-        <div className="flex items-center gap-3 mb-4">
-          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-accent/20 text-accent text-sm font-semibold">E</div>
-          <div>
-            <p className="text-sm font-medium text-content-primary">Emmanuel</p>
-            <p className="text-2xs text-content-tertiary">emmanuel@example.com</p>
-          </div>
-          <Badge variant="accent" className="ml-auto">Owner</Badge>
-        </div>
-      </div>
-      <div className="rounded-xl border border-dashed border-edge p-8 text-center">
-        <Users className="h-6 w-6 text-content-tertiary mx-auto mb-3" />
-        <p className="text-sm text-content-secondary mb-1">Invite team members</p>
-        <p className="text-xs text-content-tertiary mb-4">Available on Team and Business plans</p>
-        <Button variant="secondary" size="sm">Upgrade to Team</Button>
-      </div>
-    </div>
-  );
-}
-
-function BillingTab() {
-  return (
-    <div className="space-y-8">
-      <div className="rounded-xl border border-accent/20 bg-accent/[0.02] p-6">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent/10">
-              <Zap className="h-5 w-5 text-accent" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-content-primary">Free Plan</p>
-              <p className="text-xs text-content-tertiary">Perfect for getting started</p>
-            </div>
-          </div>
-          <Button size="sm">Upgrade to Pro</Button>
-        </div>
-      </div>
-
-      <div className="space-y-4">
-        <h3 className="text-sm font-medium text-content-primary">Current Usage</h3>
-        <UsageMeter label="Rules" used={3} limit={5} />
-        <UsageMeter label="Executions today" used={47} limit={100} />
-        <UsageMeter label="Integrations" used={2} limit={2} />
-      </div>
-
-      <div className="grid grid-cols-4 gap-3">
-        {[
-          { name: 'Free', price: '$0', features: '5 rules, 100/day' },
-          { name: 'Pro', price: '$19/mo', features: '50 rules, 5K/day' },
-          { name: 'Team', price: '$49/mo', features: 'Unlimited rules' },
-          { name: 'Business', price: '$99/mo', features: 'Everything + SSO' },
-        ].map((plan) => (
-          <div key={plan.name} className={cn(
-            'rounded-xl border p-4 text-center transition-colors',
-            plan.name === 'Free' ? 'border-accent/30 bg-accent/[0.02]' : 'border-edge hover:border-edge-secondary',
-          )}>
-            <p className="text-sm font-semibold text-content-primary">{plan.name}</p>
-            <p className="text-lg font-bold text-content-primary mt-1">{plan.price}</p>
-            <p className="text-2xs text-content-tertiary mt-1">{plan.features}</p>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function ApiTab() {
-  const [copied, setCopied] = useState(false);
-  const webhookUrl = 'https://api.tinyops.dev/api/webhooks';
-
-  const handleCopy = () => {
-    navigator.clipboard.writeText(webhookUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  return (
-    <div className="space-y-6 max-w-lg">
-      <div className="space-y-2">
-        <label className="text-xs font-medium text-content-secondary">Webhook Base URL</label>
-        <div className="flex items-center gap-2">
-          <code className="flex-1 h-9 flex items-center px-3 rounded-lg bg-surface-secondary border border-edge text-xs font-mono text-content-secondary truncate">
-            {webhookUrl}
-          </code>
-          <Button variant="secondary" size="sm" onClick={handleCopy}>
-            {copied ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
-          </Button>
-        </div>
-        <p className="text-2xs text-content-tertiary">
-          Each rule with a webhook trigger gets a unique URL with a secret token.
-        </p>
-      </div>
-    </div>
-  );
-}
-
-function DangerTab() {
-  return (
-    <div className="space-y-6 max-w-lg">
-      <div className="rounded-xl border border-danger/20 bg-danger/[0.02] p-5">
-        <h3 className="text-sm font-semibold text-danger mb-1">Delete Account</h3>
-        <p className="text-xs text-content-tertiary mb-4">
-          Permanently delete your account, all organizations, rules, and execution history. This cannot be undone.
-        </p>
-        <Button variant="danger" size="sm">Delete Account</Button>
-      </div>
-    </div>
-  );
-}
-
-const tabContent: Record<string, React.FC> = {
-  profile: ProfileTab,
-  team: TeamTab,
-  billing: BillingTab,
-  api: ApiTab,
-  danger: DangerTab,
+const TAB_REDIRECTS: Record<string, string> = {
+  team: '/team',
 };
 
-export default function SettingsPage() {
-  const [activeTab, setActiveTab] = useState('profile');
-  const ActiveContent = tabContent[activeTab];
+function SettingsContent() {
+  const searchParams = useSearchParams();
+  const exportParam = searchParams.get('export');
+
+  const [activeTab, setActiveTab] = useTabSync<TabId>('profile', TAB_IDS, TAB_REDIRECTS);
+  const [dirtyTabs, setDirtyTabs] = useState<Set<string>>(new Set());
+  const [showDirtyWarning, setShowDirtyWarning] = useState<TabId | null>(null);
+  const mobileTabsRef = useRef<HTMLDivElement>(null);
+
+  // Auto-switch to danger tab when export param is present
+  useEffect(() => {
+    if (exportParam) {
+      setActiveTab('danger');
+    }
+  }, [exportParam, setActiveTab]);
+
+  const handleDirtyChange = useCallback((tabId: string, dirty: boolean) => {
+    setDirtyTabs((prev) => {
+      const next = new Set(prev);
+      if (dirty) next.add(tabId);
+      else next.delete(tabId);
+      return next;
+    });
+  }, []);
+
+  const handleTabSwitch = useCallback((tabId: TabId) => {
+    if (dirtyTabs.has(activeTab)) {
+      setShowDirtyWarning(tabId);
+      return;
+    }
+    setActiveTab(tabId);
+  }, [activeTab, dirtyTabs, setActiveTab]);
+
+  const confirmSwitch = useCallback(() => {
+    if (showDirtyWarning) {
+      setDirtyTabs((prev) => {
+        const next = new Set(prev);
+        next.delete(activeTab);
+        return next;
+      });
+      setActiveTab(showDirtyWarning);
+      setShowDirtyWarning(null);
+    }
+  }, [activeTab, showDirtyWarning, setActiveTab]);
+
+  useEffect(() => {
+    if (dirtyTabs.size === 0) return;
+    const handler = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [dirtyTabs.size]);
+
+  useEffect(() => {
+    const container = mobileTabsRef.current;
+    if (!container) return;
+    const activeEl = container.querySelector('[data-active="true"]');
+    if (activeEl) {
+      activeEl.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+    }
+  }, [activeTab]);
 
   return (
     <PageTransition>
-      <div className="mb-8">
-        <h2 className="text-xl font-semibold text-content-primary tracking-tight">Settings</h2>
-        <p className="text-sm text-content-tertiary mt-1">Manage your account, team, and billing</p>
+      <div className="mb-6 md:mb-8 flex items-start justify-between">
+        <div>
+          <h2 className="text-xl font-semibold text-content-primary tracking-tight">Settings</h2>
+          <p className="text-sm text-content-tertiary mt-1">Manage your account, team, and billing</p>
+        </div>
+        <span className="hidden sm:flex items-center gap-1.5 text-2xs text-content-tertiary mt-1">
+          <kbd className="inline-flex h-5 min-w-[20px] items-center justify-center rounded border border-edge/40 px-1 text-[10px] font-mono">⌘K</kbd>
+          to search settings
+        </span>
+      </div>
+
+      {/* Mobile: horizontal scrollable tab bar */}
+      <div
+        ref={mobileTabsRef}
+        className="md:hidden flex gap-1 overflow-x-auto pb-4 mb-4 -mx-4 px-4 scrollbar-none snap-x snap-mandatory"
+        role="tablist"
+        aria-label="Settings tabs"
+      >
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            role="tab"
+            aria-selected={activeTab === tab.id}
+            data-active={activeTab === tab.id}
+            onClick={() => handleTabSwitch(tab.id)}
+            className={cn(
+              'flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs whitespace-nowrap shrink-0 snap-start transition-colors',
+              activeTab === tab.id
+                ? 'bg-surface-secondary text-content-primary'
+                : 'text-content-tertiary hover:text-content-secondary',
+              tab.id === 'danger' && 'text-danger/70',
+            )}
+          >
+            <tab.icon className={cn('h-3.5 w-3.5', activeTab === tab.id && tab.id !== 'danger' && 'text-accent')} />
+            {tab.label}
+          </button>
+        ))}
       </div>
 
       <div className="flex gap-8">
-        <nav className="w-48 shrink-0 space-y-0.5">
+        {/* Desktop: vertical sidebar tabs */}
+        <nav className="hidden md:block w-48 shrink-0 space-y-0.5" role="tablist" aria-label="Settings tabs">
           {tabs.map((tab) => (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
+              role="tab"
+              aria-selected={activeTab === tab.id}
+              onClick={() => handleTabSwitch(tab.id)}
               className={cn(
                 'relative flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors duration-150',
                 activeTab === tab.id
@@ -226,23 +167,61 @@ export default function SettingsPage() {
                   transition={{ type: 'spring', bounce: 0.15, duration: 0.4 }}
                 />
               )}
-              <tab.icon className={cn('relative z-10 h-4 w-4', activeTab === tab.id && tab.id !== 'danger' && 'text-accent')} />
+              <tab.icon className={cn('relative z-10 h-4 w-4 transition-transform', activeTab === tab.id && tab.id !== 'danger' && 'text-accent scale-105')} />
               <span className="relative z-10">{tab.label}</span>
             </button>
           ))}
         </nav>
 
-        <div className="flex-1 min-w-0">
+        <div className="flex-1 min-w-0" role="tabpanel">
           <motion.div
             key={activeTab}
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.2 }}
           >
-            <ActiveContent />
+            {activeTab === 'profile' && <ProfileTab onDirtyChange={(d) => handleDirtyChange('profile', d)} />}
+            {activeTab === 'organization' && <OrganizationTab onDirtyChange={(d) => handleDirtyChange('organization', d)} />}
+            {activeTab === 'billing' && <BillingTab />}
+            {activeTab === 'notifications' && <NotificationsTab />}
+            {activeTab === 'security' && <SecurityTab />}
+            {activeTab === 'api' && <ApiTab />}
+            {activeTab === 'danger' && <DangerTab initialExportId={exportParam} />}
           </motion.div>
         </div>
       </div>
+
+      {showDirtyWarning && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Unsaved changes warning">
+          <div className="w-full max-w-sm rounded-xl border border-edge bg-surface-secondary p-6 space-y-4">
+            <h3 className="text-sm font-semibold text-content-primary">You have unsaved changes</h3>
+            <p className="text-xs text-content-tertiary">Switching tabs will discard your changes.</p>
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setShowDirtyWarning(null)}
+                className="px-3 py-1.5 rounded-lg text-sm text-content-secondary hover:bg-surface-tertiary transition-colors"
+                autoFocus
+              >
+                Stay
+              </button>
+              <button
+                onClick={confirmSwitch}
+                className="px-3 py-1.5 rounded-lg text-sm bg-danger/10 text-danger hover:bg-danger/20 transition-colors"
+              >
+                Discard
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </PageTransition>
+  );
+}
+
+export default function SettingsPage() {
+  return (
+    <Suspense>
+      <SettingsContent />
+    </Suspense>
   );
 }

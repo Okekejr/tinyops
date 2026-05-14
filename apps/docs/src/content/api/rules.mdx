@@ -1,0 +1,100 @@
+---
+title: Rules API
+description: Create, read, update, and delete automation rules, manage shadow mode, and configure webhooks.
+---
+
+# Rules API
+
+The Rules API lets you manage automation rules programmatically. You can create rules from YAML definitions, toggle their execution mode between disabled, shadow, and live, and manage webhook delivery and HMAC signing.
+
+All endpoints are under `/api/rules` and require authentication.
+
+import { Callout } from 'nextra/components'
+
+<Callout type="info">
+  Rules are defined using YAML. See the Rules YAML reference for the full schema.
+</Callout>
+
+## CRUD Operations
+
+<ApiEndpoint method="POST" path="/api/rules" description="Create a new rule from a YAML definition." />
+
+```json
+// Request body
+{ "yaml": "name: My Rule\ntrigger: push\n..." }
+```
+
+<ApiEndpoint method="GET" path="/api/rules" description="List all rules. Supports pagination." />
+
+```
+GET /api/rules?page=1&pageSize=20
+```
+
+<ApiEndpoint method="GET" path="/api/rules/:id" description="Get a single rule by ID." />
+
+<ApiEndpoint method="PUT" path="/api/rules/:id" description="Update an existing rule with new YAML." />
+
+```json
+// Request body
+{ "yaml": "name: Updated Rule\ntrigger: pull_request\n..." }
+```
+
+<ApiEndpoint method="DELETE" path="/api/rules/:id" description="Delete a rule. Requires owner or admin role." />
+
+<Callout type="warning">
+  Only workspace owners and admins can delete rules. Members will receive a 403 response.
+</Callout>
+
+## Rule State Management
+
+<ApiEndpoint method="POST" path="/api/rules/:id/toggle" description="Toggle a rule between enabled and disabled." />
+
+<ApiEndpoint method="POST" path="/api/rules/:id/state" description="Change the rule execution mode." />
+
+```json
+// Request body
+{ "mode": "disabled" | "shadow" | "live" }
+```
+
+## Testing
+
+<ApiEndpoint method="POST" path="/api/rules/:id/test" description="Execute the rule in test mode without side effects." />
+
+<ApiEndpoint method="POST" path="/api/rules/:id/test-webhook" description="Send a test webhook delivery to verify your endpoint." />
+
+## Shadow Mode
+
+Shadow mode lets you observe how a rule would behave without actually executing actions. Use confidence stats and shadow logs to validate before promoting to live.
+
+<ApiEndpoint method="GET" path="/api/rules/:id/confidence" description="Get confidence statistics from shadow mode executions." />
+
+<ApiEndpoint method="GET" path="/api/rules/:id/shadow-log" description="Get shadow execution logs. Supports pagination." />
+
+```
+GET /api/rules/:id/shadow-log?page=1&pageSize=50
+```
+
+## Webhook Deliveries
+
+<ApiEndpoint method="GET" path="/api/rules/:id/deliveries" description="List webhook deliveries for this rule." />
+
+```
+GET /api/rules/:id/deliveries?limit=25&offset=0
+```
+
+<ApiEndpoint method="GET" path="/api/rules/:id/deliveries/last" description="Get the timestamp of the last successful delivery." />
+
+## Webhook Security
+
+<ApiEndpoint method="POST" path="/api/rules/:id/rotate-secret" description="Rotate the webhook signing secret. Requires owner or admin role." />
+
+<ApiEndpoint method="POST" path="/api/rules/:id/hmac" description="Enable or disable HMAC signature verification. Requires owner or admin role." />
+
+```json
+// Request body
+{ "enabled": true }
+```
+
+<Callout type="warning">
+  Rotating a webhook secret invalidates the previous secret immediately. Update your receiving endpoint before rotating.
+</Callout>

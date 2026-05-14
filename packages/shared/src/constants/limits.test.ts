@@ -53,4 +53,11 @@ describe('PLAN_LIMITS', () => {
       PLAN_LIMITS.pro.minPollIntervalMin,
     );
   });
+
+  it('includes maxProtectedRepos for all plans', () => {
+    expect(PLAN_LIMITS.free.maxProtectedRepos).toBe(1);
+    expect(PLAN_LIMITS.pro.maxProtectedRepos).toBe(10);
+    expect(PLAN_LIMITS.team.maxProtectedRepos).toBe(-1);
+    expect(PLAN_LIMITS.business.maxProtectedRepos).toBe(-1);
+  });
 });

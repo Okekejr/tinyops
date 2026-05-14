@@ -1,0 +1,1 @@
+ALTER TABLE "rules" ADD COLUMN "webhook_rate_limit" integer;

@@ -94,3 +94,38 @@ When resuming implementation:
 5. **Start a new session entry** in the log
 
 Pick up from the first unchecked item and maintain forward momentum.
+
+## Changelog Entry Generation
+
+After all phases are complete and verified, check the plan's `## Changelog` section.
+
+**If `Include entry: Yes`:**
+
+1. Generate a changelog markdown file at `apps/web/content/updates/` using the format `YYYY-MM-DD-slug.md` where the date is today's date
+2. Use the draft title, summary, and category from the plan as a starting point
+3. Write the body based on what was actually implemented (not the plan's predictions)
+
+**File format:**
+```markdown
+---
+title: "[Title from plan, refined based on actual implementation]"
+slug: [kebab-case-slug]
+date: YYYY-MM-DD
+category: [feature | improvement | fix | integration | security]
+summary: "[One sentence describing the change for users]"
+highlight: [true if it's a major feature, false otherwise]
+featureUrl: [path to the feature in the app, or null]
+image: null
+---
+
+[1-3 paragraphs describing what changed and why it matters to users. Use bullet points for multiple items. Keep it concise and user-focused — no implementation details.]
+```
+
+**Guidelines:**
+- Write for end users, not developers
+- Focus on what they can now do, not how it was built
+- Use the present tense ("You can now..." / "Rules now support...")
+- Keep it under 150 words
+- Only set `highlight: true` for major features or security changes
+
+**If `Include entry: No`:** Skip this step entirely.

@@ -24,8 +24,10 @@ export const executions = pgTable(
       .notNull(),
     idempotencyKey: varchar('idempotency_key', { length: 255 }).unique(),
     status: varchar('status', { length: 20 }).notNull(),
+    mode: varchar('mode', { length: 10 }).notNull().default('live'),
     triggerData: jsonb('trigger_data'),
     conditionResult: boolean('condition_result'),
+    conditionData: jsonb('condition_data'),
     actionResult: jsonb('action_result'),
     error: text('error'),
     durationMs: integer('duration_ms'),
@@ -36,5 +38,20 @@ export const executions = pgTable(
     index('idx_executions_org_id').on(table.orgId),
     index('idx_executions_rule_id').on(table.ruleId),
     index('idx_executions_org_started').on(table.orgId, table.startedAt),
+    index('idx_executions_org_status_started').on(
+      table.orgId,
+      table.status,
+      table.startedAt,
+    ),
+    index('idx_executions_org_mode_started').on(
+      table.orgId,
+      table.mode,
+      table.startedAt,
+    ),
+    index('idx_executions_org_rule_started').on(
+      table.orgId,
+      table.ruleId,
+      table.startedAt,
+    ),
   ],
 );

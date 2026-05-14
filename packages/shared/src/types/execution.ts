@@ -1,23 +1,33 @@
 export type ExecutionStatus = 'running' | 'success' | 'failure' | 'skipped' | 'timeout';
 
+export type ExecutionMode = 'live' | 'shadow';
+
 export interface Execution {
   id: string;
   orgId: string;
   ruleId: string;
   idempotencyKey?: string;
   status: ExecutionStatus;
+  mode: ExecutionMode;
   triggerData?: unknown;
   conditionResult?: boolean;
+  conditionData?: unknown;
   actionResult?: unknown;
   error?: string;
   durationMs?: number;
-  startedAt: Date;
-  completedAt?: Date;
+  startedAt: string;
+  completedAt?: string;
 }
 
 export interface ConditionResult {
   passed: boolean;
   actualValue: unknown;
+  typeMismatch?: {
+    actual: string;
+    expected: string;
+    operator: string;
+    message: string;
+  };
 }
 
 export interface ExecutionResult {
@@ -39,8 +49,8 @@ export interface PaginatedResponse<T> {
 export interface ExecutionFilters {
   ruleId?: string;
   status?: ExecutionStatus;
-  startDate?: Date;
-  endDate?: Date;
+  startDate?: string;
+  endDate?: string;
   page?: number;
   pageSize?: number;
 }

@@ -11,7 +11,11 @@ import {
 import type { TrendPoint } from '@tinyops/shared';
 
 function formatDate(dateStr: string): string {
-  const d = new Date(dateStr + 'T00:00:00');
+  const isHourly = dateStr.includes('T');
+  const d = isHourly ? new Date(dateStr) : new Date(dateStr + 'T00:00:00');
+  if (isHourly) {
+    return d.toLocaleTimeString('en-US', { hour: 'numeric', hour12: true });
+  }
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 

@@ -7,4 +7,6 @@ dist/
 *.tsbuildinfo
 .turbo/
 .context/
+.claude/projects/
 .vercel
+.env*.local

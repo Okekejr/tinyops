@@ -1,0 +1,1 @@
+ALTER TABLE "policies" ADD COLUMN "error_count" integer DEFAULT 0 NOT NULL;

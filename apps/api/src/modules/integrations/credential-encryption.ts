@@ -1,11 +1,12 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'crypto';
+import { appConfig } from '../../common/app-config';
 
 const ALGORITHM = 'aes-256-gcm';
 const IV_LENGTH = 12;
 const AUTH_TAG_LENGTH = 16;
 
 function getKey(): Buffer {
-  const key = process.env.ENCRYPTION_KEY;
+  const key = appConfig.encryptionKey;
   if (!key) throw new Error('ENCRYPTION_KEY environment variable is required');
   const buf = Buffer.from(key, 'hex');
   if (buf.length !== 32) throw new Error('ENCRYPTION_KEY must be 64 hex characters (32 bytes)');
@@ -47,4 +48,8 @@ export function encryptCredentials(credentials: Record<string, unknown>): string
 
 export function decryptCredentials(encrypted: string): Record<string, unknown> {
   return JSON.parse(decrypt(encrypted));
+}
+
+export function validateEncryptionKey(): void {
+  getKey();
 }

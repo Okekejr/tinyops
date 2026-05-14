@@ -1,24 +1,35 @@
-import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult } from '@tinyops/shared';
+import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult, ValidateCredentialsResult } from '@tinyops/shared';
+import { appConfig } from '../../common/app-config';
+
+export type ProviderContext = { repo?: string; channel?: string; prNumber?: number; sha?: string; state?: 'open' | 'merged' };
+
+export class HttpError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+    this.name = 'HttpError';
+  }
+}
 
 export abstract class BaseProvider {
   abstract readonly name: string;
   abstract readonly checks: ProviderCheck[];
   abstract readonly actions: ProviderAction[];
 
-  abstract fetchData(credentials: IntegrationCredentials, check: string): Promise<unknown>;
+  abstract fetchData(credentials: IntegrationCredentials, check: string, context?: ProviderContext): Promise<unknown>;
   abstract executeAction(
     credentials: IntegrationCredentials,
     method: string,
     params: Record<string, unknown>,
+    context?: ProviderContext,
   ): Promise<ActionResult>;
-  abstract validateCredentials(credentials: IntegrationCredentials): Promise<boolean>;
+  abstract validateCredentials(credentials: IntegrationCredentials): Promise<ValidateCredentialsResult>;
 
-  protected async httpGet(url: string, headers: Record<string, string> = {}, timeoutMs = 10_000): Promise<unknown> {
+  protected async httpGet(url: string, headers: Record<string, string> = {}, timeoutMs: number = appConfig.http.defaultTimeoutMs): Promise<unknown> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const res = await fetch(url, { headers, signal: controller.signal });
-      if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+      if (!res.ok) throw new HttpError(res.status, `HTTP ${res.status}: ${res.statusText}`);
       return res.json();
     } finally {
       clearTimeout(timer);
@@ -29,7 +40,7 @@ export abstract class BaseProvider {
     url: string,
     body: unknown,
     headers: Record<string, string> = {},
-    timeoutMs = 10_000,
+    timeoutMs = appConfig.http.defaultTimeoutMs,
   ): Promise<unknown> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -40,7 +51,7 @@ export abstract class BaseProvider {
         body: JSON.stringify(body),
         signal: controller.signal,
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+      if (!res.ok) throw new HttpError(res.status, `HTTP ${res.status}: ${res.statusText}`);
       return res.json();
     } finally {
       clearTimeout(timer);

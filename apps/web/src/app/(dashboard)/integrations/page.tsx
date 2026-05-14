@@ -1,198 +1,206 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { apiClient } from '@/lib/api-client';
-import {
-  Github,
-  Triangle,
-  Database,
-  MessageSquare,
-  Mail,
-  Check,
-  X,
-  ExternalLink,
-  Unplug,
-} from 'lucide-react';
+import { useState, useEffect, useRef, useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { ExternalLink, Plug, Activity } from 'lucide-react';
+import { apiClient, ApiError } from '@/lib/api-client';
+import { showErrorToast } from '@/lib/error-toast';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
+import { Skeleton } from '@/components/ui/skeleton';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
+import { InlineError } from '@/components/ui/inline-error';
+import { SectionErrorBoundary } from '@/components/ui/section-error-boundary';
+import { usePermissions } from '@/hooks/use-permissions';
+import { useBackgroundTasks } from '@/contexts/background-tasks-context';
 import { cn } from '@/lib/utils';
-
-type Provider = 'github' | 'vercel' | 'supabase' | 'slack' | 'email';
-
-interface ProviderInfo {
-  id: Provider;
-  name: string;
-  description: string;
-  icon: React.ElementType;
-  connected: boolean;
-  checksCount: number;
-  actionsCount: number;
-  connectionType: 'oauth' | 'token' | 'credentials' | 'builtin';
-  fields?: { name: string; label: string; placeholder: string; type?: string }[];
-}
-
-const providers: ProviderInfo[] = [
-  { id: 'github', name: 'GitHub', description: 'PRs, issues, workflows, and webhooks', icon: Github, connected: false, checksCount: 6, actionsCount: 3, connectionType: 'credentials', fields: [{ name: 'token', label: 'Personal Access Token', placeholder: 'ghp_...', type: 'password' }, { name: 'repo', label: 'Repository', placeholder: 'owner/repo (e.g. Okekejr/tinyops)' }] },
-  { id: 'vercel', name: 'Vercel', description: 'Deployments, billing, and usage metrics', icon: Triangle, connected: false, checksCount: 6, actionsCount: 2, connectionType: 'credentials', fields: [{ name: 'token', label: 'API Token', placeholder: 'Your Vercel API token', type: 'password' }] },
-  { id: 'supabase', name: 'Supabase', description: 'Database, auth, and storage monitoring', icon: Database, connected: false, checksCount: 5, actionsCount: 0, connectionType: 'credentials', fields: [{ name: 'projectUrl', label: 'Project URL', placeholder: 'https://xxx.supabase.co' }, { name: 'serviceRoleKey', label: 'Service Role Key', placeholder: 'eyJhbGciOiJI...', type: 'password' }] },
-  { id: 'slack', name: 'Slack', description: 'Send messages, DMs, and file uploads', icon: MessageSquare, connected: false, checksCount: 1, actionsCount: 3, connectionType: 'credentials', fields: [{ name: 'botToken', label: 'Bot Token', placeholder: 'xoxb-...', type: 'password' }] },
-  { id: 'email', name: 'Email', description: 'Send transactional emails via Resend', icon: Mail, connected: true, checksCount: 0, actionsCount: 1, connectionType: 'builtin' },
-];
-
-function ConnectModal({
-  provider,
-  onClose,
-  onConnect,
-}: {
-  provider: ProviderInfo;
-  onClose: () => void;
-  onConnect: () => void;
-}) {
-  const [values, setValues] = useState<Record<string, string>>({});
-  const [validating, setValidating] = useState(false);
-  const [error, setError] = useState('');
-
-  const handleConnect = async () => {
-    setValidating(true);
-    setError('');
-    try {
-      await apiClient.connectIntegration(provider.id, values);
-      onConnect();
-    } catch (e) {
-      setError((e as Error).message || 'Failed to connect. Check your credentials.');
-    } finally {
-      setValidating(false);
-    }
-  };
-
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
-      onClick={onClose}
-    >
-      <motion.div
-        initial={{ scale: 0.95, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        exit={{ scale: 0.95, opacity: 0 }}
-        transition={{ type: 'spring', bounce: 0.15, duration: 0.3 }}
-        className="w-full max-w-md rounded-xl border border-edge bg-surface-secondary p-6"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between mb-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-surface-tertiary">
-              <provider.icon className="h-5 w-5 text-content-primary" />
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold text-content-primary">Connect {provider.name}</h3>
-              <p className="text-2xs text-content-tertiary">{provider.description}</p>
-            </div>
-          </div>
-          <button onClick={onClose} className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-surface-tertiary transition-colors">
-            <X className="h-4 w-4 text-content-tertiary" />
-          </button>
-        </div>
-
-        <div className="space-y-4">
-            {provider.fields?.map((field) => (
-              <div key={field.name} className="space-y-1.5">
-                <label className="text-xs font-medium text-content-secondary">{field.label}</label>
-                <input
-                  type={field.type ?? 'text'}
-                  placeholder={field.placeholder}
-                  value={values[field.name] ?? ''}
-                  onChange={(e) => setValues({ ...values, [field.name]: e.target.value })}
-                  className="w-full h-9 px-3 rounded-lg bg-surface-primary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
-                />
-              </div>
-            ))}
-            {error && (
-              <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-xs text-danger">
-                {error}
-              </motion.p>
-            )}
-            <Button
-              size="md"
-              className="w-full mt-2"
-              disabled={validating || !provider.fields?.every((f) => values[f.name])}
-              onClick={handleConnect}
-            >
-              {validating ? (
-                <>
-                  <motion.div animate={{ rotate: 360 }} transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}>
-                    <Database className="h-3.5 w-3.5" />
-                  </motion.div>
-                  Validating...
-                </>
-              ) : (
-                'Connect'
-              )}
-            </Button>
-          </div>
-      </motion.div>
-    </motion.div>
-  );
-}
+import { providers, getProvidersByCategory, getProviderById, type ProviderInfo } from '@/lib/integration-providers';
+import { ConnectedCard } from '@/components/integrations/connected-card';
+import { AvailableCard } from '@/components/integrations/available-card';
+import { ConnectionWizard } from '@/components/integrations/connection-wizard';
+import { UpdateCredentialsModal } from '@/components/integrations/update-credentials-modal';
+import { HealthDetail } from '@/components/integrations/health-detail';
+import { ObservabilityDashboard } from '@/components/integrations/observability-dashboard';
 
 function DisconnectModal({
   provider,
-  affectedRules,
   onClose,
   onConfirm,
 }: {
   provider: ProviderInfo;
-  affectedRules: string[];
   onClose: () => void;
-  onConfirm: () => void;
+  onConfirm: () => Promise<void>;
 }) {
+  const [confirming, setConfirming] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const [deps, setDeps] = useState<{
+    rules: { id: string; name: string; mode: string; hasSchedule: boolean }[];
+    schedules: number;
+  } | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const prefersReducedMotion = useReducedMotion();
+
+  useEffect(() => {
+    let cancelled = false;
+    apiClient
+      .getIntegrationDependencyDetails(provider.id)
+      .then((data) => { if (!cancelled) setDeps(data); })
+      .catch(() => { if (!cancelled) setError(true); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [provider.id]);
+
+  useEffect(() => {
+    const scrollY = window.scrollY;
+    const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
+    document.body.style.position = 'fixed';
+    document.body.style.top = `-${scrollY}px`;
+    document.body.style.width = '100%';
+    document.body.style.paddingRight = `${scrollbarWidth}px`;
+    return () => {
+      document.body.style.position = '';
+      document.body.style.top = '';
+      document.body.style.width = '';
+      document.body.style.paddingRight = '';
+      window.scrollTo(0, scrollY);
+    };
+  }, []);
+
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null;
+    const cancelBtn = panelRef.current?.querySelector<HTMLElement>('button');
+    cancelBtn?.focus();
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { if (!confirming) onClose(); return; }
+      if (e.key !== 'Tab' || !panelRef.current) return;
+      const focusable = panelRef.current.querySelectorAll<HTMLElement>(
+        'button:not(:disabled), a[href], input, [tabindex]:not([tabindex="-1"])',
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault(); last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault(); first.focus();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      prev?.focus();
+    };
+  }, [onClose, confirming]);
+
+  const hasImpact = deps && (deps.rules.length > 0 || deps.schedules > 0);
+  const motionProps = prefersReducedMotion
+    ? {}
+    : {
+        initial: { scale: 0.95, opacity: 0 },
+        animate: { scale: 1, opacity: 1 },
+        exit: { scale: 0.95, opacity: 0 },
+        transition: { type: 'spring' as const, bounce: 0.15, duration: 0.3 },
+      };
+
   return (
     <motion.div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+      onClick={() => { if (!confirming) onClose(); }}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
-      onClick={onClose}
+      transition={{ duration: 0.15 }}
     >
       <motion.div
-        initial={{ scale: 0.95, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        exit={{ scale: 0.95, opacity: 0 }}
-        transition={{ type: 'spring', bounce: 0.15, duration: 0.3 }}
-        className="w-full max-w-sm rounded-xl border border-edge bg-surface-secondary p-6"
+        ref={panelRef}
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="disconnect-title"
+        aria-describedby="disconnect-desc"
+        aria-busy={loading}
+        tabIndex={-1}
+        className="w-full max-w-sm rounded-xl border border-edge bg-surface-secondary p-6 mx-4 outline-none"
         onClick={(e) => e.stopPropagation()}
+        {...motionProps}
       >
-        <h3 className="text-sm font-semibold text-content-primary mb-2">
+        <h3 id="disconnect-title" className="text-sm font-semibold text-content-primary mb-3">
           Disconnect {provider.name}?
         </h3>
-        {affectedRules.length > 0 ? (
-          <div className="mb-6">
-            <p className="text-xs text-content-tertiary mb-3">
-              This will disable {affectedRules.length} rule{affectedRules.length > 1 ? 's' : ''} that depend on {provider.name}:
+        <div id="disconnect-desc">
+          {loading ? (
+            <div className="space-y-2 mb-6">
+              <Skeleton width={192} height={12} />
+              <Skeleton width={128} height={12} />
+            </div>
+          ) : error ? (
+            <div className="rounded-lg bg-warning/5 border border-warning/20 p-3 mb-6">
+              <p className="text-xs text-warning">
+                Could not verify dependencies. Disconnecting may disable rules
+                that depend on {provider.name}.
+              </p>
+            </div>
+          ) : hasImpact ? (
+            <div className="mb-6">
+              <p className="text-xs text-content-tertiary mb-3">
+                This will affect {deps?.rules.length} rule
+                {deps?.rules.length !== 1 ? 's' : ''}:
+              </p>
+              <div className="rounded-lg bg-surface-tertiary/50 border border-edge p-3 max-h-32 overflow-y-auto space-y-1.5 mb-3">
+                {deps?.rules.map((rule) => (
+                  <a
+                    key={rule.id}
+                    href={`/rules/${rule.id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-2 text-xs text-content-secondary hover:text-content-primary transition-colors"
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-danger shrink-0" />
+                    {rule.name}
+                  </a>
+                ))}
+              </div>
+              {(deps?.schedules ?? 0) > 0 && (
+                <p className="text-xs text-content-tertiary mb-3">
+                  {deps?.schedules} of these rule{deps?.schedules !== 1 ? 's have' : ' has'} active schedules that will also stop.
+                </p>
+              )}
+              <div className="rounded-lg bg-warning/5 border border-warning/20 p-3">
+                <p className="text-xs text-warning">
+                  These rules will be disabled immediately. You can re-enable them
+                  after reconnecting {provider.name}.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-content-tertiary mb-6">
+              No rules or schedules depend on this integration. It is safe to
+              disconnect.
             </p>
-            <ul className="space-y-1">
-              {affectedRules.map((name) => (
-                <li key={name} className="text-xs text-content-secondary flex items-center gap-2">
-                  <div className="h-1.5 w-1.5 rounded-full bg-warning" />
-                  {name}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : (
-          <p className="text-xs text-content-tertiary mb-6">
-            No active rules depend on this integration.
-          </p>
-        )}
+          )}
+        </div>
+
         <div className="flex items-center justify-end gap-2">
-          <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
-          <Button variant="danger" size="sm" onClick={onConfirm}>
-            <Unplug className="h-3.5 w-3.5" />
-            Disconnect
+          <Button variant="ghost" size="sm" onClick={onClose} disabled={confirming}>
+            Cancel
+          </Button>
+          <Button
+            variant="danger"
+            size="sm"
+            onClick={async () => {
+              setConfirming(true);
+              try {
+                await onConfirm();
+                onClose();
+              } catch {
+                setConfirming(false);
+              }
+            }}
+            disabled={confirming || loading}
+          >
+            {confirming ? 'Disconnecting...' : 'Disconnect'}
           </Button>
         </div>
       </motion.div>
@@ -201,108 +209,346 @@ function DisconnectModal({
 }
 
 export default function IntegrationsPage() {
-  const [connectingProvider, setConnectingProvider] = useState<ProviderInfo | null>(null);
-  const [disconnectingProvider, setDisconnectingProvider] = useState<ProviderInfo | null>(null);
+  const prefersReducedMotion = useReducedMotion();
+  const { canManageOrg } = usePermissions();
+  const { addTask, updateTask } = useBackgroundTasks();
+  const searchParams = useSearchParams();
+  const [activeTab, setActiveTab] = useState<'connections' | 'health'>(
+    searchParams.get('tab') === 'health' ? 'health' : 'connections',
+  );
+
   const [connectedState, setConnectedState] = useState<Record<string, boolean>>(
     Object.fromEntries(providers.map((p) => [p.id, p.id === 'email'])),
   );
+  const [integrationConfigs, setIntegrationConfigs] = useState<Record<string, Record<string, unknown>>>({});
+  const [healthStatus, setHealthStatus] = useState<Record<string, { healthy: boolean; checkedAt: number } | undefined>>({});
+  const [refreshingProviders, setRefreshingProviders] = useState<Set<string>>(new Set());
+  const [fetchError, setFetchError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const [connectingProvider, setConnectingProvider] = useState<ProviderInfo | null>(null);
+  const [configuringProvider, setConfiguringProvider] = useState<ProviderInfo | null>(null);
+  const [updatingProvider, setUpdatingProvider] = useState<ProviderInfo | null>(null);
+  const [disconnectingProvider, setDisconnectingProvider] = useState<ProviderInfo | null>(null);
+  const [healthProvider, setHealthProvider] = useState<ProviderInfo | null>(null);
+
+  const loadIntegrations = () => {
+    setFetchError(null);
     apiClient.getIntegrations()
       .then((data) => {
         const state: Record<string, boolean> = { email: true };
-        for (const integration of data as { provider: string }[]) {
+        const configs: Record<string, Record<string, unknown>> = {};
+        for (const integration of data as { provider: string; config?: Record<string, unknown> }[]) {
           state[integration.provider] = true;
+          if (integration.config) configs[integration.provider] = integration.config;
         }
         setConnectedState((prev) => ({ ...prev, ...state }));
+        setIntegrationConfigs(configs);
       })
-      .catch(() => {});
-  }, []);
+      .catch(() => {
+        setFetchError('Unable to load integrations. Your existing connections are unaffected.');
+      });
+  };
+
+  useEffect(() => { loadIntegrations(); }, []);
+
+  useEffect(() => {
+    const connectedProviders = Object.entries(connectedState)
+      .filter(([id, connected]) => connected && id !== 'email')
+      .map(([id]) => id);
+
+    for (const providerId of connectedProviders) {
+      apiClient.checkIntegrationHealth(providerId)
+        .then((res) => setHealthStatus((prev) => ({ ...prev, [providerId]: res })))
+        .catch((e) => {
+          if (e instanceof ApiError && (e.code === 'SESSION_EXPIRED' || e.status === 401)) {
+            setHealthStatus((prev) => ({ ...prev, [providerId]: { healthy: false, checkedAt: Date.now() } }));
+          } else {
+            setHealthStatus((prev) => ({ ...prev, [providerId]: undefined }));
+          }
+        });
+    }
+  }, [connectedState]);
+
+  const healthData = useMemo(() => {
+    const data: Record<string, { points: number[]; eventsPerDay: number } | null> = {};
+    for (const [id] of Object.entries(healthStatus)) {
+      data[id] = null;
+    }
+    return data;
+  }, [healthStatus]);
+
+  const handleCheckNow = (providerId: string) => {
+    if (refreshingProviders.has(providerId)) return;
+    setRefreshingProviders((prev) => new Set(prev).add(providerId));
+
+    const providerName = providers.find((p) => p.id === providerId)?.name ?? providerId;
+    const taskId = `sync-${providerId}`;
+    addTask({ id: taskId, label: `Syncing ${providerName}`, status: 'running' });
+
+    apiClient.forceCheckIntegrationHealth(providerId)
+      .then((res) => {
+        setHealthStatus((prev) => ({ ...prev, [providerId]: res }));
+        updateTask(taskId, { status: 'completed' });
+        if (res.transitionDetected) {
+          if (res.healthy) {
+            toast.success(`${providerName} reconnected — notification sent`, { duration: 6000 });
+          } else {
+            toast.warning(`${providerName} disconnected — notification sent`, { duration: 6000 });
+          }
+        } else if (res.healthy) {
+          toast.success(`Checked: ${providerName} is healthy`);
+        } else {
+          toast.error(`Still unhealthy — check your ${providerName} credentials`, { duration: 6000 });
+        }
+      })
+      .catch(() => {
+        updateTask(taskId, { status: 'failed' });
+        showErrorToast(new Error(`Failed to check ${providerName} health`));
+      })
+      .finally(() => {
+        setRefreshingProviders((prev) => {
+          const next = new Set(prev);
+          next.delete(providerId);
+          return next;
+        });
+      });
+  };
+
+  const connectedProviders = providers.filter((p) => connectedState[p.id] && p.connectionType !== 'builtin');
+  const availableGroups = getProvidersByCategory()
+    .map((g) => ({
+      ...g,
+      providers: g.providers.filter((p) => !connectedState[p.id] && p.connectionType !== 'builtin'),
+    }))
+    .filter((g) => g.providers.length > 0);
+
+  const handleConnect = (provider: ProviderInfo, username?: string) => {
+    setConnectedState((prev) => ({ ...prev, [provider.id]: true }));
+    window.dispatchEvent(new Event('tinyops:integrations-changed'));
+    setConnectingProvider(null);
+  };
+
+  const handleDisconnect = async (provider: ProviderInfo) => {
+    try {
+      await apiClient.disconnectIntegration(provider.id);
+      setConnectedState((prev) => ({ ...prev, [provider.id]: false }));
+      setHealthStatus((prev) => ({ ...prev, [provider.id]: undefined }));
+      window.dispatchEvent(new Event('tinyops:integrations-changed'));
+    } catch (e) {
+      showErrorToast(e);
+      throw e;
+    }
+  };
 
   return (
     <PageTransition>
-      <div className="mb-8">
-        <h2 className="text-xl font-semibold text-content-primary tracking-tight">Integrations</h2>
-        <p className="text-sm text-content-tertiary mt-1">Connect your dev stack to unlock triggers, conditions, and actions</p>
+      <div className="mb-8 flex items-start justify-between">
+        <div>
+          <h2 className="text-xl font-semibold text-content-primary tracking-tight">Integrations</h2>
+          <p className="text-sm text-content-tertiary mt-1">Connect your dev stack to unlock triggers, conditions, and actions</p>
+        </div>
+        <a
+          href="https://docs.tinyops.cc/integrations"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-2xs text-accent hover:underline flex items-center gap-1 mt-1"
+        >
+          Learn more <ExternalLink className="h-2.5 w-2.5" />
+        </a>
       </div>
 
-      <StaggerList className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {providers.map((provider) => {
-          const isConnected = connectedState[provider.id];
-          return (
-            <StaggerItem key={provider.id}>
-              <div className={cn(
-                'rounded-xl border p-5 transition-all duration-200 group',
-                isConnected
-                  ? 'border-accent/20 bg-accent/[0.02]'
-                  : 'border-edge hover:border-edge-secondary bg-surface-secondary/30',
-              )}>
-                <div className="flex items-start justify-between mb-4">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-surface-tertiary group-hover:bg-surface-elevated transition-colors">
-                    <provider.icon className="h-5 w-5 text-content-primary" />
+      <div className="flex gap-1 mb-6 border-b border-edge pb-px">
+        <button
+          onClick={() => setActiveTab('connections')}
+          className={cn(
+            'px-3 py-1.5 text-xs font-medium rounded-t-md transition-colors relative',
+            activeTab === 'connections'
+              ? 'text-content-primary after:absolute after:bottom-[-1px] after:left-0 after:right-0 after:h-px after:bg-accent'
+              : 'text-content-tertiary hover:text-content-secondary',
+          )}
+        >
+          Connections
+        </button>
+        <button
+          onClick={() => setActiveTab('health')}
+          className={cn(
+            'px-3 py-1.5 text-xs font-medium rounded-t-md transition-colors relative flex items-center gap-1.5',
+            activeTab === 'health'
+              ? 'text-content-primary after:absolute after:bottom-[-1px] after:left-0 after:right-0 after:h-px after:bg-accent'
+              : 'text-content-tertiary hover:text-content-secondary',
+          )}
+        >
+          <Activity className="h-3 w-3" />
+          Health
+          {Object.values(healthStatus).some(h => h?.healthy === false) && (
+            <span className="h-1.5 w-1.5 rounded-full bg-warning" />
+          )}
+        </button>
+      </div>
+
+      {activeTab === 'health' && (
+        <ObservabilityDashboard />
+      )}
+
+      {activeTab === 'connections' && fetchError && (
+        <div className="mb-6">
+          <InlineError message={fetchError} onRetry={loadIntegrations} />
+        </div>
+      )}
+
+      {activeTab === 'connections' && <SectionErrorBoundary fallbackMessage="Unable to load integrations">
+        {/* First-time hero prompt when nothing connected */}
+        {connectedProviders.length === 0 && !fetchError && (
+          <div className="mb-8 rounded-xl border border-dashed border-accent/30 bg-accent/[0.02] p-8 text-center">
+            <Plug className="h-8 w-8 text-accent mx-auto mb-3" />
+            <p className="text-sm font-medium text-content-primary mb-1">
+              Start by connecting GitHub
+            </p>
+            <p className="text-xs text-content-tertiary mb-4">
+              Unlock PR health checks, deploy safety, and automated rules.
+            </p>
+            {canManageOrg && (
+              <Button size="sm" onClick={() => setConnectingProvider(getProviderById('github') ?? null)}>
+                Connect GitHub
+              </Button>
+            )}
+          </div>
+        )}
+
+        {/* Connected: overlapping elevated card fan */}
+        {connectedProviders.length > 0 && (
+          <div className="mb-12">
+            <h3 className="text-xs font-medium text-content-tertiary uppercase tracking-wider mb-6">
+              Connected ({connectedProviders.length})
+            </h3>
+            <div className="relative flex items-start justify-center py-4">
+              <AnimatePresence mode="popLayout">
+                {connectedProviders.map((provider, i) => {
+                  const total = connectedProviders.length;
+                  const rotations = [-3, 2, -1.5, 3, -2.5];
+                  const offsets = [0, 20, -10, 30, -20];
+                  const rotation = total === 1 ? 0 : (rotations[i % rotations.length] ?? 0);
+                  const xOffset = total === 1 ? 0 : (offsets[i % offsets.length] ?? 0);
+                  return (
+                    <motion.div
+                      key={provider.id}
+                      layout={!prefersReducedMotion}
+                      exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, filter: 'blur(4px)' }}
+                      transition={{ duration: 0.25, ease: [0.25, 0.46, 0.45, 0.94] }}
+                      className={cn(
+                        'w-full max-w-sm transition-all duration-300 hover:!rotate-0 hover:!translate-x-0 hover:z-30 hover:scale-[1.02]',
+                        total > 1 && i > 0 && '-ml-8 md:-ml-12',
+                      )}
+                      style={{
+                        transform: `rotate(${rotation}deg) translateX(${xOffset}px)`,
+                        zIndex: 10 + i,
+                      } as React.CSSProperties}
+                    >
+                      <ConnectedCard
+                        provider={provider}
+                        healthStatus={healthStatus[provider.id]?.healthy}
+                        healthData={healthData[provider.id]}
+                        healthLoading={healthStatus[provider.id] === undefined && connectedState[provider.id]}
+                        username={(integrationConfigs[provider.id]?.username as string) ?? undefined}
+                        repoCount={integrationConfigs[provider.id]?.repoCount as number | undefined}
+                        canManage={canManageOrg}
+                        checkedAt={healthStatus[provider.id]?.checkedAt}
+                        isRefreshing={refreshingProviders.has(provider.id)}
+                        onConfigure={() => setConfiguringProvider(provider)}
+                        onUpdateCredentials={() => setUpdatingProvider(provider)}
+                        onViewHealth={() => setHealthProvider(provider)}
+                        onCheckNow={() => handleCheckNow(provider.id)}
+                        onDisconnect={() => setDisconnectingProvider(provider)}
+                      />
+                    </motion.div>
+                  );
+                })}
+              </AnimatePresence>
+            </div>
+          </div>
+        )}
+
+        {/* Available: clean uniform grid */}
+        {(availableGroups.length > 0 || providers.some((p) => p.connectionType === 'builtin')) && (
+          <div>
+            <h3 className="text-xs font-medium text-content-tertiary uppercase tracking-wider mb-4">
+              Available
+            </h3>
+            <StaggerList className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {availableGroups.flatMap((group) =>
+                group.providers.map((provider) => (
+                  <StaggerItem key={provider.id}>
+                    <AvailableCard
+                      provider={provider}
+                      canManage={canManageOrg}
+                      onConnect={() => setConnectingProvider(provider)}
+                    />
+                  </StaggerItem>
+                ))
+              )}
+
+              {providers.filter((p) => p.connectionType === 'builtin').map((provider) => (
+                <StaggerItem key={provider.id}>
+                  <div className="rounded-xl border border-edge bg-surface-secondary/30 p-5 h-full flex flex-col justify-between">
+                    <div>
+                      <div className="flex items-center gap-3 mb-3">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-surface-tertiary">
+                          <provider.icon className="h-5 w-5 text-content-primary" />
+                        </div>
+                        <div>
+                          <h4 className="text-sm font-semibold text-content-primary">{provider.name}</h4>
+                          <p className="text-2xs text-content-tertiary">{provider.description}</p>
+                        </div>
+                      </div>
+                    </div>
+                    <p className="text-2xs text-content-tertiary">Always available. No configuration needed.</p>
                   </div>
-                  {isConnected && (
-                    <Badge variant="accent">
-                      <Check className="h-3 w-3 mr-0.5" />
-                      Connected
-                    </Badge>
-                  )}
-                </div>
+                </StaggerItem>
+              ))}
+            </StaggerList>
+          </div>
+        )}
+      </SectionErrorBoundary>}
 
-                <h3 className="text-sm font-semibold text-content-primary mb-1">{provider.name}</h3>
-                <p className="text-xs text-content-tertiary leading-relaxed mb-4">{provider.description}</p>
-
-                {isConnected && (
-                  <div className="flex items-center gap-3 mb-4 text-2xs text-content-tertiary">
-                    {provider.checksCount > 0 && <span>{provider.checksCount} checks</span>}
-                    {provider.checksCount > 0 && provider.actionsCount > 0 && <span className="text-edge-secondary">&middot;</span>}
-                    {provider.actionsCount > 0 && <span>{provider.actionsCount} actions</span>}
-                  </div>
-                )}
-
-                {provider.connectionType === 'builtin' ? (
-                  <div className="text-2xs text-content-tertiary">Built-in &mdash; always available</div>
-                ) : isConnected ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="text-content-tertiary hover:text-danger"
-                    onClick={() => setDisconnectingProvider(provider)}
-                  >
-                    <Unplug className="h-3.5 w-3.5" />
-                    Disconnect
-                  </Button>
-                ) : (
-                  <Button variant="secondary" size="sm" onClick={() => setConnectingProvider(provider)}>
-                    Connect
-                  </Button>
-                )}
-              </div>
-            </StaggerItem>
-          );
-        })}
-      </StaggerList>
-
+      {/* Modals */}
       <AnimatePresence>
         {connectingProvider && (
-          <ConnectModal
+          <ConnectionWizard
             provider={connectingProvider}
             onClose={() => setConnectingProvider(null)}
-            onConnect={() => {
-              setConnectedState({ ...connectedState, [connectingProvider.id]: true });
-              setConnectingProvider(null);
-            }}
+            onConnect={(username) => handleConnect(connectingProvider, username)}
+          />
+        )}
+        {configuringProvider && (
+          <ConnectionWizard
+            provider={configuringProvider}
+            initialStep="configure"
+            onClose={() => setConfiguringProvider(null)}
+            onConnect={() => setConfiguringProvider(null)}
+          />
+        )}
+        {updatingProvider && (
+          <UpdateCredentialsModal
+            provider={updatingProvider}
+            onClose={() => setUpdatingProvider(null)}
+            onUpdated={() => { setUpdatingProvider(null); loadIntegrations(); }}
           />
         )}
         {disconnectingProvider && (
           <DisconnectModal
+            key={disconnectingProvider.id}
             provider={disconnectingProvider}
-            affectedRules={disconnectingProvider.id === 'github' ? ['PR Without Tests', 'Deploy Notification'] : disconnectingProvider.id === 'slack' ? ['Vercel Cost Guard'] : []}
             onClose={() => setDisconnectingProvider(null)}
-            onConfirm={() => {
-              setConnectedState({ ...connectedState, [disconnectingProvider.id]: false });
-              setDisconnectingProvider(null);
+            onConfirm={async () => {
+              await handleDisconnect(disconnectingProvider);
             }}
+          />
+        )}
+        {healthProvider && (
+          <HealthDetail
+            provider={healthProvider}
+            healthy={healthStatus[healthProvider.id]?.healthy}
+            onClose={() => setHealthProvider(null)}
           />
         )}
       </AnimatePresence>

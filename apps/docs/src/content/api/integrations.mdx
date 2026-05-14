@@ -1,0 +1,94 @@
+---
+title: Integrations API
+description: Connect providers, manage repositories, and run GitHub org scans.
+---
+
+# Integrations API
+
+The Integrations API lets you connect third-party providers (GitHub, Slack, etc.), inspect available checks and actions, and manage repository access. It also provides GitHub-specific endpoints for organization scanning.
+
+All endpoints are under `/api/integrations` and require authentication.
+
+import { Callout } from 'nextra/components'
+
+## Core Operations
+
+<ApiEndpoint method="GET" path="/api/integrations" description="List all connected integrations for the workspace." />
+
+<ApiEndpoint method="POST" path="/api/integrations/:provider/connect" description="Connect a new integration. Requires owner or admin role." />
+
+```json
+// Request body (example for GitHub)
+{
+  "installationId": "12345678",
+  "accountLogin": "acme-org"
+}
+```
+
+<ApiEndpoint method="POST" path="/api/integrations/:provider/disconnect" description="Disconnect an integration. Requires owner or admin role." />
+
+<Callout type="warning">
+  Disconnecting an integration will disable all rules and policies that depend on it. Reconnecting does not automatically re-enable them.
+</Callout>
+
+## Provider Capabilities
+
+<ApiEndpoint method="GET" path="/api/integrations/:provider/checks" description="List available checks for this provider (e.g. branch_protection, ci_status)." />
+
+<ApiEndpoint method="GET" path="/api/integrations/:provider/actions" description="List available actions for this provider (e.g. label, comment, notify)." />
+
+## Repository Access
+
+<ApiEndpoint method="GET" path="/api/integrations/:provider/repos" description="List repositories accessible through this integration. Supports pagination and search." />
+
+```
+GET /api/integrations/github/repos?page=1&per_page=30&search=api
+```
+
+### Example response
+
+```json
+{
+  "repos": [
+    { "id": "repo_123", "name": "acme/api", "private": true },
+    { "id": "repo_456", "name": "acme/api-docs", "private": false }
+  ],
+  "total": 2,
+  "page": 1,
+  "per_page": 30
+}
+```
+
+## Health Check
+
+<ApiEndpoint method="GET" path="/api/integrations/:provider/health" description="Check whether the integration connection is healthy and credentials are valid." />
+
+## GitHub Organization Scanning
+
+These endpoints let you scan your GitHub organization to discover repositories, permissions, and configuration drift.
+
+<Callout type="info">
+  Org scan endpoints require owner or admin role. Scans run in the background and you can poll progress.
+</Callout>
+
+<ApiEndpoint method="POST" path="/api/integrations/github/scan-org" description="Start a full organization scan. Requires owner or admin role." />
+
+<ApiEndpoint method="GET" path="/api/integrations/github/scan-permissions" description="Check whether the GitHub App has sufficient permissions to scan. Requires owner or admin role." />
+
+<ApiEndpoint method="GET" path="/api/integrations/github/scan-progress" description="Get the current scan progress (percentage and repos scanned). Requires owner or admin role." />
+
+<ApiEndpoint method="POST" path="/api/integrations/github/scan-cache/invalidate" description="Clear the cached scan results to force a fresh scan. Requires owner or admin role." />
+
+<ApiEndpoint method="GET" path="/api/integrations/github/scan-status" description="Get the timestamp of the last completed scan. Requires owner or admin role." />
+
+### Scan progress example
+
+```json
+{
+  "status": "scanning",
+  "progress": 65,
+  "reposScanned": 42,
+  "reposTotal": 64,
+  "startedAt": "2026-04-30T08:00:00Z"
+}
+```

@@ -64,7 +64,33 @@ Use this mode when reviewing an implementation plan before code is written. The 
 - Does the plan include health checks for long-running processes?
 - What happens when an external dependency is down for an extended period?
 
-#### 6. Missing Pieces
+#### 6. Quality Rules Compliance (QR Check)
+- **Read `docs/context/quality-rules.md`** before reviewing the plan
+- For each proposed file change or new code path, check if it would violate any QR-XXX rule
+- Common violations caught at plan stage:
+  - **QR-001/QR-015**: Plan proposes processing items in a loop with individual DB calls → flag as BLOCKING
+  - **QR-002**: Plan proposes a list query without mentioning pagination or limits → flag as WARNING
+  - **QR-003**: Plan proposes parsing user input or Redis values without validation → flag as WARNING
+  - **QR-004**: Plan proposes accessing JSONB columns with type assertions instead of runtime validation → flag as WARNING
+  - **QR-005**: Plan proposes rate limiting without specifying fail-closed behavior → flag as BLOCKING
+  - **QR-009**: Plan proposes fire-and-forget operations without specifying error handling → flag as WARNING
+  - **QR-011**: Plan proposes DB commit followed by side-effects without transaction/compensation → flag as WARNING
+  - **QR-012**: Plan uses string literals for status/mode values without referencing shared constants → flag as WARNING
+  - **QR-013**: Plan introduces new timeouts, batch sizes, or queue names as hardcoded values → flag as NIT
+- If the plan explicitly states how it satisfies relevant QR rules, note compliance in the review
+- If the plan introduces a pattern that would create a NEW quality rule violation, escalate to BLOCKING
+
+#### 6b. ESLint Rules Check (CI will enforce these)
+- The backend (`apps/api`) has custom ESLint rules that fail CI. Plans and code reviews must anticipate these:
+  - **`tinyops/no-await-in-loop`** (QR-001/QR-015): Any `await` inside for/while in services/crons/processors will fail lint. Plan must use `Promise.allSettled` with concurrency or batch operations.
+  - **`tinyops/no-unbounded-query`** (QR-002): Any `db.select()...from()` without `.limit()` will fail lint. Plan must specify limit or pagination.
+  - **`tinyops/no-parseint-without-validation`** (QR-003): Any `parseInt()` in controllers/crons without NaN guard will fail lint. Plan must use Zod coercion or explicit validation.
+  - **`tinyops/no-new-map-without-bounded`** (QR-005/QR-010): Class properties with `new Map()` will fail lint. Plan must use BoundedMap for long-lived caches.
+  - **`no-restricted-syntax` (process.env)** (QR-013): Direct env access will fail lint. Plan must route through `appConfig`.
+  - **`no-restricted-syntax` (empty catch)** (QR-009): Empty `.catch(() => {})` will fail lint. Plan must specify error handling.
+- If a legitimate `eslint-disable` is needed (e.g., retry loops), flag it as a NIT and note the justification.
+
+#### 7. Missing Pieces
 - What does the plan NOT address that it should?
 - Are there implicit assumptions that should be explicit?
 - Are there dependencies between phases that the plan doesn't acknowledge?
@@ -106,6 +132,9 @@ Use this mode when reviewing an implementation plan before code is written. The 
 
 ### Reliability Design
 [Findings or "No concerns"]
+
+### Quality Rules Compliance
+[For each relevant QR-XXX rule, state PASS/FAIL/NOT APPLICABLE with one-line justification]
 
 ### Missing Pieces
 [Findings or "Plan is comprehensive"]
@@ -188,6 +217,22 @@ Use this mode when reviewing completed implementation work. The goal is to verif
 - Are there any O(n^2) or worse algorithms in hot paths?
 - Is I/O happening too frequently?
 
+#### 6. Quality Rules Compliance (QR Check)
+- **Read `docs/context/quality-rules.md`** before reviewing the code
+- Check every new or modified file against ALL QR-XXX rules
+- Key patterns to scan for:
+  - `for...of` or `forEach` with `await db.` inside → QR-001 violation (BLOCKING)
+  - `db.select()` without `.limit()` → QR-002 violation (WARNING)
+  - `parseInt(` without `Number.isNaN` check → QR-003 violation (WARNING)
+  - `as { ... }` or `as Record<` on JSONB column access → QR-004 violation (WARNING)
+  - Rate limiting `catch` that returns `{ allowed: true }` → QR-005 violation (BLOCKING)
+  - `void` or non-awaited promise without `.catch(err => logger.error(` → QR-009 violation (WARNING)
+  - DB write followed by non-DB side-effect outside transaction → QR-011 violation (WARNING)
+  - String literals like `'disabled'`, `'live'`, `'failed'` in business logic → QR-012 violation (NIT)
+  - `process.env.X ?? 'value'` in service code → QR-013 violation (NIT)
+- Any QR-005 or QR-001 violation in new code is automatically BLOCKING
+- Reference the specific rule number in each finding
+
 ### Step 3: Classify Findings
 
 | Severity | Meaning | Action Required |
@@ -220,6 +265,9 @@ Use this mode when reviewing completed implementation work. The goal is to verif
 
 ### Performance
 [Findings or "No issues found"]
+
+### Quality Rules Compliance
+[For each relevant QR-XXX rule, state PASS/FAIL with file:line reference. Only list rules that apply to the changed code.]
 
 ## Findings
 
@@ -255,6 +303,14 @@ Watch for these in both plans and code:
 - **No idempotency** -- same operation processed twice could cause duplicate side effects
 - **Hardcoded sleep instead of backoff** -- fixed delay after failure instead of exponential backoff
 - **Missing circuit breakers** -- no protection against cascading failures from external dependencies
+- **Synchronous endpoint for long-running work** -- HTTP handler that `await`s batch processing, external API loops, or scans before responding. The client freezes because the response doesn't arrive for 10-60+ seconds. Fix: return a job ID immediately, let the client poll a separate status endpoint. (See #140, #145, #146)
+- **Fake progress UI over a blocking request** -- frontend shows synthetic progress (timer-based messages, animated bars) while `await`ing a single long HTTP request. The progress is a lie — it fills to 100% but nothing happens because the response hasn't arrived. Fix: progress must reflect real server state from a polling endpoint, not client-side animation.
+- **In-memory state maps for cross-request data** -- using `Map<>` for progress tracking, rate limiting, or deduplication that is lost on restart, invisible to other instances, and races with request completion. Flag as a scaling concern; design to be Redis-portable.
+- **Progress state deleted on completion** -- cleaning up progress/status entries immediately when a job finishes, before the client can read the final state. Fix: retain completed state for 30-60 seconds with a TTL.
+- **Silent partial failures in batch operations** -- catch blocks that set `partial = true` or swallow errors per-item without surfacing to the caller or UI. The operation "succeeds" but returns incomplete results and the user has no idea.
+- **React Strict Mode double-mount killing AbortControllers** -- in development, React mounts, unmounts, then re-mounts components. If a `useEffect` cleanup aborts an `AbortController` that a fire-and-forget fetch is using, the fetch dies silently on the second mount. Fix: don't pass AbortSignal to fire-and-forget requests (POST that returns immediately), only to long-lived requests where cancellation matters. The `scanStarted` ref pattern is also fragile here — the cleanup sets it to a stale value. (See #140 implementation)
+- **NestJS returning `null` from a controller produces empty body, not JSON `null`** -- `res.json()` on the client throws "Unexpected end of JSON input" when the response body is empty. Fix: return `?? {}` from the controller and check for the empty object on the client with `!('expectedKey' in res)`. (See #140 implementation)
+- **Polling loop that exits on null instead of retrying** -- if a poll function returns early (no reschedule) when the status endpoint returns null, the poll dies permanently. Null can be a transient state (race between start and first poll). Fix: always reschedule the next poll regardless of whether status was null — only exit the loop on terminal states (completed, failed) or explicit cancellation. (See #140 implementation)
 
 ## Important Notes
 

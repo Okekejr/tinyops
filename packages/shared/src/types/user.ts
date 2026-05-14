@@ -2,14 +2,16 @@ export type OrgRole = 'owner' | 'admin' | 'member';
 
 export type PlanType = 'free' | 'pro' | 'team' | 'business';
 
+export type PaymentStatus = 'active' | 'past_due' | 'unpaid';
+
 export interface User {
   id: string;
   email: string;
   name?: string;
   avatarUrl?: string;
   githubId?: string;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface Organization {
@@ -18,10 +20,15 @@ export interface Organization {
   slug: string;
   ownerId: string;
   plan: PlanType;
+  paymentStatus: PaymentStatus;
+  paymentFailedAt?: string;
+  paymentFailAttempts: number;
+  downgradeNotifiedAt?: string;
+  timezone: string;
   stripeCustomerId?: string;
   stripeSubscriptionId?: string;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface OrgMember {
@@ -29,5 +36,5 @@ export interface OrgMember {
   orgId: string;
   userId: string;
   role: OrgRole;
-  createdAt: Date;
+  createdAt: string;
 }

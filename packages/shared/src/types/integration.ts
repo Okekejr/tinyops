@@ -9,8 +9,8 @@ export interface Integration {
   credentials: Record<string, unknown>;
   config: Record<string, unknown>;
   status: IntegrationStatus;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface IntegrationCredentials {
@@ -20,7 +20,8 @@ export interface IntegrationCredentials {
 export interface ProviderCheck {
   name: string;
   description: string;
-  returnType: 'number' | 'string' | 'boolean' | 'array';
+  returnType: 'number' | 'string' | 'boolean' | 'array' | 'object';
+  status?: 'live' | 'coming_soon' | 'deprecated';
 }
 
 export interface ActionParam {
@@ -40,4 +41,20 @@ export interface ActionResult {
   success: boolean;
   data?: unknown;
   error?: string;
+}
+
+export interface ValidateCredentialsResult {
+  valid: boolean;
+  enriched: IntegrationCredentials;
+}
+
+export interface GitHubRepo {
+  id: number;
+  fullName: string;
+  name: string;
+  owner: string;
+  ownerAvatar: string;
+  private: boolean;
+  updatedAt: string;
+  defaultBranch?: string;
 }

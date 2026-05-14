@@ -1,0 +1,113 @@
+---
+title: Introduction
+description: Everything you need to get started with TinyOps
+---
+
+import { Cards, Callout } from 'nextra/components'
+
+# Introduction
+
+Build automated guardrails for your dev stack with TinyOps.
+
+TinyOps lets you write declarative rules in YAML that monitor your GitHub repos, Vercel deployments, Supabase databases, and more. When conditions are met, TinyOps takes action: Slack alerts, PR comments, deployment rollbacks, email notifications.
+
+Think of it as **GitHub Actions for everything that isn't CI/CD**. Define what to watch, when to check, and what to do about it.
+
+## What you can build
+
+<Cards num={2}>
+  <Cards.Card
+    title="PR Health & Quality"
+    href="/features/pr-health-pack"
+    arrow
+  />
+  <Cards.Card
+    title="Cost Monitoring"
+    href="/features/cost-guard"
+    arrow
+  />
+  <Cards.Card
+    title="Deployment Safety"
+    href="/features/deploy-safety"
+    arrow
+  />
+  <Cards.Card
+    title="Policy Enforcement"
+    href="/features/policies"
+    arrow
+  />
+  <Cards.Card
+    title="Webhook Automation"
+    href="/features/webhooks"
+    arrow
+  />
+  <Cards.Card
+    title="Scheduled Rules"
+    href="/features/schedules"
+    arrow
+  />
+</Cards>
+
+## Quick example
+
+Every rule follows the same pattern: **trigger, condition, action**.
+
+```yaml filename="stale-pr-alert.yaml"
+name: stale-pr-alert
+trigger:
+  type: schedule
+  cron: "0 9 * * 1-5"
+condition:
+  provider: github
+  check: pr.age
+  operator: gt
+  value: 3
+action:
+  provider: slack
+  method: send_message
+  params:
+    channel: "#engineering"
+    message: "Stale PR alert: {{condition.result}} days old"
+```
+
+This rule checks every weekday at 9am for PRs older than 3 days and sends a Slack notification.
+
+## Core resources
+
+<Cards num={2}>
+  <Cards.Card title="Quickstart" href="/getting-started/quickstart" arrow />
+  <Cards.Card title="Connect Integration" href="/getting-started/connect-integration" arrow />
+  <Cards.Card title="YAML Reference" href="/rule-reference/yaml-syntax" arrow />
+  <Cards.Card title="API Reference" href="/api/rules" arrow />
+</Cards>
+
+## Integrations
+
+TinyOps connects to the tools you already use.
+
+<Cards num={3}>
+  <Cards.Card title="GitHub" href="/integrations/github" arrow />
+  <Cards.Card title="Vercel" href="/integrations/vercel" arrow />
+  <Cards.Card title="Supabase" href="/integrations/supabase" arrow />
+  <Cards.Card title="Slack" href="/integrations/slack" arrow />
+  <Cards.Card title="Email" href="/integrations/email" arrow />
+</Cards>
+
+## Manage your account
+
+<Cards num={2}>
+  <Cards.Card
+    title="Team Roles & Permissions"
+    href="/team/roles"
+    arrow
+  />
+  <Cards.Card
+    title="Plans & Pricing"
+    href="/billing/pricing"
+    arrow
+  />
+</Cards>
+
+<Callout type="info">
+  Need help? Check the [troubleshooting sections](/integrations/github) in each integration guide, or [email us](mailto:hello@tinyops.cc?subject=Docs%20Support&body=Hi%20TinyOps%20team%2C%0A%0AI%20need%20help%20with%3A%0A%0A).
+</Callout>

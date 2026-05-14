@@ -1,9 +1,11 @@
+import { env, isGitHubOAuthConfigured } from '@/env';
 import { AuthOptions } from 'next-auth';
+import { PASSWORD_MIN_LENGTH, validatePassword } from './auth-constants';
 import CredentialsProvider from 'next-auth/providers/credentials';
 import GitHubProvider from 'next-auth/providers/github';
 import { compare, hash } from 'bcryptjs';
-import { getDb, users, organizations, orgMembers } from '@tinyops/db';
-import { eq } from 'drizzle-orm';
+import { getDb, users, organizations, orgMembers, teamInvitations } from '@tinyops/db';
+import { eq, and, gt } from 'drizzle-orm';
 
 declare module 'next-auth' {
   interface User {
@@ -30,6 +32,7 @@ declare module 'next-auth/jwt' {
     userId: string;
     orgId: string;
     orgRole: string;
+    name?: string | null;
   }
 }
 
@@ -43,19 +46,49 @@ function generateSlug(name: string): string {
 
 async function findOrCreateOrgForUser(userId: string, email: string) {
   const db = getDb();
-  const existing = await db
+
+  const existingMembership = await db
     .select()
     .from(orgMembers)
     .where(eq(orgMembers.userId, userId))
     .limit(1);
 
-  if (existing.length > 0) {
+  if (existingMembership.length > 0) {
     const org = await db
       .select()
       .from(organizations)
-      .where(eq(organizations.id, existing[0].orgId))
+      .where(eq(organizations.id, existingMembership[0].orgId))
       .limit(1);
-    return { orgId: org[0].id, orgRole: existing[0].role };
+    return { orgId: org[0].id, orgRole: existingMembership[0].role };
+  }
+
+  const [pendingInvite] = await db
+    .select()
+    .from(teamInvitations)
+    .where(
+      and(
+        eq(teamInvitations.email, email),
+        eq(teamInvitations.status, 'pending'),
+        gt(teamInvitations.expiresAt, new Date()),
+      ),
+    )
+    .limit(1);
+
+  if (pendingInvite) {
+    await db.transaction(async (tx) => {
+      await tx
+        .update(teamInvitations)
+        .set({ status: 'accepted', acceptedAt: new Date() })
+        .where(eq(teamInvitations.id, pendingInvite.id));
+
+      await tx.insert(orgMembers).values({
+        orgId: pendingInvite.orgId,
+        userId,
+        role: pendingInvite.role,
+      });
+    });
+
+    return { orgId: pendingInvite.orgId, orgRole: pendingInvite.role };
   }
 
   const orgName = `${email.split('@')[0]}'s workspace`;
@@ -96,6 +129,8 @@ export const authOptions: AuthOptions = {
 
         if (credentials.action === 'signup') {
           if (existing) throw new Error('Email already registered');
+          const pwCheck = validatePassword(credentials.password);
+          if (!pwCheck.valid) throw new Error(pwCheck.error!);
           const passwordHash = await hash(credentials.password, 12);
           const [user] = await db
             .insert(users)
@@ -109,6 +144,9 @@ export const authOptions: AuthOptions = {
           return { id: user.id, email: user.email, name: user.name, defaultOrgId: orgId, orgRole };
         }
 
+        if (existing && !existing.passwordHash && existing.githubId) {
+          throw new Error('github-only-account');
+        }
         if (!existing || !existing.passwordHash) return null;
         const valid = await compare(credentials.password, existing.passwordHash);
         if (!valid) return null;
@@ -123,14 +161,16 @@ export const authOptions: AuthOptions = {
         };
       },
     }),
-    GitHubProvider({
-      clientId: process.env.GITHUB_CLIENT_ID ?? '',
-      clientSecret: process.env.GITHUB_CLIENT_SECRET ?? '',
-    }),
+    ...(isGitHubOAuthConfigured()
+      ? [GitHubProvider({
+          clientId: env.GITHUB_CLIENT_ID!,
+          clientSecret: env.GITHUB_CLIENT_SECRET!,
+        })]
+      : []),
   ],
   session: { strategy: 'jwt' },
   callbacks: {
-    async jwt({ token, user, account }) {
+    async jwt({ token, user, account, trigger, session }) {
       if (user) {
         token.userId = user.id;
         if (user.defaultOrgId) {
@@ -168,18 +208,23 @@ export const authOptions: AuthOptions = {
         token.orgRole = orgRole;
       }
 
+      if (trigger === 'update' && session?.name) {
+        token.name = session.name;
+      }
+
       return token;
     },
     async session({ session, token }) {
       session.user.id = token.userId;
       session.user.orgId = token.orgId;
       session.user.orgRole = token.orgRole;
+      if (token.name) session.user.name = token.name;
 
       const jwt = await import('jsonwebtoken');
       session.accessToken = jwt.default.sign(
         { userId: token.userId, orgId: token.orgId, orgRole: token.orgRole },
-        process.env.NEXTAUTH_SECRET!,
-        { expiresIn: '24h' },
+        env.NEXTAUTH_SECRET,
+        { algorithm: 'HS256', expiresIn: '24h' },
       );
 
       return session;
@@ -188,5 +233,5 @@ export const authOptions: AuthOptions = {
   pages: {
     signIn: '/login',
   },
-  secret: process.env.NEXTAUTH_SECRET,
+  secret: env.NEXTAUTH_SECRET,
 };

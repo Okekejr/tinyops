@@ -1,11 +1,12 @@
 import { BaseProvider } from '../base.provider';
-import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult } from '@tinyops/shared';
+import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult, ValidateCredentialsResult } from '@tinyops/shared';
+import { appConfig } from '../../../common/app-config';
 
 export class SlackProvider extends BaseProvider {
   readonly name = 'slack';
 
   readonly checks: ProviderCheck[] = [
-    { name: 'channel.member_count', description: 'Members in a channel', returnType: 'number' },
+    { name: 'channel.member_count', description: 'Members in a specific channel (requires channel ID)', returnType: 'number' },
   ];
 
   readonly actions: ProviderAction[] = [
@@ -28,23 +29,28 @@ export class SlackProvider extends BaseProvider {
     return { Authorization: `Bearer ${creds.botToken}` };
   }
 
-  async fetchData(creds: IntegrationCredentials, check: string): Promise<unknown> {
+  async fetchData(creds: IntegrationCredentials, check: string, _context?: { repo?: string; channel?: string }): Promise<unknown> {
     const h = this.headers(creds);
 
     switch (check) {
       case 'channel.member_count': {
-        const data = await this.httpGet('https://slack.com/api/conversations.list?limit=100', h) as {
-          channels: { num_members: number }[];
-        };
-        const total = data.channels?.reduce((sum, ch) => sum + (ch.num_members ?? 0), 0) ?? 0;
-        return total;
+        const channelId = _context?.channel;
+        if (!channelId) {
+          throw new Error('channel.member_count requires a channel parameter. Specify the channel ID in the rule condition.');
+        }
+        const data = await this.httpGet(
+          `https://slack.com/api/conversations.info?channel=${encodeURIComponent(channelId)}&include_num_members=true`,
+          h,
+        ) as { ok: boolean; channel?: { num_members: number }; error?: string };
+        if (!data.ok) throw new Error(data.error ?? 'Failed to fetch channel info');
+        return data.channel?.num_members ?? 0;
       }
       default:
         throw new Error(`Unsupported check: ${check}`);
     }
   }
 
-  async executeAction(creds: IntegrationCredentials, method: string, params: Record<string, unknown>): Promise<ActionResult> {
+  async executeAction(creds: IntegrationCredentials, method: string, params: Record<string, unknown>, _context?: { repo?: string }): Promise<ActionResult> {
     const h = this.headers(creds);
 
     switch (method) {
@@ -67,26 +73,57 @@ export class SlackProvider extends BaseProvider {
           : { success: false, error: data.error ?? 'Slack API error' };
       }
       case 'upload_file': {
-        const data = await this.httpPost('https://slack.com/api/files.upload', {
-          channels: params.channel,
-          content: params.content,
+        const content = String(params.content ?? '');
+        const urlRes = await this.httpPost('https://slack.com/api/files.getUploadURLExternal', {
           filename: params.filename,
+          length: Buffer.byteLength(content, 'utf8'),
+        }, h) as { ok: boolean; upload_url?: string; file_id?: string; error?: string };
+
+        if (!urlRes.ok || !urlRes.upload_url || !urlRes.file_id) {
+          return { success: false, error: urlRes.error ?? 'Failed to get upload URL' };
+        }
+
+        const uploadController = new AbortController();
+        const uploadTimeout = setTimeout(() => uploadController.abort(), appConfig.http.fileUploadTimeoutMs);
+        try {
+          const uploadRes = await fetch(urlRes.upload_url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/octet-stream' },
+            body: Buffer.from(content, 'utf8'),
+            signal: uploadController.signal,
+          });
+          if (!uploadRes.ok) {
+            return { success: false, error: `Upload failed: HTTP ${uploadRes.status}` };
+          }
+        } catch (err) {
+          if (err instanceof Error && err.name === 'AbortError') {
+            return { success: false, error: 'Upload timed out after 30s' };
+          }
+          throw err;
+        } finally {
+          clearTimeout(uploadTimeout);
+        }
+
+        const completeRes = await this.httpPost('https://slack.com/api/files.completeUploadExternal', {
+          files: [{ id: urlRes.file_id }],
+          channel_id: params.channel,
         }, h) as { ok: boolean; error?: string };
-        return data.ok
-          ? { success: true, data: { uploaded: true } }
-          : { success: false, error: data.error ?? 'Slack API error' };
+
+        return completeRes.ok
+          ? { success: true, data: { uploaded: true, fileId: urlRes.file_id } }
+          : { success: false, error: completeRes.error ?? 'Failed to complete upload' };
       }
       default:
         return { success: false, error: `Unknown action: ${method}` };
     }
   }
 
-  async validateCredentials(creds: IntegrationCredentials): Promise<boolean> {
+  async validateCredentials(creds: IntegrationCredentials): Promise<ValidateCredentialsResult> {
     try {
       const data = await this.httpGet('https://slack.com/api/auth.test', this.headers(creds)) as { ok: boolean };
-      return data.ok === true;
+      return { valid: data.ok === true, enriched: creds };
     } catch {
-      return false;
+      return { valid: false, enriched: creds };
     }
   }
 }

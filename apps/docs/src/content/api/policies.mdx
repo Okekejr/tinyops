@@ -1,0 +1,97 @@
+---
+title: Policies API
+description: Create and manage team policies, control enforcement levels, and query evaluations.
+---
+
+# Policies API
+
+The Policies API lets you define governance policies for your workspace. Policies enforce rules around deployments, cost thresholds, and approval workflows. You can activate, deactivate, and promote enforcement levels programmatically.
+
+All endpoints are under `/api/policies` and require authentication.
+
+import { Callout } from 'nextra/components'
+
+## Templates and Validation
+
+<ApiEndpoint method="GET" path="/api/policies/templates" description="Get available policy templates to use as starting points." />
+
+<ApiEndpoint method="GET" path="/api/policies/attention-count" description="Get the count of policies that need attention or review." />
+
+<ApiEndpoint method="POST" path="/api/policies/validate-conditions" description="Validate condition providers before creating a policy." />
+
+```json
+// Request body
+{
+  "conditions": {
+    "provider": "github",
+    "check": "branch_protection",
+    "params": { "branch": "main" }
+  }
+}
+```
+
+## CRUD Operations
+
+<ApiEndpoint method="POST" path="/api/policies" description="Create a new policy." />
+
+<ApiEndpoint method="GET" path="/api/policies" description="List all policies in the workspace." />
+
+<ApiEndpoint method="GET" path="/api/policies/:id" description="Get a single policy by ID." />
+
+<ApiEndpoint method="PUT" path="/api/policies/:id" description="Update an existing policy." />
+
+<ApiEndpoint method="DELETE" path="/api/policies/:id" description="Delete a policy. Requires owner or admin role. Returns 204 on success." />
+
+<Callout type="warning">
+  Only workspace owners and admins can delete policies. Members will receive a 403 response.
+</Callout>
+
+## Lifecycle Management
+
+<ApiEndpoint method="POST" path="/api/policies/:id/activate" description="Activate a policy so it begins evaluating." />
+
+<ApiEndpoint method="POST" path="/api/policies/:id/deactivate" description="Deactivate a policy. It will stop evaluating until reactivated." />
+
+<ApiEndpoint method="POST" path="/api/policies/:id/promote" description="Promote the policy to the next enforcement level." />
+
+<ApiEndpoint method="POST" path="/api/policies/:id/reset-circuit-breaker" description="Reset the circuit breaker if the policy has tripped." />
+
+<Callout type="info">
+  Policies follow a progressive enforcement model. Use promote to move from warn to block mode after validating behavior.
+</Callout>
+
+## Evaluations
+
+<ApiEndpoint method="GET" path="/api/policies/:id/evaluations" description="Get evaluation history for a policy. Supports pagination (max 100 per page)." />
+
+```
+GET /api/policies/:id/evaluations?page=1&pageSize=50
+```
+
+### Example response
+
+```json
+{
+  "evaluations": [
+    {
+      "id": "eval_abc123",
+      "result": "pass",
+      "timestamp": "2026-04-30T10:15:00Z",
+      "context": { "pr": 42, "repo": "acme/api" }
+    }
+  ],
+  "total": 128,
+  "page": 1,
+  "pageSize": 50
+}
+```
+
+## Bulk Operations
+
+<ApiEndpoint method="POST" path="/api/policies/pause-all" description="Pause all active policies in the workspace." />
+
+<ApiEndpoint method="POST" path="/api/policies/resume-all" description="Resume all paused policies in the workspace." />
+
+<Callout type="warning">
+  Bulk pause and resume affect every policy in the workspace. Use with care during incidents or maintenance windows.
+</Callout>

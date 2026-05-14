@@ -1,0 +1,23 @@
+{
+  "workspaces": {
+    "apps/api": {
+      "entry": ["src/main.ts", "src/worker-main.ts"],
+      "project": ["src/**/*.ts"],
+      "ignoreDependencies": ["@nestjs/*"]
+    },
+    "apps/web": {
+      "entry": ["src/app/**/*.tsx", "src/app/layout.tsx"],
+      "project": ["src/**/*.{ts,tsx}"]
+    },
+    "packages/shared": {
+      "entry": ["src/index.ts"],
+      "project": ["src/**/*.ts"]
+    },
+    "packages/db": {
+      "entry": ["src/index.ts"],
+      "project": ["src/**/*.ts"]
+    }
+  },
+  "ignore": ["**/*.spec.ts", "**/*.test.ts"],
+  "ignoreExportsUsedInFile": true
+}
