@@ -16,6 +16,7 @@ import Link from 'next/link';
 import { usePermissions } from '@/hooks/use-permissions';
 import { Button } from '@/components/ui/button';
 import { apiClient } from '@/lib/api-client';
+import { showErrorToast } from '@/lib/error-toast';
 import { RepoPickerCombobox } from '@/components/rule-builder/repo-picker';
 import { ScanReveal } from '@/components/pr-health/scan-reveal';
 import { HealthScoreGauge } from '@/components/pr-health/health-score-gauge';
@@ -53,7 +54,7 @@ function PrHealthOnboardingContent() {
         setGithubConnected(healthy);
         if (healthy) setStep(2);
       })
-      .catch((e) => { console.error(e); })
+      .catch((e) => { showErrorToast(e); })
       .finally(() => setCheckingGithub(false));
   }, []);
 

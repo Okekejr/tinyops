@@ -98,3 +98,32 @@ export function formatGroupLabel(date: string | Date): string {
   if (eventDay.getTime() === yesterday.getTime()) return 'Yesterday';
   return formatShort(d);
 }
+
+export type TimeRemainingFormat = 'prefix' | 'suffix' | 'bare';
+
+export function formatTimeRemaining(
+  expiresAt: string | Date | undefined,
+  format: TimeRemainingFormat = 'suffix',
+): string {
+  if (!expiresAt) return 'No expiry set';
+  const d = toDate(expiresAt);
+  if (isNaN(d.getTime())) return 'Unknown';
+  const diff = d.getTime() - Date.now();
+  if (diff <= 0) return 'Expired';
+  const hours = Math.floor(diff / HOUR);
+  const mins = Math.floor((diff % HOUR) / MINUTE);
+
+  let timeStr: string;
+  if (hours >= 24) {
+    const days = Math.floor(hours / 24);
+    timeStr = `${days}d ${hours % 24}h`;
+  } else if (hours > 0) {
+    timeStr = `${hours}h ${mins}m`;
+  } else {
+    timeStr = `${mins}m`;
+  }
+
+  if (format === 'prefix') return `Expires in ${timeStr}`;
+  if (format === 'bare') return timeStr;
+  return `${timeStr} remaining`;
+}

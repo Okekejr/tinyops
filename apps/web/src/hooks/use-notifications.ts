@@ -55,6 +55,10 @@ export function useNotifications(): UseNotificationsResult {
   const [error, setError] = useState(false);
   const [deliveryHealth, setDeliveryHealth] = useState<DeliveryHealth>('unknown');
   const previouslyUnread = useRef<string[]>([]);
+  const notificationsRef = useRef(notifications);
+  notificationsRef.current = notifications;
+  const unreadCountRef = useRef(unreadCount);
+  unreadCountRef.current = unreadCount;
 
   const fetchUnreadCount = useCallback(async () => {
     try {
@@ -92,6 +96,8 @@ export function useNotifications(): UseNotificationsResult {
   const markRead = useCallback(
     async (ids: string[]) => {
       if (ids.length === 0) return;
+      const prevNotifications = notificationsRef.current;
+      const prevCount = unreadCountRef.current;
       setNotifications((prev) =>
         prev.map((n) =>
           ids.includes(n.id) ? { ...n, readAt: new Date().toISOString() } : n,
@@ -101,12 +107,8 @@ export function useNotifications(): UseNotificationsResult {
       try {
         await apiClient.markNotificationsRead(ids);
       } catch (e) {
-        setNotifications((prev) =>
-          prev.map((n) =>
-            ids.includes(n.id) ? { ...n, readAt: null } : n,
-          ),
-        );
-        setUnreadCount((c) => c + ids.length);
+        setNotifications(prevNotifications);
+        setUnreadCount(prevCount);
         if (ids.length > 1 || (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 404)) {
           showErrorToast(e, { onRetry: () => markRead(ids) });
         }

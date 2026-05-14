@@ -268,7 +268,7 @@ export function TeamActivityFeed({ canManageMembers, onInviteClick }: Props) {
                                 e.stopPropagation();
                                 try {
                                   await apiClient.approveRequest(event.resourceId!);
-                                  toast.success('Approved');
+                                  toast.success('Request approved');
                                   refresh();
                                 } catch (err) { showErrorToast(err); }
                               }}
@@ -282,7 +282,7 @@ export function TeamActivityFeed({ canManageMembers, onInviteClick }: Props) {
                                 e.stopPropagation();
                                 try {
                                   await apiClient.denyRequest(event.resourceId!);
-                                  toast.success('Denied');
+                                  toast.success('Request denied');
                                   refresh();
                                 } catch (err) { showErrorToast(err); }
                               }}

@@ -5,6 +5,7 @@ import gsap from 'gsap';
 import { ArrowRight, Mail, Check, ExternalLink, Clock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { getEmailError } from '@/lib/validators';
 import { safeLocalStorage } from '@/lib/safe-storage';
 
 type FormState = 'idle' | 'submitting' | 'success' | 'error' | 'rate-limited';
@@ -102,17 +103,9 @@ export function WaitlistForm({ reducedMotion }: WaitlistFormProps) {
     setShowRetryLink(false);
   }, [formState]);
 
-  const validateEmail = (value: string): string => {
+  const validateEmailInput = (value: string): string => {
     if (!value) return '';
-    const trimmed = value.trim();
-    if (!trimmed.includes('@')) return 'Enter a valid email address';
-    const [local, domain] = trimmed.split('@');
-    if (!local || !domain || !domain.includes('.')) return 'Enter a valid email address';
-    if (/\.\./.test(domain)) return 'Remove the extra dot in your email domain';
-    const tld = domain.split('.').pop() || '';
-    if (tld.length < 2) return 'Your email domain looks incomplete (e.g., .co, .com)';
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmed)) return 'Enter a valid email address';
-    return '';
+    return getEmailError(value) ?? '';
   };
 
   const getAttribution = () => {
@@ -141,7 +134,7 @@ export function WaitlistForm({ reducedMotion }: WaitlistFormProps) {
     e.preventDefault();
     if (submittingRef.current) return;
 
-    const validationError = validateEmail(email);
+    const validationError = validateEmailInput(email);
     if (validationError) {
       setEmailError(validationError);
       return;
@@ -318,7 +311,7 @@ export function WaitlistForm({ reducedMotion }: WaitlistFormProps) {
               value={email}
               onChange={(e) => { setEmail(e.target.value); if (emailError) setEmailError(''); }}
               onFocus={() => { if (!hasFocusedRef.current) { hasFocusedRef.current = true; trackEvent('waitlist_form_focus'); } }}
-              onBlur={() => setEmailError(validateEmail(email))}
+              onBlur={() => setEmailError(validateEmailInput(email))}
               error={emailError}
               disabled={formState === 'submitting'}
               required

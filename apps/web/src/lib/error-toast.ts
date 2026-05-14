@@ -1,6 +1,7 @@
 import { toast } from 'sonner';
 import { formatError } from './format-error';
 import { ApiError, apiClient, invalidateSessionCache } from './api-client';
+import { getConnectionStatus } from '@/components/providers/connection-status-provider';
 import { logger } from './logger';
 
 export function isInternalPath(url: string): boolean {
@@ -23,6 +24,8 @@ export function showErrorToast(
   error: unknown,
   options?: ErrorToastOptions,
 ) {
+  if (getConnectionStatus() === 'disconnected') return;
+
   const formatted = formatError(error);
   const status = error instanceof ApiError ? error.status : 0;
 

@@ -8,6 +8,7 @@ import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
 import { formatErrorForUser } from '@/lib/format-error';
 import { cn } from '@/lib/utils';
+import { validateEmail } from '@/lib/validators';
 
 interface InviteModalProps {
   open: boolean;
@@ -41,7 +42,7 @@ export function InviteModal({ open, onClose, onInvited }: InviteModalProps) {
     return () => document.removeEventListener('keydown', handler);
   }, [open, onClose]);
 
-  const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const isValidEmail = validateEmail(email);
 
   const handleSubmit = async () => {
     if (!isValidEmail) {

@@ -1,6 +1,7 @@
 'use client';
 
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { revealStructural } from '@/lib/motion-presets';
 
 interface ContentRevealProps {
   loading: boolean;
@@ -28,9 +29,9 @@ export function ContentReveal({ loading, skeleton, children }: ContentRevealProp
       ) : (
         <motion.div
           key="content"
-          initial={{ opacity: 0, y: 4 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2, ease: 'easeOut' }}
+          initial={revealStructural.hidden}
+          animate={revealStructural.visible}
+          transition={revealStructural.visible.transition}
         >
           {children}
         </motion.div>

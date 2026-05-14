@@ -5,6 +5,7 @@ import { getDb, users, passwordResetTokens } from '@tinyops/db';
 import { sendEmail, PasswordReset, OauthLoginHelp } from '@tinyops/email';
 import { eq, and, gte } from 'drizzle-orm';
 import { env } from '@/env';
+import { validateEmail } from '@/lib/validators';
 
 const ipRequestMap = new Map<string, { count: number; resetAt: number }>();
 const IP_RATE_LIMIT = 10;
@@ -48,7 +49,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     email = body.email?.toLowerCase()?.trim();
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (!email || !validateEmail(email)) {
       return NextResponse.json({ success: true });
     }
   } catch {
