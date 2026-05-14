@@ -13,6 +13,7 @@ import { cn, capitalize } from '@/lib/utils';
 import { formatRelative } from '@/lib/format-time';
 import { useBillingStatus } from '@/contexts/billing-status-context';
 import { useUpgrade } from '@/hooks/use-upgrade';
+import { usePostUpgradeReturn } from '@/hooks/use-post-upgrade-return';
 import { GracePeriodCard } from '@/components/billing/grace-period-card';
 import { PaymentRecoveryForm } from '@/components/billing/payment-recovery-form';
 import { RecoveryConfirmation } from '@/components/billing/recovery-confirmation';
@@ -24,7 +25,9 @@ import { RuleStateDiff } from '@/components/billing/rule-state-diff';
 import { PaymentRecoveryPanel } from '@/components/billing/payment-recovery-panel';
 import { PLAN_LIMITS } from '@tinyops/shared';
 import type { PlanType } from '@tinyops/shared';
+import { InlineError } from '@/components/ui/inline-error';
 import { logger } from '@/lib/logger';
+import { toast } from 'sonner';
 
 export function UsageMeter({ label, used, limit }: { label: string; used: number; limit: number | string }) {
   const isUnlimited = limit === -1 || limit === 'Unlimited';
@@ -67,16 +70,43 @@ function UsageMini({ label, used, limit }: { label: string; used: number; limit:
   );
 }
 
+function TrialBadge({ trialEndsAt }: { trialEndsAt: string }) {
+  const daysRemaining = Math.ceil((new Date(trialEndsAt).getTime() - Date.now()) / 86400000);
+  const { upgrade } = useUpgrade();
+  return (
+    <p className={cn(
+      'text-xs mt-0.5',
+      daysRemaining > 7 && 'text-content-tertiary',
+      daysRemaining <= 7 && daysRemaining > 3 && 'text-amber-500',
+      daysRemaining <= 3 && 'text-amber-500 font-medium',
+    )}>
+      {daysRemaining <= 3 && <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse mr-1.5" />}
+      Pro trial · {daysRemaining} day{daysRemaining !== 1 ? 's' : ''} remaining
+      {daysRemaining <= 3 && (
+        <button
+          onClick={() => upgrade('pro', 'monthly')}
+          className="ml-2 text-accent hover:text-accent-muted transition-colors"
+        >
+          Add payment method
+        </button>
+      )}
+    </p>
+  );
+}
+
 export function BillingTab() {
   const [portalLoading, setPortalLoading] = useState(false);
   const [usageCheckStatus, setUsageCheckStatus] = useState<{ lastCheckedAt: string | null } | null>(null);
+  const [usageCheckError, setUsageCheckError] = useState(false);
+  const [usageRetrying, setUsageRetrying] = useState(false);
   const { billingStatus, loading, refresh } = useBillingStatus();
   const { upgrade, loading: upgradeLoading } = useUpgrade();
+  usePostUpgradeReturn();
 
   useEffect(() => {
     apiClient.getUsageCheckStatus()
-      .then(setUsageCheckStatus)
-      .catch((err) => { logger.error('Failed to load billing data', { err }); });
+      .then((data) => { setUsageCheckStatus(data); setUsageCheckError(false); })
+      .catch((err) => { logger.error('Failed to load billing data', { err }); setUsageCheckError(true); });
   }, []);
 
   const handleManageBilling = async () => {
@@ -178,6 +208,9 @@ export function BillingTab() {
                   {isPastDue && 'Payment issue. '}
                   {plan === 'free' ? 'Perfect for getting started' : `$${plan === 'pro' ? '19' : plan === 'team' ? '49' : '99'}/mo`}
                 </p>
+                {billingStatus.trialEndsAt && new Date(billingStatus.trialEndsAt) > new Date() && (
+                  <TrialBadge trialEndsAt={billingStatus.trialEndsAt} />
+                )}
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -221,6 +254,21 @@ export function BillingTab() {
           </p>
           <InfoTooltip text="Usage is checked automatically every 15 minutes during active billing periods." />
         </div>
+      )}
+      {usageCheckError && (
+        <InlineError
+          compact
+          message="Couldn't verify current usage status"
+          retrying={usageRetrying}
+          onRetry={() => {
+            setUsageRetrying(true);
+            apiClient.getUsageCheckStatus()
+              .then((data) => { setUsageCheckStatus(data); setUsageCheckError(false); toast.success('Usage status verified'); })
+              .catch(() => setUsageCheckError(true))
+              .finally(() => setUsageRetrying(false));
+          }}
+          className="mt-3"
+        />
       )}
 
       {/* Plan comparison */}

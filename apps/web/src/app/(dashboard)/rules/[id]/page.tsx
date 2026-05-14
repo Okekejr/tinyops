@@ -270,6 +270,11 @@ function RuleDetailContent() {
       setEditValidationErrors(validateYamlSchema(value).errors);
     }, 300);
   }, []);
+
+  useEffect(() => {
+    return () => { clearTimeout(editValidationTimeoutRef.current); };
+  }, []);
+
   const [visualParseOk, setVisualParseOk] = useState(true);
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');

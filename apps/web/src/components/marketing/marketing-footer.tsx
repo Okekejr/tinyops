@@ -18,9 +18,10 @@ interface FooterLink {
 
 const footerLinks: Record<string, FooterLink[]> = {
   Product: [
+    { label: 'Features', href: '/#features' },
+    { label: 'How It Works', href: '/#how-it-works' },
     { label: 'Pricing', href: '/pricing' },
     { label: 'Changelog', href: '/changelog' },
-    { label: 'Features', href: '/#features' },
   ],
   Developers: [
     { label: 'Documentation', href: 'https://docs.tinyops.cc', external: true },

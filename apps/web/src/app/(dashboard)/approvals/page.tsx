@@ -22,6 +22,8 @@ import { usePermissions } from '@/hooks/use-permissions';
 import { useApprovalShortcuts } from '@/hooks/use-approval-shortcuts';
 import { apiClient, ApiError } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
+import { InlineError } from '@/components/ui/inline-error';
+import { GhostData } from '@/components/ui/ghost-data';
 import { RetryButton } from '@/components/approvals/retry-button';
 import { formatError } from '@/lib/format-error';
 import { cn } from '@/lib/utils';
@@ -56,6 +58,9 @@ function ApprovalsContent() {
   const [rolledBackIds, setRolledBackIds] = useState<Set<string>>(new Set());
   const [lastInputMethod, setLastInputMethod] = useState<'keyboard' | 'mouse'>('keyboard');
   const [members, setMembers] = useState<Map<string, string>>(new Map());
+  const [membersError, setMembersError] = useState(false);
+  const [membersRetrying, setMembersRetrying] = useState(false);
+  const [confirmUnverifiedApproval, setConfirmUnverifiedApproval] = useState<string | null>(null);
 
   const searchParams = useSearchParams();
   const initialTab = searchParams.get('tab') === 'history' ? 'history' : 'pending';
@@ -73,6 +78,8 @@ function ApprovalsContent() {
   const [contextOpenId, setContextOpenId] = useState<string | null>(null);
 
   const actionInFlightRef = useRef(false);
+  const batchInFlightRef = useRef(false);
+  const [batchProcessing, setBatchProcessing] = useState(false);
   const confirmTimeoutRef = useRef<NodeJS.Timeout>();
   const countdownIntervalRef = useRef<NodeJS.Timeout>();
   const skipNextPollRef = useRef(false);
@@ -121,8 +128,28 @@ function ApprovalsContent() {
         const map = new Map<string, string>();
         res.data.forEach((member) => map.set(member.userId, member.name ?? member.email));
         setMembers(map);
+        setMembersError(false);
       })
-      .catch((e) => { console.error(e); });
+      .catch((e) => { console.error(e); setMembersError(true); });
+  }, []);
+
+  const retryMembers = useCallback(async () => {
+    setMembersRetrying(true);
+    try {
+      const res = await apiClient.getTeamMembers();
+      const map = new Map<string, string>();
+      res.data.forEach((member) => map.set(member.userId, member.name ?? member.email));
+      setMembers(map);
+      setMembersError(false);
+      toast.success('Team directory loaded');
+      return map;
+    } catch (e) {
+      setMembersError(true);
+      showErrorToast(e);
+      return undefined;
+    } finally {
+      setMembersRetrying(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -193,6 +220,7 @@ function ApprovalsContent() {
   }, [activeTab, historyPage]);
 
   useEffect(() => {
+    if (batchInFlightRef.current) return;
     const currentIds = new Set(approvals.map((a) => a.id));
     setSelectedApprovalIds((prev) => {
       const pruned = new Set([...prev].filter((id) => currentIds.has(id)));
@@ -201,51 +229,83 @@ function ApprovalsContent() {
   }, [approvals]);
 
   const handleBatchApprove = useCallback(async () => {
+    if (batchInFlightRef.current) return;
     const ids = Array.from(selectedApprovalIds);
-    const results = await Promise.allSettled(
-      ids.map((id) => apiClient.approveRequest(id)),
-    );
-    const fulfilled = results.filter((r): r is PromiseFulfilledResult<ApprovalSummary> => r.status === 'fulfilled');
-    const rejected = results.filter((r) => r.status === 'rejected');
-    const executionFailed = fulfilled.filter((r) => r.value.status === 'approved_execution_failed');
-    const succeeded = fulfilled.length - executionFailed.length;
-
-    if (executionFailed.length > 0) {
-      toast.warning(
-        `${succeeded} approved, ${executionFailed.length} action${executionFailed.length > 1 ? 's' : ''} failed`,
-        {
-          duration: Infinity,
-          action: {
-            label: 'View failed',
-            onClick: () => setActiveTab('history'),
-          },
-        },
+    if (ids.length === 0) return;
+    batchInFlightRef.current = true;
+    setBatchProcessing(true);
+    skipNextPollRef.current = true;
+    try {
+      const results = await Promise.allSettled(
+        ids.map((id) => apiClient.approveRequest(id)),
       );
-    } else if (rejected.length > 0) {
-      toast.error(`${succeeded} approved, ${rejected.length} failed`);
-    } else {
-      toast.success(`${succeeded} approval${succeeded !== 1 ? 's' : ''} approved`);
+      const fulfilled = results.filter(
+        (r): r is PromiseFulfilledResult<ApprovalSummary> => r.status === 'fulfilled',
+      );
+      const rejected = results.filter((r) => r.status === 'rejected');
+      const executionFailed = fulfilled.filter(
+        (r) => r.value.status === 'approved_execution_failed',
+      );
+      const succeeded = fulfilled.length - executionFailed.length;
+
+      const failedIds = new Set<string>();
+      results.forEach((r, i) => {
+        if (r.status === 'rejected') {
+          failedIds.add(ids[i]);
+        } else if (r.status === 'fulfilled' && r.value.status === 'approved_execution_failed') {
+          failedIds.add(ids[i]);
+        }
+      });
+
+      if (executionFailed.length > 0) {
+        toast.warning(
+          `${succeeded} approved, ${executionFailed.length} action${executionFailed.length > 1 ? 's' : ''} failed`,
+          { duration: Infinity, action: { label: 'View failed', onClick: () => setActiveTab('history') } },
+        );
+      } else if (rejected.length > 0) {
+        toast.error(`${succeeded} approved, ${rejected.length} failed — failed items remain selected`);
+      } else {
+        toast.success(`${succeeded} approval${succeeded !== 1 ? 's' : ''} approved`);
+      }
+
+      setSelectedApprovalIds(failedIds.size > 0 ? failedIds : new Set());
+    } finally {
+      batchInFlightRef.current = false;
+      setBatchProcessing(false);
+      skipNextPollRef.current = false;
+      refresh();
     }
-    setSelectedApprovalIds(new Set());
-    skipNextPollRef.current = false;
-    refresh();
-  }, [selectedApprovalIds, approvals, refresh]);
+  }, [selectedApprovalIds, refresh]);
 
   const handleBatchDeny = useCallback(async () => {
+    if (batchInFlightRef.current) return;
     if (!batchDenyTarget) return;
-    const results = await Promise.allSettled(
-      batchDenyTarget.map((a) => apiClient.denyRequest(a.id)),
-    );
-    const succeeded = results.filter((r) => r.status === 'fulfilled').length;
-    const failed = results.filter((r) => r.status === 'rejected').length;
-    if (failed === 0) {
-      toast.success(`${succeeded} approval${succeeded !== 1 ? 's' : ''} denied`);
-    } else {
-      toast.error(`${succeeded} denied, ${failed} failed.`);
+    batchInFlightRef.current = true;
+    setBatchProcessing(true);
+    skipNextPollRef.current = true;
+    try {
+      const results = await Promise.allSettled(
+        batchDenyTarget.map((a) => apiClient.denyRequest(a.id)),
+      );
+      const succeeded = results.filter((r) => r.status === 'fulfilled').length;
+      const failed = results.filter((r) => r.status === 'rejected').length;
+      if (failed === 0) {
+        toast.success(`${succeeded} approval${succeeded !== 1 ? 's' : ''} denied`);
+        setSelectedApprovalIds(new Set());
+      } else {
+        toast.error(`${succeeded} denied, ${failed} failed.`);
+        const failedIndices = results
+          .map((r, i) => r.status === 'rejected' ? batchDenyTarget[i]?.id : null)
+          .filter(Boolean) as string[];
+        setSelectedApprovalIds(new Set(failedIndices));
+      }
+      setBatchDenyTarget(null);
+    } finally {
+      batchInFlightRef.current = false;
+      setBatchProcessing(false);
+      skipNextPollRef.current = false;
+      refresh();
     }
-    setSelectedApprovalIds(new Set());
-    setBatchDenyTarget(null);
-    refresh();
   }, [batchDenyTarget, refresh]);
 
   const clearDenyState = useCallback(() => {
@@ -266,6 +326,11 @@ function ApprovalsContent() {
     if (actionInFlightRef.current || approvals.length === 0) return;
     const approval = approvals[activeIndex];
     if (!approval) return;
+
+    if (membersError && !members.get(approval.requestedBy)) {
+      setConfirmUnverifiedApproval(approval.id);
+      return;
+    }
 
     actionInFlightRef.current = true;
     clearDenyState();
@@ -320,7 +385,7 @@ function ApprovalsContent() {
     } finally {
       actionInFlightRef.current = false;
     }
-  }, [approvals, activeIndex, setData, clearDenyState, refresh]);
+  }, [approvals, activeIndex, setData, clearDenyState, refresh, membersError, members]);
 
   const executeDeny = useCallback(async (approvalId: string) => {
     const index = approvals.findIndex(a => a.id === approvalId);
@@ -569,6 +634,16 @@ function ApprovalsContent() {
             <>
               <StaleDataBanner visible={isStale} onRetry={refresh} context="Pending approvals" lastSuccessAt={lastSuccessAt} />
 
+              {membersError && (
+                <InlineError
+                  compact
+                  message="Cannot verify who requested these approvals. Retry loading team directory before approving."
+                  onRetry={async () => { await retryMembers(); }}
+                  retrying={membersRetrying}
+                  className="mb-4"
+                />
+              )}
+
               {!canApprove && approvals.length > 0 && (
                 <div className="rounded-lg border border-edge bg-surface-secondary/30 px-4 py-3 mb-4">
                   <p className="text-xs text-content-tertiary">
@@ -799,8 +874,15 @@ function ApprovalsContent() {
                           )}
                           <p className="text-xs text-content-tertiary">
                             {item.actionType.replace(/_/g, ' ')}
-                            {item.resolvedBy && members.get(item.resolvedBy) && (
-                              <> by {members.get(item.resolvedBy)}</>
+                            {item.resolvedBy && (
+                              <> by <GhostData
+                                value={members.get(item.resolvedBy)}
+                                fallback={`User ${item.resolvedBy.slice(0, 4)}`}
+                                onRetry={membersError ? async () => {
+                                  const map = await retryMembers();
+                                  return map?.get(item.resolvedBy!);
+                                } : undefined}
+                              /></>
                             )}
                           </p>
                           {item.status === 'approved_execution_failed' && (
@@ -903,8 +985,10 @@ function ApprovalsContent() {
               className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 rounded-xl border border-edge bg-surface-secondary px-5 py-3 shadow-lg"
             >
               <span className="text-sm text-content-secondary">{selectedApprovalIds.size} selected</span>
-              <Button size="sm" onClick={handleBatchApprove}>Approve all</Button>
-              <Button variant="danger" size="sm" onClick={() => {
+              <Button size="sm" onClick={handleBatchApprove} disabled={batchProcessing} loading={batchProcessing}>
+                {batchProcessing ? 'Approving...' : 'Approve all'}
+              </Button>
+              <Button variant="danger" size="sm" disabled={batchProcessing} onClick={() => {
                 const targets = approvals.filter((a) => selectedApprovalIds.has(a.id));
                 setBatchDenyTarget(targets);
               }}>
@@ -954,6 +1038,82 @@ function ApprovalsContent() {
                 <Button variant="ghost" size="sm" onClick={() => setBatchDenyTarget(null)}>Cancel</Button>
                 <Button variant="danger" size="sm" onClick={handleBatchDeny}>
                   <Trash2 className="h-3.5 w-3.5" /> Deny all
+                </Button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+
+        {confirmUnverifiedApproval && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+            onClick={() => setConfirmUnverifiedApproval(null)}
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ type: 'spring', bounce: 0.15, duration: 0.3 }}
+              className="w-full max-w-md rounded-xl border border-warning/30 bg-surface-secondary p-6"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start gap-3 mb-4">
+                <AlertTriangle className="h-5 w-5 text-warning shrink-0 mt-0.5" />
+                <div>
+                  <h3 className="text-sm font-semibold text-content-primary">
+                    Requester identity not verified
+                  </h3>
+                  <p className="text-xs text-content-tertiary mt-1">
+                    The team directory could not be loaded. Are you sure you want to approve this request without verifying who submitted it?
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center justify-end gap-2">
+                <Button variant="ghost" size="sm" onClick={() => setConfirmUnverifiedApproval(null)}>Cancel</Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setConfirmUnverifiedApproval(null);
+                    const idx = approvals.findIndex(a => a.id === confirmUnverifiedApproval);
+                    if (idx >= 0) {
+                      setActiveIndex(idx);
+                      actionInFlightRef.current = false;
+                      setTimeout(() => {
+                        const approval = approvals[idx];
+                        if (!approval) return;
+                        actionInFlightRef.current = true;
+                        clearDenyState();
+                        const removed = approval;
+                        const filtered = approvals.filter(a => a.id !== removed.id);
+                        setData({ data: filtered, page: 1, pageSize: 20 });
+                        setActiveIndex(prev => Math.min(prev, Math.max(0, filtered.length - 1)));
+                        skipNextPollRef.current = true;
+                        apiClient.approveRequest(removed.id)
+                          .then((result) => {
+                            if (result.status === 'approved_execution_failed') {
+                              toast.warning('Approved, but the action failed to execute.');
+                            } else {
+                              toast.success(`"${removed.ruleSnapshot?.name || 'Request'}" approved`);
+                            }
+                          })
+                          .catch((e) => {
+                            setData(prev => {
+                              if (!prev) return prev;
+                              const copy = [...prev.data];
+                              copy.splice(idx, 0, removed);
+                              return { ...prev, data: copy };
+                            });
+                            setActiveIndex(idx);
+                            showErrorToast(e);
+                          })
+                          .finally(() => { actionInFlightRef.current = false; });
+                      }, 0);
+                    }
+                  }}
+                >
+                  Approve anyway
                 </Button>
               </div>
             </motion.div>

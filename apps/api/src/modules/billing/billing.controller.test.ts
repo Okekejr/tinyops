@@ -118,7 +118,10 @@ describe('BillingController', () => {
 
     it('calls billingService.createCheckoutSession with orgId and priceId', async () => {
       await controller.createCheckout(makeReq(), { priceId: 'price_abc' });
-      expect(mockBillingService.createCheckoutSession).toHaveBeenCalledWith('org-1', 'price_abc');
+      expect(mockBillingService.createCheckoutSession).toHaveBeenCalledWith('org-1', 'price_abc', {
+        successUrl: undefined,
+        withTrial: undefined,
+      });
     });
 
     it('returns checkout session URL', async () => {

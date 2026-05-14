@@ -274,7 +274,8 @@ export const apiClient = {
   adminInvalidateUserSessions: (userId: string) =>
     request<{ success: boolean; revokedCount: number }>(`/api/auth/admin/invalidate-sessions/${userId}`, { method: 'POST' }),
 
-  getRules: () => request<{ data: RuleResponse[]; total: number; warnings?: ValidationWarning[] }>('/api/rules'),
+  getRules: (opts?: { signal?: AbortSignal }) =>
+    request<{ data: RuleResponse[]; total: number; warnings?: ValidationWarning[] }>('/api/rules', { signal: opts?.signal }),
   getRuleEvaluations: (ruleId: string, limit?: number, before?: string) => {
     const params = new URLSearchParams();
     if (limit) params.set('limit', String(limit));
@@ -445,6 +446,8 @@ export const apiClient = {
         integrations: { used: number; limit: number };
         teamMembers: { used: number; limit: number };
       };
+      trialEligible: boolean;
+      trialEndsAt: string | null;
       rulesRestored: { restoredCount: number; byMode: Record<string, number>; schedulerFailures?: Array<{ id: string; name: string }>; restoredAt?: string } | null;
       firstExecutionSinceRestore: { ruleName: string } | null;
       rulesRestorationFailedAt: string | null;
@@ -476,10 +479,10 @@ export const apiClient = {
   createPortalSession: () =>
     request<{ url: string }>('/api/billing/portal', { method: 'POST' }),
 
-  createCheckoutSession: (priceId: string) =>
+  createCheckoutSession: (priceId: string, options?: { withTrial?: boolean; successUrl?: string }) =>
     request<{ url: string }>('/api/billing/checkout', {
       method: 'POST',
-      body: JSON.stringify({ priceId }),
+      body: JSON.stringify({ priceId, ...options }),
     }),
 
   markDowngradeNotified: () =>

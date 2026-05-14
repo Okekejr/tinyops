@@ -8,6 +8,9 @@ import { PageTransition } from '@/components/ui/motion';
 import { StatusPulse } from '@/components/ui/status-pulse';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { InlineError } from '@/components/ui/inline-error';
+import { StaleDataBanner } from '@/components/ui/stale-indicator';
+import { showErrorToast } from '@/lib/error-toast';
+import { toast } from 'sonner';
 import { BusinessHoursEditor } from '@/components/schedules/business-hours-editor';
 import { FreezeWindowList } from '@/components/schedules/freeze-window-list';
 import { ScheduleTimeline } from '@/components/schedules/schedule-timeline';
@@ -152,6 +155,8 @@ function SchedulesPageContent() {
     freezeEndsAt?: string;
   } | null>(null);
   const [stateError, setStateError] = useState(false);
+  const [lastStateRefreshAt, setLastStateRefreshAt] = useState<Date | null>(null);
+  const [, forceStaleCheck] = useState(0);
 
   const [businessHoursData, setBusinessHoursData] = useState<Record<string, { enabled: boolean; start: string; end: string }> | null>(null);
   const [freezeWindows, setFreezeWindows] = useState<FreezeWindow[]>([]);
@@ -178,6 +183,7 @@ function SchedulesPageContent() {
           freezeName: fsStatus.activeWindow?.name,
           freezeEndsAt: fsStatus.activeWindow?.endsAt,
         });
+        setLastStateRefreshAt(new Date());
       } else {
         setStateError(true);
       }
@@ -186,6 +192,12 @@ function SchedulesPageContent() {
       setStateError(true);
     });
   }, []);
+
+  useEffect(() => {
+    if (!lastStateRefreshAt || stateError) return;
+    const timer = setTimeout(() => forceStaleCheck((t) => t + 1), 5 * 60 * 1000);
+    return () => clearTimeout(timer);
+  }, [lastStateRefreshAt, stateError]);
 
   if (hasConfig === null) {
     return (
@@ -263,15 +275,42 @@ function SchedulesPageContent() {
                   freezeName: fs.activeWindow?.name,
                   freezeEndsAt: fs.activeWindow?.endsAt,
                 });
+                setLastStateRefreshAt(new Date());
+                toast.success('Schedule data refreshed');
               }).catch(() => setStateError(true));
             }}
             className="mb-6"
           />
         ) : currentState && (
-          <SchedulerStatusCards
-            currentState={currentState}
-            timezone={timezone}
-          />
+          <>
+            <SchedulerStatusCards
+              currentState={currentState}
+              timezone={timezone}
+            />
+            <StaleDataBanner
+              visible={!!lastStateRefreshAt && Date.now() - lastStateRefreshAt.getTime() > 5 * 60 * 1000}
+              context="Schedule status"
+              lastSuccessAt={lastStateRefreshAt}
+              onRetry={async () => {
+                try {
+                  const [bh, fs] = await Promise.all([
+                    apiClient.getBusinessHoursStatus(),
+                    apiClient.getFreezeStatus(),
+                  ]);
+                  setCurrentState({
+                    isBusinessHours: bh.isBusinessHours,
+                    freezeActive: fs.frozen,
+                    freezeName: fs.activeWindow?.name,
+                    freezeEndsAt: fs.activeWindow?.endsAt,
+                  });
+                  setLastStateRefreshAt(new Date());
+                  toast.success('Schedule data refreshed');
+                } catch (e) {
+                  showErrorToast(e);
+                }
+              }}
+            />
+          </>
         )}
 
         <section className="mb-8">

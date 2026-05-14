@@ -26,6 +26,7 @@ import { ProtectionHeartbeat } from '@/components/dashboard/protection-heartbeat
 import { usePermissions } from '@/hooks/use-permissions';
 import { usePoll } from '@/hooks/use-poll';
 import { useBillingStatus } from '@/contexts/billing-status-context';
+import { useUpgrade } from '@/hooks/use-upgrade';
 import { SuggestedProtections } from '@/components/dashboard/suggested-protections';
 import { EmptyDashboard } from '@/components/dashboard/empty-dashboard';
 import { DashboardReveal } from '@/components/dashboard/dashboard-reveal';
@@ -33,6 +34,7 @@ import { EvaluationHealthWidget } from '@/components/dashboard/evaluation-health
 import { WebhookHealthWidget } from '@/components/dashboard/webhook-health-widget';
 import { BillingHealthCard } from '@/components/dashboard/billing-health-card';
 import { WelcomeBanner } from '@/components/dashboard/welcome-banner';
+import { PostSignupUpgradeCard } from '@/components/billing/post-signup-upgrade-card';
 import { QuickStartContext } from '@/components/dashboard/quick-start-context';
 import { ProtectionPulse } from '@/components/dashboard/protection-pulse';
 import { ProtectionReport } from '@/components/dashboard/protection-report';
@@ -189,12 +191,32 @@ export default function DashboardPage() {
   const updating = userRefreshing !== null;
 
   const { billingStatus } = useBillingStatus();
+  const { upgrade } = useUpgrade();
+
+  const [showPostSignupUpgrade, setShowPostSignupUpgrade] = useState(false);
+
+  useEffect(() => {
+    if (billingStatus && !showPostSignupUpgrade) {
+      const shown = safeLocalStorage.getItem('tinyops_post_signup_upgrade_shown');
+      if (shown === '1') return;
+      const justOnboarded = safeSessionStorage.getItem('tinyops_just_onboarded');
+      const plan = searchParams.get('suggested_plan');
+      if (justOnboarded && plan && billingStatus.plan === 'free') {
+        setShowPostSignupUpgrade(true);
+      }
+    }
+  }, [billingStatus]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [ruleNames, setRuleNames] = useState<Map<string, string>>(new Map());
+  const [ruleNamesError, setRuleNamesError] = useState(false);
   useEffect(() => {
     apiClient.getRules().then((res) => {
       setRuleNames(new Map(res.data.map((r) => [r.id, r.name])));
-    }).catch((e) => { console.error('Failed to load rule names:', e); });
+      setRuleNamesError(false);
+    }).catch((e) => {
+      console.error('Failed to load rule names:', e);
+      setRuleNamesError(true);
+    });
   }, []);
 
   const handleRefresh = useCallback(() => {
@@ -303,6 +325,21 @@ export default function DashboardPage() {
         <div id="dashboard-content" className="transition-opacity duration-150">
           <DashboardGrid>
             <AttentionBanner zones={zones} />
+            {showPostSignupUpgrade && (
+              <div className="col-span-full">
+                <PostSignupUpgradeCard
+                  suggestedPlan={(searchParams.get('suggested_plan') as 'pro' | 'team' | 'business') ?? 'pro'}
+                  onDismiss={() => {
+                    setShowPostSignupUpgrade(false);
+                    safeLocalStorage.setItem('tinyops_post_signup_upgrade_shown', '1');
+                  }}
+                  onUpgrade={() => {
+                    safeLocalStorage.setItem('tinyops_post_signup_upgrade_shown', '1');
+                    upgrade((searchParams.get('suggested_plan') as 'pro' | 'team') ?? 'pro', 'monthly');
+                  }}
+                />
+              </div>
+            )}
             <QuickStartContext activePacks={summary?.activePacks ?? 0} />
 
             {showDegradationBanner && (
@@ -476,7 +513,17 @@ export default function DashboardPage() {
             {/* Row 4: Recent Activity */}
             <div className="col-span-full">
               <WidgetErrorBoundary>
-                <RecentActivity ruleNames={ruleNames} />
+                <RecentActivity
+                  ruleNames={ruleNames}
+                  ruleNamesError={ruleNamesError}
+                  onRetryRuleNames={async () => {
+                    const res = await apiClient.getRules();
+                    const map = new Map(res.data.map((r) => [r.id, r.name]));
+                    setRuleNames(map);
+                    setRuleNamesError(false);
+                    return map;
+                  }}
+                />
               </WidgetErrorBoundary>
             </div>
 

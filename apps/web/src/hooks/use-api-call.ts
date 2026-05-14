@@ -53,6 +53,7 @@ export function useApiCall<T>(
   const executeRef = useRef<() => Promise<void>>();
   const mountedRef = useRef(true);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout>>();
+  const staggerTimerRef = useRef<ReturnType<typeof setTimeout>>();
   const abortRef = useRef<AbortController | null>(null);
   const retryCountRef = useRef(0);
   const isRetryingRef = useRef(false);
@@ -161,6 +162,7 @@ export function useApiCall<T>(
     return () => {
       mountedRef.current = false;
       clearTimeout(retryTimerRef.current);
+      clearTimeout(staggerTimerRef.current);
       abortRef.current?.abort();
     };
   }, []);
@@ -186,12 +188,16 @@ export function useApiCall<T>(
       isRetryingRef.current = false;
       setRetryCount(0);
       setRetrying(false);
-      setTimeout(() => {
+      clearTimeout(staggerTimerRef.current);
+      staggerTimerRef.current = setTimeout(() => {
         if (mountedRef.current) void executeRef.current?.();
       }, stagger);
     };
     window.addEventListener('connection-retry', handler);
-    return () => window.removeEventListener('connection-retry', handler);
+    return () => {
+      window.removeEventListener('connection-retry', handler);
+      clearTimeout(staggerTimerRef.current);
+    };
   }, [error]);
 
   return { data, loading, error, retrying, retryCount, retry: execute, setData };

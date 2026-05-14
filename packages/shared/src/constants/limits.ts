@@ -20,6 +20,25 @@ export function getPlanPrice(plan: string, options?: { fallback?: boolean }): nu
   throw new Error(`No pricing defined for plan: ${plan}`);
 }
 
+import type { PlanType } from '../types/user';
+
+export function getNextTier(plan: PlanType): PlanType {
+  const tiers: PlanType[] = ['free', 'pro', 'team', 'business'];
+  const idx = tiers.indexOf(plan);
+  return tiers[Math.min(idx + 1, tiers.length - 1)];
+}
+
+export const INTEGRATION_TIERS = {
+  basic: ['github', 'slack-notifications'],
+  premium: ['pagerduty', 'datadog', 'custom-webhook', 'jira', 'linear'],
+} as const;
+
+export type IntegrationTier = 'basic' | 'premium';
+
+export function getIntegrationTier(provider: string): IntegrationTier {
+  return (INTEGRATION_TIERS.basic as readonly string[]).includes(provider) ? 'basic' : 'premium';
+}
+
 const INTERVAL_MULTIPLIERS = { m: 1, h: 60, d: 1440 } as const;
 
 export function parseIntervalMinutes(interval: string): number {
