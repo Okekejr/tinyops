@@ -29,7 +29,7 @@ export function getNextTier(plan: PlanType): PlanType {
 }
 
 export const INTEGRATION_TIERS = {
-  basic: ['github', 'slack-notifications'],
+  basic: ['github', 'vercel', 'supabase', 'slack', 'email'],
   premium: ['pagerduty', 'datadog', 'custom-webhook', 'jira', 'linear'],
 } as const;
 

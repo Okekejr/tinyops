@@ -8,6 +8,7 @@ import { AnimatePresence } from 'framer-motion';
 import { ArrowLeft, Clock, Filter, Zap, Upload, Info, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { NativeSelect } from '@/components/ui/native-select';
 import { Tabs } from '@/components/ui/tabs';
 import { PageTransition } from '@/components/ui/motion';
 import { FlowCard } from '@/components/rule-builder/flow-card';
@@ -596,15 +597,15 @@ export default function NewRulePage() {
 
                   <div className="flex items-center gap-2">
                     <label className="text-xs font-medium text-content-secondary">Mode:</label>
-                    <select
+                    <NativeSelect
                       value={mode}
                       onChange={(e) => setMode(e.target.value as RuleMode)}
-                      className="h-7 px-2 rounded-md bg-surface-secondary border border-edge text-xs text-content-primary focus:outline-none focus:ring-2 focus:ring-accent/30"
+                      size="xs"
                     >
                       <option value="shadow">Shadow</option>
                       <option value="live" disabled={!canSetRulesLive}>Live{!canSetRulesLive ? ' (Admin)' : ''}</option>
                       <option value="disabled">Disabled</option>
-                    </select>
+                    </NativeSelect>
                   </div>
                 </div>
 

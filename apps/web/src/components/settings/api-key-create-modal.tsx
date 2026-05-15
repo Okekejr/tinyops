@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Copy, Check, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter, DialogClose } from '@/components/ui/dialog';
+import { Select } from '@/components/ui/select';
 import { useCreateApiKey } from '@/hooks/use-api-keys';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
@@ -142,16 +143,12 @@ export function ApiKeyCreateModal({ onClose, onCreated }: Props) {
                 </div>
 
                 <div>
-                  <label className="text-xs font-medium text-content-secondary block mb-1.5">Expiration</label>
-                  <select
-                    value={expiresInDays ?? 'never'}
-                    onChange={e => setExpiresInDays(e.target.value === 'never' ? null : Number(e.target.value))}
-                    className="w-full h-9 px-3 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary focus:outline-none focus:ring-1 focus:ring-accent"
-                  >
-                    {EXPIRY_OPTIONS.map(opt => (
-                      <option key={String(opt.value)} value={opt.value ?? 'never'}>{opt.label}</option>
-                    ))}
-                  </select>
+                  <Select
+                    label="Expiration"
+                    options={EXPIRY_OPTIONS.map(opt => ({ value: String(opt.value ?? 'never'), label: opt.label }))}
+                    value={String(expiresInDays ?? 'never')}
+                    onChange={v => setExpiresInDays(v === 'never' ? null : Number(v))}
+                  />
                   {expiresInDays === null && (
                     <p className="text-2xs text-content-tertiary mt-1">Keys without expiration are less secure. Consider 90 days.</p>
                   )}

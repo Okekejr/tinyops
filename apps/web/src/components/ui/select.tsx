@@ -2,7 +2,7 @@
 
 import { cn } from '@/lib/utils';
 import { useState, useRef, useEffect, useCallback, useId, type KeyboardEvent } from 'react';
-import { ChevronDown, Search, AlertCircle } from 'lucide-react';
+import { ChevronsUpDown, Search, AlertCircle } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { presets } from '@/components/ui/motion';
 import { Spinner } from '@/components/ui/spinner';
@@ -182,7 +182,7 @@ export function Select({
           onClick={() => setOpen(!open)}
           onKeyDown={handleKeyDown}
           className={cn(
-            'flex w-full items-center justify-between rounded bg-bg-inset border text-left transition-colors duration-150',
+            'flex w-full items-center justify-between gap-2 rounded-lg bg-bg-inset border text-left transition-colors duration-150',
             'hover:border-line-default',
             'focus:outline-none focus:border-line-strong focus:shadow-glow-accent',
             'disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:border-line-subtle',
@@ -193,7 +193,7 @@ export function Select({
           <span className={cn(selectedOption ? 'text-text-default' : 'text-text-placeholder')}>
             {selectedOption?.label ?? placeholder}
           </span>
-          <ChevronDown className={cn('h-4 w-4 text-text-placeholder transition-transform', open && 'rotate-180')} />
+          <ChevronsUpDown className="h-4 w-4 text-text-placeholder shrink-0" />
         </button>
 
         {name && <input type="hidden" name={name} value={value ?? ''} />}

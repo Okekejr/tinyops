@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Link2, ChevronDown } from 'lucide-react';
 import { RepoPickerCombobox } from './repo-picker';
 import { PatternInput } from '@/components/ui/pattern-input';
+import { NativeSelect } from '@/components/ui/native-select';
 import { apiClient } from '@/lib/api-client';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
@@ -200,16 +201,17 @@ export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditor
       <div className={`grid gap-4 ${useThreeColGrid ? 'grid-cols-3' : 'grid-cols-2'}`}>
         <div className="space-y-2">
           <label className="text-xs font-medium text-content-secondary">Provider</label>
-          <select
+          <NativeSelect
             value={condition.provider}
             onChange={(e) => onChange({ ...condition, provider: e.target.value, check: '', repo: undefined, channel: undefined })}
-            className={inputClass}
+            size="md"
+            className="w-full"
           >
             <option value="">Select provider...</option>
             {providers.map((p) => (
               <option key={p} value={p}>{providerLabels[p] ?? p}</option>
             ))}
-          </select>
+          </NativeSelect>
         </div>
 
         {isGitHub && (
@@ -269,10 +271,11 @@ export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditor
               </div>
             ) : (
               <div className="space-y-2">
-                <select
+                <NativeSelect
                   value={condition.check}
                   onChange={(e) => onChange({ ...condition, check: e.target.value, channel: undefined })}
-                  className={inputClass}
+                  size="md"
+                  className="w-full"
                   disabled={!condition.provider || availableChecks.length === 0}
                   aria-label="Select a check"
                 >
@@ -284,7 +287,7 @@ export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditor
                       {c.name} — {c.description}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
                 {comingSoonChecks.length > 0 && (
                   <ComingSoonChecks checks={comingSoonChecks} expanded={comingSoonExpanded} onToggle={() => setComingSoonExpanded(v => !v)} />
                 )}
@@ -317,16 +320,17 @@ export function ConditionEditor({ condition, onChange, onSkip }: ConditionEditor
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-2">
           <label className="text-xs font-medium text-content-secondary">Operator</label>
-          <select
+          <NativeSelect
             value={condition.operator}
             onChange={(e) => onChange({ ...condition, operator: e.target.value })}
-            className={inputClass}
+            size="md"
+            className="w-full"
           >
             <option value="">Select operator...</option>
             {operators.map((op) => (
               <option key={op.value} value={op.value}>{op.label}</option>
             ))}
-          </select>
+          </NativeSelect>
         </div>
 
         {!noValue && isGlobOperator(condition.operator) && (

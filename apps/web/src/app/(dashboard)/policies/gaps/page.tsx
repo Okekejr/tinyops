@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Download, ShieldCheck, HelpCircle } from 'lucide-react';
+import { NativeSelect } from '@/components/ui/native-select';
 import { safeLocalStorage } from '@/lib/safe-storage';
 import type { GapTimelineResponse, GapCause } from '@tinyops/shared';
 import { presets } from '@/components/ui/motion';
@@ -185,15 +186,15 @@ export default function PolicyGapsPage() {
 
       {/* Filters */}
       <div className="flex items-center gap-3">
-        <select
+        <NativeSelect
           value={causeFilter}
           onChange={(e) => setCauseFilter(e.target.value)}
-          className="text-xs px-3 py-1.5 rounded-md border border-edge bg-surface-secondary text-content-secondary"
+          size="sm"
         >
           {CAUSE_OPTIONS.map((opt) => (
             <option key={opt.value} value={opt.value}>{opt.label}</option>
           ))}
-        </select>
+        </NativeSelect>
       </div>
 
       {/* Multi-policy ribbon */}

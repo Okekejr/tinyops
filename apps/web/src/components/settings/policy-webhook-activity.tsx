@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronDown, ChevronRight, ArrowUp, ArrowDown, RefreshCw, Check, X, Loader2, HelpCircle } from 'lucide-react';
+import { NativeSelect } from '@/components/ui/native-select';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -262,11 +263,11 @@ export function PolicyWebhookActivity() {
       ) : (
         <>
           <div className="flex items-center gap-3">
-            <select
+            <NativeSelect
               value={statusFilter}
               onChange={(e) => handleFilterChange(e.target.value)}
               aria-label="Filter deliveries by status"
-              className="h-8 px-2 rounded-lg bg-surface-secondary border border-edge text-xs text-content-secondary focus:outline-none focus:ring-2 focus:ring-accent"
+              size="sm"
             >
               <option value="all">All</option>
               <optgroup label="Receipt">
@@ -279,7 +280,7 @@ export function PolicyWebhookActivity() {
               <optgroup label="Check">
                 <option value="evaluation_failed">Check Failed</option>
               </optgroup>
-            </select>
+            </NativeSelect>
             {statusFilter === 'rate_limited' && deliveries.some(d => d.status === 'throttled_degraded') && (
               <span className="text-2xs text-content-tertiary">
                 System-throttled entries appear under &quot;Throttled (System)&quot; in the filter.
