@@ -3,6 +3,8 @@
 import { useMemo, Component, type ReactNode } from 'react';
 import CodeMirror, { EditorView } from '@uiw/react-codemirror';
 import { yaml } from '@codemirror/lang-yaml';
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { tags } from '@lezer/highlight';
 import { Check, X, AlertTriangle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -16,7 +18,7 @@ interface CodeEditorProps {
 const darkTheme = EditorView.theme({
   '&': {
     backgroundColor: 'rgb(9 9 11)',
-    color: 'rgb(250 250 250)',
+    color: 'rgb(212 212 216)',
     fontSize: '13px',
   },
   '.cm-content': {
@@ -50,6 +52,18 @@ const darkTheme = EditorView.theme({
   },
 }, { dark: true });
 
+const highlightStyle = HighlightStyle.define([
+  { tag: tags.propertyName, color: 'rgb(52 211 153)' },
+  { tag: tags.string, color: 'rgb(253 186 116)' },
+  { tag: tags.number, color: 'rgb(186 230 253)' },
+  { tag: tags.bool, color: 'rgb(186 230 253)' },
+  { tag: tags.null, color: 'rgb(161 161 170)' },
+  { tag: tags.comment, color: 'rgb(113 113 122)' },
+  { tag: tags.atom, color: 'rgb(212 212 216)' },
+  { tag: tags.keyword, color: 'rgb(52 211 153)' },
+  { tag: tags.meta, color: 'rgb(161 161 170)' },
+]);
+
 class EditorErrorBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { hasError: boolean }> {
   state = { hasError: false };
   static getDerivedStateFromError() { return { hasError: true }; }
@@ -60,7 +74,7 @@ class EditorErrorBoundary extends Component<{ children: ReactNode; fallback: Rea
 }
 
 export function CodeEditor({ value, onChange, validationErrors, className }: CodeEditorProps) {
-  const extensions = useMemo(() => [yaml(), darkTheme], []);
+  const extensions = useMemo(() => [yaml(), darkTheme, syntaxHighlighting(highlightStyle)], []);
 
   const hasErrors = validationErrors.length > 0;
   const isValid = value.trim().length > 0 && !hasErrors;

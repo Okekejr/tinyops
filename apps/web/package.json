@@ -11,6 +11,8 @@
   },
   "dependencies": {
     "@codemirror/lang-yaml": "^6.1.3",
+    "@codemirror/language": "^6.12.3",
+    "@lezer/highlight": "^1.2.3",
     "@t3-oss/env-core": "^0.13.11",
     "@t3-oss/env-nextjs": "^0.13.11",
     "@tinyops/db": "workspace:*",
