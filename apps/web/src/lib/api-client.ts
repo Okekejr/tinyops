@@ -125,8 +125,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
   connectionListener?.onSuccess();
   if (res.status === 204) return undefined as T;
-  const contentLength = res.headers.get('content-length');
-  if (contentLength === '0') return null as T;
+  if (res.headers?.get('content-length') === '0') return null as T;
   return res.json();
 }
 
