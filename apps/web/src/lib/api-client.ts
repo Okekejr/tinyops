@@ -125,6 +125,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
   connectionListener?.onSuccess();
   if (res.status === 204) return undefined as T;
+  if (res.headers?.get('content-length') === '0') return null as T;
   return res.json();
 }
 
@@ -1318,15 +1319,15 @@ export const apiClient = {
 
   getCombinedHealth: () =>
     request<{
-      status: string;
-      webhooks: { acceptRate: number; queueDepth: number };
-      billing: { lastEventAt: string | null; syncStatus: string };
-      notifications: { sendRate: number | null; pending: number };
-      prHealth: { monitoringStatus: string };
-      github: { rateRemaining: number; status: string };
-      infrastructure: { redis: string; database: string; rateLimiter: string };
-      processorHealth: Record<string, { status: string; lastBeatAt: string | null }>;
+      overall: string;
+      services: Array<{ name: string; status: string; metric?: string }>;
+      recentEvents: Array<{ type: string; message: string; timestamp: string }>;
+      processorHealth: Record<string, { lastBeat: number | null; stale: boolean; label: string }>;
       suppression?: { status: 'healthy' | 'degraded'; cacheStats: { size: number; fillRatio: number } };
+      reliability?: { score: number | null; successCount: number; totalCount: number; periodDays: number };
+      schedulerConnected?: boolean;
+      reconciliation?: { status: string; processedCount: number; totalOrgs: number } | null;
+      startedAt?: string;
     }>('/api/system/health/combined'),
 
   getSuppressionHealth: () =>

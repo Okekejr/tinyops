@@ -32,7 +32,7 @@ import { QUEUE_NAMES } from '../../common/queue-config';
       { name: QUEUE_NAMES.POLICY_WEBHOOK_RETENTION },
     ),
   ],
-  controllers: [PoliciesController, PolicyWebhookController, PolicyWebhookSettingsController, EnforcementGapController, ViolationsController, OverridesController],
+  controllers: [EnforcementGapController, PoliciesController, PolicyWebhookController, PolicyWebhookSettingsController, ViolationsController, OverridesController],
   providers: [
     PoliciesService,
     EnforcementService,

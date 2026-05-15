@@ -9,31 +9,28 @@ import { apiClient } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PageTransition } from '@/components/ui/motion';
-import { formatRelative } from '@/lib/format-time';
 import { ShieldCheck } from 'lucide-react';
 
 interface CombinedHealth {
-  status: string;
-  webhooks: { acceptRate: number; queueDepth: number };
-  billing: { lastEventAt: string | null; syncStatus: string };
-  notifications: { sendRate: number | null; pending: number };
-  prHealth: { monitoringStatus: string };
-  github: { rateRemaining: number; status: string };
-  infrastructure: { redis: string; database: string; rateLimiter: string };
-  processorHealth: Record<string, { status: string; lastBeatAt: string | null }>;
+  overall: string;
+  services: Array<{ name: string; status: string; metric?: string }>;
+  recentEvents: Array<{ type: string; message: string; timestamp: string }>;
+  processorHealth: Record<string, { lastBeat: number | null; stale: boolean; label: string }>;
   suppression?: { status: 'healthy' | 'degraded'; cacheStats: { size: number; fillRatio: number } };
   reliability?: { score: number | null; successCount: number; totalCount: number; periodDays: number };
   schedulerConnected?: boolean;
-  reconciliation?: { status: string; processedCount: number; totalOrgs: number } | null;
+  reconciliation?: { status: string; processedCount: number; totalOrgs: number; mismatchCount?: number; failedCount?: number; elapsedMs?: number; completedAt?: string } | null;
+  startedAt?: string;
 }
 
 type ServiceStatus = 'healthy' | 'degraded' | 'critical' | 'unknown';
 
 function getOverallStatus(health: CombinedHealth | null): ServiceStatus {
   if (!health) return 'unknown';
-  if (health.status === 'critical') return 'critical';
-  if (health.status === 'degraded') return 'degraded';
-  return 'healthy';
+  if (health.overall === 'critical') return 'critical';
+  if (health.overall === 'degraded') return 'degraded';
+  if (health.overall === 'healthy') return 'healthy';
+  return 'unknown';
 }
 
 function StatusIcon({ status, className }: { status: ServiceStatus; className?: string }) {
@@ -79,59 +76,25 @@ interface ServiceCard {
   href?: string;
 }
 
+const SERVICE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  'Policy Engine': Activity,
+  'Rate Limiting': Server,
+  'Dedup Store': Server,
+  'Billing Sync': CreditCard,
+  'Notifications': Bell,
+  'PR Health': GitPullRequest,
+  'GitHub Integration': Github,
+  'Infrastructure': Server,
+};
+
 function buildCards(health: CombinedHealth): ServiceCard[] {
-  return [
-    {
-      name: 'Webhook Processing',
-      icon: Activity,
-      status: health.webhooks.acceptRate > 95 ? 'healthy' : health.webhooks.acceptRate > 80 ? 'degraded' : 'critical',
-      metric: `${health.webhooks.acceptRate.toFixed(1)}%`,
-      detail: `Queue: ${health.webhooks.queueDepth}`,
-    },
-    {
-      name: 'Billing Sync',
-      icon: CreditCard,
-      status: health.billing.syncStatus === 'synced' ? 'healthy' : 'degraded',
-      metric: health.billing.syncStatus,
-      detail: health.billing.lastEventAt ? `Last: ${formatRelative(health.billing.lastEventAt)}` : 'No events',
-    },
-    {
-      name: 'Notifications',
-      icon: Bell,
-      status: health.suppression?.status === 'degraded' ? 'degraded'
-        : health.notifications.sendRate === null ? 'healthy'
-        : health.notifications.sendRate > 98 ? 'healthy'
-        : health.notifications.sendRate > 90 ? 'degraded' : 'critical',
-      metric: health.notifications.sendRate !== null ? `${health.notifications.sendRate}%` : 'N/A',
-      detail: health.suppression?.status === 'degraded'
-        ? 'Delivered — some may repeat'
-        : `${health.notifications.pending} pending`,
-    },
-    {
-      name: 'PR Health',
-      icon: GitPullRequest,
-      status: health.prHealth.monitoringStatus === 'active' ? 'healthy'
-        : health.prHealth.monitoringStatus === 'broken' ? 'critical' : 'degraded',
-      metric: health.prHealth.monitoringStatus,
-      detail: '',
-    },
-    {
-      name: 'GitHub Integration',
-      icon: Github,
-      status: health.github.status === 'healthy' ? 'healthy' : 'degraded',
-      metric: `${health.github.rateRemaining} remaining`,
-      detail: 'API rate limit',
-    },
-    {
-      name: 'Infrastructure',
-      icon: Server,
-      status: health.infrastructure.redis === 'healthy' && health.infrastructure.database === 'healthy'
-        ? 'healthy' : 'degraded',
-      metric: health.infrastructure.rateLimiter === 'redis' ? 'Primary' : 'Fallback',
-      detail: `Redis: ${health.infrastructure.redis}`,
-      href: '/health/infrastructure',
-    },
-  ];
+  return health.services.map((svc) => ({
+    name: svc.name,
+    icon: SERVICE_ICONS[svc.name] ?? Activity,
+    status: (svc.status === 'healthy' ? 'healthy' : svc.status === 'degraded' ? 'degraded' : 'critical') as ServiceStatus,
+    metric: svc.status.charAt(0).toUpperCase() + svc.status.slice(1),
+    detail: svc.metric ?? '',
+  }));
 }
 
 export default function HealthPage() {
@@ -286,10 +249,10 @@ export default function HealthPage() {
           <div className="rounded-xl border border-edge p-5">
             <h2 className="text-sm font-medium text-content-primary mb-3">Notification Processors</h2>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-              {Object.entries(health.processorHealth).map(([name, h]) => (
-                <div key={name} className="flex items-center gap-2">
-                  <div className={cn('w-2 h-2 rounded-full', h.status === 'healthy' ? 'bg-emerald-400' : 'bg-amber-400')} />
-                  <span className="text-xs text-content-secondary">{name}</span>
+              {Object.entries(health.processorHealth).map(([key, h]) => (
+                <div key={key} className="flex items-center gap-2">
+                  <div className={cn('w-2 h-2 rounded-full', h.stale ? 'bg-amber-400' : 'bg-emerald-400')} />
+                  <span className="text-xs text-content-secondary">{h.label}</span>
                 </div>
               ))}
             </div>

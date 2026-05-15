@@ -463,7 +463,7 @@ export function NotificationsTab() {
       )}
 
       {/* Desktop: channel matrix */}
-      <div className="hidden sm:block">
+      <div className="hidden sm:block mt-6">
         <div className="grid grid-cols-[1fr,100px,100px,100px] gap-2 px-4 pb-2 text-2xs font-medium text-content-tertiary uppercase tracking-wider">
           <span>Category</span>
           {CHANNELS.map((ch) => <span key={ch.id} className="text-center">{ch.label}</span>)}

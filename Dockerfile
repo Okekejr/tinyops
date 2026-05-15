@@ -34,4 +34,4 @@ COPY --from=builder /app/ .
 EXPOSE 3001
 
 WORKDIR /app/apps/api
-CMD ["node", "dist/main.js"]
+CMD ["sh", "-c", "node dist/${ENTRY_POINT:-main}.js"]

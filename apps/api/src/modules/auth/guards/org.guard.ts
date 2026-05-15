@@ -4,14 +4,22 @@ import {
   ExecutionContext,
   HttpStatus,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { AppException } from '../../../common/app-exception';
+import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 
-// Validates orgId from URL params or request body against the JWT's orgId.
-// Does NOT verify resource-level ownership — service-layer orgId filtering is the real multi-tenancy protection.
 @Injectable()
 export class OrgGuard implements CanActivate {
+  constructor(private readonly reflector: Reflector) {}
+
   canActivate(context: ExecutionContext): boolean {
+    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (isPublic) return true;
+
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const user = request.user;
 

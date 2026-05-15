@@ -12,6 +12,7 @@ import {
   Inject,
   HttpCode,
   HttpStatus,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import type IORedis from 'ioredis';
 import { z } from 'zod';
@@ -219,7 +220,7 @@ export class PoliciesController {
   }
 
   @Get(':id')
-  async findById(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+  async findById(@Req() req: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string) {
     return this.policiesService.findById(id, req.user.orgId);
   }
 
