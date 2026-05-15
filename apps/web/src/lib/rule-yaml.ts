@@ -28,6 +28,13 @@ export interface RuleFormState {
   };
 }
 
+function yamlSafeValue(val: string | number | boolean): string {
+  if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+  const s = String(val);
+  if (/[*{}\[\]:,#&!|>'"%@`]/.test(s) || s.trim() !== s || s === '') return `"${s.replace(/"/g, '\\"')}"`;
+  return s;
+}
+
 const KNOWN_TOP_LEVEL_KEYS = new Set([
   'name',
   'description',
@@ -63,7 +70,7 @@ export function buildYaml(state: RuleFormState): string {
 
   if (!state.skipCondition && state.condition.provider && state.condition.check && state.condition.operator) {
     yaml += `condition:\n  provider: ${state.condition.provider}\n  check: ${state.condition.check}\n  operator: ${state.condition.operator}\n`;
-    if (state.condition.value !== undefined && state.condition.value !== '') yaml += `  value: ${state.condition.value}\n`;
+    if (state.condition.value !== undefined && state.condition.value !== '') yaml += `  value: ${yamlSafeValue(state.condition.value)}\n`;
     if (state.condition.repo) yaml += `  repo: ${state.condition.repo}\n`;
     if (state.condition.channel) yaml += `  channel: "${state.condition.channel}"\n`;
   }
