@@ -120,7 +120,7 @@ export class SlackProvider extends BaseProvider {
 
   async validateCredentials(creds: IntegrationCredentials): Promise<ValidateCredentialsResult> {
     try {
-      const data = await this.httpGet('https://slack.com/api/auth.test', this.headers(creds)) as { ok: boolean };
+      const data = await this.httpPost('https://slack.com/api/auth.test', {}, this.headers(creds)) as { ok: boolean };
       return { valid: data.ok === true, enriched: creds };
     } catch {
       return { valid: false, enriched: creds };

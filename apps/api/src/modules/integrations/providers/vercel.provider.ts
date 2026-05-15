@@ -1,14 +1,20 @@
 import { z } from 'zod';
-import { BaseProvider } from '../base.provider';
+import { BaseProvider, HttpError } from '../base.provider';
 import type { IntegrationCredentials, ProviderCheck, ProviderAction, ActionResult, ValidateCredentialsResult } from '@tinyops/shared';
 
-const VercelBillingResponseSchema = z.object({
-  totalAmount: z.number().optional(),
-  projectedAmount: z.number().optional(),
+const VercelBillingChargeSchema = z.object({
+  BilledCost: z.number(),
+  ChargeCategory: z.string().optional(),
+  ChargePeriodStart: z.string().optional(),
+  ChargePeriodEnd: z.string().optional(),
+  ServiceName: z.string().optional(),
+  ConsumedQuantity: z.number().nullable().optional(),
+  ConsumedUnit: z.string().nullable().optional(),
 });
 
 const VercelDeploymentSchema = z.object({
   uid: z.string(),
+  name: z.string().optional(),
   url: z.string().optional(),
   state: z.string().optional(),
   createdAt: z.union([z.number(), z.string()]).optional(),
@@ -20,10 +26,6 @@ const VercelDeploymentsResponseSchema = z.object({
   deployments: z.array(VercelDeploymentSchema),
 });
 
-const VercelUsageResponseSchema = z.object({
-  bandwidth: z.object({ total: z.number() }).optional(),
-  serverlessFunctionExecution: z.object({ total: z.number() }).optional(),
-});
 
 function parseResponse<T>(schema: z.ZodType<T>, raw: unknown, context: string): T {
   const result = schema.safeParse(raw);
@@ -63,18 +65,57 @@ export class VercelProvider extends BaseProvider {
     return qs ? `${base}?${qs}` : base;
   }
 
+  private async fetchBillingCharges(creds: IntegrationCredentials, headers: Record<string, string>): Promise<z.infer<typeof VercelBillingChargeSchema>[]> {
+    const now = new Date();
+    const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+    const to = now.toISOString();
+    const url = this.buildUrl('https://api.vercel.com/v1/billing/charges', creds, { from, to });
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30_000);
+    try {
+      const res = await fetch(url, { headers, signal: controller.signal });
+      if (!res.ok) throw new HttpError(res.status, `HTTP ${res.status}: ${res.statusText}`);
+      const text = await res.text();
+      const charges: z.infer<typeof VercelBillingChargeSchema>[] = [];
+      for (const line of text.split('\n')) {
+        if (!line.trim()) continue;
+        const parsed = VercelBillingChargeSchema.safeParse(JSON.parse(line));
+        if (parsed.success) {
+          charges.push(parsed.data);
+        }
+      }
+      return charges;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async fetchData(creds: IntegrationCredentials, check: string, _context?: { repo?: string }): Promise<unknown> {
     const h = this.headers(creds);
 
     switch (check) {
       case 'billing.mtd':
       case 'billing.projected': {
-        const now = new Date();
-        const period = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-        const url = this.buildUrl('https://api.vercel.com/v1/billing/usage', creds, { period });
-        const raw = await this.httpGet(url, h);
-        const data = parseResponse(VercelBillingResponseSchema, raw, 'billing');
-        return check === 'billing.mtd' ? (data.totalAmount ?? 0) : (data.projectedAmount ?? 0);
+        if (!creds.teamId) {
+          return 0;
+        }
+        try {
+          const charges = await this.fetchBillingCharges(creds, h);
+          const mtd = Math.round(charges.reduce((sum, c) => sum + c.BilledCost, 0) * 100) / 100;
+          if (check === 'billing.projected') {
+            const now = new Date();
+            const dayOfMonth = now.getUTCDate();
+            const daysInMonth = new Date(now.getUTCFullYear(), now.getUTCMonth() + 1, 0).getUTCDate();
+            return dayOfMonth > 0 ? Math.round((mtd / dayOfMonth) * daysInMonth * 100) / 100 : 0;
+          }
+          return mtd;
+        } catch (err) {
+          if (err instanceof HttpError && (err.status === 404 || err.status === 403)) {
+            return 0;
+          }
+          throw err;
+        }
       }
       case 'deployment.status': {
         const url = this.buildUrl('https://api.vercel.com/v6/deployments', creds, { limit: '1' });
@@ -118,17 +159,31 @@ export class VercelProvider extends BaseProvider {
           commitAuthor: d.meta?.githubCommitAuthorName ?? 'Unknown',
         }));
       }
-      case 'usage.bandwidth': {
-        const url = this.buildUrl('https://api.vercel.com/v1/usage', creds);
-        const raw = await this.httpGet(url, h);
-        const data = parseResponse(VercelUsageResponseSchema, raw, 'usage');
-        return (data.bandwidth?.total ?? 0) / (1024 * 1024 * 1024);
-      }
+      case 'usage.bandwidth':
       case 'usage.serverless_invocations': {
-        const url = this.buildUrl('https://api.vercel.com/v1/usage', creds);
-        const raw = await this.httpGet(url, h);
-        const data = parseResponse(VercelUsageResponseSchema, raw, 'usage');
-        return data.serverlessFunctionExecution?.total ?? 0;
+        if (!creds.teamId) {
+          return 0;
+        }
+        try {
+          const charges = await this.fetchBillingCharges(creds, h);
+          if (check === 'usage.bandwidth') {
+            const bandwidthCharges = charges.filter(c =>
+              c.ServiceName?.toLowerCase().includes('bandwidth') ||
+              c.ConsumedUnit?.toLowerCase().includes('gb')
+            );
+            return Math.round(bandwidthCharges.reduce((sum, c) => sum + (c.ConsumedQuantity ?? 0), 0) * 100) / 100;
+          }
+          const invocationCharges = charges.filter(c =>
+            c.ServiceName?.toLowerCase().includes('serverless') ||
+            c.ServiceName?.toLowerCase().includes('function')
+          );
+          return Math.round(invocationCharges.reduce((sum, c) => sum + (c.ConsumedQuantity ?? 0), 0));
+        } catch (err) {
+          if (err instanceof HttpError && (err.status === 404 || err.status === 403)) {
+            return 0;
+          }
+          throw err;
+        }
       }
       default:
         throw new Error(`Unsupported check: ${check}`);
@@ -141,13 +196,14 @@ export class VercelProvider extends BaseProvider {
     switch (method) {
       case 'redeploy': {
         const extra: Record<string, string> = { limit: '1' };
-        if (params.project) extra.project = String(params.project);
+        if (params.project) extra.projectId = String(params.project);
         const listUrl = this.buildUrl('https://api.vercel.com/v6/deployments', creds, extra);
         const raw = await this.httpGet(listUrl, h);
         const data = parseResponse(VercelDeploymentsResponseSchema, raw, 'deployments');
         if (!data.deployments[0]) return { success: false, error: 'No deployment found' };
         const deployUrl = this.buildUrl('https://api.vercel.com/v13/deployments', creds);
         const result = await this.httpPost(deployUrl, {
+          name: data.deployments[0].name ?? 'redeployment',
           deploymentId: data.deployments[0].uid,
         }, h);
         return { success: true, data: result };
@@ -158,7 +214,7 @@ export class VercelProvider extends BaseProvider {
           return { success: false, error: 'Project name is required for rollback' };
         }
         try {
-          const rollbackExtra: Record<string, string> = { limit: '2', project };
+          const rollbackExtra: Record<string, string> = { limit: '2', projectId: project };
           const rollbackListUrl = this.buildUrl('https://api.vercel.com/v6/deployments', creds, rollbackExtra);
           const rollbackRaw = await this.httpGet(rollbackListUrl, h);
           const rollbackData = parseResponse(VercelDeploymentsResponseSchema, rollbackRaw, 'deployments');
