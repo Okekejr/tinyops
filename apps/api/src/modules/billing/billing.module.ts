@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
 import { BillingController } from './billing.controller';
 import { BillingService } from './billing.service';
@@ -17,7 +17,7 @@ import { QUEUE_NAMES } from '../../common/queue-config';
     BullModule.registerQueue({ name: QUEUE_NAMES.STRIPE_WEBHOOKS }),
     NotificationsModule,
     WebhookModule,
-    RulesModule,
+    forwardRef(() => RulesModule),
   ],
   controllers: [BillingController],
   providers: [BillingService, StripeWebhookService, StripeWebhookProcessor, BillingReconciliationCron, DunningVerificationCron],
