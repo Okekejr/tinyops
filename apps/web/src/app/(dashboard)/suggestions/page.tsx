@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { CheckCircle, Lightbulb, RotateCw } from 'lucide-react';
+import { NativeSelect } from '@/components/ui/native-select';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
@@ -474,15 +475,16 @@ export default function SuggestionsPage() {
               </button>
             ))}
           </div>
-          <select
+          <NativeSelect
             value={sort}
             onChange={(e) => setSort(e.target.value as SortOption)}
-            className="ml-auto rounded-lg border border-edge bg-surface-primary px-3 py-1.5 text-xs text-content-primary"
+            size="sm"
+            className="ml-auto"
           >
             {sortOptions.map((opt) => (
               <option key={opt.value} value={opt.value}>{opt.label}</option>
             ))}
-          </select>
+          </NativeSelect>
         </div>
 
         {loading && !data && (

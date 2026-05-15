@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { Check, Loader2, Lock, Send, AlertTriangle, ChevronDown, ChevronRight, Moon, Mail, Clock, Settings2, Zap } from 'lucide-react';
+import { NativeSelect } from '@/components/ui/native-select';
 import { apiClient } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
 import { toast } from 'sonner';
@@ -859,21 +860,17 @@ function FrequencyControl({ value, onChange, disabled, categoryId }: {
   categoryId: string;
 }) {
   return (
-    <select
+    <NativeSelect
       aria-label={`Email frequency for ${CATEGORY_LABELS[categoryId] ?? categoryId}`}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       disabled={disabled}
-      className={cn(
-        'h-7 px-2 rounded-md bg-surface-tertiary border border-edge/50 text-2xs text-content-primary',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50',
-        disabled && 'opacity-50 cursor-not-allowed',
-      )}
+      size="xs"
     >
       {FREQUENCY_OPTIONS.map(opt => (
         <option key={opt.value} value={opt.value}>{opt.label}</option>
       ))}
-    </select>
+    </NativeSelect>
   );
 }
 
@@ -953,27 +950,27 @@ function QuietHoursSection({
             >
               <div className="mt-4 space-y-4">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <select
+                  <NativeSelect
                     aria-label="Quiet hours start time"
                     value={value.start}
                     onChange={(e) => onChange({ ...value, start: e.target.value })}
-                    className="h-7 px-1.5 rounded-md bg-surface-tertiary border border-edge/50 text-2xs text-content-primary sm:min-h-0 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+                    size="xs"
                   >
                     {HOUR_OPTIONS.map((h) => (
                       <option key={h.value} value={h.value}>{h.label}</option>
                     ))}
-                  </select>
+                  </NativeSelect>
                   <span className="text-xs text-content-tertiary">to</span>
-                  <select
+                  <NativeSelect
                     aria-label="Quiet hours end time"
                     value={value.end}
                     onChange={(e) => onChange({ ...value, end: e.target.value })}
-                    className="h-7 px-1.5 rounded-md bg-surface-tertiary border border-edge/50 text-2xs text-content-primary sm:min-h-0 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+                    size="xs"
                   >
                     {HOUR_OPTIONS.map((h) => (
                       <option key={h.value} value={h.value}>{h.label}</option>
                     ))}
-                  </select>
+                  </NativeSelect>
                 </div>
 
                 <span className="text-2xs text-content-tertiary block">
@@ -1092,13 +1089,14 @@ function PolicyAlertConfig() {
             <div className="rounded-lg border border-edge/50 bg-surface-secondary/50 p-4 mt-3 space-y-4">
               <div>
                 <label className="text-2xs text-content-tertiary">Alert after consecutive failures</label>
-                <select
+                <NativeSelect
                   value={config.failureThreshold}
                   onChange={(e) => save({ failureThreshold: Number(e.target.value) })}
-                  className="mt-1 block h-7 px-2 rounded-md bg-surface-tertiary border border-edge/50 text-xs text-content-primary"
+                  size="xs"
+                  className="mt-1 block"
                 >
                   {[1, 2, 3, 5, 10].map(n => <option key={n} value={n}>{n}</option>)}
-                </select>
+                </NativeSelect>
                 <p className="text-2xs text-content-tertiary mt-1">
                   Higher values suppress isolated failures. Lower values catch problems faster.
                 </p>
@@ -1129,13 +1127,14 @@ function PolicyAlertConfig() {
 
               <div>
                 <label className="text-2xs text-content-tertiary">Escalate to all admins after</label>
-                <select
+                <NativeSelect
                   value={config.escalationThreshold}
                   onChange={(e) => save({ escalationThreshold: Number(e.target.value) })}
-                  className="mt-1 block h-7 px-2 rounded-md bg-surface-tertiary border border-edge/50 text-xs text-content-primary"
+                  size="xs"
+                  className="mt-1 block"
                 >
                   {[3, 5, 10, 20].map(n => <option key={n} value={n}>{n}</option>)}
-                </select>
+                </NativeSelect>
                 <p className="text-2xs text-content-tertiary mt-1">
                   consecutive failures. All org admins are notified when failures exceed this count.
                 </p>

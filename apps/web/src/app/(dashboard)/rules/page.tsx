@@ -270,7 +270,7 @@ function RulesPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { canToggleRules, canDeleteRules, canSetRulesLive, canToggleRule, canEditRule, role } = usePermissions();
-  const { billingStatus } = useBillingStatus();
+  const { billingStatus, refresh: refreshBilling } = useBillingStatus();
   const maxRules = billingStatus?.usage?.rules?.limit ?? -1;
   const rulesUsed = billingStatus?.usage?.rules?.used ?? 0;
   const [search, setSearch] = useState('');
@@ -406,7 +406,7 @@ function RulesPageContent() {
   const fetchRulesRef = useRef(fetchRules);
   useEffect(() => { fetchRulesRef.current = fetchRules; }, [fetchRules]);
 
-  useEffect(() => { fetchRules(); }, [fetchRules]);
+  useEffect(() => { fetchRules(); refreshBilling(); }, [fetchRules, refreshBilling]);
 
   const hasRetryingRules = rules.some((r) => r.schedulerStatus === 'registration_failed');
   useEffect(() => {

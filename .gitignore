@@ -8,5 +8,6 @@ dist/
 .turbo/
 .context/
 .claude/projects/
+.claude/settings.json
 .vercel
 .env*.local

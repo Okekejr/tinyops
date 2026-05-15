@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import Link from 'next/link';
 import { Bell, Lock, Mail, MessageSquare, Monitor } from 'lucide-react';
+import { NativeSelect } from '@/components/ui/native-select';
 import { cn } from '@/lib/utils';
 
 export interface NotificationPrefs {
@@ -71,19 +72,17 @@ export function NotificationPreferences({
       {/* Minimum severity */}
       <div>
         <label className="text-xs text-content-tertiary block mb-1.5">Minimum severity to notify</label>
-        <select
+        <NativeSelect
           value={prefs.threshold}
           onChange={(e) => update({ threshold: e.target.value as NotificationPrefs['threshold'] })}
           disabled={readOnly}
-          className={cn(
-            "w-full rounded-md border border-edge bg-surface-secondary px-3 py-1.5 text-sm text-content-primary focus:outline-none focus:ring-2 focus:ring-accent",
-            readOnly && "opacity-60 cursor-not-allowed",
-          )}
+          size="md"
+          className="w-full"
         >
           {thresholdOptions.map((opt) => (
             <option key={opt.value} value={opt.value}>{opt.label}</option>
           ))}
-        </select>
+        </NativeSelect>
       </div>
 
       {/* Channels */}

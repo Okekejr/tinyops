@@ -4,6 +4,7 @@ import { useState, useRef } from 'react';
 import { Plus, X, ShieldAlert, ShieldOff, SkipForward, AlertTriangle, Info } from 'lucide-react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { cn } from '@/lib/utils';
+import { NativeSelect } from '@/components/ui/native-select';
 import { getOperatorsForCheck, CHECK_CATEGORIES, VALUE_HINTS, isGlobOperator } from '@tinyops/shared';
 import type { DataUnavailableBehavior } from '@tinyops/shared';
 import { PatternInput } from '@/components/ui/pattern-input';
@@ -179,27 +180,29 @@ export function ClauseBuilder({ logic, conditions, onLogicChange, onConditionsCh
                 </div>
               )}
               <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-                <select
+                <NativeSelect
                   value={clause.provider}
                   onChange={(e) => updateCondition(index, 'provider', e.target.value)}
-                  className={cn(selectClass, 'w-full sm:w-24')}
+                  size="md"
+                  className="w-full sm:w-24"
                   aria-label="Condition provider"
                 >
                   {PROVIDERS.map((p) => (
                     <option key={p} value={p}>{p}</option>
                   ))}
-                </select>
-                <select
+                </NativeSelect>
+                <NativeSelect
                   value={clause.check}
                   onChange={(e) => updateCondition(index, 'check', e.target.value)}
-                  className={cn(selectClass, 'w-full sm:flex-1')}
+                  size="md"
+                  className="w-full sm:flex-1"
                   aria-label="Check type"
                 >
                   <option value="">Select check...</option>
                   {(CHECKS[clause.provider] ?? []).map((c) => (
                     <option key={c.name} value={c.name}>{c.label}</option>
                   ))}
-                </select>
+                </NativeSelect>
                 {clause.check && CHECK_LABELS[clause.check] && (
                   <Tooltip content={`${CHECK_LABELS[clause.check].description}. ${CHECK_LABELS[clause.check].example}`} side="right">
                     <span className="shrink-0 text-content-tertiary hover:text-content-secondary cursor-help">
@@ -207,18 +210,19 @@ export function ClauseBuilder({ logic, conditions, onLogicChange, onConditionsCh
                     </span>
                   </Tooltip>
                 )}
-                <select
+                <NativeSelect
                   ref={(el) => { operatorRefs.current[index] = el; }}
                   value={clause.operator}
                   onChange={(e) => updateCondition(index, 'operator', e.target.value)}
-                  className={cn(selectClass, 'w-full sm:w-32')}
+                  size="md"
+                  className="w-full sm:w-32"
                   aria-label="Operator"
                 >
                   <option value="">Op...</option>
                   {filteredOperators.map((o) => (
                     <option key={o.value} value={o.value}>{o.label}</option>
                   ))}
-                </select>
+                </NativeSelect>
                 {!['is_empty', 'is_not_empty'].includes(clause.operator) && !isGlobOperator(clause.operator) && (
                   <input
                     type="text"

@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { RepoPickerCombobox } from './repo-picker';
 import { TemplateVarPill } from './template-var-pill';
 import { InlineStatusBanner } from '@/components/ui/status-banner';
+import { NativeSelect } from '@/components/ui/native-select';
 import { templateVariables } from '@/lib/template-variables';
 
 const BLOCKED_TEMPLATE_PATTERNS = /\{\{[^}]*(?:__proto__|constructor|prototype|__defineGetter__|__defineSetter__|__lookupGetter__|__lookupSetter__|toString|valueOf)[^}]*\}\}/gi;
@@ -138,31 +139,33 @@ export function ActionPicker({ action, onChange }: ActionPickerProps) {
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-2">
           <label className="text-xs font-medium text-content-secondary">Provider</label>
-          <select
+          <NativeSelect
             value={action.provider}
             onChange={(e) => onChange({ provider: e.target.value, method: '', params: {}, repo: undefined })}
-            className={inputClass}
+            size="md"
+            className="w-full"
           >
             <option value="">Select provider...</option>
             {providers.map((p) => (
               <option key={p} value={p}>{providerLabels[p] ?? p}</option>
             ))}
-          </select>
+          </NativeSelect>
         </div>
 
         <div className="space-y-2">
           <label className="text-xs font-medium text-content-secondary">Action</label>
-          <select
+          <NativeSelect
             value={action.method}
             onChange={(e) => onChange({ ...action, method: e.target.value, params: {} })}
-            className={inputClass}
+            size="md"
+            className="w-full"
             disabled={!action.provider}
           >
             <option value="">Select action...</option>
             {availableActions.map((a) => (
               <option key={a} value={a}>{actionLabels[a] ?? a.replace(/_/g, ' ')}</option>
             ))}
-          </select>
+          </NativeSelect>
         </div>
       </div>
 

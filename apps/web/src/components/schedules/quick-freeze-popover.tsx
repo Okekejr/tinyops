@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { NativeSelect } from '@/components/ui/native-select';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
 import { showErrorToast } from '@/lib/error-toast';
@@ -199,15 +200,15 @@ export function QuickFreezePopover({ onClose, onCreated }: Props) {
               placeholder={customUnit === 'minutes' ? '60' : customUnit === 'hours' ? '4' : '2'}
               className="w-20 h-8 px-2.5 rounded-lg bg-surface-secondary border border-edge text-xs text-content-primary focus:outline-none focus:ring-2 focus:ring-accent/30"
             />
-            <select
+            <NativeSelect
               value={customUnit}
               onChange={(e) => { setCustomUnit(e.target.value as 'minutes' | 'hours' | 'days'); setShowConfirm(false); }}
-              className="h-8 px-2 rounded-lg bg-surface-secondary border border-edge text-xs text-content-primary"
+              size="sm"
             >
               <option value="minutes">minutes</option>
               <option value="hours">hours</option>
               <option value="days">days</option>
-            </select>
+            </NativeSelect>
           </div>
           {effectiveMinutes != null && effectiveMinutes > 0 && (
             <p className="text-2xs text-content-tertiary mt-1">

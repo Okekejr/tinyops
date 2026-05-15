@@ -110,8 +110,8 @@ export function ApiKeyManager() {
           <p className="text-xs text-content-tertiary">Create one to connect AI agents via MCP.</p>
         </div>
       ) : (
-        <div className="rounded-lg border border-edge overflow-hidden">
-          <div className="grid grid-cols-[1fr,100px,80px,100px,40px] gap-2 px-4 py-2 text-2xs font-medium text-content-tertiary uppercase tracking-wider bg-surface-secondary/50 border-b border-edge">
+        <div className="rounded-lg border border-edge overflow-visible">
+          <div className="grid grid-cols-[1fr,100px,80px,100px,40px] gap-2 px-4 py-2 text-2xs font-medium text-content-tertiary uppercase tracking-wider bg-surface-secondary/50 border-b border-edge rounded-t-lg">
             <span>Name</span>
             <span>Scope</span>
             <span>Expires</span>
