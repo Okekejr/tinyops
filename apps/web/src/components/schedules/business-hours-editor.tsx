@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { NativeSelect } from '@/components/ui/native-select';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
 import { showErrorToast } from '@/lib/error-toast';
@@ -160,17 +161,18 @@ export function BusinessHoursEditor() {
 
       <div className="flex items-center gap-4">
         <label className="text-xs text-content-secondary">Timezone</label>
-        <select
+        <NativeSelect
           value={timezone}
           onChange={(e) => { setTimezone(e.target.value); setDirty(true); setSaved(false); }}
-          className={cn(inputClass, 'w-64')}
+          size="md"
+          className="w-64"
         >
           {timezone !== detectedTz && <option value={timezone}>{timezone}</option>}
           <option value={detectedTz}>{detectedTz}</option>
           {['UTC', 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'Europe/London', 'Europe/Berlin', 'Asia/Tokyo', 'Asia/Shanghai', 'Australia/Sydney']
             .filter((tz) => tz !== timezone && tz !== detectedTz)
             .map((tz) => <option key={tz} value={tz}>{tz}</option>)}
-        </select>
+        </NativeSelect>
         {currentTime && (
           <span className="text-xs text-content-tertiary">
             Current time: <span className="text-content-secondary font-medium">{currentTime}</span>
@@ -346,11 +348,11 @@ function ScheduleTester({ dirty }: { dirty: boolean }) {
         </p>
       )}
       <div className="flex items-center gap-2">
-        <select value={testDay} onChange={(e) => setTestDay(Number(e.target.value))} className={cn(inputClass, 'w-28')}>
+        <NativeSelect value={testDay} onChange={(e) => setTestDay(Number(e.target.value))} size="md" className="w-28">
           {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d, i) => (
             <option key={i} value={i}>{d}</option>
           ))}
-        </select>
+        </NativeSelect>
         <input type="time" value={testTime} onChange={(e) => setTestTime(e.target.value)} className={cn(inputClass, 'w-28')} />
         <button type="button" onClick={runTest} disabled={!testTime || testing} className="text-xs text-accent hover:text-accent-muted disabled:opacity-50 transition-colors">
           {testing ? 'Testing...' : 'Test'}

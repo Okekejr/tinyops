@@ -1,5 +1,6 @@
 'use client';
 
+import { NativeSelect } from '@/components/ui/native-select';
 import { cn } from '@/lib/utils';
 
 interface AuditFiltersProps {
@@ -79,21 +80,21 @@ export function AuditFilters({
 }: AuditFiltersProps) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <select
+      <NativeSelect
         value={action}
         onChange={(e) => onActionChange(e.target.value)}
-        className={selectClass}
+        size="sm"
         aria-label="Filter by action"
       >
         {actionOptions.map((o) => (
           <option key={o.value} value={o.value}>{o.label}</option>
         ))}
-      </select>
+      </NativeSelect>
 
-      <select
+      <NativeSelect
         value={actorId}
         onChange={(e) => onActorIdChange(e.target.value)}
-        className={cn(selectClass, membersDisabled && 'opacity-50 cursor-not-allowed')}
+        size="sm"
         aria-label="Filter by member"
         disabled={membersDisabled}
         title={membersDisabled ? membersDisabledTitle : undefined}
@@ -102,30 +103,29 @@ export function AuditFilters({
         {members.map((m) => (
           <option key={m.id} value={m.id}>{m.name ?? m.email}</option>
         ))}
-      </select>
+      </NativeSelect>
 
-      <select
+      <NativeSelect
         value={resourceType}
         onChange={(e) => onResourceTypeChange(e.target.value)}
-        className={selectClass}
+        size="sm"
         aria-label="Filter by resource type"
       >
         {resourceOptions.map((o) => (
           <option key={o.value} value={o.value}>{o.label}</option>
         ))}
-      </select>
+      </NativeSelect>
 
-      <select
+      <NativeSelect
         value={dateRange}
         onChange={(e) => onDateRangeChange(e.target.value)}
-        className={selectClass}
-        role="listbox"
+        size="sm"
         aria-label="Filter by date range"
       >
         {dateOptions.map((o) => (
           <option key={o.value} value={o.value}>{o.label}</option>
         ))}
-      </select>
+      </NativeSelect>
 
       <input
         type="text"

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import { Clock, Webhook, RefreshCw, Github, Globe, ChevronDown } from 'lucide-react';
+import { NativeSelect } from '@/components/ui/native-select';
 import { motion } from 'framer-motion';
 import { describeCron } from '@/lib/rule-sentence';
 
@@ -210,16 +211,17 @@ export function TriggerPicker({ triggerType, triggerConfig, onChange }: TriggerP
           {webhookSource === 'github' && (
             <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="space-y-2">
               <label className="text-xs font-medium text-content-secondary">GitHub Event</label>
-              <select
+              <NativeSelect
                 value={triggerConfig.event ?? ''}
                 onChange={(e) => onChange('webhook', { ...triggerConfig, event: e.target.value })}
-                className="w-full h-9 px-3 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
+                size="md"
+                className="w-full"
               >
                 <option value="">Select an event...</option>
                 {webhookEvents.map((e) => (
                   <option key={e} value={e}>{e}</option>
                 ))}
-              </select>
+              </NativeSelect>
             </motion.div>
           )}
 

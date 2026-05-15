@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { ShieldAlert, AlertTriangle, Info, Loader2 } from 'lucide-react';
+import { NativeSelect } from '@/components/ui/native-select';
 import {
   SECURITY_EVENT_LABELS,
   SECURITY_EVENT_SEVERITY,
@@ -90,15 +91,15 @@ export function SecurityActivity() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-medium text-content-primary">Security Activity</h3>
-        <select
+        <NativeSelect
           value={period}
           onChange={(e) => setPeriod(e.target.value)}
-          className="h-8 rounded-md border border-edge bg-surface-primary px-2 text-xs text-content-primary focus:outline-none focus:ring-2 focus:ring-accent/30"
+          size="sm"
         >
           {PERIOD_OPTIONS.map((opt) => (
             <option key={opt.value} value={opt.value}>{opt.label}</option>
           ))}
-        </select>
+        </NativeSelect>
       </div>
 
       {events.length === 0 ? (

@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { X, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { NativeSelect } from '@/components/ui/native-select';
 import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import { apiClient, ApiError } from '@/lib/api-client';
 import { toast } from 'sonner';
@@ -348,17 +349,17 @@ export function FreezeWindowForm({ onClose, onCreated, editWindow, windowCount }
             <div className="space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                 <label className="text-xs text-content-secondary sm:w-12">Start</label>
-                <select value={startDay} onChange={(e) => setStartDay(Number(e.target.value))} className={cn(inputClass, 'sm:w-36')}>
+                <NativeSelect value={startDay} onChange={(e) => setStartDay(Number(e.target.value))} size="md" className="sm:w-36">
                   {DAY_OPTIONS.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
-                </select>
+                </NativeSelect>
                 <span className="text-xs text-content-tertiary hidden sm:inline">at</span>
                 <input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} className={cn(inputClass, 'sm:w-28')} />
               </div>
               <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                 <label className="text-xs text-content-secondary sm:w-12">End</label>
-                <select value={endDay} onChange={(e) => setEndDay(Number(e.target.value))} className={cn(inputClass, 'sm:w-36')}>
+                <NativeSelect value={endDay} onChange={(e) => setEndDay(Number(e.target.value))} size="md" className="sm:w-36">
                   {DAY_OPTIONS.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
-                </select>
+                </NativeSelect>
                 <span className="text-xs text-content-tertiary hidden sm:inline">at</span>
                 <input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} className={cn(inputClass, 'sm:w-28')} />
               </div>
