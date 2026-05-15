@@ -199,7 +199,7 @@ export function ObservabilityDashboard() {
         </Card>
 
         {/* Uptime */}
-        <Card variant="interactive" padding="none" className="p-6">
+        <Card variant="interactive" padding="none" className="p-6 overflow-hidden">
           <div className="flex items-baseline justify-between mb-3">
             <span className="text-2xs text-content-tertiary uppercase tracking-wider">
               30-Day System Uptime
