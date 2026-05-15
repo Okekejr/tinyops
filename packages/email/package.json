@@ -21,7 +21,7 @@
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/react": "^18.3.18",
-    "react-email": "^3.0.0",
+    "react-email": "^6.1.4",
     "typescript": "^5.7.3",
     "vitest": "^3.0.0"
   }
