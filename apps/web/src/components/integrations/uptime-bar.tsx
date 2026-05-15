@@ -198,7 +198,7 @@ export function UptimeBarIncident({ incidents }: UptimeBarIncidentProps) {
   const prefersReducedMotion = useReducedMotion();
 
   return (
-    <div className="flex gap-[2px] items-end overflow-x-auto sm:overflow-visible" role="img" aria-label="30-day uptime history">
+    <div className="flex gap-[2px] items-end min-w-0" role="img" aria-label="30-day uptime history">
       {days.map((day, i) => {
         const dateLabel = day.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
         const statusLabel = day.status === 'healthy' ? '100% uptime'
@@ -209,7 +209,7 @@ export function UptimeBarIncident({ incidents }: UptimeBarIncidentProps) {
         return (
           <motion.div
             key={i}
-            className={cn('min-w-[8px] sm:w-full h-5 rounded-sm', STATUS_COLORS[day.status as keyof typeof STATUS_COLORS])}
+            className={cn('flex-1 min-w-0 h-5 rounded-sm', STATUS_COLORS[day.status as keyof typeof STATUS_COLORS])}
             initial={prefersReducedMotion ? false : { scaleY: 0 }}
             animate={{ scaleY: 1 }}
             transition={prefersReducedMotion ? undefined : { delay: i * 0.02, duration: 0.3 }}
