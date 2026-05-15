@@ -126,7 +126,7 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
     <div
       ref={ref}
       className={cn(
-        'w-full rounded-lg bg-bg-elevated border border-line-subtle shadow-lg overflow-hidden',
+        'w-full rounded-lg bg-bg-elevated border border-line-subtle shadow-lg overflow-visible',
         'max-sm:max-w-none max-sm:max-h-[90vh] max-sm:overflow-y-auto',
         sizeStyles[size],
         className,

@@ -25,17 +25,16 @@ interface NativeSelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>
 export const NativeSelect = forwardRef<HTMLSelectElement, NativeSelectProps>(
   ({ className, size = 'md', children, ...props }, ref) => {
     return (
-      <div className="relative inline-flex">
+      <div className={cn('relative', className)}>
         <select
           ref={ref}
           className={cn(
-            'appearance-none rounded-lg bg-bg-inset border border-line-subtle text-text-default',
+            'w-full appearance-none rounded-lg bg-bg-inset border border-line-subtle text-text-default',
             'hover:border-line-default',
             'focus:outline-none focus:border-line-strong focus:shadow-glow-accent',
             'disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:border-line-subtle',
             'transition-colors duration-150 cursor-pointer',
             sizeStyles[size],
-            className,
           )}
           {...props}
         >
