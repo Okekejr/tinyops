@@ -1,0 +1,79 @@
+name: Deploy to Production
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [production]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+
+jobs:
+  changes:
+    name: Detect Changes
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    outputs:
+      api: ${{ steps.filter.outputs.api }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          base: production
+          filters: |
+            api:
+              - 'apps/api/**'
+              - 'packages/**'
+              - 'Dockerfile'
+              - 'railway.toml'
+              - 'pnpm-lock.yaml'
+
+  deploy:
+    name: Deploy API & Worker
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Railway CLI
+        run: npm install -g @railway/cli
+
+      - name: Deploy API service
+        run: railway up --service d56eb69d-eb18-485c-94ff-e2b9c91f83b4 --environment production --detach
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+
+      - name: Deploy Worker service
+        run: railway up --service d44cd862-c887-4b3f-b4ad-313851cf8afd --environment production --detach
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+
+  label:
+    name: Label PR
+    needs: changes
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Add deployed-to-prod label
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.issues.addLabels({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.payload.pull_request.number,
+              labels: ['deployed-to-prod']
+            });
