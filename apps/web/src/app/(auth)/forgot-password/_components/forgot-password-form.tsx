@@ -6,6 +6,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowLeft, ArrowRight, Mail } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AuthErrorAlert } from '../../_components/auth-error-alert';
+import { validateEmail } from '@/lib/validators';
 
 interface ForgotPasswordFormProps {
   githubEnabled: boolean;
@@ -27,7 +28,7 @@ export function ForgotPasswordForm({ githubEnabled }: ForgotPasswordFormProps) {
   const emailInputRef = useRef<HTMLInputElement>(null);
   const shouldReduceMotion = useReducedMotion();
 
-  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const emailValid = validateEmail(email);
 
   useEffect(() => {
     cooldownRef.current = resendCooldown;

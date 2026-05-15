@@ -33,3 +33,4 @@ export { upgradeAnalytics } from './upgrade-analytics';
 export { waitlist } from './waitlist';
 export { suggestions } from './suggestions';
 export { scanSnapshots } from './scan-snapshots';
+export { apiKeys } from './api-keys';

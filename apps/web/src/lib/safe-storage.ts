@@ -4,6 +4,7 @@ function createSafeStorage(getStorage: () => Storage) {
 
   function checkAvailable(): boolean {
     if (available !== null) return available;
+    if (typeof window === 'undefined') { available = false; return false; }
     try {
       const storage = getStorage();
       const key = '__tinyops_test__';
@@ -39,6 +40,10 @@ function createSafeStorage(getStorage: () => Storage) {
         try { getStorage().removeItem(key); }
         catch { /* noop */ }
       }
+    },
+
+    isAvailable(): boolean {
+      return checkAvailable();
     },
   };
 }

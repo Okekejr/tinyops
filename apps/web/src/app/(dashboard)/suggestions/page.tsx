@@ -1,31 +1,117 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence } from 'framer-motion';
-import { Lightbulb, RotateCw } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { CheckCircle, Lightbulb, RotateCw } from 'lucide-react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
 import { usePoll } from '@/hooks/use-poll';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, ApiError } from '@/lib/api-client';
+import { showErrorToast } from '@/lib/error-toast';
+import { safeLocalStorage } from '@/lib/safe-storage';
 import { FullSuggestionCard } from '@/components/suggestions/full-suggestion-card';
 import { CustomizeRuleSheet } from '@/components/suggestions/customize-rule-sheet';
 import { PageTransition } from '@/components/ui/motion';
 import type { AISuggestion, SuggestionListResponse, SuggestionSource } from '@tinyops/shared';
 
 type SortOption = 'priority' | 'confidence' | 'newest';
+type ActionType = 'accepting' | 'dismissing' | 'snoozing';
 
 export default function SuggestionsPage() {
+  const router = useRouter();
   const [sourceFilter, setSourceFilter] = useState<SuggestionSource | undefined>();
   const [sort, setSort] = useState<SortOption>('priority');
   const [page, setPage] = useState(1);
   const scrollTargetRef = useRef<string | null>(null);
 
+  // Per-item loading state
+  const actionsInProgressRef = useRef<Map<string, ActionType>>(new Map());
+  const [actionsInProgress, setActionsInProgress] = useState<Map<string, ActionType>>(new Map());
+
+  // Recently-removed IDs — filters poll results during undo window
+  const recentlyRemovedRef = useRef<Map<string, number>>(new Map());
+  const REMOVAL_GRACE_PERIOD = 8000;
+
+  // Visual rollback flash
+  const [rolledBackIds, setRolledBackIds] = useState<Set<string>>(new Set());
+
+  // Exit action tracking for distinct animations
+  const exitActionsRef = useRef<Map<string, 'accepted' | 'dismissed' | 'snoozed' | 'gone'>>(new Map());
+
+  // Timer tracking for cleanup
+  const pendingTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+
+  // Focus management
+  const lastRemovedIndexRef = useRef<number>(-1);
+
+  // Session stats tracking
+  const sessionStatsRef = useRef({ created: 0, dismissed: 0, snoozed: 0, gone: 0 });
+  const summaryDismissedRef = useRef(false);
+  const [showSessionSummary, setShowSessionSummary] = useState(false);
+  const [sessionStats, setSessionStats] = useState({ created: 0, dismissed: 0, snoozed: 0 });
+  const summaryTimerRef = useRef<ReturnType<typeof setTimeout>>();
+  const prefersReducedMotion = useReducedMotion();
+
+  const trackTimer = (id: ReturnType<typeof setTimeout>) => {
+    pendingTimersRef.current.add(id);
+    return id;
+  };
+
+  const startAction = (id: string, action: ActionType) => {
+    actionsInProgressRef.current.set(id, action);
+    setActionsInProgress(new Map(actionsInProgressRef.current));
+  };
+
+  const endAction = (id: string) => {
+    actionsInProgressRef.current.delete(id);
+    setActionsInProgress(new Map(actionsInProgressRef.current));
+  };
+
+  const flashRollback = (id: string) => {
+    setRolledBackIds(prev => new Set(prev).add(id));
+    const timerId = trackTimer(setTimeout(() => {
+      setRolledBackIds(prev => { const next = new Set(prev); next.delete(id); return next; });
+      pendingTimersRef.current.delete(timerId);
+    }, 2000));
+  };
+
   useEffect(() => {
     const hash = window.location.hash.slice(1);
     if (hash) scrollTargetRef.current = hash;
-    localStorage.setItem('suggestions_last_visited', Date.now().toString());
+    safeLocalStorage.setItem('suggestions_last_visited', Date.now().toString());
+  }, []);
+
+  // Timer cleanup on unmount
+  useEffect(() => {
+    return () => {
+      for (const id of pendingTimersRef.current) clearTimeout(id);
+      pendingTimersRef.current.clear();
+    };
   }, []);
 
   const fetchSuggestions = useCallback(async (): Promise<SuggestionListResponse> => {
-    return apiClient.getSuggestions({ page, pageSize: 20, source: sourceFilter, sort });
+    const result = await apiClient.getSuggestions({ page, pageSize: 20, source: sourceFilter, sort });
+
+    // Clean up expired entries
+    const now = Date.now();
+    for (const [rid, ts] of recentlyRemovedRef.current) {
+      if (now - ts > REMOVAL_GRACE_PERIOD) recentlyRemovedRef.current.delete(rid);
+    }
+
+    // Filter out recently-removed items to prevent flicker during undo window
+    if (recentlyRemovedRef.current.size > 0) {
+      const filtered = result.data.filter(
+        (s: AISuggestion) => !recentlyRemovedRef.current.has(s.id)
+      );
+      return {
+        ...result,
+        data: filtered,
+        activeCount: result.activeCount - (result.data.length - filtered.length),
+      };
+    }
+
+    return result;
   }, [page, sourceFilter, sort]);
 
   const { data, setData, loading } = usePoll(fetchSuggestions, 60_000);
@@ -40,20 +126,285 @@ export default function SuggestionsPage() {
     }
   }, [data]);
 
+  // Focus management: move focus to next card after removal
+  useEffect(() => {
+    if (lastRemovedIndexRef.current >= 0 && data?.data.length) {
+      const nextIndex = Math.min(lastRemovedIndexRef.current, data.data.length - 1);
+      const nextCard = document.getElementById(data.data[nextIndex]?.id);
+      nextCard?.focus();
+      lastRemovedIndexRef.current = -1;
+    }
+  }, [data]);
+
+  // Auto-decrement page when last item on page > 1 is removed
+  useEffect(() => {
+    if (data && data.data.length === 0 && page > 1) {
+      setPage(p => p - 1);
+    }
+  }, [data, page]);
+
+  // Session summary visibility
+  useEffect(() => {
+    const stats = sessionStatsRef.current;
+    const sessionTotal = stats.created + stats.dismissed + stats.snoozed + stats.gone;
+    const listEmpty = data !== null && data.data.length === 0 && !data.hasMore;
+
+    if (listEmpty && sessionTotal >= 2 && !summaryDismissedRef.current && !showSessionSummary) {
+      setSessionStats({ created: stats.created, dismissed: stats.dismissed, snoozed: stats.snoozed });
+      setShowSessionSummary(true);
+      if (summaryTimerRef.current) clearTimeout(summaryTimerRef.current);
+      summaryTimerRef.current = setTimeout(() => {
+        summaryDismissedRef.current = true;
+        setShowSessionSummary(false);
+      }, 8000);
+    } else if (!listEmpty && showSessionSummary) {
+      setShowSessionSummary(false);
+      summaryDismissedRef.current = false;
+      if (summaryTimerRef.current) clearTimeout(summaryTimerRef.current);
+    }
+  }, [data, showSessionSummary]);
+
+  useEffect(() => {
+    return () => {
+      if (summaryTimerRef.current) clearTimeout(summaryTimerRef.current);
+    };
+  }, []);
+
+  const ACCEPT_TIMEOUT_MS = 15_000;
+
+  // handleAccept — PESSIMISTIC
   const handleAccept = useCallback(async (id: string) => {
-    setData(data ? { ...data, data: data.data.filter((s: AISuggestion) => s.id !== id), activeCount: data.activeCount - 1, total: data.total - 1 } : null);
-    await apiClient.acceptSuggestion(id);
-  }, [data, setData]);
+    if (actionsInProgressRef.current.has(id)) return;
+    startAction(id, 'accepting');
 
+    const timeoutId = trackTimer(setTimeout(() => {
+      endAction(id);
+      showErrorToast(new Error('Request timed out'), { onRetry: () => handleAccept(id) });
+      pendingTimersRef.current.delete(timeoutId);
+    }, ACCEPT_TIMEOUT_MS));
+
+    try {
+      const result = await apiClient.acceptSuggestion(id);
+      clearTimeout(timeoutId);
+      pendingTimersRef.current.delete(timeoutId);
+      if (!actionsInProgressRef.current.has(id)) return;
+      exitActionsRef.current.set(id, 'accepted');
+      setData(prev => {
+        if (!prev) return null;
+        const idx = prev.data.findIndex((s: AISuggestion) => s.id === id);
+        if (idx >= 0) lastRemovedIndexRef.current = idx;
+        return {
+          ...prev,
+          data: prev.data.filter((s: AISuggestion) => s.id !== id),
+          activeCount: prev.activeCount - 1,
+          total: prev.total - 1,
+        };
+      });
+      recentlyRemovedRef.current.set(id, Date.now());
+      sessionStatsRef.current.created++;
+      toast.success('Rule created in observe mode', {
+        action: { label: 'View', onClick: () => router.push(`/rules/${result.ruleId}`) },
+      });
+    } catch (error) {
+      clearTimeout(timeoutId);
+      pendingTimersRef.current.delete(timeoutId);
+      if (!actionsInProgressRef.current.has(id)) return;
+      if (error instanceof ApiError && error.status === 404) {
+        exitActionsRef.current.set(id, 'gone');
+        setData(prev => {
+          if (!prev) return null;
+          const idx = prev.data.findIndex((s: AISuggestion) => s.id === id);
+          if (idx >= 0) lastRemovedIndexRef.current = idx;
+          return {
+            ...prev,
+            data: prev.data.filter((s: AISuggestion) => s.id !== id),
+            activeCount: prev.activeCount - 1,
+            total: prev.total - 1,
+          };
+        });
+        recentlyRemovedRef.current.set(id, Date.now());
+        sessionStatsRef.current.gone++;
+        toast('This suggestion is no longer available');
+      } else if (error instanceof ApiError && error.status === 409) {
+        exitActionsRef.current.set(id, 'gone');
+        setData(prev => {
+          if (!prev) return null;
+          const idx = prev.data.findIndex((s: AISuggestion) => s.id === id);
+          if (idx >= 0) lastRemovedIndexRef.current = idx;
+          return {
+            ...prev,
+            data: prev.data.filter((s: AISuggestion) => s.id !== id),
+            activeCount: prev.activeCount - 1,
+            total: prev.total - 1,
+          };
+        });
+        recentlyRemovedRef.current.set(id, Date.now());
+        sessionStatsRef.current.gone++;
+        toast('This suggestion was already handled');
+      } else {
+        showErrorToast(error, { onRetry: () => handleAccept(id) });
+      }
+    } finally {
+      endAction(id);
+    }
+  }, [setData, router]);
+
+  // handleDismiss — OPTIMISTIC with splice-at-index rollback
   const handleDismiss = useCallback(async (id: string, reason?: string) => {
-    setData(data ? { ...data, data: data.data.filter((s: AISuggestion) => s.id !== id), activeCount: data.activeCount - 1, total: data.total - 1 } : null);
-    await apiClient.dismissSuggestion(id, reason);
-  }, [data, setData]);
+    if (actionsInProgressRef.current.has(id)) return;
+    startAction(id, 'dismissing');
+    recentlyRemovedRef.current.set(id, Date.now());
+    exitActionsRef.current.set(id, 'dismissed');
 
+    let removedItem: AISuggestion | undefined;
+    let removedIndex = -1;
+
+    setData(prev => {
+      if (!prev) return null;
+      removedIndex = prev.data.findIndex((s: AISuggestion) => s.id === id);
+      removedItem = prev.data[removedIndex];
+      if (removedIndex >= 0) lastRemovedIndexRef.current = removedIndex;
+      return {
+        ...prev,
+        data: prev.data.filter((s: AISuggestion) => s.id !== id),
+        activeCount: prev.activeCount - 1,
+        total: prev.total - 1,
+      };
+    });
+    sessionStatsRef.current.dismissed++;
+
+    try {
+      await apiClient.dismissSuggestion(id, reason);
+      toast('Dismissed', {
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            sessionStatsRef.current.dismissed--;
+            if (removedItem) {
+              setData(prev => {
+                if (!prev) return prev;
+                const copy = [...prev.data];
+                copy.splice(Math.min(removedIndex, copy.length), 0, removedItem!);
+                return { ...prev, data: copy, activeCount: prev.activeCount + 1, total: prev.total + 1 };
+              });
+              recentlyRemovedRef.current.delete(id);
+            }
+            apiClient.restoreSuggestion(id).catch(e => {
+              sessionStatsRef.current.dismissed++;
+              recentlyRemovedRef.current.set(id, Date.now());
+              setData(prev => prev ? {
+                ...prev,
+                data: prev.data.filter((s: AISuggestion) => s.id !== id),
+                activeCount: prev.activeCount - 1,
+                total: prev.total - 1,
+              } : null);
+              showErrorToast(e);
+            });
+          },
+        },
+        duration: 7000,
+      });
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 404 || error.status === 409)) {
+        toast(error.status === 404 ? 'This suggestion is no longer available' : 'This suggestion was already handled');
+      } else {
+        sessionStatsRef.current.dismissed--;
+        recentlyRemovedRef.current.delete(id);
+        if (removedItem) {
+          setData(prev => {
+            if (!prev) return prev;
+            const copy = [...prev.data];
+            copy.splice(Math.min(removedIndex, copy.length), 0, removedItem!);
+            return { ...prev, data: copy, activeCount: prev.activeCount + 1, total: prev.total + 1 };
+          });
+          flashRollback(id);
+        }
+        showErrorToast(error, { onRetry: () => handleDismiss(id, reason) });
+      }
+    } finally {
+      endAction(id);
+    }
+  }, [setData]);
+
+  // handleSnooze — OPTIMISTIC with splice-at-index rollback + undo
   const handleSnooze = useCallback(async (id: string, days: 7 | 14 | 30) => {
-    setData(data ? { ...data, data: data.data.filter((s: AISuggestion) => s.id !== id), activeCount: data.activeCount - 1, total: data.total - 1 } : null);
-    await apiClient.snoozeSuggestion(id, days);
-  }, [data, setData]);
+    if (actionsInProgressRef.current.has(id)) return;
+    startAction(id, 'snoozing');
+    recentlyRemovedRef.current.set(id, Date.now());
+    exitActionsRef.current.set(id, 'snoozed');
+
+    let removedItem: AISuggestion | undefined;
+    let removedIndex = -1;
+
+    setData(prev => {
+      if (!prev) return null;
+      removedIndex = prev.data.findIndex((s: AISuggestion) => s.id === id);
+      removedItem = prev.data[removedIndex];
+      if (removedIndex >= 0) lastRemovedIndexRef.current = removedIndex;
+      return {
+        ...prev,
+        data: prev.data.filter((s: AISuggestion) => s.id !== id),
+        activeCount: prev.activeCount - 1,
+        total: prev.total - 1,
+      };
+    });
+    sessionStatsRef.current.snoozed++;
+
+    try {
+      await apiClient.snoozeSuggestion(id, days);
+      const resumeDate = new Date();
+      resumeDate.setDate(resumeDate.getDate() + days);
+      toast(`Snoozed for ${days} days`, {
+        description: `Will resurface ${resumeDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`,
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            sessionStatsRef.current.snoozed--;
+            if (removedItem) {
+              setData(prev => {
+                if (!prev) return prev;
+                const copy = [...prev.data];
+                copy.splice(Math.min(removedIndex, copy.length), 0, removedItem!);
+                return { ...prev, data: copy, activeCount: prev.activeCount + 1, total: prev.total + 1 };
+              });
+              recentlyRemovedRef.current.delete(id);
+            }
+            apiClient.restoreSuggestion(id).catch(e => {
+              sessionStatsRef.current.snoozed++;
+              recentlyRemovedRef.current.set(id, Date.now());
+              setData(prev => prev ? {
+                ...prev,
+                data: prev.data.filter((s: AISuggestion) => s.id !== id),
+                activeCount: prev.activeCount - 1,
+                total: prev.total - 1,
+              } : null);
+              showErrorToast(e);
+            });
+          },
+        },
+        duration: 7000,
+      });
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 404 || error.status === 409)) {
+        toast(error.status === 404 ? 'This suggestion is no longer available' : 'This suggestion was already handled');
+      } else {
+        sessionStatsRef.current.snoozed--;
+        recentlyRemovedRef.current.delete(id);
+        if (removedItem) {
+          setData(prev => {
+            if (!prev) return prev;
+            const copy = [...prev.data];
+            copy.splice(Math.min(removedIndex, copy.length), 0, removedItem!);
+            return { ...prev, data: copy, activeCount: prev.activeCount + 1, total: prev.total + 1 };
+          });
+          flashRollback(id);
+        }
+        showErrorToast(error, { onRetry: () => handleSnooze(id, days) });
+      }
+    } finally {
+      endAction(id);
+    }
+  }, [setData]);
 
   const [customizeSuggestion, setCustomizeSuggestion] = useState<AISuggestion | null>(null);
 
@@ -61,12 +412,25 @@ export default function SuggestionsPage() {
     setCustomizeSuggestion(suggestion);
   }, []);
 
+  // handleCustomizeAccepted — FIX stale closure
   const handleCustomizeAccepted = useCallback((ruleId: string) => {
-    if (customizeSuggestion && data) {
-      setData({ ...data, data: data.data.filter((s: AISuggestion) => s.id !== customizeSuggestion.id), activeCount: data.activeCount - 1, total: data.total - 1 });
+    if (customizeSuggestion) {
+      const removedId = customizeSuggestion.id;
+      exitActionsRef.current.set(removedId, 'accepted');
+      setData(prev => prev ? {
+        ...prev,
+        data: prev.data.filter((s: AISuggestion) => s.id !== removedId),
+        activeCount: prev.activeCount - 1,
+        total: prev.total - 1,
+      } : null);
+      recentlyRemovedRef.current.set(removedId, Date.now());
+      sessionStatsRef.current.created++;
+      toast.success('Rule created in observe mode', {
+        action: { label: 'View', onClick: () => router.push(`/rules/${ruleId}`) },
+      });
     }
     setCustomizeSuggestion(null);
-  }, [customizeSuggestion, data, setData]);
+  }, [customizeSuggestion, setData, router]);
 
   const sources: { value: SuggestionSource | undefined; label: string }[] = [
     { value: undefined, label: 'All' },
@@ -127,17 +491,103 @@ export default function SuggestionsPage() {
           </div>
         )}
 
-        {data && data.data.length === 0 && (
-          <div className="rounded-xl border border-edge bg-surface-secondary/50 p-8 text-center">
-            <Lightbulb className="h-8 w-8 text-content-tertiary mx-auto mb-3" />
-            <p className="text-sm font-medium text-content-primary mb-1">Your setup looks healthy</p>
-            <p className="text-xs text-content-secondary">
-              We check periodically and will notify you if we spot something.
-            </p>
+        {data && data.data.length === 0 && !data.hasMore && (
+          <div aria-live="polite" aria-atomic="true">
+          <AnimatePresence mode="wait">
+            {showSessionSummary ? (
+              <motion.div
+                key="session-summary"
+                role="status"
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 8, filter: 'blur(8px)' }}
+                animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4, filter: 'blur(4px)' }}
+                transition={{ duration: prefersReducedMotion ? 0 : 0.4, ease: [0.25, 0.46, 0.45, 0.94] }}
+                className="rounded-xl border border-success/20 bg-success/5 p-8 text-center"
+              >
+                <motion.div
+                  initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.95 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: prefersReducedMotion ? 0 : 0.3, delay: 0.1 }}
+                >
+                  <CheckCircle className="h-8 w-8 text-success mx-auto mb-3" />
+                </motion.div>
+                <p className="text-sm font-semibold text-content-primary mb-4">All caught up</p>
+                <motion.div
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: prefersReducedMotion ? 0 : 0.25, delay: 0.15 }}
+                  className="flex items-center justify-center gap-6 mb-4"
+                >
+                  {sessionStats.created > 0 && (
+                    <div className="flex flex-col items-center">
+                      <span className="text-2xl font-semibold text-content-primary">{sessionStats.created}</span>
+                      <span className="text-xs text-content-secondary">rules created</span>
+                    </div>
+                  )}
+                  {sessionStats.snoozed > 0 && (
+                    <div className="flex flex-col items-center">
+                      <span className="text-2xl font-semibold text-content-primary">{sessionStats.snoozed}</span>
+                      <span className="text-xs text-content-secondary">snoozed (will return)</span>
+                    </div>
+                  )}
+                  {sessionStats.dismissed > 0 && (
+                    <div className="flex flex-col items-center">
+                      <span className="text-2xl font-semibold text-content-primary">{sessionStats.dismissed}</span>
+                      <span className="text-xs text-content-secondary">dismissed</span>
+                    </div>
+                  )}
+                </motion.div>
+                <span className="sr-only">
+                  All caught up.{' '}
+                  {[
+                    sessionStats.created > 0 && `${sessionStats.created} rules created`,
+                    sessionStats.snoozed > 0 && `${sessionStats.snoozed} snoozed`,
+                    sessionStats.dismissed > 0 && `${sessionStats.dismissed} dismissed`,
+                  ].filter(Boolean).join(', ')}{' '}
+                  this session.
+                </span>
+                <div className="flex items-center justify-center gap-4 mt-1">
+                  {sessionStats.created > 0 && (
+                    <Link
+                      href="/rules"
+                      className="rounded-lg px-3 py-1.5 text-xs font-medium text-accent hover:bg-accent/10 transition-colors"
+                    >
+                      View rules &rarr;
+                    </Link>
+                  )}
+                  <button
+                    onClick={() => {
+                      summaryDismissedRef.current = true;
+                      setShowSessionSummary(false);
+                      if (summaryTimerRef.current) clearTimeout(summaryTimerRef.current);
+                    }}
+                    className="rounded-lg px-3 py-1.5 text-xs font-medium text-content-tertiary hover:text-content-secondary transition-colors"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </motion.div>
+            ) : (
+              <motion.div
+                key="healthy-state"
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 8, filter: 'blur(8px)' }}
+                animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4 }}
+                transition={{ duration: prefersReducedMotion ? 0 : 0.4, ease: [0.25, 0.46, 0.45, 0.94] }}
+                className="rounded-xl border border-edge bg-surface-secondary/50 p-8 text-center"
+              >
+                <Lightbulb className="h-8 w-8 text-content-tertiary mx-auto mb-3" />
+                <p className="text-sm font-medium text-content-primary mb-1">Your setup looks healthy</p>
+                <p className="text-xs text-content-secondary">
+                  We check periodically and will notify you if we spot something.
+                </p>
+              </motion.div>
+            )}
+          </AnimatePresence>
           </div>
         )}
 
-        <div className="space-y-3">
+        <div className="space-y-3" aria-live="polite" aria-relevant="removals additions">
           <AnimatePresence mode="popLayout">
             {data?.data.map((suggestion: AISuggestion) => (
               <FullSuggestionCard
@@ -148,6 +598,9 @@ export default function SuggestionsPage() {
                 onDismiss={handleDismiss}
                 onSnooze={handleSnooze}
                 highlighted={scrollTargetRef.current === suggestion.id}
+                actionInProgress={actionsInProgress.get(suggestion.id) ?? null}
+                isRolledBack={rolledBackIds.has(suggestion.id)}
+                exitAction={exitActionsRef.current.get(suggestion.id) ?? null}
               />
             ))}
           </AnimatePresence>

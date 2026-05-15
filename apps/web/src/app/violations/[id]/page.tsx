@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
+import { Suspense, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useParams, useSearchParams, useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { CheckCircle, AlertTriangle, Shield, ExternalLink, Lock, WifiOff, Loader2, HelpCircle, RotateCcw, Clock } from 'lucide-react';
@@ -11,6 +11,7 @@ import { usePermissions } from '@/hooks/use-permissions';
 import { toast } from 'sonner';
 import { formatErrorForUser } from '@/lib/format-error';
 import { EvaluationConfidenceBanner } from '@/components/policies/evaluation-confidence-banner';
+import { safeSessionStorage } from '@/lib/safe-storage';
 
 interface ViolationData {
   evaluation: {
@@ -63,6 +64,8 @@ function getStatusKey(evaluation: ViolationData['evaluation']): keyof typeof STA
   return evaluation.enforcementLevel as 'advisory' | 'warn' | 'block';
 }
 
+const COOLDOWN_DURATION = 30;
+
 type PageState = 'loading' | 'ok' | 'unauthenticated' | 'forbidden' | 'not-found' | 'network-error';
 
 export default function ViolationDetailPage() {
@@ -92,7 +95,18 @@ function ViolationDetailContent() {
   const [overrideError, setOverrideError] = useState('');
   const [retrying, setRetrying] = useState(false);
   const [retryResult, setRetryResult] = useState<'idle' | 'success' | 'still_blocked' | 'error'>('idle');
-  const [cooldownSeconds, setCooldownSeconds] = useState(0);
+  const cooldownStorageKey = useMemo(() => `tinyops-retry-cooldown-${id}`, [id]);
+  const [cooldownSeconds, setCooldownSeconds] = useState(() => {
+    const stored = safeSessionStorage.getItem(`tinyops-retry-cooldown-${id}`);
+    if (!stored) return 0;
+    const ts = parseInt(stored, 10);
+    if (isNaN(ts)) return 0;
+    const elapsed = Math.floor((Date.now() - ts) / 1000);
+    const remaining = COOLDOWN_DURATION - elapsed;
+    if (remaining > 0) return remaining;
+    return 0;
+  });
+  const [wasPersistedCooldown, setWasPersistedCooldown] = useState(false);
   const cooldownRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const router = useRouter();
 
@@ -170,12 +184,15 @@ function ViolationDetailContent() {
       }
     } finally {
       setRetrying(false);
-      setCooldownSeconds(30);
+      setCooldownSeconds(COOLDOWN_DURATION);
+      setWasPersistedCooldown(false);
+      safeSessionStorage.setItem(cooldownStorageKey, String(Date.now()));
       if (cooldownRef.current) clearInterval(cooldownRef.current);
       cooldownRef.current = setInterval(() => {
         setCooldownSeconds((prev) => {
           if (prev <= 1) {
             if (cooldownRef.current) clearInterval(cooldownRef.current);
+            cooldownRef.current = null;
             return 0;
           }
           return prev - 1;
@@ -185,10 +202,38 @@ function ViolationDetailContent() {
   };
 
   useEffect(() => {
+    if (cooldownSeconds > 0) {
+      setWasPersistedCooldown(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (cooldownSeconds > 0 && !cooldownRef.current) {
+      cooldownRef.current = setInterval(() => {
+        setCooldownSeconds((prev) => {
+          if (prev <= 1) {
+            if (cooldownRef.current) clearInterval(cooldownRef.current);
+            cooldownRef.current = null;
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+    }
     return () => {
       if (cooldownRef.current) clearInterval(cooldownRef.current);
+      cooldownRef.current = null;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (cooldownSeconds === 0) {
+      safeSessionStorage.removeItem(cooldownStorageKey);
+      setWasPersistedCooldown(false);
+    }
+  }, [cooldownSeconds, cooldownStorageKey]);
 
   const signInUrl = `/login?callbackUrl=${encodeURIComponent(typeof window !== 'undefined' ? window.location.pathname + window.location.search : `/violations/${id}`)}`;
 
@@ -425,6 +470,11 @@ function ViolationDetailContent() {
                         </button>
                         {retryResult === 'still_blocked' && (
                           <span className="text-2xs text-content-tertiary">Data still unavailable</span>
+                        )}
+                        {cooldownSeconds > 0 && wasPersistedCooldown && (
+                          <p className="text-xs text-content-tertiary mt-1">
+                            Previous retry attempted — cooldown resets in {cooldownSeconds}s
+                          </p>
                         )}
                       </div>
                     )}

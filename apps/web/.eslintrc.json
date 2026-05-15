@@ -5,6 +5,30 @@
     "no-restricted-syntax": ["error", {
       "selector": "CallExpression[callee.property.name='catch'] > ArrowFunctionExpression[body.type='BlockStatement'][body.body.length=0]",
       "message": "Empty .catch() handler swallows errors. Add error handling or a // intentional: reason comment."
-    }]
-  }
+    }],
+    "no-restricted-globals": ["warn",
+      {
+        "name": "localStorage",
+        "message": "Use safeLocalStorage from '@/lib/safe-storage' instead. Raw access crashes in private browsing."
+      },
+      {
+        "name": "sessionStorage",
+        "message": "Use safeSessionStorage from '@/lib/safe-storage' instead. Raw access crashes in private browsing."
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["src/lib/safe-storage.ts"],
+      "rules": {
+        "no-restricted-globals": "off"
+      }
+    },
+    {
+      "files": ["**/*.test.ts", "**/*.test.tsx"],
+      "rules": {
+        "no-restricted-globals": "off"
+      }
+    }
+  ]
 }

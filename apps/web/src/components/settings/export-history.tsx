@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { Download, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { apiClient } from '@/lib/api-client';
-import { toast } from 'sonner';
+import { showErrorToast } from '@/lib/error-toast';
 
 interface ExportHistoryItem {
   id: string;
@@ -59,8 +59,8 @@ export function ExportHistory() {
     try {
       const data = await apiClient.getExportDownloadUrl(exportId);
       window.open(data.url, '_blank');
-    } catch {
-      toast.error('Download failed. The export may have expired.');
+    } catch (err) {
+      showErrorToast(err);
     } finally {
       setDownloadingId(null);
     }

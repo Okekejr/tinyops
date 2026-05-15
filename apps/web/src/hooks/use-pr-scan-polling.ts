@@ -2,6 +2,8 @@
 
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { apiClient } from '@/lib/api-client';
+import { showErrorToast } from '@/lib/error-toast';
+import { logger } from '@/lib/logger';
 import { saveScanSnapshot, getScanSnapshot, clearScanSnapshot, type ScanSnapshot } from '@/lib/scan-snapshot';
 import type { PrScanPhase, PrScanProgress, ScanResult, PrScanStatusResponse } from '@tinyops/shared';
 
@@ -41,6 +43,7 @@ interface UsePrScanPollingReturn {
   actorId: string | null;
 }
 
+const START_DEBOUNCE_MS = 2000;
 const STALL_TIER_SLOW_MS = 10_000;
 const STALL_TIER_STALLED_MS = 20_000;
 const STALL_TIER_STUCK_MS = 45_000;
@@ -77,6 +80,7 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
   orgIdRef.current = options.orgId;
 
   const cancelledRef = useRef(false);
+  const ttlExpiresAtRef = useRef<string | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout>>();
   const startTimeRef = useRef(0);
   const lastProgressRef = useRef({ scanned: 0, at: Date.now() });
@@ -84,6 +88,8 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
   const notFoundCountRef = useRef(0);
   const phaseRef = useRef<PrScanPhase | null>(null);
   const runningRef = useRef(false);
+  const startingRef = useRef(false);
+  const lastStartRef = useRef(0);
   const setPhase = useCallback((p: PrScanPhase | null) => { phaseRef.current = p; _setPhase(p); }, []);
 
   useEffect(() => { runningRef.current = running; }, [running]);
@@ -99,6 +105,12 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
     if (!running) return;
     const handler = () => {
       if (document.visibilityState === 'visible' && runningRef.current) {
+        const ttl = ttlExpiresAtRef.current;
+        if (ttl && new Date(ttl).getTime() < Date.now()) {
+          setError('Scan expired while this tab was inactive. Start a new scan.');
+          setRunning(false);
+          return;
+        }
         const elapsed = Date.now() - startTimeRef.current;
         const isAnalyzing = phaseRef.current === 'analyzing';
         const timeout = options.hardTimeoutMs ?? (isAnalyzing ? 90_000 : 45_000);
@@ -110,11 +122,12 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
         lastProgressRef.current = { ...lastProgressRef.current, at: Date.now() };
         setStallLevel('none');
         apiClient.getPrScanStatus().then((s) => {
+          if (cancelledRef.current) return;
           if (s.status !== 'not_found') {
             setPhase(s.phase);
             if (s.progress) setProgress(s.progress);
           }
-        }).catch((e) => { console.error(e); });
+        }).catch((e) => { logger.warn('Background scan status check failed', { err: e }); });
       }
     };
     document.addEventListener('visibilitychange', handler);
@@ -149,7 +162,7 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
         notFoundCountRef.current = 0;
 
         if (s.startedAt) setStartedAt(s.startedAt);
-        if (s.ttlExpiresAt) setTtlExpiresAt(s.ttlExpiresAt);
+        if (s.ttlExpiresAt) { setTtlExpiresAt(s.ttlExpiresAt); ttlExpiresAtRef.current = s.ttlExpiresAt; }
         if ((s as { actorId?: string }).actorId) setActorId((s as { actorId?: string }).actorId!);
 
         if (s.status === 'abandoned') {
@@ -238,6 +251,12 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
   }, [options.hardTimeoutMs]);
 
   const start = useCallback((repo: string) => {
+    if (startingRef.current || runningRef.current) return;
+    const now = Date.now();
+    if (now - lastStartRef.current < START_DEBOUNCE_MS) return;
+
+    startingRef.current = true;
+    lastStartRef.current = now;
     cancelledRef.current = false;
     pollFailCountRef.current = 0;
     notFoundCountRef.current = 0;
@@ -261,6 +280,8 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
       setError(msg);
       setRunning(false);
       onErrorRef.current?.(msg);
+    }).finally(() => {
+      startingRef.current = false;
     });
   }, [startPolling]);
 
@@ -275,7 +296,7 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
       }
       setCancelling(true);
     }).catch((err) => {
-      console.error('Failed to cancel scan', err);
+      showErrorToast(err, { onRetry: () => cancel() });
       cleanup();
       setRunning(false);
     });
@@ -319,7 +340,7 @@ export function usePrScanPolling(options: UsePrScanPollingOptions = {}): UsePrSc
         setError('Scan is still running — results will appear when complete.');
       }
     } catch (err) {
-      console.error('checkOnce failed:', err);
+      showErrorToast(err);
     }
   }, []);
 

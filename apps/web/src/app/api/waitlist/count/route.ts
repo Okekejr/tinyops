@@ -16,7 +16,14 @@ const getCachedCount = unstable_cache(
 export async function GET() {
   try {
     const totalCount = await getCachedCount();
-    return NextResponse.json({ count: totalCount });
+    return NextResponse.json(
+      { count: totalCount },
+      {
+        headers: {
+          'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+        },
+      },
+    );
   } catch (err) {
     console.error('[waitlist] Count query failed', { err });
     return NextResponse.json({ count: null }, { status: 500 });

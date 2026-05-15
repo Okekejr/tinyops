@@ -7,7 +7,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { TableSkeleton } from '@/components/ui/skeleton';
 import { apiClient } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
-import { formatRelative } from '@/lib/format-time';
+import { formatRelative, formatTimeRemaining } from '@/lib/format-time';
 import { toast } from 'sonner';
 import { showErrorToast } from '@/lib/error-toast';
 
@@ -39,14 +39,6 @@ type ListState = 'loading' | 'error' | 'empty' | 'data';
 type RowAction = { id: string; type: 'approve' | 'deny' } | null;
 type Confirming = { id: string; type: 'approve' | 'deny' } | null;
 
-function formatTimeRemaining(expiresAt: string): string {
-  const diff = new Date(expiresAt).getTime() - Date.now();
-  if (diff <= 0) return 'Expired';
-  const hours = Math.floor(diff / (1000 * 60 * 60));
-  if (hours >= 24) return `${Math.floor(hours / 24)}d ${hours % 24}h remaining`;
-  if (hours > 0) return `${hours}h remaining`;
-  return `${Math.floor(diff / (1000 * 60))}m remaining`;
-}
 
 function isExpired(expiresAt: string): boolean {
   return new Date(expiresAt).getTime() <= Date.now();

@@ -1,5 +1,5 @@
 import tseslint from 'typescript-eslint';
-import tinyops from './eslint-rules/index.js';
+import tinyops from './eslint-rules/index.mjs';
 
 export default tseslint.config(
   { ignores: ['dist/**', 'node_modules/**', 'eslint-rules/**'] },

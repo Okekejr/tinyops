@@ -1,202 +1,263 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
-import { Key, Lock, Bell, Check, ArrowRight, AlertCircle } from 'lucide-react';
-import { useSession } from 'next-auth/react';
+import { useState } from 'react';
+import { Key, Plus, MoreVertical, Copy, Check, RotateCcw, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useApiKeys, useRevokeApiKey, useRotateApiKey } from '@/hooks/use-api-keys';
+import { ApiKeyCreateModal } from '@/components/settings/api-key-create-modal';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
+import { toast } from 'sonner';
 
-const NOTIFY_STORAGE_KEY = 'tinyops_api_key_notify';
-const BANNER_DISMISS_KEY = 'tinyops_api_key_banner_dismissed';
+const SCOPE_LABELS: Record<string, { label: string; className: string }> = {
+  read: { label: 'Read', className: 'bg-surface-secondary text-content-secondary' },
+  write: { label: 'Write', className: 'bg-accent/10 text-accent' },
+  admin: { label: 'Admin', className: 'bg-warning/10 text-warning' },
+};
 
-const FEATURES = [
-  'Scoped permissions (read / write / admin)',
-  'Automatic rotation and expiry',
-  'IP allowlisting',
-];
-
-const EXAMPLE_ROWS = [
-  { name: 'CI Pipeline', prefix: 'sk_example_not_real_a1b2c3...', scope: 'write', created: 'Apr 12' },
-  { name: 'Monitoring', prefix: 'sk_example_not_real_d4e5f6...', scope: 'read', created: 'Mar 28' },
-  { name: 'Admin Script', prefix: 'sk_example_not_real_g7h8i9...', scope: 'admin', created: 'Feb 15' },
-];
+function formatRelativeTime(dateStr: string | null): string {
+  if (!dateStr) return 'Never';
+  const d = new Date(dateStr);
+  const now = Date.now();
+  const diff = now - d.getTime();
+  if (diff < 60_000) return 'Just now';
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
+  return `${Math.floor(diff / 86_400_000)}d ago`;
+}
 
 export function ApiKeyManager() {
-  const { data: session } = useSession();
-  const [notified, setNotified] = useState(false);
-  const [notifying, setNotifying] = useState(false);
-  const [notifyError, setNotifyError] = useState<string | null>(null);
-  const [bannerDismissed, setBannerDismissed] = useState(true);
-  const [inViewport, setInViewport] = useState(true);
-  const cardRef = useRef<HTMLDivElement>(null);
-  const reducedMotion = useReducedMotion();
+  const { data: keys, loading, error, retry, setData } = useApiKeys();
+  const [showCreate, setShowCreate] = useState(false);
+  const [showRevoked, setShowRevoked] = useState(false);
+  const [revokeTarget, setRevokeTarget] = useState<{ id: string; name: string } | null>(null);
+  const [rotateTarget, setRotateTarget] = useState<{ id: string; name: string } | null>(null);
+  const [menuOpen, setMenuOpen] = useState<string | null>(null);
+  const { revoke, revoking } = useRevokeApiKey();
+  const { rotate, rotating, rotatedKey, clearKey: clearRotatedKey } = useRotateApiKey();
+  const [copied, setCopied] = useState<string | null>(null);
 
-  useEffect(() => {
-    const stored = localStorage.getItem(NOTIFY_STORAGE_KEY);
-    if (stored) setNotified(true);
-    const dismissed = localStorage.getItem(BANNER_DISMISS_KEY);
-    if (!dismissed) setBannerDismissed(false);
-  }, []);
+  const activeKeys = keys?.filter(k => !k.revokedAt) ?? [];
+  const revokedKeys = keys?.filter(k => k.revokedAt) ?? [];
 
-  useEffect(() => {
-    if (!cardRef.current || reducedMotion) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => setInViewport(entry.isIntersecting),
-      { threshold: 0.1 },
-    );
-    observer.observe(cardRef.current);
-    return () => observer.disconnect();
-  }, [reducedMotion]);
+  const handleCopy = (text: string, id: string) => {
+    navigator.clipboard.writeText(text);
+    setCopied(id);
+    setTimeout(() => setCopied(null), 2000);
+  };
 
-  const handleNotify = async () => {
-    if (notified || notifying) return;
-    setNotifying(true);
-    setNotifyError(null);
+  const handleRevoke = async () => {
+    if (!revokeTarget) return;
+    await revoke(revokeTarget.id);
+    setData(prev => prev?.map(k => k.id === revokeTarget.id ? { ...k, revokedAt: new Date().toISOString() } : k) ?? null);
+    setRevokeTarget(null);
+    toast.success('API key revoked');
+  };
 
-    try {
-      const res = await fetch('/api/notify-interest', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ feature: 'api-keys', email: session?.user?.email }),
-      });
-      if (!res.ok) throw new Error('Failed');
-      localStorage.setItem(NOTIFY_STORAGE_KEY, 'true');
-      setNotified(true);
-    } catch {
-      setNotifyError('Could not save preference. Try again.');
-    } finally {
-      setNotifying(false);
+  const handleRotate = async () => {
+    if (!rotateTarget) return;
+    const result = await rotate(rotateTarget.id);
+    if (result) {
+      setData(prev => prev?.map(k => k.id === rotateTarget.id ? { ...k, prefix: result.prefix } : k) ?? null);
     }
   };
 
-  const handleDismissBanner = () => {
-    localStorage.setItem(BANNER_DISMISS_KEY, 'true');
-    setBannerDismissed(true);
+  const handleCreated = () => {
+    setShowCreate(false);
+    void retry();
   };
+
+  if (loading) {
+    return (
+      <div className="space-y-4" aria-live="polite">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-medium text-content-primary">API Keys</h3>
+        </div>
+        <div className="space-y-2">
+          {[1, 2, 3].map(i => (
+            <div key={i} className="h-14 rounded-lg bg-surface-secondary animate-pulse" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="space-y-4">
+        <h3 className="text-sm font-medium text-content-primary">API Keys</h3>
+        <div className="rounded-lg border border-edge p-4 text-center">
+          <p className="text-sm text-content-secondary mb-2">Failed to load API keys</p>
+          <Button variant="secondary" size="sm" onClick={retry}>Retry</Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-medium text-content-primary">API Keys</h3>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/20 bg-accent/5 px-2.5 py-0.5 text-2xs font-medium text-accent">
-          Coming soon
-        </span>
+        <Button size="sm" onClick={() => setShowCreate(true)} leftIcon={<Plus className="h-3.5 w-3.5" />}>
+          Create key
+        </Button>
       </div>
 
-      {!bannerDismissed && (
-        <div className="flex items-start gap-3 rounded-lg border border-edge bg-surface-secondary/50 p-3">
-          <AlertCircle className="h-4 w-4 text-content-tertiary shrink-0 mt-0.5" />
-          <div className="flex-1 min-w-0">
-            <p className="text-xs text-content-secondary">
-              Previously displayed API keys were preview placeholders and do not authenticate.
-              Real API keys will be available when this feature launches.
-            </p>
+      {activeKeys.length === 0 ? (
+        <div className="rounded-lg border border-edge border-dashed p-6 text-center">
+          <Key className="h-6 w-6 text-content-tertiary mx-auto mb-2" />
+          <p className="text-sm text-content-secondary mb-1">No API keys yet</p>
+          <p className="text-xs text-content-tertiary">Create one to connect AI agents via MCP.</p>
+        </div>
+      ) : (
+        <div className="rounded-lg border border-edge overflow-hidden">
+          <div className="grid grid-cols-[1fr,100px,80px,100px,40px] gap-2 px-4 py-2 text-2xs font-medium text-content-tertiary uppercase tracking-wider bg-surface-secondary/50 border-b border-edge">
+            <span>Name</span>
+            <span>Scope</span>
+            <span>Expires</span>
+            <span>Last used</span>
+            <span />
           </div>
-          <button
-            onClick={handleDismissBanner}
-            className="text-2xs text-content-tertiary hover:text-content-secondary transition-colors shrink-0"
-          >
-            Dismiss
-          </button>
+          {activeKeys.map(key => (
+            <div key={key.id} className="grid grid-cols-[1fr,100px,80px,100px,40px] gap-2 items-center px-4 py-3 border-b border-edge/50 last:border-0">
+              <div className="min-w-0">
+                <p className="text-sm text-content-primary font-medium truncate">{key.name}</p>
+                <code className="text-2xs font-mono text-content-tertiary">{key.prefix}...</code>
+              </div>
+              <span className={cn('inline-flex items-center justify-center rounded-full px-2 py-0.5 text-2xs font-medium w-fit', SCOPE_LABELS[key.scope]?.className)}>
+                {SCOPE_LABELS[key.scope]?.label ?? key.scope}
+              </span>
+              <span className="text-xs text-content-tertiary">
+                {key.expiresAt ? formatRelativeTime(key.expiresAt) : 'Never'}
+              </span>
+              <span className="text-xs text-content-tertiary" title={key.lastUsedAt ?? undefined}>
+                {formatRelativeTime(key.lastUsedAt)}
+              </span>
+              <div className="relative">
+                <button
+                  onClick={() => setMenuOpen(menuOpen === key.id ? null : key.id)}
+                  className="p-1 rounded hover:bg-surface-secondary transition-colors"
+                  aria-label="Key options"
+                >
+                  <MoreVertical className="h-3.5 w-3.5 text-content-tertiary" />
+                </button>
+                {menuOpen === key.id && (
+                  <>
+                    <div className="fixed inset-0 z-10" onClick={() => setMenuOpen(null)} />
+                    <div className="absolute right-0 top-full mt-1 z-20 w-40 rounded-lg border border-edge bg-bg-elevated shadow-lg py-1">
+                      <button
+                        className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-content-secondary hover:bg-surface-secondary"
+                        onClick={() => { handleCopy(key.id, key.id); setMenuOpen(null); }}
+                      >
+                        {copied === key.id ? <Check className="h-3 w-3 text-success" /> : <Copy className="h-3 w-3" />}
+                        Copy ID
+                      </button>
+                      <button
+                        className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-content-secondary hover:bg-surface-secondary"
+                        onClick={() => { setRotateTarget({ id: key.id, name: key.name }); setMenuOpen(null); }}
+                      >
+                        <RotateCcw className="h-3 w-3" /> Rotate
+                      </button>
+                      <button
+                        className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-danger hover:bg-surface-secondary"
+                        onClick={() => { setRevokeTarget({ id: key.id, name: key.name }); setMenuOpen(null); }}
+                      >
+                        <Trash2 className="h-3 w-3" /> Revoke
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
-      <div
-        ref={cardRef}
-        className={cn(
-          'relative max-w-lg mx-auto rounded-xl border border-edge bg-surface-secondary p-6 overflow-hidden',
-          !reducedMotion && inViewport && 'api-key-card',
-        )}
-      >
-        {!reducedMotion && inViewport && (
-          <div className="api-key-card-border" aria-hidden="true" />
-        )}
+      {revokedKeys.length > 0 && (
+        <button
+          onClick={() => setShowRevoked(!showRevoked)}
+          className="text-xs text-content-tertiary hover:text-content-secondary transition-colors"
+        >
+          {showRevoked ? 'Hide' : 'Show'} revoked ({revokedKeys.length})
+        </button>
+      )}
 
-        <div className="relative z-10 flex flex-col items-center text-center">
-          <div className="relative mb-4">
-            <Key className="h-8 w-8 text-content-tertiary" />
-            <Lock className="h-3.5 w-3.5 text-accent absolute -bottom-0.5 -right-1" />
-          </div>
-
-          <h4 className="text-sm font-semibold text-content-primary mb-2">
-            Scoped API keys are on the way
-          </h4>
-
-          <ul className="text-xs text-content-secondary space-y-1.5 mb-5">
-            {FEATURES.map((f) => (
-              <li key={f} className="flex items-center gap-2">
-                <Check className="h-3 w-3 text-accent shrink-0" />
-                <span>{f}</span>
-              </li>
-            ))}
-          </ul>
-
-          {notified ? (
-            <div className="flex items-center gap-2 text-xs text-content-secondary">
-              <Check className="h-3.5 w-3.5 text-success" />
-              <span>You&apos;ll be notified at {session?.user?.email} when API keys launch</span>
+      {showRevoked && revokedKeys.length > 0 && (
+        <div className="rounded-lg border border-edge overflow-hidden opacity-60">
+          {revokedKeys.map(key => (
+            <div key={key.id} className="flex items-center gap-3 px-4 py-2.5 border-b border-edge/50 last:border-0">
+              <div className="min-w-0 flex-1">
+                <p className="text-xs text-content-tertiary truncate">{key.name}</p>
+                <code className="text-2xs font-mono text-content-tertiary">{key.prefix}...</code>
+              </div>
+              <span className="text-2xs text-content-tertiary">Revoked {formatRelativeTime(key.revokedAt)}</span>
             </div>
-          ) : (
-            <>
-              <Button
-                size="md"
-                className="w-full"
-                onClick={handleNotify}
-                loading={notifying}
-                leftIcon={<Bell className="h-3.5 w-3.5" />}
-              >
-                Notify me when ready
-              </Button>
-              {notifyError && (
-                <p className="text-2xs text-danger mt-2">{notifyError}</p>
-              )}
-            </>
-          )}
-
-          {notified && (
-            <button
-              onClick={() => {
-                localStorage.removeItem(NOTIFY_STORAGE_KEY);
-                setNotified(false);
-              }}
-              className="text-2xs text-content-tertiary hover:text-content-secondary transition-colors mt-2"
-            >
-              Cancel notification
-            </button>
-          )}
-
-          <a
-            href="/docs/api"
-            className="inline-flex items-center gap-1 text-2xs text-accent hover:underline mt-4"
-          >
-            Learn about the TinyOps API
-            <ArrowRight className="h-3 w-3" />
-          </a>
+          ))}
         </div>
-      </div>
+      )}
 
-      {/* Blurred preview table — purely decorative */}
-      <div
-        className="rounded-xl border border-edge overflow-hidden select-none"
-        style={{ filter: 'blur(2px)', opacity: 0.3, pointerEvents: 'none' }}
-        aria-hidden="true"
-      >
-        <div className="grid grid-cols-[1fr,180px,80px,80px] gap-2 px-4 py-2 text-2xs font-medium text-content-tertiary uppercase tracking-wider bg-surface-secondary/50 border-b border-edge">
-          <span>Name</span>
-          <span>Key</span>
-          <span>Scope</span>
-          <span>Created</span>
-        </div>
-        {EXAMPLE_ROWS.map((row) => (
-          <div key={row.name} className="grid grid-cols-[1fr,180px,80px,80px] gap-2 items-center px-4 py-3 border-b border-edge/50 last:border-0">
-            <span className="text-sm text-content-primary font-medium">{row.name}</span>
-            <code className="text-xs font-mono text-content-tertiary truncate">{row.prefix}</code>
-            <span className="text-xs text-content-tertiary capitalize">{row.scope}</span>
-            <span className="text-xs text-content-tertiary">{row.created}</span>
-          </div>
-        ))}
-      </div>
+      {showCreate && (
+        <ApiKeyCreateModal onClose={() => setShowCreate(false)} onCreated={handleCreated} />
+      )}
+
+      {/* Revoke confirmation */}
+      <Dialog open={!!revokeTarget} onClose={() => setRevokeTarget(null)}>
+        <DialogContent size="sm">
+          <DialogHeader>
+            <DialogTitle>Revoke API Key</DialogTitle>
+            <DialogClose onClose={() => setRevokeTarget(null)} />
+          </DialogHeader>
+          <DialogBody>
+            <p className="text-sm text-content-secondary">
+              Are you sure you want to revoke <strong>{revokeTarget?.name}</strong>? This action cannot be undone. Any MCP clients using this key will immediately lose access.
+            </p>
+          </DialogBody>
+          <DialogFooter>
+            <Button variant="secondary" size="sm" onClick={() => setRevokeTarget(null)}>Cancel</Button>
+            <Button variant="danger" size="sm" loading={revoking} onClick={handleRevoke}>Revoke key</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Rotate confirmation / reveal */}
+      <Dialog open={!!rotateTarget} onClose={() => { setRotateTarget(null); clearRotatedKey(); }}>
+        <DialogContent size="sm">
+          <DialogHeader>
+            <DialogTitle>{rotatedKey ? 'New Key Generated' : 'Rotate API Key'}</DialogTitle>
+            <DialogClose onClose={() => { setRotateTarget(null); clearRotatedKey(); }} />
+          </DialogHeader>
+          <DialogBody>
+            {rotatedKey ? (
+              <div className="space-y-3">
+                <p className="text-xs text-warning">This key will not be shown again. Copy it now.</p>
+                <div className="relative">
+                  <code className="block w-full p-3 rounded-lg bg-surface-secondary border border-edge text-xs font-mono break-all">{rotatedKey}</code>
+                  <button
+                    onClick={() => handleCopy(rotatedKey, 'rotated')}
+                    className="absolute top-2 right-2 p-1 rounded hover:bg-surface-secondary"
+                  >
+                    {copied === 'rotated' ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5 text-content-tertiary" />}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <p className="text-sm text-content-secondary">
+                Rotating <strong>{rotateTarget?.name}</strong> will generate a new key and invalidate the old one immediately.
+              </p>
+            )}
+          </DialogBody>
+          <DialogFooter>
+            {rotatedKey ? (
+              <Button size="sm" onClick={() => { setRotateTarget(null); clearRotatedKey(); }}>Done</Button>
+            ) : (
+              <>
+                <Button variant="secondary" size="sm" onClick={() => { setRotateTarget(null); clearRotatedKey(); }}>Cancel</Button>
+                <Button size="sm" loading={rotating} onClick={handleRotate}>Rotate key</Button>
+              </>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

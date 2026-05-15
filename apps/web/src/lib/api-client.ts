@@ -1,5 +1,5 @@
 import { getSession } from 'next-auth/react';
-import type { Rule, RuleResponse, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, DashboardSummary, PackAnalytics, HeartbeatResponse, AnalyticsPeriod, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate, PolicySummary, DryRunResult, BulkAction, BulkActionResult, AuditEvent, TeamMember, OrgScanResult, ScanStatusResponse, SwitchStatusResponse, PrScanStatusResponse, ErrorCode, PolicyWebhookStatus, PolicyWebhookDelivery, PolicyWebhookDeliveryStats, Finding, ValidationWarning } from '@tinyops/shared';
+import type { Rule, RuleResponse, Execution, ExecutionFilters, PaginatedResponse, DashboardAnalytics, DashboardSummary, PackAnalytics, HeartbeatResponse, AnalyticsPeriod, GitHubRepo, WebhookDelivery, FreezeWindow, BusinessHoursSchedule, Policy, PolicyEvaluation, PolicyTemplate, PolicySummary, DryRunResult, BulkAction, BulkActionResult, AuditEvent, TeamMember, OrgScanResult, ScanStatusResponse, SwitchStatusResponse, PrScanStatusResponse, ErrorCode, PolicyWebhookStatus, PolicyWebhookDelivery, PolicyWebhookDeliveryStats, Finding, ValidationWarning, SuggestionAcceptResponse } from '@tinyops/shared';
 import { env } from '@/env';
 
 const API_URL = env.NEXT_PUBLIC_API_URL;
@@ -1350,6 +1350,38 @@ export const apiClient = {
   getInfrastructureHealth: () =>
     request<import('@tinyops/shared').InfraHealthDetail>('/api/system/health/infrastructure'),
 
+  // API Keys
+  getApiKeys: () =>
+    request<Array<{
+      id: string;
+      name: string;
+      description: string | null;
+      prefix: string;
+      scope: string;
+      expiresAt: string | null;
+      lastUsedAt: string | null;
+      revokedAt: string | null;
+      rateLimit: number | null;
+      createdAt: string;
+    }>>('/api/api-keys'),
+
+  createApiKey: (input: { name: string; description?: string; scope: string; expiresInDays?: number | null; rateLimit?: number | null }) =>
+    request<{
+      id: string;
+      name: string;
+      prefix: string;
+      scope: string;
+      key: string;
+      expiresAt: string | null;
+      createdAt: string;
+    }>('/api/api-keys', { method: 'POST', body: JSON.stringify(input) }),
+
+  revokeApiKey: (id: string) =>
+    request<{ id: string; revokedAt: string }>(`/api/api-keys/${id}`, { method: 'DELETE' }),
+
+  rotateApiKey: (id: string) =>
+    request<{ newKey: string; prefix: string }>(`/api/api-keys/${id}/rotate`, { method: 'POST' }),
+
   // Suggestions
   getSuggestions: (filters?: { page?: number; pageSize?: number; source?: string; category?: string; sort?: string }) => {
     const params = new URLSearchParams();
@@ -1373,7 +1405,7 @@ export const apiClient = {
       body: JSON.stringify({ days }),
     }),
   acceptSuggestion: (id: string) =>
-    request<{ ruleId: string }>(`/api/suggestions/${id}/accept`, { method: 'POST' }),
+    request<SuggestionAcceptResponse>(`/api/suggestions/${id}/accept`, { method: 'POST' }),
   restoreSuggestion: (id: string) =>
     request<{ success: boolean }>(`/api/suggestions/${id}/restore`, { method: 'POST' }),
   getDismissedSuggestions: (page = 1, pageSize = 20) =>

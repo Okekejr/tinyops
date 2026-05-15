@@ -31,6 +31,7 @@ import { cn } from '@/lib/utils';
 import { formatRelative } from '@/lib/format-time';
 import { computeHealth } from '@/lib/policy-health';
 import { usePoll } from '@/hooks/use-poll';
+import { DataFreshness } from '@/components/ui/data-freshness';
 import type { Policy, PolicySummary, EnforcementHealthResponse, ValidationWarning } from '@tinyops/shared';
 import { ValidationWarningsProvider } from '@/components/providers/validation-warnings-provider';
 import { ConfigDegradationBanner } from '@/components/rules/config-degradation-banner';
@@ -39,6 +40,7 @@ import { RuleConfigStatus } from '@/components/rules/rule-config-status';
 type FilterType = 'all' | 'attention' | 'active';
 
 const PAGE_SIZE = 20;
+const MAX_PAGE = 1000;
 
 export default function PoliciesPage() {
   const router = useRouter();
@@ -68,7 +70,8 @@ export default function PoliciesPage() {
   const [debouncedQuery, setDebouncedQuery] = useState(query);
   const [page, setPage] = useState(() => {
     const p = parseInt(searchParams.get('page') ?? '1', 10);
-    return p > 0 ? p : 1;
+    if (isNaN(p) || p < 1) return 1;
+    return Math.min(p, MAX_PAGE);
   });
 
   const [deleteTarget, setDeleteTarget] = useState<Policy | null>(null);
@@ -89,12 +92,19 @@ export default function PoliciesPage() {
   const [recentOutageCount, setRecentOutageCount] = useState(0);
   const [hardening, setHardening] = useState(false);
   const [showHardenConfirm, setShowHardenConfirm] = useState(false);
+  const bulkActionInFlightRef = useRef(false);
+  const mountedRef = useRef(true);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const deletedPolicyCacheRef = useRef<Policy | null>(null);
   const fetchIdRef = useRef(0);
   const hasNavigated = useRef(false);
   const [searchFocused, setSearchFocused] = useState(false);
   const [visibleTransition, setVisibleTransition] = useState(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   useEffect(() => {
     if (!transitioning) { setVisibleTransition(false); return; }
@@ -354,7 +364,7 @@ export default function PoliciesPage() {
     [policies],
   );
 
-  const { data: enforcementHealth } = usePoll<EnforcementHealthResponse>(
+  const { data: enforcementHealth, isStale: healthStale, isWarning: healthWarning, isFetching: healthFetching, lastSuccessAt: healthLastSuccess, refresh: refreshHealth } = usePoll<EnforcementHealthResponse>(
     () => apiClient.getEnforcementHealth(),
     60_000,
   );
@@ -455,6 +465,7 @@ export default function PoliciesPage() {
       policy.isActive
         ? await apiClient.deactivatePolicy(policy.id)
         : await apiClient.activatePolicy(policy.id);
+      toast.success(policy.isActive ? 'Policy paused' : 'Policy activated');
       refreshListRef.current();
     } catch (e) {
       setPolicies((prev) =>
@@ -488,6 +499,10 @@ export default function PoliciesPage() {
   };
 
   const handleBulkAction = useCallback(async (action: 'activate' | 'deactivate') => {
+    if (bulkActionInFlightRef.current) return;
+    bulkActionInFlightRef.current = true;
+    setBulkActionInFlight(true);
+
     const ids = [...selectedIds];
     const newIsActive = action === 'activate';
     const previousStates = new Map(
@@ -500,10 +515,9 @@ export default function PoliciesPage() {
       ),
     );
 
-    setBulkActionInFlight(true);
-
     try {
       const result = await apiClient.bulkPolicyAction(ids, action);
+      if (!mountedRef.current) return;
 
       if (result.failed > 0 && result.errors) {
         const failedIds = new Set(result.errors.map(e => e.policyId));
@@ -526,14 +540,22 @@ export default function PoliciesPage() {
             label: 'Undo',
             onClick: async () => {
               const inverseAction = action === 'activate' ? 'deactivate' : 'activate';
-              await apiClient.bulkPolicyAction(ids, inverseAction);
-              refreshListRef.current();
+              try {
+                await apiClient.bulkPolicyAction(ids, inverseAction);
+                toast.success(`Undo complete. ${ids.length} policies ${inverseAction}d.`);
+                if (mountedRef.current) refreshListRef.current();
+              } catch {
+                toast.error('Undo failed. Please refresh and check policy states.');
+              }
             },
           },
           duration: 10000,
         });
       }
+
+      refreshListRef.current();
     } catch {
+      if (!mountedRef.current) return;
       setPolicies((prev) =>
         prev.map((p) => {
           const orig = previousStates.get(p.id);
@@ -543,6 +565,7 @@ export default function PoliciesPage() {
       setSelectedIds(new Set(ids));
       toast.error(`Failed to ${action} policies`);
     } finally {
+      bulkActionInFlightRef.current = false;
       setBulkActionInFlight(false);
     }
   }, [selectedIds, policies]);
@@ -578,18 +601,9 @@ export default function PoliciesPage() {
         });
       } else {
         setSelectedIds(new Set());
-        // TODO: remove after 2026-06-03
-        if (typeof window !== 'undefined' && !localStorage.getItem('bulk-delete-fix-shown')) {
-          localStorage.setItem('bulk-delete-fix-shown', '1');
-          toast.success(`${result.succeeded} policies permanently deleted`, {
-            description: 'Bulk actions have been improved. Previous permission issues have been resolved.',
-            duration: 6000,
-          });
-        } else {
-          toast.success(`${result.succeeded} policies permanently deleted`, {
-            duration: 5000,
-          });
-        }
+        toast.success(`${result.succeeded} policies permanently deleted`, {
+          duration: 5000,
+        });
       }
     } catch (e) {
       toast.dismiss(deletingToast);
@@ -1017,9 +1031,18 @@ export default function PoliciesPage() {
           </div>
         )}
 
+        <DataFreshness
+          lastSuccessAt={healthLastSuccess}
+          isStale={healthStale}
+          isWarning={healthWarning}
+          isFetching={healthFetching}
+          onRetry={refreshHealth}
+          className="mb-2"
+        />
+
         {/* Policy Card Grid */}
         {!loading && policies.length > 0 && (
-          <div className="relative" aria-busy={transitioning} aria-label="Policies list region">
+          <div className="relative" aria-busy={transitioning || healthFetching} aria-label="Policies list region">
             {visibleTransition && !reducedMotion && (
               <div className="absolute top-0 left-0 right-0 h-[2px] overflow-hidden z-10">
                 <motion.div
@@ -1201,7 +1224,7 @@ export default function PoliciesPage() {
                 aria-label={`Select all, ${selectedIds.size} selected`}
                 disabled={bulkActionInFlight}
               />
-              {bulkActionInFlight ? 'Processing...' : `${selectedIds.size} selected${query ? ' (filtered)' : ''}`}
+              {bulkActionInFlight ? `Processing ${selectedIds.size} policies...` : `${selectedIds.size} selected${query ? ' (filtered)' : ''}`}
             </label>
             <div className="h-4 w-px bg-edge" />
             <Button size="xs" variant="secondary" onClick={() => handleBulkAction('activate')} disabled={bulkActionInFlight}>

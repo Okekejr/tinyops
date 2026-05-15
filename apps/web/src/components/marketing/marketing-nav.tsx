@@ -71,7 +71,7 @@ export function MarketingNav({ links = DEFAULT_NAV_LINKS }: MarketingNavProps) {
           'max-w-4xl mx-auto flex items-center justify-between h-14 px-5 rounded-2xl border backdrop-blur-md transition-all duration-300',
           scrolled ? 'border-edge/60 bg-surface-primary/70 shadow-lg shadow-black/10' : 'border-edge/20 bg-surface-primary/30'
         )}>
-          <Link href="/"><Logo size="sm" /></Link>
+          <Link href="/"><Logo size="md" /></Link>
           <div className="hidden md:flex items-center gap-1">
             {links.map((link) => (
               <Link

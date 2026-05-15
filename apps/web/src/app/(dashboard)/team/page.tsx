@@ -45,7 +45,7 @@ function ApprovalSettingsSection() {
         setSettings({ requireApprovalFor: (data as { requireApprovalFor: string[] }).requireApprovalFor });
       }
       setLoaded(true);
-    }).catch((e) => { console.error(e); setFetchError(true); setLoaded(true); });
+    }).catch(() => { setFetchError(true); setLoaded(true); });
   }, []);
 
   useEffect(() => { fetchSettings(); }, [fetchSettings]);
@@ -64,7 +64,23 @@ function ApprovalSettingsSection() {
     }
   };
 
-  if (!loaded) return null;
+  if (!loaded) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-5 w-48" />
+        <div className="space-y-4 mt-3">
+          <div className="flex items-center justify-between">
+            <Skeleton className="h-4 w-56" />
+            <Skeleton className="h-5 w-10 rounded-full" />
+          </div>
+          <div className="flex items-center justify-between">
+            <Skeleton className="h-4 w-44" />
+            <Skeleton className="h-5 w-10 rounded-full" />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (fetchError) {
     return (

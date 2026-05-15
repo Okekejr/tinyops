@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import { Github, ChevronDown } from 'lucide-react';
 import { ConfidenceBadge } from './confidence-badge';
 import { cn } from '@/lib/utils';
@@ -15,6 +15,9 @@ interface FullSuggestionCardProps {
   onDismiss: (id: string, reason?: string) => void;
   onSnooze: (id: string, days: 7 | 14 | 30) => void;
   highlighted?: boolean;
+  actionInProgress?: 'accepting' | 'dismissing' | 'snoozing' | null;
+  isRolledBack?: boolean;
+  exitAction?: 'accepted' | 'dismissed' | 'snoozed' | 'gone' | null;
 }
 
 const sourceLabels: Record<SuggestionSource, string> = {
@@ -35,26 +38,43 @@ const categoryLabels = {
   cleanup: 'Cleanup',
 } as const;
 
-export function FullSuggestionCard({ suggestion, onAccept, onCustomize, onDismiss, onSnooze, highlighted }: FullSuggestionCardProps) {
+export function FullSuggestionCard({ suggestion, onAccept, onCustomize, onDismiss, onSnooze, highlighted, actionInProgress, isRolledBack, exitAction }: FullSuggestionCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [showSnoozeOptions, setShowSnoozeOptions] = useState(false);
+  const reducedMotion = useReducedMotion();
+
+  const getExitAnimation = () => {
+    if (reducedMotion) return { opacity: 0, height: 0 };
+    switch (exitAction) {
+      case 'accepted': return { opacity: 0, scale: 1.01, height: 0 };
+      case 'dismissed': return { opacity: 0, x: -16, height: 0 };
+      case 'snoozed': return { opacity: 0, y: 8, height: 0 };
+      case 'gone': return { opacity: 0, height: 0 };
+      default: return { opacity: 0, scale: 0.95, height: 0 };
+    }
+  };
 
   return (
     <motion.article
       id={suggestion.id}
       layout
-      initial={{ opacity: 0, y: 8 }}
+      initial={{ opacity: 0, y: reducedMotion ? 0 : 8 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.95, height: 0 }}
+      exit={getExitAnimation()}
       transition={{ duration: 0.2 }}
       tabIndex={0}
+      aria-busy={!!actionInProgress}
+      aria-label={`Suggestion: ${suggestion.title}`}
       className={cn(
         'rounded-xl border border-edge p-4 transition-all',
         'focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2',
         categoryTints[suggestion.category],
         highlighted && 'ring-2 ring-accent animate-pulse',
+        isRolledBack && 'ring-2 ring-danger animate-pulse',
+        actionInProgress && 'opacity-80',
       )}
       onKeyDown={(e) => {
+        if (actionInProgress) return;
         if (e.key === 'Enter') onAccept(suggestion.id);
         if (e.key === 'D' && e.shiftKey) { e.preventDefault(); onDismiss(suggestion.id); }
         if (e.key === 'S' && e.shiftKey) { e.preventDefault(); setShowSnoozeOptions(true); }
@@ -112,33 +132,59 @@ export function FullSuggestionCard({ suggestion, onAccept, onCustomize, onDismis
       <div className="mt-3 flex items-center gap-2 flex-wrap">
         <button
           onClick={() => onAccept(suggestion.id)}
-          className="rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent/90"
+          disabled={!!actionInProgress}
+          className={cn(
+            'inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white transition-all hover:bg-accent/90',
+            actionInProgress === 'accepting' && 'bg-accent/80',
+            actionInProgress && actionInProgress !== 'accepting' && 'opacity-50 cursor-not-allowed',
+          )}
+          title={actionInProgress ? 'Action in progress' : undefined}
           aria-keyshortcuts="Enter"
         >
-          Create rule
+          {actionInProgress === 'accepting' && (
+            <svg className="h-3 w-3 animate-spin" viewBox="0 0 16 16" fill="none">
+              <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="2" strokeDasharray="28" strokeDashoffset="8" />
+            </svg>
+          )}
+          {actionInProgress === 'accepting' ? 'Creating...' : 'Create rule'}
         </button>
         <button
           onClick={() => onCustomize(suggestion)}
-          className="rounded-md border border-edge px-3 py-1.5 text-xs font-medium text-content-primary transition-colors hover:bg-surface-secondary"
+          disabled={!!actionInProgress}
+          className={cn(
+            'rounded-md border border-edge px-3 py-1.5 text-xs font-medium text-content-primary transition-colors hover:bg-surface-secondary',
+            actionInProgress && 'opacity-50 cursor-not-allowed',
+          )}
+          title={actionInProgress ? 'Action in progress' : undefined}
         >
           Customize and create
         </button>
         <button
           onClick={() => onDismiss(suggestion.id)}
-          className="rounded-md px-2.5 py-1.5 text-xs text-content-tertiary transition-colors hover:text-content-primary"
+          disabled={!!actionInProgress}
+          className={cn(
+            'rounded-md px-2.5 py-1.5 text-xs text-content-tertiary transition-colors hover:text-content-primary',
+            actionInProgress && 'opacity-50 cursor-not-allowed',
+          )}
+          title={actionInProgress ? 'Action in progress' : undefined}
           aria-keyshortcuts="Shift+D"
         >
-          Dismiss
+          {actionInProgress === 'dismissing' ? 'Dismissing...' : 'Dismiss'}
         </button>
         <div className="relative">
           <button
             onClick={() => setShowSnoozeOptions(!showSnoozeOptions)}
-            className="rounded-md px-2.5 py-1.5 text-xs text-content-tertiary transition-colors hover:text-content-primary"
+            disabled={!!actionInProgress}
+            className={cn(
+              'rounded-md px-2.5 py-1.5 text-xs text-content-tertiary transition-colors hover:text-content-primary',
+              actionInProgress && 'opacity-50 cursor-not-allowed',
+            )}
+            title={actionInProgress ? 'Action in progress' : undefined}
             aria-keyshortcuts="Shift+S"
           >
-            Snooze
+            {actionInProgress === 'snoozing' ? 'Snoozing...' : 'Snooze'}
           </button>
-          {showSnoozeOptions && (
+          {showSnoozeOptions && !actionInProgress && (
             <div className="absolute top-full left-0 mt-1 rounded-lg border border-edge bg-surface-primary shadow-lg p-1 z-10">
               {SUGGESTION_LIMITS.SNOOZE_OPTIONS.map((days) => (
                 <button

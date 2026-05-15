@@ -12,9 +12,7 @@ export function BentoGovern() {
         <GSAPReveal className="mb-14 md:mb-20">
           <p className="text-sm text-accent font-medium mb-4">Govern</p>
           <h2 className="text-3xl md:text-5xl lg:text-6xl font-bold text-content-primary tracking-tighter leading-[0.95]">
-            Enforce standards without
-            <br />
-            being the bad guy.
+            Compliance as code. Not paperwork.
           </h2>
         </GSAPReveal>
 

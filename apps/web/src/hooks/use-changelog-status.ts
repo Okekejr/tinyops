@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useCallback, useEffect } from 'react';
+import { safeLocalStorage } from '@/lib/safe-storage';
+import { notifyStorageDegradation } from '@/hooks/use-storage-degradation-notice';
 
 const SEEN_KEY = 'tinyops:changelog-last-seen';
 
@@ -12,12 +14,13 @@ export function useChangelogStatus(latestEntryDate: string | null) {
       setHasUnread(false);
       return;
     }
-    const lastSeen = localStorage.getItem(SEEN_KEY);
+    const lastSeen = safeLocalStorage.getItem(SEEN_KEY);
     setHasUnread(!lastSeen || latestEntryDate > lastSeen);
   }, [latestEntryDate]);
 
   const markAsSeen = useCallback(() => {
-    localStorage.setItem(SEEN_KEY, new Date().toISOString());
+    safeLocalStorage.setItem(SEEN_KEY, new Date().toISOString());
+    notifyStorageDegradation();
     setHasUnread(false);
   }, []);
 

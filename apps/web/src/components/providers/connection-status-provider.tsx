@@ -29,6 +29,12 @@ export function useConnectionStatus() {
   return useContext(ConnectionContext);
 }
 
+let _currentStatus: 'connected' | 'degraded' | 'disconnected' = 'connected';
+
+export function getConnectionStatus() {
+  return _currentStatus;
+}
+
 const DEGRADED_THRESHOLD = 3;
 const DISCONNECTED_THRESHOLD = 5;
 const SHOW_DEBOUNCE_MS = 10_000;
@@ -50,17 +56,18 @@ export function ConnectionStatusProvider({ children }: { children: ReactNode }) 
     setState((prev) => {
       const { consecutiveFailures } = prev;
       const now = Date.now();
+      let next = prev;
 
       if (consecutiveFailures >= DISCONNECTED_THRESHOLD && failureSinceRef.current && now - failureSinceRef.current >= SHOW_DEBOUNCE_MS) {
-        return { ...prev, status: 'disconnected' };
+        next = { ...prev, status: 'disconnected' };
+      } else if (consecutiveFailures >= DEGRADED_THRESHOLD && failureSinceRef.current && now - failureSinceRef.current >= SHOW_DEBOUNCE_MS) {
+        next = { ...prev, status: 'degraded' };
+      } else if (consecutiveFailures === 0 && successSinceRef.current && now - successSinceRef.current >= HIDE_DEBOUNCE_MS) {
+        next = { ...prev, status: 'connected', manualRetries: 0 };
       }
-      if (consecutiveFailures >= DEGRADED_THRESHOLD && failureSinceRef.current && now - failureSinceRef.current >= SHOW_DEBOUNCE_MS) {
-        return { ...prev, status: 'degraded' };
-      }
-      if (consecutiveFailures === 0 && successSinceRef.current && now - successSinceRef.current >= HIDE_DEBOUNCE_MS) {
-        return { ...prev, status: 'connected', manualRetries: 0 };
-      }
-      return prev;
+
+      _currentStatus = next.status;
+      return next;
     });
   }, []);
 

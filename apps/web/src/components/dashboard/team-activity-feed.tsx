@@ -11,6 +11,7 @@ import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useActivityFeed } from '@/hooks/use-activity-feed';
+import { DataFreshness } from '@/components/ui/data-freshness';
 import { groupEventsByTime } from '@/lib/time-groups';
 import { ActivityFilterChips } from './activity-filter-chips';
 import type { AuditEvent } from '@tinyops/shared';
@@ -57,7 +58,7 @@ export function TeamActivityFeed({ canManageMembers, onInviteClick }: Props) {
 
   const {
     events: allEvents, loading, loadingMore, loadMoreError, error, hasMore,
-    newEventCount, loadMore, showNewEvents, refresh,
+    newEventCount, isStale, lastSuccessAt, loadMore, showNewEvents, refresh,
   } = useActivityFeed();
 
   const events = filter === 'all'
@@ -144,6 +145,14 @@ export function TeamActivityFeed({ canManageMembers, onInviteClick }: Props) {
           <RefreshCw className="h-3.5 w-3.5" />
         </button>
       </div>
+
+      <DataFreshness
+        lastSuccessAt={lastSuccessAt}
+        isStale={isStale}
+        isWarning={false}
+        onRetry={refresh}
+        className="mb-2"
+      />
 
       <div className="mb-3">
         <ActivityFilterChips active={filter} onChange={setFilter} />
@@ -259,7 +268,7 @@ export function TeamActivityFeed({ canManageMembers, onInviteClick }: Props) {
                                 e.stopPropagation();
                                 try {
                                   await apiClient.approveRequest(event.resourceId!);
-                                  toast.success('Approved');
+                                  toast.success('Request approved');
                                   refresh();
                                 } catch (err) { showErrorToast(err); }
                               }}
@@ -273,7 +282,7 @@ export function TeamActivityFeed({ canManageMembers, onInviteClick }: Props) {
                                 e.stopPropagation();
                                 try {
                                   await apiClient.denyRequest(event.resourceId!);
-                                  toast.success('Denied');
+                                  toast.success('Request denied');
                                   refresh();
                                 } catch (err) { showErrorToast(err); }
                               }}

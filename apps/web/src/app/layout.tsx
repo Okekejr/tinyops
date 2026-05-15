@@ -10,19 +10,19 @@ export const metadata: Metadata = {
     shortcut: '/icon.svg',
     apple: '/icon.svg',
   },
-  title: 'TinyOps — Automated guardrails for your dev stack',
-  description: 'Define trigger → condition → action rules across your dev stack. Monitor costs, enforce standards, and automate notifications — all in YAML.',
+  title: 'TinyOps — Enforcement + intelligence layer for your dev stack',
+  description: 'Policies as code. AI-powered rule suggestions. TinyOps enforces standards, catches cost spikes, and blocks risky deploys before they hit production.',
   metadataBase: new URL('https://tinyops.cc'),
   openGraph: {
-    title: 'TinyOps — Automated guardrails for your dev stack',
-    description: 'Define trigger → condition → action rules across your dev stack. Monitor costs, enforce standards, and automate notifications.',
+    title: 'TinyOps — Enforcement + intelligence layer for your dev stack',
+    description: 'Policies as code. AI-powered rule suggestions. TinyOps enforces standards, catches cost spikes, and blocks risky deploys before they hit production.',
     siteName: 'TinyOps',
     type: 'website',
   },
   twitter: {
     card: 'summary',
-    title: 'TinyOps — Automated guardrails for your dev stack',
-    description: 'Define trigger → condition → action rules across your dev stack.',
+    title: 'TinyOps — Enforcement + intelligence layer for your dev stack',
+    description: 'Policies as code. AI-powered rule suggestions. TinyOps enforces standards, catches cost spikes, and blocks risky deploys.',
   },
 };
 

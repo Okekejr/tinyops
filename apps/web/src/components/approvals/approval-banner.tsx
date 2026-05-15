@@ -9,7 +9,7 @@ import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
 import { showErrorToast } from '@/lib/error-toast';
 import { formatError } from '@/lib/format-error';
-import { formatRelative } from '@/lib/format-time';
+import { formatRelative, formatTimeRemaining } from '@/lib/format-time';
 
 interface ApprovalBannerProps {
   approval: {
@@ -28,14 +28,6 @@ interface ApprovalBannerProps {
   onResolved?: () => void;
 }
 
-function formatTimeRemaining(expiresAt: string): string {
-  const diff = new Date(expiresAt).getTime() - Date.now();
-  if (diff <= 0) return 'Expired';
-  const hours = Math.floor(diff / (1000 * 60 * 60));
-  if (hours >= 24) return `Expires in ${Math.floor(hours / 24)}d ${hours % 24}h`;
-  if (hours > 0) return `Expires in ${hours}h`;
-  return `Expires in ${Math.floor(diff / (1000 * 60))}m`;
-}
 
 export function ApprovalBanner({
   approval,
@@ -127,7 +119,7 @@ export function ApprovalBanner({
           <div className="flex items-center gap-3 mt-3">
             <span className="text-2xs text-content-tertiary flex items-center gap-1">
               <Clock className="h-3 w-3" />
-              {formatTimeRemaining(approval.expiresAt)}
+              {formatTimeRemaining(approval.expiresAt, 'prefix')}
             </span>
           </div>
           <p className="text-2xs text-content-tertiary mt-1">

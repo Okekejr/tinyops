@@ -81,7 +81,7 @@ export function useApiCall<T>(
       setData(result);
 
       if (isRetryingRef.current) {
-        toast.success('Done. Connection recovered.', {
+        toast.success('Connection recovered', {
           id: AUTO_RETRY_TOAST_ID,
           duration: 2000,
         });

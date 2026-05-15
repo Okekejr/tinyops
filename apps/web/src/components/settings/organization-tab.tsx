@@ -54,9 +54,11 @@ export function OrganizationTab({ onDirtyChange }: { onDirtyChange?: (dirty: boo
   const [showSlugConfirm, setShowSlugConfirm] = useState(false);
   const [tzSearch, setTzSearch] = useState('');
   const [tzOpen, setTzOpen] = useState(false);
+  const [showCollapseHint, setShowCollapseHint] = useState(false);
 
   const slugCheckRef = useRef<ReturnType<typeof setTimeout>>();
   const slugAbortRef = useRef<AbortController>();
+  const collapseHintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const isDirty = name !== initialName || slug !== initialSlug || timezone !== initialTimezone;
 
@@ -122,8 +124,9 @@ export function OrganizationTab({ onDirtyChange }: { onDirtyChange?: (dirty: boo
     return () => clearTimeout(slugCheckRef.current);
   }, [slug, initialSlug]);
 
-  const canSave = isDirty && !saving && name.trim().length >= 2 && slugStatus !== 'taken';
   const isSlugDirty = slug !== initialSlug;
+  const isSlugValid = slug.length >= 3 && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(slug);
+  const canSave = isDirty && !saving && name.trim().length >= 2 && slugStatus !== 'taken' && (!isSlugDirty || isSlugValid);
   const isAutoGenName = /^.+@workspace-|'s workspace-/.test(initialName);
   const displayAvatarUrl = avatarUrl || githubAvatarUrl;
   const isGithubAvatar = !avatarUrl && !!githubAvatarUrl;
@@ -224,6 +227,10 @@ export function OrganizationTab({ onDirtyChange }: { onDirtyChange?: (dirty: boo
     window.addEventListener('beforeunload', handler);
     return () => window.removeEventListener('beforeunload', handler);
   }, [isDirty]);
+
+  useEffect(() => {
+    return () => { if (collapseHintTimerRef.current) clearTimeout(collapseHintTimerRef.current); };
+  }, []);
 
   const timezoneOptions = useMemo(() => {
     try {
@@ -390,7 +397,14 @@ export function OrganizationTab({ onDirtyChange }: { onDirtyChange?: (dirty: boo
                 id="org-slug"
                 value={slug}
                 onChange={(e) => {
-                  setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''));
+                  const raw = e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '');
+                  const cleaned = raw.replace(/-{2,}/g, '-');
+                  if (cleaned !== raw) {
+                    setShowCollapseHint(true);
+                    if (collapseHintTimerRef.current) clearTimeout(collapseHintTimerRef.current);
+                    collapseHintTimerRef.current = setTimeout(() => setShowCollapseHint(false), 3000);
+                  }
+                  setSlug(cleaned);
                   setSlugManuallyEdited(true);
                   setShowSlugConfirm(false);
                 }}
@@ -417,6 +431,11 @@ export function OrganizationTab({ onDirtyChange }: { onDirtyChange?: (dirty: boo
           {slug.length >= 3 && !/^[a-z0-9][a-z0-9-]*[a-z0-9]$/.test(slug) && slug !== initialSlug && (
             <p className="text-2xs text-warning mt-1">
               Must start and end with a letter or number
+            </p>
+          )}
+          {showCollapseHint && (
+            <p className="text-xs text-content-tertiary mt-1 animate-in fade-in duration-150">
+              Consecutive hyphens merged automatically
             </p>
           )}
           {slugStatus === 'taken' && <p className="text-2xs text-danger">Already in use</p>}

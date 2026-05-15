@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import { useRepoContext } from '@/contexts/repo-context';
 import { ScopeBadge } from '@/components/dashboard/scope-badge';
 import { motion } from 'framer-motion';
@@ -18,12 +18,14 @@ import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { TrendDelta } from '@/components/ui/trend-delta';
 import { StatusPulse } from '@/components/ui/status-pulse';
 import { MiniSparkline } from '@/components/ui/mini-sparkline';
-import { PeriodToggle, type Period } from '@/components/dashboard/period-toggle';
+import { PeriodToggle } from '@/components/dashboard/period-toggle';
+import { usePeriod } from '@/hooks/use-period';
 import { WaitingForDataState } from '@/components/dashboard/waiting-for-data';
 import { CostTrendChart } from '@/components/cost-guard/cost-trend-chart';
 import { AlertHistory } from '@/components/cost-guard/alert-history';
 import { RuleStatusCard } from '@/components/cost-guard/rule-status-card';
 import { apiClient } from '@/lib/api-client';
+import { cn } from '@/lib/utils';
 import { usePoll } from '@/hooks/use-poll';
 import { Skeleton } from '@/components/ui/skeleton';
 import { FullPageError } from '@/components/ui/full-page-error';
@@ -34,8 +36,6 @@ import { COST_GUARD_PACK_ID, COST_GUARD_RULES } from '@tinyops/shared';
 import type { PackAnalytics } from '@tinyops/shared';
 import { logger } from '@/lib/logger';
 
-const STORAGE_KEY = 'tinyops-period';
-
 interface PackStatusResponse {
   packId: string;
   activated: boolean;
@@ -45,32 +45,15 @@ interface PackStatusResponse {
 
 export default function CostGuardPage() {
   const router = useRouter();
-  const searchParams = useSearchParams();
   const { canManagePacks } = usePermissions();
+  const { period, setPeriod, isHydrated } = usePeriod();
+  const [animateReady, setAnimateReady] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [packStatus, setPackStatus] = useState<PackStatusResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [configuredThreshold, setConfiguredThreshold] = useState<number | null>(null);
   const [thresholdLoading, setThresholdLoading] = useState(true);
-
-  const [period, setPeriodState] = useState<Period>(() => {
-    const url = searchParams.get('period');
-    if (url === '24h' || url === '7d' || url === '30d') return url;
-    if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored === '24h' || stored === '7d' || stored === '30d') return stored;
-    }
-    return '7d';
-  });
-
-  const setPeriod = (p: Period) => {
-    setPeriodState(p);
-    localStorage.setItem(STORAGE_KEY, p);
-    const params = new URLSearchParams(window.location.search);
-    params.set('period', p);
-    router.replace(`?${params}`, { scroll: false });
-  };
 
   const loadPackStatus = () => {
     setLoading(true);
@@ -83,6 +66,12 @@ export default function CostGuardPage() {
   };
 
   useEffect(() => { loadPackStatus(); }, []);
+
+  useEffect(() => {
+    if (isHydrated) {
+      requestAnimationFrame(() => setAnimateReady(true));
+    }
+  }, [isHydrated]);
 
   useEffect(() => {
     apiClient.getPackRules(COST_GUARD_PACK_ID)
@@ -103,15 +92,26 @@ export default function CostGuardPage() {
   const { data: analytics, loading: analyticsLoading, refresh } = usePoll<PackAnalytics>(
     () => apiClient.getPackAnalytics(COST_GUARD_PACK_ID, period, repoArg),
     60_000,
-    packStatus?.activated ?? false,
+    (packStatus?.activated ?? false) && isHydrated,
   );
 
+  const [periodRefreshing, setPeriodRefreshing] = useState(false);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => {
     if (!packStatus?.activated) return;
     clearTimeout(refreshTimerRef.current);
-    refreshTimerRef.current = setTimeout(() => refresh(), 300);
-    return () => clearTimeout(refreshTimerRef.current);
+    refreshTimerRef.current = setTimeout(() => {
+      setPeriodRefreshing(true);
+      refresh().catch(() => {
+        void 0; // usePoll handles error state internally; suppress unhandled rejection
+      }).finally(() => {
+        setPeriodRefreshing(false);
+      });
+    }, 300);
+    return () => {
+      clearTimeout(refreshTimerRef.current);
+      setPeriodRefreshing(false);
+    };
   }, [period, activeRepo, packStatus?.activated, refresh]);
 
   if (loading) {
@@ -257,7 +257,7 @@ export default function CostGuardPage() {
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <PeriodToggle value={period} onChange={setPeriod} />
+          <PeriodToggle value={period} onChange={setPeriod} animate={animateReady} />
           <IconButton
             icon={<Settings className="h-4 w-4" />}
             label="Cost Guard settings"
@@ -267,6 +267,14 @@ export default function CostGuardPage() {
         </div>
       </div>
 
+      <div
+        className={cn(
+          'transition-opacity duration-150',
+          periodRefreshing && 'opacity-70 pointer-events-none'
+        )}
+        aria-busy={periodRefreshing}
+        aria-label="Cost analytics"
+      >
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Row 1: Budget bar + alerts summary */}
         <div className="lg:col-span-8">
@@ -393,6 +401,7 @@ export default function CostGuardPage() {
             </button>
           </div>
         )}
+      </div>
       </div>
       <FeedbackLink context="Cost Guard" />
     </PageTransition>

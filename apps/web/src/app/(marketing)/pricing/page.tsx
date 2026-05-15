@@ -8,7 +8,6 @@ import { toast, Toaster } from 'sonner';
 import { MarketingNav } from '@/components/marketing/marketing-nav';
 import { MarketingFooter } from '@/components/marketing/marketing-footer';
 import { ScrollFadeIn } from '@/components/motion/scroll-fade-in';
-import { Logo } from '@/components/brand/logo';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useBillingStatus } from '@/contexts/billing-status-context';
@@ -61,13 +60,22 @@ export default function PricingPage() {
           <ScrollFadeIn>
             <p className="text-sm font-medium text-accent mb-4 tracking-wide">Pricing</p>
             <h1 className="text-4xl md:text-6xl font-bold text-content-primary tracking-tight leading-none mb-6">
-              Simple pricing.
+              Start free. Scale when your
               <br />
-              Scale as you grow.
+              team needs governance.
             </h1>
-            <p className="text-lg text-content-secondary max-w-xl mx-auto mb-10">
-              Start free. Every plan includes the visual rule builder, YAML editor, and all five integrations.
+            <p className="text-lg text-content-secondary max-w-xl mx-auto mb-6">
+              Every plan includes all integrations, the visual rule builder, and full enforcement capabilities. Paid plans unlock higher limits and team features.
             </p>
+          </ScrollFadeIn>
+
+          <ScrollFadeIn delay={0.05}>
+            <div className="flex items-center justify-center gap-2 mb-8">
+              <div className="h-2 w-2 rounded-full bg-accent" />
+              <span className="text-sm text-content-secondary font-mono">
+                Works with GitHub, Vercel, and Slack
+              </span>
+            </div>
           </ScrollFadeIn>
 
           {/* Billing Toggle */}
@@ -123,8 +131,64 @@ export default function PricingPage() {
               </p>
             </div>
           )}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-start">
-          {PLANS.map((plan, i) => {
+
+          {/* Free Tier Hero Card */}
+          <ScrollFadeIn>
+            <div className="relative rounded-2xl border border-accent/40 bg-gradient-to-br from-accent/[0.04] to-transparent ring-1 ring-accent/20 shadow-[0_0_80px_-12px_rgb(var(--emerald-3)/0.12)] p-5 sm:p-6 md:p-8 lg:p-10 mb-6">
+              <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-6 md:gap-8 items-center">
+                <div>
+                  <div className="flex items-baseline gap-2 mb-3">
+                    <span className="text-5xl font-bold text-content-primary tracking-tight font-mono">$0</span>
+                    <span className="text-sm text-content-tertiary">forever</span>
+                  </div>
+                  <h3 className="text-xl font-semibold text-content-primary mb-2">Free</h3>
+                  <p className="text-sm text-content-secondary mb-2 max-w-md">
+                    {PLANS[0].description}
+                  </p>
+                  <p className="text-xs text-content-tertiary mb-4 max-w-md">
+                    Create rules like &ldquo;block deploys on Fridays&rdquo; or &ldquo;alert when Vercel bill tops $50&rdquo; in minutes.
+                  </p>
+                  <div className="flex flex-col gap-2">
+                    <div className="h-12 flex items-center">
+                      {billingLoading && billingStatus === null ? (
+                        <Button variant="primary" size="lg" className="text-base px-8 h-12 opacity-40 animate-pulse pointer-events-none" aria-busy="true" aria-label="Loading plan information">
+                          Get started free
+                        </Button>
+                      ) : billingResolved && currentPlan === 'free' ? (
+                        <Button variant="secondary" size="lg" className="text-base px-8 h-12" disabled>
+                          Current Plan
+                        </Button>
+                      ) : !currentPlan ? (
+                        <Link href="/waitlist">
+                          <Button variant="primary" size="lg" className="text-base px-8 h-12 shadow-xl shadow-accent/15">
+                            Get started free
+                          </Button>
+                        </Link>
+                      ) : (
+                        <Button variant="secondary" size="lg" className="text-base px-8 h-12" disabled>
+                          Included
+                        </Button>
+                      )}
+                    </div>
+                    <p className="text-xs text-content-secondary">No credit card required</p>
+                  </div>
+                </div>
+
+                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3" role="list">
+                  {PLANS[0].highlights.map((feature) => (
+                    <li key={feature} className="flex items-center gap-2 text-sm text-content-secondary">
+                      <Check className="h-3.5 w-3.5 text-accent shrink-0" aria-hidden="true" />
+                      <span>{feature}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </ScrollFadeIn>
+
+          {/* Paid Plans */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
+          {PLANS.filter(plan => plan.id !== 'free').map((plan, i) => {
             const price = annual ? plan.annual : plan.monthly;
             const isPro = plan.id === 'pro';
             const isCurrent = billingResolved && currentPlan === plan.id;
@@ -152,13 +216,12 @@ export default function PricingPage() {
                     'border-accent/40',
                     'bg-gradient-to-b from-accent/[0.06] to-transparent',
                     'ring-1 ring-accent/20',
-                    'shadow-[0_0_60px_-12px_rgb(var(--emerald-3)/0.15)]',
-                    'lg:-mt-3 lg:pb-9',
+                    'shadow-[0_0_80px_-12px_rgb(var(--emerald-3)/0.15)]',
                   ],
                   !isPro && 'border-edge/60 bg-surface-secondary/20 hover:border-edge hover:bg-surface-secondary/40',
                 )}>
                   {isPro && (
-                    <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-accent px-3 py-0.5 text-2xs font-semibold text-gray-950">
+                    <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-accent/10 text-accent border border-accent/20 mb-3">
                       Most Popular
                     </span>
                   )}
@@ -177,7 +240,7 @@ export default function PricingPage() {
                       ${price}
                     </motion.span>
                     <span className="text-sm text-content-tertiary">
-                      {plan.id === 'free' ? '' : annual ? '/year' : '/mo'}
+                      {annual ? '/year' : '/mo'}
                     </span>
                   </div>
 
@@ -190,34 +253,32 @@ export default function PricingPage() {
                     ))}
                   </ul>
 
-                  {billingLoading && billingStatus === null ? (
-                    <Button variant={ctaVariant} size="md" className="w-full pointer-events-none" aria-busy="true" aria-label="Loading plan information">
-                      <div className="h-2 w-16 rounded bg-content-tertiary/30 animate-pulse" aria-hidden="true" />
-                    </Button>
-                  ) : plan.id === 'business' && !isCurrent ? (
-                    <a href="mailto:hello@tinyops.cc?subject=TinyOps%20Business%20Plan">
-                      <Button variant={ctaVariant} size="md" className="w-full">{ctaLabel}</Button>
-                    </a>
-                  ) : plan.id === 'free' && !currentPlan ? (
-                    <Link href="/waitlist">
-                      <Button variant={ctaVariant} size="md" className="w-full">{ctaLabel}</Button>
-                    </Link>
-                  ) : (
-                    <Button
-                      variant={ctaVariant}
-                      size="md"
-                      className={cn('w-full', billingResolved && !stripeConfigured && plan.id !== 'free' && 'pointer-events-none opacity-60')}
-                      disabled={ctaDisabled}
-                      loading={loading === plan.id}
-                      onClick={() => {
-                        if (!ctaDisabled && plan.id !== 'free') {
-                          handleUpgrade(plan.id);
-                        }
-                      }}
-                    >
-                      {ctaLabel}
-                    </Button>
-                  )}
+                  <div className="h-9">
+                    {billingLoading && billingStatus === null ? (
+                      <Button variant={ctaVariant} size="md" className="w-full opacity-40 animate-pulse pointer-events-none" aria-busy="true" aria-label="Loading plan information">
+                        {plan.cta}
+                      </Button>
+                    ) : plan.id === 'business' && !isCurrent ? (
+                      <a href="mailto:hello@tinyops.cc?subject=TinyOps%20Business%20Plan">
+                        <Button variant={ctaVariant} size="md" className="w-full">{ctaLabel}</Button>
+                      </a>
+                    ) : (
+                      <Button
+                        variant={ctaVariant}
+                        size="md"
+                        className={cn('w-full', billingResolved && !stripeConfigured && 'pointer-events-none opacity-60')}
+                        disabled={ctaDisabled}
+                        loading={loading === plan.id}
+                        onClick={() => {
+                          if (!ctaDisabled) {
+                            handleUpgrade(plan.id as Exclude<PlanType, 'free'>);
+                          }
+                        }}
+                      >
+                        {ctaLabel}
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </ScrollFadeIn>
             );
@@ -231,7 +292,7 @@ export default function PricingPage() {
         <div className="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-8 md:gap-0 md:divide-x md:divide-edge/30 text-center">
           {[
             { value: '256-bit', label: 'AES-GCM encryption' },
-            { value: '99.9%', label: 'Uptime SLA' },
+            { value: '99.9%', label: 'Uptime guarantee' },
             { value: '0', label: 'Repo data stored' },
           ].map((stat) => (
             <div key={stat.label} className="px-8">
@@ -263,9 +324,12 @@ export default function PricingPage() {
                   <div className="p-4" />
                   {PLANS.map((p) => (
                     <div key={p.id} className={cn(
-                      'p-4 text-center border-l border-edge/30',
-                      p.id === 'pro' && 'bg-accent/[0.04]',
+                      'p-4 text-center border-l border-edge/30 flex flex-col items-center gap-0.5',
+                      p.id === 'free' && 'bg-accent/[0.04]',
                     )}>
+                      {p.id === 'free' && (
+                        <span className="text-xs text-accent font-medium uppercase tracking-wide">Start here</span>
+                      )}
                       <span className="text-sm font-semibold text-content-primary">{p.name}</span>
                     </div>
                   ))}
@@ -287,7 +351,7 @@ export default function PricingPage() {
                         {item.values.map((val, idx) => (
                           <div key={idx} className={cn(
                             'px-4 py-3.5 border-l border-edge/20 flex items-center justify-center',
-                            idx === 1 && 'bg-accent/[0.02]',
+                            idx === 0 && 'bg-accent/[0.02]',
                           )}>
                             {val === true ? (
                               <Check className="h-4 w-4 text-accent" />

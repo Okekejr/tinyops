@@ -18,6 +18,7 @@ import { ShortcutBar } from '@/components/approvals/shortcut-bar';
 import { ShortcutHelp } from '@/components/approvals/shortcut-help';
 import { usePoll } from '@/hooks/use-poll';
 import { StaleDataBanner } from '@/components/ui/stale-indicator';
+import { EmptyState } from '@/components/ui/empty-state';
 import { usePermissions } from '@/hooks/use-permissions';
 import { useApprovalShortcuts } from '@/hooks/use-approval-shortcuts';
 import { apiClient, ApiError } from '@/lib/api-client';
@@ -27,6 +28,7 @@ import { GhostData } from '@/components/ui/ghost-data';
 import { RetryButton } from '@/components/approvals/retry-button';
 import { formatError } from '@/lib/format-error';
 import { cn } from '@/lib/utils';
+import { safeLocalStorage } from '@/lib/safe-storage';
 import type { ApprovalSummary, TeamMember } from '@tinyops/shared';
 
 type PollData = { data: ApprovalSummary[]; page: number; pageSize: number; total?: number; totalPages?: number };
@@ -169,10 +171,10 @@ function ApprovalsContent() {
   useEffect(() => {
     if (!hasData) return;
     const key = 'tinyops:approvals-shortcuts-seen';
-    if (localStorage.getItem(key)) return;
+    if (safeLocalStorage.getItem(key)) return;
     const timer = setTimeout(() => {
       toast('Pro tip: Use keyboard shortcuts to process approvals faster. Press ? for help.', { duration: 6000 });
-      localStorage.setItem(key, '1');
+      safeLocalStorage.setItem(key, '1');
     }, 1500);
     return () => clearTimeout(timer);
   }, [hasData]);
@@ -674,21 +676,13 @@ function ApprovalsContent() {
               )}
 
               {!loading && approvals.length === 0 && data && (
-                <div className="flex flex-col items-center justify-center py-16 text-center">
-                  <Check className="h-8 w-8 text-success mb-3" />
-                  <p className="text-sm font-medium text-content-primary">All caught up</p>
-                  <p className="text-xs text-content-tertiary mt-1">No pending approvals right now</p>
-                  <div className="flex items-center gap-3 mt-4">
-                    <Button variant="ghost" size="sm" onClick={() => setActiveTab('history')}>
-                      View history
-                    </Button>
-                    <Link href="/logs">
-                      <Button variant="ghost" size="sm">
-                        View activity
-                      </Button>
-                    </Link>
-                  </div>
-                </div>
+                <EmptyState
+                  icon={<Check className="h-5 w-5 text-success" />}
+                  title="All caught up"
+                  description="No pending approvals right now"
+                  action={{ label: 'View history', onClick: () => setActiveTab('history'), variant: 'secondary' }}
+                  secondaryAction={{ label: 'View activity', onClick: () => router.push('/logs') }}
+                />
               )}
 
               {approvals.length > 0 && (

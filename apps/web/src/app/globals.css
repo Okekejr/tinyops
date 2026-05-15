@@ -297,6 +297,24 @@ html {
   }
   .animate-pulse-ring { animation: pulse-ring 3s ease-in-out infinite; }
   .animate-pulse-ring-delayed { animation: pulse-ring 3s ease-in-out 0.5s infinite; }
+
+  /* ── Gradient Text Shift ── */
+  @keyframes gradient-shift {
+    0%, 100% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+  }
+
+  /* ── Marquee Scroll ── */
+  @keyframes marquee-scroll {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-reduced-motion="reduce"] {
+    animation-play-state: paused !important;
+  }
 }
 
 @keyframes progress-slide {
@@ -305,6 +323,21 @@ html {
 }
 .animate-progress-slide {
   animation: progress-slide 1s ease-in-out infinite;
+}
+
+@keyframes fade-stagger {
+  from { opacity: 0; transform: translateY(2px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-fade-stagger {
+  opacity: 0;
+  animation: fade-stagger 200ms ease-out forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-stagger {
+    opacity: 1;
+    animation: none;
+  }
 }
 
 @keyframes dataPulse {

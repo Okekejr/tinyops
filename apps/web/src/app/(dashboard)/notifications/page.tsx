@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Check,
@@ -31,6 +31,7 @@ import { InlineError } from '@/components/ui/inline-error';
 import { Button } from '@/components/ui/button';
 import { useNotificationShortcuts } from '@/hooks/use-notification-shortcuts';
 import { cn } from '@/lib/utils';
+import { safeLocalStorage } from '@/lib/safe-storage';
 import { toast } from 'sonner';
 
 const CATEGORIES = [
@@ -65,10 +66,46 @@ const SEVERITY_COLORS: Record<string, string> = {
 
 export default function NotificationsPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const PAGE_SIZE = 20;
-  const [category, setCategory] = useState('all');
-  const [unreadOnly, setUnreadOnly] = useState(false);
-  const [currentPage, setCurrentPage] = useState(1);
+
+  const category = searchParams.get('category') ?? 'all';
+  const unreadOnly = searchParams.get('unread') === 'true';
+  const currentPage = Math.max(1, Number(searchParams.get('page') ?? '1') || 1);
+
+  function updateParam(key: string, value: string | null, addHistory = false) {
+    const params = new URLSearchParams(searchParams.toString());
+    if (value === null || value === '' || (key === 'page' && value === '1') || (key === 'unread' && value === 'false') || (key === 'category' && value === 'all')) {
+      params.delete(key);
+    } else {
+      params.set(key, value);
+    }
+    const url = `?${params.toString()}`;
+    if (addHistory) {
+      router.push(url, { scroll: false });
+    } else {
+      router.replace(url, { scroll: false });
+    }
+  }
+
+  function setCategory(value: string) {
+    const params = new URLSearchParams(searchParams.toString());
+    if (value === 'all') params.delete('category');
+    else params.set('category', value);
+    params.delete('page');
+    router.push(`?${params.toString()}`, { scroll: false });
+  }
+  function setUnreadOnly(value: boolean) {
+    const params = new URLSearchParams(searchParams.toString());
+    if (!value) params.delete('unread');
+    else params.set('unread', 'true');
+    params.delete('page');
+    router.push(`?${params.toString()}`, { scroll: false });
+  }
+  const setCurrentPage: React.Dispatch<React.SetStateAction<number>> = (value) => {
+    const next = typeof value === 'function' ? value(currentPage) : value;
+    updateParam('page', String(next));
+  };
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [allExpanded, setAllExpanded] = useState(false);
   const [focusedIndex, setFocusedIndex] = useState(-1);
@@ -91,7 +128,7 @@ export default function NotificationsPage() {
     apiClient.getDigestStatus().then(setDigestStatus).catch(() => {
       setDigestStatusError(true);
     });
-    setShortcutsSeen(!!localStorage.getItem('tinyops:notification-shortcuts-seen'));
+    setShortcutsSeen(!!safeLocalStorage.getItem('tinyops:notification-shortcuts-seen'));
   }, []);
 
   useEffect(() => {
@@ -252,7 +289,7 @@ export default function NotificationsPage() {
             {CATEGORIES.map((c) => (
               <button
                 key={c.id}
-                onClick={() => { setCategory(c.id); setCurrentPage(1); }}
+                onClick={() => setCategory(c.id)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                   category === c.id
                     ? 'bg-surface-tertiary text-content-primary border border-edge'
@@ -264,7 +301,7 @@ export default function NotificationsPage() {
             ))}
           </div>
           <button
-            onClick={() => { setUnreadOnly(!unreadOnly); setCurrentPage(1); }}
+            onClick={() => setUnreadOnly(!unreadOnly)}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
               unreadOnly
                 ? 'bg-accent/10 text-accent border border-accent/20'
@@ -288,7 +325,7 @@ export default function NotificationsPage() {
               <button
                 className="text-accent hover:underline ml-auto"
                 onClick={() => {
-                  localStorage.setItem('tinyops:notification-shortcuts-seen', '1');
+                  safeLocalStorage.setItem('tinyops:notification-shortcuts-seen', '1');
                   setShortcutsSeen(true);
                   setShowShortcuts(false);
                 }}

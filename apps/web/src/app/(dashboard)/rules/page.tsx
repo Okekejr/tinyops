@@ -58,6 +58,7 @@ import { useBillingStatus } from '@/contexts/billing-status-context';
 
 import { describeScheduleGuard, getScheduleLabel } from '@/lib/schedule-utils';
 import { logger } from '@/lib/logger';
+import { safeLocalStorage } from '@/lib/safe-storage';
 
 const triggerIcons = {
   schedule: Clock,
@@ -96,6 +97,7 @@ interface RuleRow {
   schedulerStatus?: string | null;
   createdBy: string | null;
   disabledByDowngrade?: boolean;
+  source?: string | null;
 }
 
 function getRuleRepo(rule: RuleRow): string | null {
@@ -294,7 +296,7 @@ function RulesPageContent() {
   const currentUserId = (session as { user?: { id?: string } })?.user?.id;
   const [dismissedMigrationBanner, setDismissedMigrationBanner] = useState(() => {
     if (typeof window === 'undefined') return true;
-    return localStorage.getItem('tinyops_rules_migration_v1') === '1';
+    return safeLocalStorage.getItem('tinyops_rules_migration_v1') === '1';
   });
   const [deliveriesLoading, setDeliveriesLoading] = useState(false);
   const [deliveriesFailed, setDeliveriesFailed] = useState(false);
@@ -387,6 +389,7 @@ function RulesPageContent() {
           schedulerStatus: r.schedulerStatus ?? null,
           disabledByDowngrade: r.disabledByDowngrade ?? false,
           createdBy: r.createdBy ?? null,
+          source: r.source ?? null,
         }));
         setRules(mapped);
         setWarnings(res.warnings ?? []);
@@ -400,14 +403,17 @@ function RulesPageContent() {
       .finally(() => setLoading(false));
   }, [fetchDeliveries]);
 
+  const fetchRulesRef = useRef(fetchRules);
+  useEffect(() => { fetchRulesRef.current = fetchRules; }, [fetchRules]);
+
   useEffect(() => { fetchRules(); }, [fetchRules]);
 
   const hasRetryingRules = rules.some((r) => r.schedulerStatus === 'registration_failed');
   useEffect(() => {
     if (!hasRetryingRules) return;
-    const interval = setInterval(() => fetchRules(), 30_000);
+    const interval = setInterval(() => fetchRulesRef.current(), 30_000);
     return () => clearInterval(interval);
-  }, [hasRetryingRules, fetchRules]);
+  }, [hasRetryingRules]);
 
   useEffect(() => {
     window.addEventListener('tinyops:integrations-changed', fetchRules);
@@ -426,7 +432,7 @@ function RulesPageContent() {
 
   useEffect(() => {
     if (loading || rules.length === 0) return;
-    const seen = localStorage.getItem('tinyops:tools-intro-seen');
+    const seen = safeLocalStorage.getItem('tinyops:tools-intro-seen');
     if (seen) return;
     setShowIntro(true);
   }, [loading, rules.length]);
@@ -508,7 +514,13 @@ function RulesPageContent() {
     }
     const newMode = current.mode === 'disabled' ? 'live' : 'disabled';
     setRules((prev) => prev.map((r) => r.id === ruleId ? { ...r, mode: newMode } : r));
-    try { await apiClient.toggleRule(ruleId); } catch { fetchRules(); }
+    try {
+      await apiClient.toggleRule(ruleId);
+      toast.success(newMode === 'live' ? 'Rule enabled' : 'Rule disabled');
+    } catch (err) {
+      setRules((prev) => prev.map((r) => r.id === ruleId ? { ...r, mode: current.mode } : r));
+      showErrorToast(err);
+    }
   };
 
   const handleDelete = async () => {
@@ -735,7 +747,7 @@ function RulesPageContent() {
           </div>
           <button
             type="button"
-            onClick={() => { localStorage.setItem('tinyops:tools-intro-seen', '1'); setShowIntro(false); }}
+            onClick={() => { safeLocalStorage.setItem('tinyops:tools-intro-seen', '1'); setShowIntro(false); }}
             className="text-content-tertiary hover:text-content-secondary shrink-0 ml-4"
           >
             <X className="h-4 w-4" />
@@ -759,7 +771,7 @@ function RulesPageContent() {
           </div>
           <button
             type="button"
-            onClick={() => { setDismissedMigrationBanner(true); localStorage.setItem('tinyops_rules_migration_v1', '1'); }}
+            onClick={() => { setDismissedMigrationBanner(true); safeLocalStorage.setItem('tinyops_rules_migration_v1', '1'); }}
             className="text-content-tertiary hover:text-content-secondary shrink-0 ml-4"
           >
             <X className="h-4 w-4" />
@@ -1015,6 +1027,14 @@ function RulesPageContent() {
                           <ShieldCheck className="h-2.5 w-2.5" />
                           PR Health
                         </span>
+                      )}
+                      {rule.source === 'mcp' && (
+                        <Tooltip content="Created via MCP (AI agent)">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/10 px-2 py-0.5 text-2xs text-purple-400 font-medium shrink-0">
+                            <Zap className="h-2.5 w-2.5" />
+                            MCP
+                          </span>
+                        </Tooltip>
                       )}
                       <RuleConfigStatus ruleId={rule.id} />
                     </div>

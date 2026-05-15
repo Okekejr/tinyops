@@ -67,6 +67,7 @@ import { showErrorToast } from '@/lib/error-toast';
 import { parseYamlToState, buildYaml, validateYamlSchema } from '@/lib/rule-yaml';
 import type { RuleFormState } from '@/lib/rule-yaml';
 import type { RuleMode, RuleResponse, Execution, ExecutionMode } from '@tinyops/shared';
+import { safeLocalStorage } from '@/lib/safe-storage';
 
 const CodeEditor = dynamic(() => import('@/components/rule-builder/code-editor').then((m) => ({ default: m.CodeEditor })), { ssr: false });
 
@@ -391,7 +392,7 @@ function RuleDetailContent() {
   }, [rule?.mode, pollConfidence, setPollConfidence]);
 
   useEffect(() => {
-    setShadowBannerDismissed(localStorage.getItem(`shadow-banner-${ruleId}`) === 'dismissed');
+    setShadowBannerDismissed(safeLocalStorage.getItem(`shadow-banner-${ruleId}`) === 'dismissed');
   }, [ruleId]);
 
   const applyModeChange = async (newMode: RuleMode) => {
@@ -849,7 +850,7 @@ function RuleDetailContent() {
                 Try Watch
               </Button>
               <button
-                onClick={() => { localStorage.setItem(`shadow-banner-${ruleId}`, 'dismissed'); setShadowBannerDismissed(true); }}
+                onClick={() => { safeLocalStorage.setItem(`shadow-banner-${ruleId}`, 'dismissed'); setShadowBannerDismissed(true); }}
                 className="text-content-tertiary hover:text-content-secondary p-1"
               >
                 <X className="h-3.5 w-3.5" />

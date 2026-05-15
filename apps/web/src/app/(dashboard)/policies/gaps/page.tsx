@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Download, ShieldCheck, HelpCircle } from 'lucide-react';
+import { safeLocalStorage } from '@/lib/safe-storage';
 import type { GapTimelineResponse, GapCause } from '@tinyops/shared';
 import { presets } from '@/components/ui/motion';
 import { CoverageRibbon } from '@/components/policies/coverage-ribbon';
@@ -48,7 +49,7 @@ export default function PolicyGapsPage() {
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
-    const dismissed = localStorage.getItem('tinyops:gaps-tooltip-dismissed');
+    const dismissed = safeLocalStorage.getItem('tinyops:gaps-tooltip-dismissed');
     if (!dismissed) setShowTooltip(true);
   }, []);
 
@@ -109,7 +110,7 @@ export default function PolicyGapsPage() {
 
   const dismissTooltip = () => {
     setShowTooltip(false);
-    localStorage.setItem('tinyops:gaps-tooltip-dismissed', 'true');
+    safeLocalStorage.setItem('tinyops:gaps-tooltip-dismissed', 'true');
   };
 
   const policyRows = data?.gaps
