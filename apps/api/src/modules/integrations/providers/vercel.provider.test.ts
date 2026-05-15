@@ -94,17 +94,29 @@ describe('VercelProvider', () => {
       expect(result).toBe('');
     });
 
-    it('fetches usage.bandwidth and converts bytes to GB', async () => {
-      const bytesValue = 5 * 1024 * 1024 * 1024;
-      mockFetch({ bandwidth: { total: bytesValue } });
+    it('returns 0 for usage.bandwidth without teamId', async () => {
       const result = await provider.fetchData(creds, 'usage.bandwidth');
-      expect(result).toBe(5);
+      expect(result).toBe(0);
     });
 
-    it('fetches usage.serverless_invocations', async () => {
-      mockFetch({ serverlessFunctionExecution: { total: 12345 } });
-      const result = await provider.fetchData(creds, 'usage.serverless_invocations');
-      expect(result).toBe(12345);
+    it('fetches usage.bandwidth from billing charges', async () => {
+      mockFetchJsonl([
+        { BilledCost: 1.00, ServiceName: 'Bandwidth', ConsumedQuantity: 2.5, ConsumedUnit: 'GB' },
+        { BilledCost: 0.50, ServiceName: 'Bandwidth', ConsumedQuantity: 1.2, ConsumedUnit: 'GB' },
+        { BilledCost: 3.00, ServiceName: 'Serverless Function Execution', ConsumedQuantity: 5000, ConsumedUnit: 'Invocations' },
+      ]);
+      const result = await provider.fetchData(teamCreds, 'usage.bandwidth');
+      expect(result).toBe(3.7);
+    });
+
+    it('fetches usage.serverless_invocations from billing charges', async () => {
+      mockFetchJsonl([
+        { BilledCost: 1.00, ServiceName: 'Bandwidth', ConsumedQuantity: 2.5, ConsumedUnit: 'GB' },
+        { BilledCost: 3.00, ServiceName: 'Serverless Function Execution', ConsumedQuantity: 5000, ConsumedUnit: 'Invocations' },
+        { BilledCost: 1.50, ServiceName: 'Serverless Function Duration', ConsumedQuantity: 3000, ConsumedUnit: 'GB-Seconds' },
+      ]);
+      const result = await provider.fetchData(teamCreds, 'usage.serverless_invocations');
+      expect(result).toBe(8000);
     });
 
     it('includes teamId in URL when present', async () => {
@@ -181,7 +193,7 @@ describe('VercelProvider', () => {
       } as Response);
 
       await provider.executeAction(creds, 'rollback', { project: 'my-app' });
-      expect(fetchSpy.mock.calls[0][0]).toContain('project=my-app');
+      expect(fetchSpy.mock.calls[0][0]).toContain('projectId=my-app');
     });
 
     it('returns error for unknown action', async () => {
