@@ -450,7 +450,7 @@ export default function DashboardPage() {
             </div>
 
             {/* Integration Health */}
-            <div className="col-span-full lg:col-span-1">
+            <div className="col-span-full">
               <WidgetErrorBoundary>
                 <IntegrationHealthWidget />
               </WidgetErrorBoundary>

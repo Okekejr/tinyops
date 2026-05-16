@@ -1378,7 +1378,7 @@ export class PrHealthService implements OnModuleDestroy {
     const [rule] = await db
       .select()
       .from(rules)
-      .where(and(eq(rules.id, ruleId), eq(rules.orgId, orgId), eq(rules.packId, PR_HEALTH_PACK_ID)));
+      .where(and(eq(rules.id, ruleId), eq(rules.orgId, orgId)));
 
     if (!rule) throw new AppException({ code: 'NOT_FOUND', message: 'Pack rule not found', status: HttpStatus.NOT_FOUND, recoverable: false });
 

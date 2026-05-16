@@ -58,6 +58,15 @@ export default function DeploySafetySettingsPage() {
 
   const [config, setConfig] = useState<DeploySafetyConfig>({});
   const [initialConfig, setInitialConfig] = useState<DeploySafetyConfig>({});
+  const [notifPrefs, setNotifPrefs] = useState<{
+    slackEnabled: boolean;
+    slackChannel: string;
+    emailEnabled: boolean;
+    emailRecipients: string[];
+    dashboardOnly: boolean;
+    threshold: 'all' | 'warnings' | 'critical';
+  } | null>(null);
+  const [notifPrefsLoading, setNotifPrefsLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [testing, setTesting] = useState(false);
@@ -141,6 +150,14 @@ export default function DeploySafetySettingsPage() {
 
   useEffect(() => {
     loadSettings();
+    apiClient.getPackNotificationPreferences('deploy-safety')
+      .then((prefs) => {
+        if (prefs && Object.keys(prefs).length > 0) {
+          setNotifPrefs(prefs as typeof notifPrefs);
+        }
+      })
+      .catch(() => { /* use defaults */ })
+      .finally(() => setNotifPrefsLoading(false));
     return () => clearTimeout(autoDismissTimer.current);
   }, []);
 
@@ -629,21 +646,30 @@ export default function DeploySafetySettingsPage() {
 
       {/* Notifications */}
       <div className="border-t border-edge pt-6">
-        <NotificationPreferences
-          packId="deploy-safety"
-          currentPreferences={{
-            slackEnabled: false,
-            slackChannel: '',
-            emailEnabled: false,
-            emailRecipients: [],
-            dashboardOnly: true,
-            threshold: 'warnings',
-          }}
-          onSave={async (prefs) => {
-            await apiClient.updatePackNotificationPreferences('deploy-safety', prefs as unknown as Record<string, unknown>);
-          }}
-          readOnly={!canManagePacks}
-        />
+        {notifPrefsLoading ? (
+          <div className="space-y-3 py-4">
+            <Skeleton className="h-4 w-32" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
+        ) : (
+          <NotificationPreferences
+            key={notifPrefs ? 'loaded' : 'default'}
+            packId="deploy-safety"
+            currentPreferences={notifPrefs ?? {
+              slackEnabled: false,
+              slackChannel: '',
+              emailEnabled: false,
+              emailRecipients: [],
+              dashboardOnly: true,
+              threshold: 'warnings',
+            }}
+            onSave={async (prefs) => {
+              await apiClient.updatePackNotificationPreferences('deploy-safety', prefs as unknown as Record<string, unknown>);
+            }}
+            readOnly={!canManagePacks}
+          />
+        )}
       </div>
 
       <div className="border-t border-edge pt-6">

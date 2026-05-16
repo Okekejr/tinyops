@@ -120,8 +120,23 @@ export class SlackProvider extends BaseProvider {
 
   async validateCredentials(creds: IntegrationCredentials): Promise<ValidateCredentialsResult> {
     try {
-      const data = await this.httpPost('https://slack.com/api/auth.test', {}, this.headers(creds)) as { ok: boolean };
-      return { valid: data.ok === true, enriched: creds };
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10_000);
+      try {
+        const res = await fetch('https://slack.com/api/auth.test', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            Authorization: `Bearer ${creds.botToken}`,
+          },
+          body: '',
+          signal: controller.signal,
+        });
+        const data = (await res.json()) as { ok: boolean };
+        return { valid: data.ok === true, enriched: creds };
+      } finally {
+        clearTimeout(timer);
+      }
     } catch {
       return { valid: false, enriched: creds };
     }

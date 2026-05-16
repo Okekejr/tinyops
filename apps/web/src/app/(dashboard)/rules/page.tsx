@@ -613,20 +613,20 @@ function RulesPageContent() {
   }, [filtered, sortKey, sortDir]);
 
   const stats = useMemo(() => {
-    if (rules.length === 0) return [];
-    const failing = rules.filter((r) => r.lastStatus === 'failure' && r.mode !== 'disabled').length;
-    const disabled = rules.filter((r) => r.mode === 'disabled').length;
-    const latest = rules.reduce((acc: string | null, r) => {
+    if (filtered.length === 0) return [];
+    const failing = filtered.filter((r) => r.lastStatus === 'failure' && r.mode !== 'disabled').length;
+    const disabled = filtered.filter((r) => r.mode === 'disabled').length;
+    const latest = filtered.reduce((acc: string | null, r) => {
       if (!r.lastRunAt) return acc;
       return !acc || new Date(r.lastRunAt) > new Date(acc) ? r.lastRunAt : acc;
     }, null);
     return [
-      { label: 'Total', value: rules.length },
+      { label: 'Total', value: filtered.length },
       ...(failing > 0 ? [{ label: 'Failing', value: failing, variant: 'danger' as const }] : []),
       ...(disabled > 0 ? [{ label: 'Disabled', value: disabled }] : []),
       { label: 'Last run', value: latest ? formatRelative(latest) : 'Never' },
     ];
-  }, [rules]);
+  }, [filtered]);
 
   const prevSchedulerStatuses = useRef<Map<string, string>>(new Map());
   const [recentlyRegistered, setRecentlyRegistered] = useState<Map<string, number>>(new Map());
@@ -741,7 +741,7 @@ function RulesPageContent() {
           <div>
             <p className="text-sm font-medium text-content-primary">Welcome to your team&apos;s rules</p>
             <p className="text-xs text-content-tertiary mt-1">
-              Your team has {rules.length} active rule{rules.length !== 1 ? 's' : ''} protecting {repoCount} repo{repoCount !== 1 ? 's' : ''}.
+              Your team has {filtered.length} active rule{filtered.length !== 1 ? 's' : ''} protecting {repoCount} repo{repoCount !== 1 ? 's' : ''}.
               Browse them to understand your automation setup, or create your first rule.
             </p>
           </div>
