@@ -206,6 +206,13 @@ export class GitHubProvider extends BaseProvider {
           ) as { total_count: number; incomplete_results: boolean; items: unknown[] };
           return data.total_count;
         }
+        case 'actions.recent_runs': {
+          const repo = this.resolveRepo(creds, context);
+          const data = await this.httpGet(`https://api.github.com/repos/${repo}/actions/runs?per_page=20`, h) as { workflow_runs: Array<{ conclusion: string | null }> };
+          return (data.workflow_runs ?? [])
+            .filter((r) => r.conclusion !== null)
+            .map((r) => ({ conclusion: r.conclusion }));
+        }
         case 'actions.status': {
           const repo = this.resolveRepo(creds, context);
           const data = await this.httpGet(`https://api.github.com/repos/${repo}/actions/runs?per_page=1`, h) as { workflow_runs: { conclusion: string }[] };
@@ -247,9 +254,13 @@ export class GitHubProvider extends BaseProvider {
         }
         case 'pr.review_status': {
           const repo = this.resolveRepo(creds, context);
-          const prs = await this.httpGet(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=1&sort=updated`, h) as { number: number }[];
-          if (!prs.length) return 'none';
-          const reviews = await this.httpGet(`https://api.github.com/repos/${repo}/pulls/${prs[0].number}/reviews`, h) as { state: string }[];
+          let targetPr: number | null = context?.prNumber ?? null;
+          if (!targetPr) {
+            const prs = await this.httpGet(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=1&sort=updated`, h) as { number: number }[];
+            if (!prs.length) return 'none';
+            targetPr = prs[0].number;
+          }
+          const reviews = await this.httpGet(`https://api.github.com/repos/${repo}/pulls/${targetPr}/reviews`, h) as { state: string }[];
           const approved = reviews.some((r) => r.state === 'APPROVED');
           return approved ? 'approved' : 'pending';
         }

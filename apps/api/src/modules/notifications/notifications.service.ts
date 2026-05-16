@@ -95,14 +95,14 @@ export class NotificationsService {
         }
         void this.auditWriter.write({
           orgId,
-          actorId: 'system',
+          actorId: null,
           action: suppressionResult.reason === 'rate-capped'
             ? 'notification.rate_capped'
             : 'notification.suppressed_duplicate',
           resourceType: 'notification',
-          resourceId: suppressionKey,
+          resourceId: null,
           resourceName: category,
-          metadata: { reason: suppressionResult.reason, category },
+          metadata: { reason: suppressionResult.reason, category, suppressionKey },
         }).catch((err) => logger.debug({ err }, 'Audit write failed (best-effort)'));
         return { sent: 0, failed: 0, failedRecipients: [] };
       }
@@ -199,10 +199,10 @@ export class NotificationsService {
     if (sent > 0 && suppressionKey) {
       void this.auditWriter.write({
         orgId,
-        actorId: 'system',
+        actorId: null,
         action: 'notification.delivered',
         resourceType: 'notification',
-        resourceId: suppressionKey,
+        resourceId: null,
         resourceName: category,
         metadata: { sent, failed, category, suppressionKey },
       }).catch((err) => logger.debug({ err }, 'Audit write failed (best-effort)'));

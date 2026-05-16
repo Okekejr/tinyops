@@ -49,7 +49,7 @@ export function HealthDetail({ provider, healthy, onClose }: HealthDetailProps) 
         if (cancelled) return;
         const nodes: DependencyNode[] = [];
         data.rules.forEach((r) => {
-          const status: DependencyNode['status'] = 'active';
+          const status: DependencyNode['status'] = r.mode === 'disabled' ? 'disabled' : 'active';
           nodes.push({
             id: r.id,
             type: 'rule',

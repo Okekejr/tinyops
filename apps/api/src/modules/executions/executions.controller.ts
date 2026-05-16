@@ -17,6 +17,7 @@ export class ExecutionsController {
     @Req() req: AuthenticatedRequest,
     @Query('ruleId') ruleId?: string,
     @Query('status') status?: string,
+    @Query('mode') mode?: string,
     @Query('repo') repo?: string,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
@@ -28,6 +29,7 @@ export class ExecutionsController {
     return this.executionsService.findByOrgId(req.user.orgId, {
       ruleId,
       status,
+      mode,
       repo,
       ...pagination,
     });
