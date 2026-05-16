@@ -197,7 +197,7 @@ export default function PoliciesPage() {
     window.history.replaceState(null, '', newUrl);
   }, [filter, debouncedQuery, page]);
 
-  const { activeRepo } = useRepoContext();
+  const { activeRepo, isValidating: repoValidating } = useRepoContext();
 
   // Debounce search
   useEffect(() => {
@@ -212,6 +212,8 @@ export default function PoliciesPage() {
 
   // Fetch policies (server-side pagination)
   useEffect(() => {
+    if (repoValidating) return;
+
     const id = ++fetchIdRef.current;
     const isInitial = policies.length === 0 && loading;
     if (!isInitial) setTransitioning(true);
@@ -241,7 +243,7 @@ export default function PoliciesPage() {
       setLoading(false);
       setTransitioning(false);
     });
-  }, [page, debouncedQuery, filter, activeRepo]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [page, debouncedQuery, filter, activeRepo, repoValidating]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fetch summary (parallel, with retry)
   const fetchSummary = useCallback((retryCount = 0) => {
@@ -813,7 +815,7 @@ export default function PoliciesPage() {
 
         {/* Posture Header */}
         {!loading && (summary?.total ?? 0) > 0 && (
-          <GSAPReveal from={{ opacity: 0, y: 24 }} to={{ opacity: 1, y: 0 }} delay={0}>
+          <GSAPReveal from={{ opacity: 0, y: 24 }} to={{ opacity: 1, y: 0 }} delay={0} className="relative z-10">
             <div className="mb-6 space-y-4">
               {/* Hero Metrics */}
               {summaryError && (

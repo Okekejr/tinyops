@@ -16,7 +16,7 @@ export function CoverageBar({ covered, total, className }: CoverageBarProps) {
   const clampedPct = Math.min(pct, 1);
 
   return (
-    <Tooltip content="Repos with at least one active policy targeting them. Enforcement level varies per policy.">
+    <Tooltip content="Repos with at least one active policy targeting them. Enforcement level varies per policy." side="top">
       <div
         role="progressbar"
         aria-valuenow={covered}

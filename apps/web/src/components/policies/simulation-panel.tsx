@@ -42,13 +42,15 @@ export function ConditionBreakdown({ conditions }: { conditions?: ConditionEvalR
   if (failed.length === 0) return null;
 
   return (
-    <div className="mt-2 space-y-1 rounded-lg bg-surface-secondary/30 px-3 py-2">
+    <div className="mt-2 space-y-2 rounded-lg bg-surface-secondary/30 px-3 py-2 overflow-hidden">
       {failed.map((c, i) => (
-        <div key={`${c.condition.provider}:${c.condition.check}:${i}`} className="flex items-start gap-2 text-2xs">
-          <X className="h-3 w-3 text-danger shrink-0 mt-0.5" />
-          <span className="text-content-secondary shrink-0">{c.condition.check}:</span>
-          <span className="font-mono text-content-primary">{String(c.actualValue ?? 'N/A')}</span>
-          <span className="text-content-tertiary">{c.message}</span>
+        <div key={`${c.condition.provider}:${c.condition.check}:${i}`} className="text-2xs min-w-0">
+          <div className="flex items-center gap-2">
+            <X className="h-3 w-3 text-danger shrink-0" />
+            <span className="text-content-secondary">{c.condition.check}:</span>
+            {c.message && <span className="text-content-tertiary">{c.message}</span>}
+          </div>
+          <p className="font-mono text-content-primary break-all pl-5 mt-0.5">{String(c.actualValue ?? 'N/A')}</p>
         </div>
       ))}
     </div>
@@ -170,9 +172,9 @@ function ResultRow({
             ? <Check className="h-3.5 w-3.5 text-success shrink-0" />
             : <X className="h-3.5 w-3.5 text-danger shrink-0" />}
           <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-medium text-content-primary">{result.repo}</span>
-              <span className="text-2xs text-content-tertiary">#{result.prNumber}</span>
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-xs font-medium text-content-primary truncate">{result.repo}</span>
+              <span className="text-2xs text-content-tertiary shrink-0">#{result.prNumber}</span>
               <span className="ml-auto shrink-0">
                 {!result.passed && enforcementLevel === 'block' && (
                   <span className="text-2xs font-medium text-danger bg-danger/10 rounded-full px-1.5 py-0.5">
