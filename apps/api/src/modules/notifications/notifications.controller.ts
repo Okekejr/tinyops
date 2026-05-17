@@ -10,6 +10,7 @@ import {
   Inject,
   UseGuards,
   HttpStatus,
+  forwardRef,
 } from '@nestjs/common';
 import type IORedis from 'ioredis';
 import { JwtGuard } from '../auth/guards/jwt.guard';
@@ -51,7 +52,7 @@ export class NotificationsController {
     private readonly triggerProcessor: NotificationTriggerProcessor,
     private readonly heartbeatService: ProcessorHeartbeatService,
     private readonly suppressionService: SuppressionService,
-    private readonly integrationsService: IntegrationsService,
+    @Inject(forwardRef(() => IntegrationsService)) private readonly integrationsService: IntegrationsService,
     @Inject('REDIS') private readonly redis: IORedis | null,
   ) {}
 

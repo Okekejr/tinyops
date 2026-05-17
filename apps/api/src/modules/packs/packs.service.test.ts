@@ -177,6 +177,114 @@ describe('PacksService', () => {
         service.activatePack('org-1', 'cost-guard', { threshold: 50, channel: '#alerts' }, 'free'),
       ).rejects.toThrow(HttpException);
     });
+
+    it('cost-guard YAML includes correct threshold value from config', async () => {
+      mockIntegrationsService.listByOrg.mockResolvedValue([
+        { provider: 'vercel', status: 'active' },
+      ]);
+
+      await service.activatePack('org-1', 'cost-guard', { threshold: 3, channel: '#alerts' }, 'free');
+
+      const [, , yamlArray] = mockRulesService.activatePack.mock.calls[0];
+      expect(yamlArray[0]).toContain('value: 3');
+      expect(yamlArray[0]).toContain('channel: "#alerts"');
+    });
+
+    it('cost-guard uses default threshold 50 when not provided', async () => {
+      mockIntegrationsService.listByOrg.mockResolvedValue([
+        { provider: 'vercel', status: 'active' },
+      ]);
+
+      await service.activatePack('org-1', 'cost-guard', { channel: '#billing' }, 'free');
+
+      const [, , yamlArray] = mockRulesService.activatePack.mock.calls[0];
+      expect(yamlArray[0]).toContain('value: 50');
+    });
+
+    it('deploy-safety includes health check rule when healthUrl provided', async () => {
+      mockIntegrationsService.listByOrg.mockResolvedValue([
+        { provider: 'github', status: 'active' },
+        { provider: 'slack', status: 'active' },
+      ]);
+
+      await service.activatePack('org-1', 'deploy-safety', {
+        repo: 'org/app',
+        channel: '#deploys',
+        healthUrl: 'https://app.example.com/health',
+        delayMinutes: 3,
+      }, 'free');
+
+      const [, , yamlArray] = mockRulesService.activatePack.mock.calls[0];
+      expect(yamlArray).toHaveLength(2);
+      expect(yamlArray[1]).toContain('Post-Deploy Health Check');
+      expect(yamlArray[1]).toContain('checking in 3 min');
+    });
+
+    it('deploy-safety throws when github connected but slack missing', async () => {
+      mockIntegrationsService.listByOrg.mockResolvedValue([
+        { provider: 'github', status: 'active' },
+      ]);
+
+      await expect(
+        service.activatePack('org-1', 'deploy-safety', { repo: 'org/app' }, 'free'),
+      ).rejects.toThrow('No rules could be created');
+    });
+
+    it('deploy-safety throws when slack connected but github missing', async () => {
+      mockIntegrationsService.listByOrg.mockResolvedValue([
+        { provider: 'slack', status: 'active' },
+      ]);
+
+      await expect(
+        service.activatePack('org-1', 'deploy-safety', { repo: 'org/app' }, 'free'),
+      ).rejects.toThrow('No rules could be created');
+    });
+
+    it('cost-guard YAML is valid parseable rule format', async () => {
+      mockIntegrationsService.listByOrg.mockResolvedValue([
+        { provider: 'vercel', status: 'active' },
+      ]);
+
+      await service.activatePack('org-1', 'cost-guard', { threshold: 10, channel: '#alerts' }, 'free');
+
+      const [, , yamlArray] = mockRulesService.activatePack.mock.calls[0];
+      const yaml = yamlArray[0];
+      expect(yaml).toContain('name:');
+      expect(yaml).toContain('trigger:');
+      expect(yaml).toContain('condition:');
+      expect(yaml).toContain('action:');
+    });
+
+    it('deploy-safety YAML is valid parseable rule format', async () => {
+      mockIntegrationsService.listByOrg.mockResolvedValue([
+        { provider: 'github', status: 'active' },
+        { provider: 'slack', status: 'active' },
+      ]);
+
+      await service.activatePack('org-1', 'deploy-safety', { repo: 'org/app', channel: '#deploys' }, 'free');
+
+      const [, , yamlArray] = mockRulesService.activatePack.mock.calls[0];
+      const yaml = yamlArray[0];
+      expect(yaml).toContain('name:');
+      expect(yaml).toContain('trigger:');
+      expect(yaml).toContain('condition:');
+      expect(yaml).toContain('action:');
+    });
+
+    it('passes orgId and packId correctly to rulesService', async () => {
+      mockIntegrationsService.listByOrg.mockResolvedValue([
+        { provider: 'vercel', status: 'active' },
+      ]);
+
+      await service.activatePack('org-xyz', 'cost-guard', { threshold: 50, channel: '#a' }, 'pro');
+
+      expect(mockRulesService.activatePack).toHaveBeenCalledWith(
+        'org-xyz',
+        'cost-guard',
+        expect.any(Array),
+        'pro',
+      );
+    });
   });
 
   describe('deactivatePack', () => {

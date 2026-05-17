@@ -191,8 +191,8 @@ function ChannelToggle({
           disabled={disabled}
           className={cn(
             'relative h-5 w-9 rounded-full transition-colors',
-            enabled ? 'bg-accent' : 'bg-surface-tertiary',
-            disabled && 'cursor-not-allowed',
+            enabled ? 'bg-accent' : 'bg-surface-tertiary border border-edge',
+            disabled && 'cursor-not-allowed opacity-50',
           )}
           role="switch"
           aria-checked={enabled}

@@ -76,6 +76,7 @@ export default function CostGuardSettingsPage() {
       const packRules = (await apiClient.getPackRules(COST_GUARD_PACK_ID)) as Array<{
         id: string;
         name: string;
+        mode: string;
         conditionConfig?: Record<string, unknown>;
       }>;
 
@@ -88,7 +89,7 @@ export default function CostGuardSettingsPage() {
           name: rule.name,
           description: rule.description,
           status: rule.status as 'live' | 'coming_soon',
-          enabled: true,
+          enabled: dbRule ? dbRule.mode !== 'disabled' : false,
           threshold: savedThreshold ?? rule.defaultThreshold,
           defaultThreshold: rule.defaultThreshold,
           unit: rule.unit,
@@ -112,25 +113,30 @@ export default function CostGuardSettingsPage() {
   const handleSave = async () => {
     setSaving(true);
     try {
-      const rulesToSave = ruleStates.filter(
-        (r) => r.status === 'live' && r.ruleId && r.threshold !== null && r.threshold !== r.defaultThreshold
-      );
+      const operations: Promise<unknown>[] = [];
 
-      const results = await Promise.allSettled(
-        rulesToSave.map((rule) => apiClient.updateRuleThreshold(rule.ruleId!, rule.threshold!))
-      );
+      for (const rule of ruleStates) {
+        if (rule.status !== 'live' || !rule.ruleId) continue;
+        operations.push(
+          apiClient.setRuleMode(rule.ruleId, rule.enabled ? 'live' : 'disabled'),
+        );
+        if (rule.enabled && rule.threshold !== null && rule.threshold !== rule.defaultThreshold) {
+          operations.push(apiClient.updateRuleThreshold(rule.ruleId, rule.threshold));
+        }
+      }
 
+      const results = await Promise.allSettled(operations);
       const failures = results.filter((r) => r.status === 'rejected');
 
-      if (failures.length > 0 && failures.length < rulesToSave.length) {
-        toast.warning(`${rulesToSave.length - failures.length} threshold(s) saved, ${failures.length} failed. Reloading...`);
-        try { await loadSettings(); } catch { /* best-effort */ }
-      } else if (failures.length === rulesToSave.length && failures.length > 0) {
+      if (failures.length > 0 && failures.length < operations.length) {
+        toast.warning(`Some settings saved, ${failures.length} failed. Reloading...`);
+        try { await loadSettings(); } catch { void 0; }
+      } else if (failures.length === operations.length && failures.length > 0) {
         showErrorToast((failures[0] as PromiseRejectedResult).reason, { onRetry: handleSave });
       } else {
         await loadSettings();
         setHasChanges(false);
-        toast.success('Cost Guard settings saved', { description: `${rulesToSave.length} rule${rulesToSave.length !== 1 ? 's' : ''} verified` });
+        toast.success('Cost Guard settings saved');
       }
     } catch (e) {
       showErrorToast(e, { onRetry: handleSave });
@@ -140,9 +146,7 @@ export default function CostGuardSettingsPage() {
   };
 
   const handleReset = () => {
-    setRuleStates((prev) =>
-      prev.map((r) => ({ ...r, threshold: r.defaultThreshold, enabled: true })),
-    );
+    loadSettings();
     setHasChanges(false);
   };
 

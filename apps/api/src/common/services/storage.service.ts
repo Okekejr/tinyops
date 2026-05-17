@@ -40,16 +40,12 @@ export class StorageService {
     return appConfig.isStorageConfigured;
   }
 
-  async generateUploadUrl(key: string, contentType: string): Promise<string> {
+  async generateUploadUrl(key: string, _contentType: string): Promise<string> {
     const command = new PutObjectCommand({
       Bucket: this.bucket,
       Key: key,
-      ContentType: contentType,
     });
-    return getSignedUrl(this.client, command, {
-      expiresIn: 300,
-      signableHeaders: new Set(['content-type']),
-    });
+    return getSignedUrl(this.client, command, { expiresIn: 300 });
   }
 
   async getObjectSize(key: string): Promise<number> {
