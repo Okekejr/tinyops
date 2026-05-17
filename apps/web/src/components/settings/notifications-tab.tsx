@@ -202,7 +202,7 @@ export function NotificationsTab() {
       .then((integrations) => {
         const slack = (integrations as Array<{ provider: string; status?: string }>)
           .find((i) => i.provider === 'slack');
-        setSlackConnected(slack?.status === 'connected');
+        setSlackConnected(!!slack);
       })
       .catch(() => { void 0; });
   }, [fetchPreferences, fetchDigestStatus, fetchDeliveryLog]);
@@ -333,7 +333,11 @@ export function NotificationsTab() {
     if (testCooldown[channel]) return;
     setTestState((s) => ({ ...s, [channel]: 'sending' }));
     try {
-      await apiClient.sendTestNotification();
+      if (channel === 'slack') {
+        await apiClient.sendTestSlackNotification();
+      } else {
+        await apiClient.sendTestNotification();
+      }
       setTestState((s) => ({ ...s, [channel]: 'sent' }));
       setTestCooldown((s) => ({ ...s, [channel]: true }));
       setTimeout(() => setTestState((s) => ({ ...s, [channel]: 'idle' })), 3000);

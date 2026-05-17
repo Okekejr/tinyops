@@ -249,10 +249,10 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
       const config: Record<string, unknown> = {};
       if (selectedRepo) config.repo = selectedRepo;
       if (packId === 'cost-guard' && threshold != null) config.threshold = threshold;
-      if ((packId === 'deploy-safety' || packId === 'cost-guard') && channel) config.channel = channel;
+      if ((packId === 'deploy-safety' || packId === 'cost-guard') && channel) config.channel = `#${channel.replace(/^#+/, '')}`;
       const response = await apiClient.activatePack(packId, config);
 
-      const { activation } = response;
+      const { activation, rules: createdRules } = response;
       if (activation.registered === 0 && activation.total > 0) {
         toast.error(
           `Rule activation failed. Your ${activation.total} rules were created but couldn't be registered with the scheduler. They'll retry automatically within 5 minutes.`,
@@ -264,7 +264,8 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
           { duration: 8000 },
         );
       } else {
-        toast.success(`All ${activation.total} rules activated successfully.`, { duration: 4000 });
+        const ruleCount = createdRules?.length ?? activation.total;
+        toast.success(`${ruleCount} ${ruleCount === 1 ? 'rule' : 'rules'} activated successfully.`, { duration: 4000 });
       }
     } catch (e) {
       setActivating(false);

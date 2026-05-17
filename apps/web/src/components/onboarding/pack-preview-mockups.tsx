@@ -48,7 +48,7 @@ export function PRHealthMockup({ className, lit = true, repoName = 'acme/api' }:
 }
 
 export function CostGuardMockup({ className, lit = true, threshold = 50 }: MockupProps) {
-  const spent = 42;
+  const spent = Math.max(1, Math.floor(threshold * 0.72));
   const pct = Math.min((spent / threshold) * 100, 100);
 
   return (
