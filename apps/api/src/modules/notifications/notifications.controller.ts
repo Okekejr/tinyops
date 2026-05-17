@@ -102,11 +102,12 @@ export class NotificationsController {
       channel = (slack?.config as Record<string, unknown> | null)?.channel as string || undefined;
       if (!channel) {
         const db = getDb();
-        const [slackRule] = await db
+        const packRules = await db
           .select({ actionConfig: rules.actionConfig })
           .from(rules)
           .where(and(eq(rules.orgId, req.user.orgId), isNotNull(rules.packId)))
-          .limit(1);
+          .limit(10);
+        const slackRule = packRules.find((r) => (r.actionConfig as Record<string, unknown>)?.provider === 'slack');
         const ruleChannel = (slackRule?.actionConfig as Record<string, unknown> | null)?.params as Record<string, unknown> | undefined;
         channel = (ruleChannel?.channel as string) ?? 'general';
       }
