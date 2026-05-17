@@ -27,6 +27,8 @@ export function SignupForm({ githubEnabled }: SignupFormProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const planParam = searchParams.get('plan');
+  const callbackUrl = searchParams.get('callbackUrl');
+  const postSignupRedirect = callbackUrl?.startsWith('/invite/') ? callbackUrl : '/onboarding';
 
   const emailValid = validateEmail(email);
   const passwordChecks = [
@@ -64,7 +66,7 @@ export function SignupForm({ githubEnabled }: SignupFormProps) {
           ? 'This email may already be registered. Try logging in instead.'
           : result.error);
       } else {
-        router.push('/onboarding');
+        router.push(postSignupRedirect);
       }
     } catch (err) {
       if (err instanceof TypeError && err.message.includes('fetch')) {
@@ -79,7 +81,7 @@ export function SignupForm({ githubEnabled }: SignupFormProps) {
 
   const handleGitHubSignup = async () => {
     setGithubLoading(true);
-    signIn('github', { callbackUrl: '/onboarding' });
+    signIn('github', { callbackUrl: postSignupRedirect });
   };
 
   return (
