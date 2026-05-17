@@ -39,9 +39,10 @@ export function useTabSync<T extends string>(
         params.set('tab', tab);
       }
       const qs = params.toString();
-      router.replace(qs ? `?${qs}` : window.location.pathname, { scroll: false });
+      const target = qs ? `?${qs}` : window.location.pathname;
+      window.history.replaceState(null, '', target);
     },
-    [defaultTab, router, searchParams],
+    [defaultTab, searchParams],
   );
 
   return [activeTab, setActiveTab];

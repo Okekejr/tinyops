@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { ExternalLink, Plug, Activity } from 'lucide-react';
@@ -269,13 +269,30 @@ export default function IntegrationsPage() {
     }
   }, [connectedState]);
 
-  const healthData = useMemo(() => {
-    const data: Record<string, { points: number[]; eventsPerDay: number } | null> = {};
-    for (const [id] of Object.entries(healthStatus)) {
-      data[id] = null;
+  const [healthData, setHealthData] = useState<Record<string, { points: number[]; eventsPerDay: number } | null>>({});
+
+  useEffect(() => {
+    const connectedProviders = Object.entries(connectedState)
+      .filter(([id, connected]) => connected && id !== 'email')
+      .map(([id]) => id);
+
+    for (const providerId of connectedProviders) {
+      apiClient.getIntegrationHealthTimeline(providerId, 7)
+        .then((data) => {
+          const hasKnownSegments = data.segments.some((s) => s !== 'unknown');
+          if (!hasKnownSegments) {
+            setHealthData((prev) => ({ ...prev, [providerId]: null }));
+            return;
+          }
+          const points = data.segments.map((s) => s === 'healthy' ? 1 : s === 'degraded' ? 0 : 0.5);
+          const eventsPerDay = data.segments.filter((s) => s !== 'unknown').length;
+          setHealthData((prev) => ({ ...prev, [providerId]: { points, eventsPerDay } }));
+        })
+        .catch(() => {
+          setHealthData((prev) => ({ ...prev, [providerId]: null }));
+        });
     }
-    return data;
-  }, [healthStatus]);
+  }, [connectedState]);
 
   const handleCheckNow = (providerId: string) => {
     if (refreshingProviders.has(providerId)) return;

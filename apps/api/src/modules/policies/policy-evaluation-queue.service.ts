@@ -6,7 +6,6 @@ import { getDb, policyWebhookDeliveries, policyEvaluations } from '@tinyops/db';
 import { eq, and, desc, or, inArray, lt, sql } from 'drizzle-orm';
 import { logger } from '../../common/logger';
 import { QUEUE_NAMES, CRON_PATTERNS } from '../../common/queue-config';
-import { PolicyWebhookService } from './policy-webhook.service';
 import { EnforcementService } from './enforcement.service';
 
 export interface PolicyEvaluationJobData {
@@ -21,7 +20,6 @@ export interface PolicyEvaluationJobData {
 @Injectable()
 export class PolicyEvaluationQueueService {
   constructor(
-    private readonly webhookService: PolicyWebhookService,
     private readonly enforcementService: EnforcementService,
     @InjectQueue(QUEUE_NAMES.POLICY_EVALUATIONS) private readonly evalQueue: Queue,
     @InjectQueue(QUEUE_NAMES.NOTIFICATION_TRIGGERS) private readonly triggerQueue: Queue,
@@ -238,12 +236,9 @@ export class PolicyEvaluationQueueService {
           if (d.repo && d.prNumber) {
             const sha = await this.getLatestShaForPr(orgId, d.repo, d.prNumber);
             if (sha) {
-              const alertConfig = await this.webhookService.getAlertConfig(orgId);
-              if (alertConfig.commitStatusOnFailure) {
-                await this.enforcementService
-                  .postEvaluationFailedStatuses(orgId, d.repo, sha)
-                  .catch((err) => logger.warn({ err, repo: d.repo }, 'Failed to post stale eval commit status'));
-              }
+              await this.enforcementService
+                .postEvaluationFailedStatuses(orgId, d.repo, sha)
+                .catch((err) => logger.warn({ err, repo: d.repo }, 'Failed to post stale eval commit status'));
             }
           }
 

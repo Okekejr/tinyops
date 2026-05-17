@@ -184,7 +184,7 @@ export function PolicyWebhookSetup({ startStep, orgId, onClose, onComplete }: Pr
             <div>
               <h3 className="text-sm font-medium text-content-primary mb-2">Configure GitHub</h3>
               <p className="text-xs text-content-tertiary">
-                Open your GitHub organization settings and add a new webhook with these values:
+                Add a new webhook in your GitHub settings (org or repo level) with these values:
               </p>
             </div>
 
@@ -231,32 +231,45 @@ export function PolicyWebhookSetup({ startStep, orgId, onClose, onComplete }: Pr
 
             <div className="space-y-2">
               <div className="space-y-1.5">
-                <label className="text-2xs font-medium text-content-tertiary">GitHub organization name</label>
+                <label className="text-2xs font-medium text-content-tertiary">GitHub organization or username</label>
                 <input
                   type="text"
                   value={githubOrg}
                   onChange={(e) => setGithubOrg(e.target.value.trim())}
-                  placeholder="e.g., my-org"
+                  placeholder="e.g., my-org or your-username"
                   className="w-full h-8 px-3 rounded-lg bg-surface-primary border border-edge text-xs text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
                 />
-                <p className="text-2xs text-content-tertiary">Find this at github.com/orgs/YOUR-ORG/repositories</p>
+                <p className="text-2xs text-content-tertiary">
+                  For organizations: github.com/organizations/YOUR-ORG/settings/hooks
+                  <br />
+                  For personal repos: github.com/YOUR-USER/YOUR-REPO/settings/hooks
+                </p>
               </div>
               {githubOrg && (
-                <a
-                  href={`https://github.com/organizations/${githubOrg}/settings/hooks/new`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-xs text-accent hover:underline"
-                >
-                  Open GitHub Settings for {githubOrg} <ExternalLink className="h-3 w-3" />
-                </a>
+                <div className="flex flex-col gap-1.5">
+                  <a
+                    href={`https://github.com/organizations/${githubOrg}/settings/hooks/new`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs text-accent hover:underline"
+                  >
+                    Open org-level settings for {githubOrg} <ExternalLink className="h-3 w-3" />
+                  </a>
+                  <a
+                    href={`https://github.com/${githubOrg}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs text-content-tertiary hover:text-content-secondary hover:underline"
+                  >
+                    Or add per-repo in Settings → Webhooks on any repo <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
               )}
             </div>
 
             <div className="rounded-lg bg-accent/5 border border-accent/10 p-3">
               <p className="text-xs text-content-secondary">
-                Configure this at the organization level to cover all repositories automatically.
-                This webhook is for policy enforcement. It is separate from rule webhooks.
+                Org-level webhooks cover all repositories automatically. For personal accounts without an organization, add the webhook to each repo individually via its Settings → Webhooks page.
               </p>
             </div>
 

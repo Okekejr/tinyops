@@ -1118,10 +1118,10 @@ function PolicyAlertConfig() {
                   )}
                   aria-label="Toggle GitHub commit status on check failure"
                 >
-                  <span className={cn(
-                    'inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform',
-                    config.commitStatusOnFailure ? 'translate-x-[18px]' : 'translate-x-[3px]',
-                  )} />
+                  <span
+                    className="inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform"
+                    style={{ transform: config.commitStatusOnFailure ? 'translateX(18px)' : 'translateX(3px)' }}
+                  />
                 </button>
               </div>
 

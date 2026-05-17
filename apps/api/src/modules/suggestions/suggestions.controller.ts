@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import { z, ZodError } from 'zod';
 import { SuggestionsService } from './suggestions.service';
+import { SuggestionsScanService } from './suggestions-scan.service';
 import { JwtGuard, AuthenticatedRequest } from '../auth/guards/jwt.guard';
 import { OrgGuard } from '../auth/guards/org.guard';
 import { RoleFreshnessGuard } from '../auth/guards/role-freshness.guard';
@@ -53,7 +54,10 @@ const snoozeBodySchema = z.object({
 @Controller('api/suggestions')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
 export class SuggestionsController {
-  constructor(private readonly suggestionsService: SuggestionsService) {}
+  constructor(
+    private readonly suggestionsService: SuggestionsService,
+    private readonly scanService: SuggestionsScanService,
+  ) {}
 
   @Get()
   async list(@Req() req: AuthenticatedRequest, @Query() query: Record<string, string>) {
@@ -140,8 +144,9 @@ export class SuggestionsController {
 
   @Post('scan')
   @Roles('owner', 'admin')
-  @HttpCode(HttpStatus.ACCEPTED)
+  @HttpCode(HttpStatus.OK)
   async triggerScan(@Req() req: AuthenticatedRequest) {
-    return { scanId: 'not-implemented', message: 'Manual scan will be available in a future update' };
+    const results = await this.scanService.scanOrg(req.user.orgId, 'manual');
+    return { count: results.length };
   }
 }

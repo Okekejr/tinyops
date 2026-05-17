@@ -7,6 +7,7 @@ import { PLAN_LIMITS } from '@tinyops/shared';
 import type { SuggestionTrigger } from '@tinyops/shared';
 import { QUEUE_NAMES, TIMEOUTS } from '../../common/queue-config';
 import { SuggestionsScanService } from './suggestions-scan.service';
+import { SuggestionsScanScheduler } from './suggestions-scan.scheduler';
 import { SuggestionsService } from './suggestions.service';
 import { ScanSnapshotService } from './scan-snapshot.service';
 
@@ -15,12 +16,19 @@ interface ScanJobData {
   trigger: SuggestionTrigger;
 }
 
+const PERIODIC_PLAN_MAP: Record<string, string[]> = {
+  'suggestions-scan-hourly': ['business'],
+  'suggestions-scan-daily': ['team', 'business'],
+  'suggestions-scan-weekly': ['pro', 'team', 'business'],
+};
+
 @Processor(QUEUE_NAMES.SUGGESTIONS_SCAN, { concurrency: 2, lockDuration: TIMEOUTS.SUGGESTIONS_SCAN_LOCK_DURATION_MS })
 export class SuggestionsScanProcessor extends WorkerHost {
   private readonly logger = new Logger(SuggestionsScanProcessor.name);
 
   constructor(
     private readonly scanService: SuggestionsScanService,
+    private readonly scheduler: SuggestionsScanScheduler,
     private readonly suggestionsService: SuggestionsService,
     private readonly snapshotService: ScanSnapshotService,
   ) {
@@ -42,6 +50,17 @@ export class SuggestionsScanProcessor extends WorkerHost {
 
     if (job.name === 'scan-snapshots-cleanup') {
       this.logger.log('Scan snapshots cleanup not yet implemented');
+      return;
+    }
+
+    const plans = PERIODIC_PLAN_MAP[job.name];
+    if (plans) {
+      let totalEnqueued = 0;
+      for (const plan of plans) {
+        const count = await this.scheduler.enqueueOrgScans(plan, 'periodic');
+        totalEnqueued += count;
+      }
+      this.logger.log(`${job.name}: enqueued ${totalEnqueued} org scans`);
       return;
     }
 

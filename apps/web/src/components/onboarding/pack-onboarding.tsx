@@ -497,8 +497,12 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
                   <input
                     type="number"
                     min={1}
-                    value={threshold}
-                    onChange={(e) => setThreshold(Number(e.target.value))}
+                    value={threshold === 0 ? '' : threshold}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setThreshold(raw === '' ? 0 : parseInt(raw, 10) || 0);
+                    }}
+                    onBlur={() => { if (threshold < 1) setThreshold(1); }}
                     className="w-full h-9 px-3 rounded-lg bg-surface-primary border border-edge text-sm text-content-primary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
                   />
                 </div>

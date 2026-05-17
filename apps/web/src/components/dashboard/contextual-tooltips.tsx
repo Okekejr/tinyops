@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -18,7 +19,12 @@ function isDismissed(key: string): boolean {
 export function ContextualInfo({ tooltipKey, content, className }: ContextualInfoProps) {
   const [dismissed, setDismissed] = useState(() => isDismissed(tooltipKey));
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const [coords, setCoords] = useState<{ top: number; left: number } | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => { setMounted(true); }, []);
 
   const handleDismiss = useCallback(() => {
     localStorage.setItem(`tinyops_tooltip_dismissed_${tooltipKey}`, 'true');
@@ -26,10 +32,30 @@ export function ContextualInfo({ tooltipKey, content, className }: ContextualInf
     setOpen(false);
   }, [tooltipKey]);
 
+  const positionPopover = useCallback(() => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    setCoords({
+      top: rect.top - 8,
+      left: rect.left + rect.width / 2,
+    });
+  }, []);
+
+  const toggle = useCallback(() => {
+    setOpen((prev) => {
+      if (!prev) requestAnimationFrame(positionPopover);
+      return !prev;
+    });
+  }, [positionPopover]);
+
   useEffect(() => {
     if (!open) return;
     const handleClickOutside = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
+      if (
+        triggerRef.current && !triggerRef.current.contains(e.target as Node) &&
+        popoverRef.current && !popoverRef.current.contains(e.target as Node)
+      ) {
         setOpen(false);
       }
     };
@@ -39,17 +65,13 @@ export function ContextualInfo({ tooltipKey, content, className }: ContextualInf
 
   if (dismissed) return null;
 
-  return (
-    <div className={cn('relative inline-flex', className)} ref={ref}>
-      <button
-        onClick={() => setOpen(!open)}
-        className="inline-flex"
-        aria-label="More info"
-      >
-        <Info className="h-3 w-3 text-content-tertiary hover:text-content-secondary transition-colors" />
-      </button>
-      {open && (
-        <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 z-[var(--z-tooltip)] rounded-lg bg-surface-elevated border border-edge px-3 py-2 shadow-lg max-w-[240px]">
+  const popoverEl = mounted && open && coords
+    ? createPortal(
+        <div
+          ref={popoverRef}
+          className="fixed z-[9999] rounded-lg bg-surface-elevated border border-edge px-3 py-2 shadow-lg max-w-[240px] -translate-x-1/2"
+          style={{ top: coords.top, left: coords.left, transform: 'translate(-50%, -100%)' }}
+        >
           <p className="text-2xs text-content-secondary mb-1.5">{content}</p>
           <button
             onClick={handleDismiss}
@@ -57,8 +79,22 @@ export function ContextualInfo({ tooltipKey, content, className }: ContextualInf
           >
             Got it
           </button>
-        </div>
-      )}
-    </div>
+        </div>,
+        document.body,
+      )
+    : null;
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        onClick={toggle}
+        className={cn('inline-flex', className)}
+        aria-label="More info"
+      >
+        <Info className="h-3 w-3 text-content-tertiary hover:text-content-secondary transition-colors" />
+      </button>
+      {popoverEl}
+    </>
   );
 }

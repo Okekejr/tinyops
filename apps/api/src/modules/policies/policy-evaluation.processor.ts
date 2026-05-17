@@ -125,9 +125,10 @@ export class PolicyEvaluationProcessor extends WorkerHost {
       commitStatusPosted: 'error',
     }, lastAttempt);
 
-    const alertConfig = await this.webhookService.getAlertConfig(orgId);
-    if (alertConfig.commitStatusOnFailure) {
+    try {
       await this.enforcementService.postEvaluationFailedStatuses(orgId, repo, sha);
+    } catch (statusErr) {
+      log.error({ err: statusErr, orgId, repo, sha }, 'Failed to post evaluation-failed commit statuses');
     }
 
     await this.triggerQueue.add('policy-eval-failed', {

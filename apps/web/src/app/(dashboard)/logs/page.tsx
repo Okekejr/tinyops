@@ -189,7 +189,7 @@ function LogsPageContent() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>(initialStatus);
   const [ruleIdFilter, setRuleIdFilter] = useState(initialRuleId);
-  const [showShadow, setShowShadow] = useState(false);
+  const [showShadow, setShowShadow] = useState(true);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const { getName, loading: namesLoading, error: rulesError, refetch: refetchRules } = useRulesData();
@@ -207,22 +207,23 @@ function LogsPageContent() {
   const fetchExecutions = useCallback(
     () => apiClient.getExecutions({
       status: statusFilter === 'all' ? undefined : statusFilter as 'success',
+      mode: showShadow ? undefined : 'live',
       repo: activeRepo ?? undefined,
       pageSize: 50,
       page,
     }),
-    [statusFilter, activeRepo, page],
+    [statusFilter, showShadow, activeRepo, page],
   );
 
   const pollInterval = page === 1 ? 30_000 : 0;
   const { data: rawData, loading, error, refresh, isStale, lastSuccessAt } = usePoll(fetchExecutions, pollInterval, page === 1);
 
-  useEffect(() => { setPage(1); }, [statusFilter, activeRepo]);
+  useEffect(() => { setPage(1); }, [statusFilter, showShadow, activeRepo]);
 
   useEffect(() => {
     if (isInitialMount.current) { isInitialMount.current = false; return; }
     refresh();
-  }, [statusFilter, refresh]);
+  }, [statusFilter, showShadow, refresh]);
 
   useEffect(() => {
     if (prevRepoRef.current !== activeRepo) {
@@ -254,23 +255,25 @@ function LogsPageContent() {
   const statuses = ['all', 'success', 'failure', 'skipped', 'timeout'];
 
   const filtered = logs
-    .filter((l) => showShadow || l.mode !== 'shadow')
-    .filter((l) => statusFilter === 'all' || l.status === statusFilter)
     .filter((l) => !ruleIdFilter || l.ruleId === ruleIdFilter)
     .filter((l) => !search || l.ruleName.toLowerCase().includes(search.toLowerCase()));
 
   const logStats = useMemo(() => {
-    if (logs.length === 0) return [];
+    if (!rawData?.total) return [];
+    const total = rawData.total;
     const successCount = logs.filter((l) => l.status === 'success').length;
+    const failedCount = logs.filter((l) => l.status === 'failure').length;
+    const skippedCount = logs.filter((l) => l.status === 'skipped').length;
+    const timeoutCount = logs.filter((l) => l.status === 'timeout').length;
     return [
-      { label: 'Total', value: logs.length },
+      { label: 'Total', value: total },
       { label: 'Passed', value: successCount, variant: 'success' as const },
-      { label: 'Failed', value: logs.filter((l) => l.status === 'failure').length, variant: 'danger' as const },
-      { label: 'Skipped', value: logs.filter((l) => l.status === 'skipped').length },
-      { label: 'Timeout', value: logs.filter((l) => l.status === 'timeout').length, variant: 'warning' as const },
-      { label: 'Success rate', value: `${Math.round((successCount / logs.length) * 100)}%` },
+      { label: 'Failed', value: failedCount, variant: 'danger' as const },
+      { label: 'Skipped', value: skippedCount },
+      { label: 'Timeout', value: timeoutCount, variant: 'warning' as const },
+      { label: 'Success rate', value: logs.length > 0 ? `${Math.round((successCount / logs.length) * 100)}%` : '0%' },
     ];
-  }, [logs]);
+  }, [rawData, logs]);
 
   const exportCsv = () => {
     const headers = 'Rule,Status,Simulated,Duration,Time,Error\n';
@@ -310,9 +313,11 @@ function LogsPageContent() {
       <PageHeader
         title="Activity"
         subtitle={
-          filtered.length === logs.length
-            ? `${logs.length} executions`
-            : `${filtered.length} of ${logs.length} executions`
+          rawData?.total != null
+            ? filtered.length === rawData.total
+              ? `${rawData.total} executions`
+              : `${filtered.length} of ${rawData.total} executions`
+            : undefined
         }
         actions={
           <div className="flex items-center gap-2">
@@ -397,6 +402,29 @@ function LogsPageContent() {
           <span>Triggered</span>
           <span />
         </div>
+
+        {filtered.length === 0 && !loading && rawData && rawData.total === 0 && (
+          <div className="flex flex-col items-center justify-center py-12 px-4">
+            {!showShadow ? (
+              <>
+                <Eye className="h-6 w-6 text-content-tertiary mb-2" />
+                <p className="text-sm text-content-secondary mb-1">No live executions found</p>
+                <p className="text-xs text-content-tertiary mb-2">Your rules may only have shadow runs</p>
+                <button
+                  onClick={() => setShowShadow(true)}
+                  className="text-xs text-accent hover:underline"
+                >
+                  Show shadow runs
+                </button>
+              </>
+            ) : (
+              <>
+                <Clock className="h-6 w-6 text-content-tertiary mb-2" />
+                <p className="text-sm text-content-secondary">No executions found</p>
+              </>
+            )}
+          </div>
+        )}
 
         <StaggerList>
           {filtered.map((log) => {
