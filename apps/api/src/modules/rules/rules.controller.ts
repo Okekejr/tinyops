@@ -503,28 +503,34 @@ export class RulesController {
           };
         }
         const { provider, check, repo } = conditionResult.data;
-        steps.push({ type: 'condition_fetch', label: `Fetching ${provider}.${check}`, status: 'info' });
-        try {
-          conditionData = await this.integrationsService.fetchData(req.user.orgId, provider, check, { repo });
-          steps.push({ type: 'condition_fetch', label: `Got value: ${JSON.stringify(conditionData)}`, status: 'success' });
-        } catch (e) {
-          steps.push({ type: 'condition_fetch', label: `Failed to fetch data`, status: 'fail', detail: (e as Error).message });
-          return { message: 'Test failed at condition check', steps, success: false };
-        }
 
-        const result = this.conditionService.evaluate(conditionResult.data, conditionData);
-        const conditionDetail = {
-          check,
-          operator: conditionResult.data.operator,
-          expectedValue: conditionResult.data.value,
-          actualValue: result.actualValue,
-          passed: result.passed,
-        };
-        if (result.passed) {
-          steps.push({ type: 'condition_eval', label: `Condition passed`, status: 'success', conditionDetail });
+        if (rule.triggerType === 'webhook') {
+          steps.push({ type: 'condition_fetch', label: `Condition checks webhook payload field: ${check}`, status: 'info' });
+          steps.push({ type: 'condition_eval', label: `Webhook conditions are evaluated when a real event arrives`, status: 'info' });
         } else {
-          steps.push({ type: 'condition_eval', label: `Condition failed — action skipped`, status: 'skip', conditionDetail });
-          return { message: 'Condition did not pass', steps, success: false };
+          steps.push({ type: 'condition_fetch', label: `Fetching ${provider}.${check}`, status: 'info' });
+          try {
+            conditionData = await this.integrationsService.fetchData(req.user.orgId, provider, check, { repo });
+            steps.push({ type: 'condition_fetch', label: `Got value: ${JSON.stringify(conditionData)}`, status: 'success' });
+          } catch (e) {
+            steps.push({ type: 'condition_fetch', label: `Failed to fetch data`, status: 'fail', detail: (e as Error).message });
+            return { message: 'Test failed at condition check', steps, success: false };
+          }
+
+          const result = this.conditionService.evaluate(conditionResult.data, conditionData);
+          const conditionDetail = {
+            check,
+            operator: conditionResult.data.operator,
+            expectedValue: conditionResult.data.value,
+            actualValue: result.actualValue,
+            passed: result.passed,
+          };
+          if (result.passed) {
+            steps.push({ type: 'condition_eval', label: `Condition passed`, status: 'success', conditionDetail });
+          } else {
+            steps.push({ type: 'condition_eval', label: `Condition failed — action skipped`, status: 'skip', conditionDetail });
+            return { message: 'Condition did not pass', steps, success: false };
+          }
         }
       } else {
         steps.push({ type: 'trigger', label: 'No condition configured', status: 'info' });
