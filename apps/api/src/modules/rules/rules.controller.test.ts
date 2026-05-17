@@ -251,5 +251,48 @@ describe('RulesController — Authorization', () => {
       await controller.testWebhook(makeReq('member'), 'rule-1');
       expect(mockWebhookService.receiveWebhook).toHaveBeenCalled();
     });
+
+    it('skips fetchData for webhook rules in test run and shows info steps', async () => {
+      mockRulesService.findByIdAndOrg.mockResolvedValue({
+        ...mockRule,
+        mode: 'live',
+        triggerType: 'webhook',
+        conditionConfig: { provider: 'github', check: 'ref', operator: 'eq', value: 'refs/heads/main' },
+        actionConfig: { provider: 'slack', method: 'send_message', params: { channel: '#dev-alerts', message: 'test' } },
+      });
+      mockActionService.resolveTemplates.mockReturnValue({ resolved: { channel: 'dev-alerts', message: 'test' }, unresolvedVars: [] });
+      mockIntegrationsService.executeAction.mockResolvedValue({ success: true, data: { sent: true } });
+      mockOrganizationsService.findWithOwner.mockResolvedValue({ plan: 'pro', owner: { email: 'admin@test.com' } });
+
+      const result = await controller.test(makeReq('owner'), 'rule-1');
+
+      expect(mockIntegrationsService.fetchData).not.toHaveBeenCalled();
+      expect(result.steps).toEqual(expect.arrayContaining([
+        expect.objectContaining({ type: 'condition_fetch', label: expect.stringContaining('webhook payload field: ref') }),
+      ]));
+      expect(mockIntegrationsService.executeAction).toHaveBeenCalledWith(
+        'org-1', 'slack', 'send_message', expect.any(Object), expect.any(Object),
+      );
+    });
+
+    it('calls fetchData for non-webhook rules in test run', async () => {
+      mockRulesService.findByIdAndOrg.mockResolvedValue({
+        ...mockRule,
+        mode: 'live',
+        triggerType: 'schedule',
+        conditionConfig: { provider: 'vercel', check: 'billing.mtd', operator: 'gt', value: 50 },
+        actionConfig: { provider: 'slack', method: 'send_message', params: { channel: 'alerts', message: 'hi' } },
+      });
+      mockIntegrationsService.fetchData.mockResolvedValue(42);
+      mockConditionService.evaluate.mockReturnValue({ passed: false, actualValue: 42 });
+      mockOrganizationsService.findWithOwner.mockResolvedValue({ plan: 'pro', owner: { email: 'admin@test.com' } });
+
+      const result = await controller.test(makeReq('owner'), 'rule-1');
+
+      expect(mockIntegrationsService.fetchData).toHaveBeenCalledWith('org-1', 'vercel', 'billing.mtd', { repo: undefined });
+      expect(result.steps).toEqual(expect.arrayContaining([
+        expect.objectContaining({ type: 'condition_fetch', label: expect.stringContaining('Fetching vercel.billing.mtd') }),
+      ]));
+    });
   });
 });

@@ -55,12 +55,13 @@ export class SlackProvider extends BaseProvider {
 
     switch (method) {
       case 'send_message': {
+        const channel = String(params.channel ?? '').replace(/^#/, '');
         const data = await this.httpPost('https://slack.com/api/chat.postMessage', {
-          channel: params.channel,
+          channel,
           text: params.message,
         }, h) as { ok: boolean; error?: string };
         return data.ok
-          ? { success: true, data: { sent: true, channel: params.channel } }
+          ? { success: true, data: { sent: true, channel } }
           : { success: false, error: data.error ?? 'Slack API error' };
       }
       case 'send_dm': {
@@ -106,7 +107,7 @@ export class SlackProvider extends BaseProvider {
 
         const completeRes = await this.httpPost('https://slack.com/api/files.completeUploadExternal', {
           files: [{ id: urlRes.file_id }],
-          channel_id: params.channel,
+          channel_id: String(params.channel ?? '').replace(/^#/, ''),
         }, h) as { ok: boolean; error?: string };
 
         return completeRes.ok

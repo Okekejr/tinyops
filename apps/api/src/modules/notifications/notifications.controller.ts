@@ -22,8 +22,8 @@ import { AppException } from '../../common/app-exception';
 import { BoundedMap } from '../../common/bounded-map';
 import { CACHE_NAMES } from '../../common/cache-names';
 import { logger as rootLogger } from '../../common/logger';
-import { getDb, users, notificationDeliveryLog } from '@tinyops/db';
-import { eq, and, desc, gte, sql } from 'drizzle-orm';
+import { getDb, users, notificationDeliveryLog, rules } from '@tinyops/db';
+import { eq, and, desc, gte, sql, isNotNull } from 'drizzle-orm';
 import { NotificationsService } from './notifications.service';
 import { NotificationTriggerProcessor } from './notification-trigger.processor';
 import { ProcessorHeartbeatService } from './processor-heartbeat.service';
@@ -99,8 +99,19 @@ export class NotificationsController {
     if (!channel) {
       const integrations = await this.integrationsService.listByOrg(req.user.orgId);
       const slack = integrations.find((i) => i.provider === 'slack');
-      channel = (slack?.config as Record<string, unknown> | null)?.channel as string ?? '#general';
+      channel = (slack?.config as Record<string, unknown> | null)?.channel as string || undefined;
+      if (!channel) {
+        const db = getDb();
+        const [slackRule] = await db
+          .select({ actionConfig: rules.actionConfig })
+          .from(rules)
+          .where(and(eq(rules.orgId, req.user.orgId), isNotNull(rules.packId)))
+          .limit(1);
+        const ruleChannel = (slackRule?.actionConfig as Record<string, unknown> | null)?.params as Record<string, unknown> | undefined;
+        channel = (ruleChannel?.channel as string) ?? 'general';
+      }
     }
+    channel = channel.replace(/^#/, '');
     try {
       const result = await this.integrationsService.executeAction(
         req.user.orgId,
