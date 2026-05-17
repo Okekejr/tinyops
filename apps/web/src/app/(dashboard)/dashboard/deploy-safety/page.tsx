@@ -148,7 +148,9 @@ function buildHeatmapData(analytics: PackAnalytics | null): HeatmapCell[] {
   if (!analytics) return [];
   const cells = new Map<string, HeatmapCell>();
   for (const event of analytics.recentEvents) {
+    if (!event.triggeredAt) continue;
     const d = new Date(event.triggeredAt);
+    if (isNaN(d.getTime())) continue;
     const day = d.getDay();
     const hour = d.getHours();
     const key = `${day}-${hour}`;
@@ -181,21 +183,23 @@ function buildSafetyChecks(analytics: PackAnalytics | null): SafetyCheck[] {
 
 function buildTimelineEvents(analytics: PackAnalytics | null): DeployEvent[] {
   if (!analytics) return [];
-  return analytics.recentEvents.map((e) => {
-    const d = new Date(e.triggeredAt);
-    const isFridayEvening = d.getDay() === 5 && d.getHours() >= 16;
-    const isWeekend = d.getDay() === 0 || d.getDay() === 6;
-    return {
-      id: e.id,
-      ruleId: e.ruleId,
-      ruleName: e.ruleName,
-      status: e.status === 'success' ? 'success' as const : e.status === 'failure' ? 'failure' as const : 'warning' as const,
-      triggeredAt: e.triggeredAt,
-      detail: e.detail,
-      riskLevel: isFridayEvening || isWeekend ? 'high' as const : 'low' as const,
-      riskReason: isFridayEvening ? 'Friday evening deploy' : isWeekend ? 'Weekend deploy' : undefined,
-    };
-  });
+  return analytics.recentEvents
+    .filter((e) => e.triggeredAt && !isNaN(new Date(e.triggeredAt).getTime()))
+    .map((e) => {
+      const d = new Date(e.triggeredAt);
+      const isFridayEvening = d.getDay() === 5 && d.getHours() >= 16;
+      const isWeekend = d.getDay() === 0 || d.getDay() === 6;
+      return {
+        id: e.id,
+        ruleId: e.ruleId,
+        ruleName: e.ruleName,
+        status: e.status === 'success' ? 'success' as const : e.status === 'failure' ? 'failure' as const : 'warning' as const,
+        triggeredAt: e.triggeredAt,
+        detail: e.detail,
+        riskLevel: isFridayEvening || isWeekend ? 'high' as const : 'low' as const,
+        riskReason: isFridayEvening ? 'Friday evening deploy' : isWeekend ? 'Weekend deploy' : undefined,
+      };
+    });
 }
 
 export default function DeploySafetyPage() {
