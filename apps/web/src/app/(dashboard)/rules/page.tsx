@@ -589,7 +589,7 @@ function RulesPageContent() {
     const q = search.toLowerCase();
     const repo = getRuleRepo(r) ?? '';
     const matchesSearch = r.name.toLowerCase().includes(q) || repo.toLowerCase().includes(q);
-    const matchesRepo = !repoFilter || repo === repoFilter;
+    const matchesRepo = !repoFilter || !repo || repo === repoFilter;
     return matchesSearch && matchesRepo;
   });
 

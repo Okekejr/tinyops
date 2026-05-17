@@ -51,6 +51,7 @@ export default function CostGuardSettingsPage() {
   } | null>(null);
   const [notifPrefsLoading, setNotifPrefsLoading] = useState(true);
   const [notifPrefsError, setNotifPrefsError] = useState(false);
+  const [slackConnected, setSlackConnected] = useState(false);
 
   useNavigationGuard(hasChanges && !saving);
 
@@ -67,6 +68,13 @@ export default function CostGuardSettingsPage() {
       })
       .catch(() => setNotifPrefsError(true))
       .finally(() => setNotifPrefsLoading(false));
+
+    apiClient.getIntegrations()
+      .then((integrations) => {
+        const slack = (integrations as Array<{ provider: string }>).find((i) => i.provider === 'slack');
+        setSlackConnected(!!slack);
+      })
+      .catch(() => { void 0; });
   }, []);
 
   const loadSettings = async () => {
@@ -287,6 +295,7 @@ export default function CostGuardSettingsPage() {
               onSave={async (prefs) => {
                 await apiClient.updatePackNotificationPreferences('cost-guard', prefs as unknown as Record<string, unknown>);
               }}
+              slackConnected={slackConnected}
               readOnly={!canManagePacks}
             />
           </>

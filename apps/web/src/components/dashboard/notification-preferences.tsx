@@ -190,8 +190,8 @@ function ChannelToggle({
           onClick={() => !disabled && onChange?.(!enabled)}
           disabled={disabled}
           className={cn(
-            'relative h-5 w-9 rounded-full transition-colors',
-            enabled ? 'bg-accent' : 'bg-surface-tertiary border border-edge',
+            'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200',
+            enabled ? 'bg-accent' : 'bg-surface-tertiary',
             disabled && 'cursor-not-allowed opacity-50',
           )}
           role="switch"
@@ -199,7 +199,7 @@ function ChannelToggle({
           aria-label={`${label} notifications`}
         >
           <span
-            className="absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform"
+            className="block h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200"
             style={{ transform: enabled ? 'translateX(16px)' : 'translateX(2px)' }}
           />
         </button>
