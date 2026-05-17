@@ -130,7 +130,7 @@ describe('StorageService', () => {
             ContentType: 'image/webp',
           },
         }),
-        { expiresIn: 300 },
+        { expiresIn: 300, signableHeaders: new Set(['content-type']) },
       );
     });
 

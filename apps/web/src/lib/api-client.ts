@@ -1084,9 +1084,15 @@ export const apiClient = {
       { method: 'PATCH', body: JSON.stringify(updates) },
     ),
 
-  sendTestNotification: () =>
+  sendTestNotification: (channel?: string) =>
     request<{ success: boolean }>('/api/notifications/test', {
       method: 'POST',
+    }),
+
+  sendTestSlackNotification: (slackChannel?: string) =>
+    request<{ success: boolean; channel: string }>('/api/notifications/test-slack', {
+      method: 'POST',
+      body: JSON.stringify({ channel: slackChannel }),
     }),
 
   getQuietHours: () =>

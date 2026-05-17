@@ -27,6 +27,7 @@ import { NotificationsService } from './notifications.service';
 import { NotificationTriggerProcessor } from './notification-trigger.processor';
 import { ProcessorHeartbeatService } from './processor-heartbeat.service';
 import { SuppressionService } from './suppression.service';
+import { IntegrationsService } from '../integrations/integrations.service';
 import { appConfig } from '../../common/app-config';
 import { validate } from '../../common/validate';
 import { ErrorCode, userNotificationPreferenceSchema, quietHoursSchema, markReadSchema, limitOffsetSchema, NOTIFICATION_UPDATE_SOURCES } from '@tinyops/shared';
@@ -50,6 +51,7 @@ export class NotificationsController {
     private readonly triggerProcessor: NotificationTriggerProcessor,
     private readonly heartbeatService: ProcessorHeartbeatService,
     private readonly suppressionService: SuppressionService,
+    private readonly integrationsService: IntegrationsService,
     @Inject('REDIS') private readonly redis: IORedis | null,
   ) {}
 
@@ -85,6 +87,45 @@ export class NotificationsController {
     });
 
     return { success: true };
+  }
+
+  @Post('test-slack')
+  async sendTestSlackNotification(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { channel?: string },
+  ) {
+    let channel = body.channel;
+    if (!channel) {
+      const integrations = await this.integrationsService.listByOrg(req.user.orgId);
+      const slack = integrations.find((i) => i.provider === 'slack');
+      channel = (slack?.config as Record<string, unknown> | null)?.channel as string ?? '#general';
+    }
+    try {
+      const result = await this.integrationsService.executeAction(
+        req.user.orgId,
+        'slack',
+        'send_message',
+        {
+          channel,
+          message: '✅ TinyOps test notification — your Slack integration is working!',
+        },
+      );
+      if (!result.success) {
+        throw new AppException({
+          code: 'SERVICE_UNAVAILABLE',
+          message: result.error ?? 'Failed to send Slack message',
+          status: HttpStatus.BAD_GATEWAY,
+        });
+      }
+      return { success: true, channel };
+    } catch (e) {
+      if (e instanceof AppException) throw e;
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'Slack is not connected or the channel was not found',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
   }
 
   @Get('quiet-hours')

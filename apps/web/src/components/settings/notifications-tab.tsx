@@ -333,7 +333,11 @@ export function NotificationsTab() {
     if (testCooldown[channel]) return;
     setTestState((s) => ({ ...s, [channel]: 'sending' }));
     try {
-      await apiClient.sendTestNotification();
+      if (channel === 'slack') {
+        await apiClient.sendTestSlackNotification();
+      } else {
+        await apiClient.sendTestNotification();
+      }
       setTestState((s) => ({ ...s, [channel]: 'sent' }));
       setTestCooldown((s) => ({ ...s, [channel]: true }));
       setTimeout(() => setTestState((s) => ({ ...s, [channel]: 'idle' })), 3000);
