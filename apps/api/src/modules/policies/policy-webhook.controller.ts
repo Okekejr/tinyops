@@ -315,8 +315,7 @@ export class PolicyWebhookController {
     }
 
     if (action === 'synchronize') {
-      this.postPendingStatuses(orgId, repo, sha)
-        .catch((error) => log.error({ error: String(error), orgId, repo, sha }, 'Failed to post pending statuses'));
+      await this.postPendingStatuses(orgId, repo, sha);
     }
 
     const queued = await this.evalQueueService.queueEvaluation({
@@ -329,11 +328,19 @@ export class PolicyWebhookController {
     });
 
     if (!queued) {
-      if (deliveryRow) {
-        await this.webhookService.updateDeliveryEvalStatus(deliveryRow.id, { evalStatus: 'queue_failed' });
+      log.warn({ orgId, repo, prNumber }, 'Queue unavailable — evaluating inline');
+      try {
+        await this.enforcementService.evaluatePoliciesForPR(orgId, repo, prNumber, sha);
+        if (deliveryRow) {
+          await this.webhookService.updateDeliveryEvalStatus(deliveryRow.id, { evalStatus: 'evaluated', evalCompletedAt: new Date() });
+        }
+      } catch (evalErr) {
+        log.error({ err: evalErr, orgId, repo, prNumber }, 'Inline evaluation failed');
+        if (deliveryRow) {
+          await this.webhookService.updateDeliveryEvalStatus(deliveryRow.id, { evalStatus: 'evaluation_failed', evalLastError: evalErr instanceof Error ? evalErr.message : String(evalErr) });
+        }
+        await this.postErrorStatuses(orgId, repo, sha, 'Policy evaluation failed — will retry on next push');
       }
-      log.error({ orgId, repo, prNumber }, 'Failed to queue policy evaluation');
-      throw new ServiceUnavailableException('Evaluation queue unavailable');
     }
 
     return { ok: true, processed: true };
@@ -353,6 +360,25 @@ export class PolicyWebhookController {
         log.error(
           { err, orgId, repo, sha, policySlug: policy.slug },
           'Failed to post pending commit status',
+        );
+      }
+    }
+  }
+
+  private async postErrorStatuses(orgId: string, repo: string, sha: string, description: string) {
+    const matchingPolicies = await this.policiesService.findByOrgAndRepo(orgId, repo);
+    for (const policy of matchingPolicies) {
+      try {
+        await this.integrationsService.executeAction(orgId, 'github', 'set_commit_status', {
+          sha,
+          state: 'error',
+          context: `TinyOps/${policy.slug}`,
+          description,
+        }, { repo });
+      } catch (err) {
+        log.error(
+          { err, orgId, repo, sha, policySlug: policy.slug },
+          'Failed to post error commit status',
         );
       }
     }
