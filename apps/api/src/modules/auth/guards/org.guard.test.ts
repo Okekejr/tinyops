@@ -18,8 +18,16 @@ function createMockContext(
   } as unknown as ExecutionContext;
 }
 
-function createReflector(isPublic = false): Reflector {
-  return { getAllAndOverride: () => isPublic } as unknown as Reflector;
+function createReflector(opts: { isPublic?: boolean; skipOrgCheck?: boolean } | boolean = false): Reflector {
+  const isPublic = typeof opts === 'boolean' ? opts : opts.isPublic ?? false;
+  const skipOrgCheck = typeof opts === 'boolean' ? false : opts.skipOrgCheck ?? false;
+  return {
+    getAllAndOverride: (_key: string) => {
+      if (_key === 'isPublic') return isPublic;
+      if (_key === 'skipOrgCheck') return skipOrgCheck;
+      return false;
+    },
+  } as unknown as Reflector;
 }
 
 describe('OrgGuard', () => {
@@ -59,5 +67,17 @@ describe('OrgGuard', () => {
     const publicGuard = new OrgGuard(createReflector(true));
     const context = createMockContext(undefined);
     expect(publicGuard.canActivate(context)).toBe(true);
+  });
+
+  it('skips org validation on @SkipOrgCheck() routes', () => {
+    const skipGuard = new OrgGuard(createReflector({ skipOrgCheck: true }));
+    const context = createMockContext({ orgId: undefined } as unknown as { orgId?: string });
+    expect(skipGuard.canActivate(context)).toBe(true);
+  });
+
+  it('skips org validation for user without orgId on @SkipOrgCheck() routes', () => {
+    const skipGuard = new OrgGuard(createReflector({ skipOrgCheck: true }));
+    const context = createMockContext({});
+    expect(skipGuard.canActivate(context)).toBe(true);
   });
 });
