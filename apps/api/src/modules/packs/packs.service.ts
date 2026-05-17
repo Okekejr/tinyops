@@ -140,7 +140,8 @@ export class PacksService {
       const packRules = COST_GUARD_RULES;
       if (
         packRules.vercelBudgetAlert.status === 'live' &&
-        connectedIntegrations.has('vercel')
+        connectedIntegrations.has('vercel') &&
+        connectedIntegrations.has('slack')
       ) {
         yamlStrings.push(
           packRules.vercelBudgetAlert.yaml({
@@ -174,7 +175,7 @@ export class PacksService {
           }),
         );
       }
-      if (config.healthUrl) {
+      if (config.healthUrl && connectedIntegrations.has('slack')) {
         const healthYaml = packRules.postDeployHealthCheck.yaml({
           repo: config.repo as string,
           channel: (config.channel as string) ?? '#deploys',
