@@ -38,6 +38,7 @@ import { StatusPulse } from '@/components/ui/status-pulse';
 import { Badge } from '@/components/ui/badge';
 import { LogoMark } from '@/components/brand/logo';
 import { Tooltip } from '@/components/ui/tooltip';
+import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import { OpsPulse } from '@/components/dashboard/ops-pulse';
 import { OperationsHealthDot } from '@/components/dashboard/operations-health-dot';
 import { useSidebar } from '@/contexts/sidebar-context';
@@ -181,9 +182,11 @@ export function Sidebar() {
 
   const [orgAvatarUrl, setOrgAvatarUrl] = useState<string | null>(null);
   const [orgName, setOrgName] = useState('TinyOps');
+  const [orgPlan, setOrgPlan] = useState<string | null>(null);
   const [avatarError, setAvatarError] = useState(false);
   const [orgLoadFailed, setOrgLoadFailed] = useState(false);
   const hasAutoRetriedOnNavRef = useRef(false);
+  const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
 
   const fetchOrgProfile = useCallback(() => {
     apiClient.getOrgProfile()
@@ -191,6 +194,7 @@ export function Sidebar() {
         const displayUrl = org?.avatarUrl || org?.githubAvatarUrl;
         if (displayUrl) setOrgAvatarUrl(displayUrl);
         if (org?.name) setOrgName(org.name);
+        if (org?.plan) setOrgPlan(org.plan);
         setOrgLoadFailed(false);
       })
       .catch((e) => { console.error(e); setOrgLoadFailed(true); });
@@ -476,9 +480,9 @@ export function Sidebar() {
               </div>
               <Link
                 href="/settings?tab=billing"
-                className="text-2xs text-content-tertiary hover:text-content-secondary transition-colors truncate block"
+                className="text-2xs text-content-tertiary hover:text-content-secondary transition-colors truncate block capitalize"
               >
-                Free plan
+                {orgPlan ? `${orgPlan} plan` : ' '}
               </Link>
             </div>
           )}
@@ -509,7 +513,7 @@ export function Sidebar() {
             </Tooltip>
             <Tooltip content="Sign out" side="right">
               <button
-                onClick={() => { invalidateSessionCache(); signOut({ callbackUrl: '/' }); }}
+                onClick={() => setShowSignOutConfirm(true)}
                 className="flex w-full items-center justify-center rounded-lg px-1 py-2 text-xs text-content-tertiary hover:text-danger hover:bg-danger/5 transition-colors"
               >
                 <LogOut className="h-3.5 w-3.5" />
@@ -539,7 +543,7 @@ export function Sidebar() {
               Docs
             </a>
             <button
-              onClick={() => { invalidateSessionCache(); signOut({ callbackUrl: '/' }); }}
+              onClick={() => setShowSignOutConfirm(true)}
               className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-content-tertiary hover:text-danger hover:bg-danger/5 transition-colors"
             >
               <LogOut className="h-3.5 w-3.5" />
@@ -579,6 +583,18 @@ export function Sidebar() {
       >
         {sidebarContent}
       </aside>
+
+      <ConfirmationModal
+        open={showSignOutConfirm}
+        onCancel={() => setShowSignOutConfirm(false)}
+        onConfirm={() => { invalidateSessionCache(); signOut({ callbackUrl: '/' }); }}
+        title="Sign out"
+        description="Are you sure you want to sign out? You'll need to log in again to access your dashboard."
+        confirmLabel="Sign out"
+        variant="warning"
+        icon={<LogOut className="h-5 w-5 text-warning" />}
+        subtext={null}
+      />
     </>
   );
 }
