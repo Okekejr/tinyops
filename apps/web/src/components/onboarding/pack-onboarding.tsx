@@ -203,7 +203,9 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
     try {
       const creds: Record<string, string> = currentProvider === 'supabase'
         ? { projectUrl: '', serviceRoleKey: token }
-        : { token };
+        : currentProvider === 'slack'
+          ? { botToken: token }
+          : { token };
       await apiClient.connectIntegration(currentProvider, creds);
       const updated = new Set([...connectedProviders, currentProvider]);
       setConnectedProviders(updated);
