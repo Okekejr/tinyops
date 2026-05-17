@@ -1,4 +1,4 @@
-import { Module, OnModuleInit } from '@nestjs/common';
+import { Module, OnModuleInit, forwardRef } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
 import { IntegrationsController } from './integrations.controller';
 import { IntegrationsService } from './integrations.service';
@@ -13,7 +13,7 @@ import { logger } from '../../common/logger';
 
 @Module({
   imports: [
-    NotificationsModule,
+    forwardRef(() => NotificationsModule),
     BullModule.registerQueue({ name: QUEUE_NAMES.SUGGESTIONS_SCAN }),
   ],
   controllers: [IntegrationsController],

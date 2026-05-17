@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
 import { NotificationsController } from './notifications.controller';
 import { UnsubscribeController } from './unsubscribe.controller';
@@ -25,7 +25,7 @@ import { QUEUE_NAMES } from '../../common/queue-config';
 
 @Module({
   imports: [
-    IntegrationsModule,
+    forwardRef(() => IntegrationsModule),
     BullModule.registerQueue(
       { name: QUEUE_NAMES.EMAIL_DELIVERY },
       { name: QUEUE_NAMES.DIGEST },
