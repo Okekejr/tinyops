@@ -204,7 +204,7 @@ export function NotificationsTab() {
           .find((i) => i.provider === 'slack');
         setSlackConnected(slack?.status === 'connected');
       })
-      .catch(() => {});
+      .catch(() => { void 0; });
   }, [fetchPreferences, fetchDigestStatus, fetchDeliveryLog]);
 
   useEffect(() => {
