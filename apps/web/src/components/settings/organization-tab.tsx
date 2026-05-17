@@ -220,13 +220,6 @@ export function OrganizationTab({ onDirtyChange }: { onDirtyChange?: (dirty: boo
     return () => window.removeEventListener('keydown', handler);
   }, [canSave, handleSave]);
 
-  useEffect(() => {
-    const handler = (e: BeforeUnloadEvent) => {
-      if (isDirty) e.preventDefault();
-    };
-    window.addEventListener('beforeunload', handler);
-    return () => window.removeEventListener('beforeunload', handler);
-  }, [isDirty]);
 
   useEffect(() => {
     return () => { if (collapseHintTimerRef.current) clearTimeout(collapseHintTimerRef.current); };

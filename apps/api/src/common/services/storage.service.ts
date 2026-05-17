@@ -28,6 +28,7 @@ export class StorageService {
     this.client = new S3Client({
       endpoint: storage.endpoint || undefined,
       region: 'auto',
+      requestChecksumCalculation: 'WHEN_REQUIRED',
       credentials: {
         accessKeyId: storage.accessKey,
         secretAccessKey: storage.secretKey,

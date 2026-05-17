@@ -59,7 +59,7 @@ export function OpsHealthStrip() {
 
   if (!hasIssues) {
     return (
-      <div className="col-span-full rounded-xl border border-edge bg-surface-secondary px-4 py-2 flex items-center gap-2">
+      <div className="col-span-full rounded-xl bg-surface-secondary/50 px-4 py-2 flex items-center gap-2">
         <StatusPulse status="active" size="sm" />
         <span className="text-xs text-content-tertiary">All systems operational</span>
       </div>
