@@ -3,7 +3,8 @@ const HOUR = 3_600_000;
 const DAY = 86_400_000;
 const WEEK = 604_800_000;
 
-function toDate(date: string | Date): Date {
+function toDate(date: string | Date | null | undefined): Date {
+  if (!date) return new Date(0);
   return typeof date === 'string' ? new Date(date) : date;
 }
 
@@ -12,7 +13,8 @@ export function formatRelativeFromEpoch(epochMs: number | null | undefined): str
   return formatRelative(new Date(epochMs));
 }
 
-export function formatRelative(date: string | Date): string {
+export function formatRelative(date: string | Date | null | undefined): string {
+  if (!date) return '—';
   const d = toDate(date);
   if (isNaN(d.getTime())) return '—';
   const now = Date.now();

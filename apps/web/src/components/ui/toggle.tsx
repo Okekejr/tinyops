@@ -63,7 +63,7 @@ export function Toggle({
       className={cn(
         'relative inline-flex shrink-0 rounded-full transition-colors duration-150',
         'focus-visible:outline-none focus-visible:shadow-ring-offset',
-        checked ? 'bg-accent' : 'bg-bg-raised',
+        checked ? 'bg-accent' : 'bg-surface-tertiary border border-edge',
         disabled && 'opacity-50 cursor-not-allowed',
         trackSize[size],
       )}

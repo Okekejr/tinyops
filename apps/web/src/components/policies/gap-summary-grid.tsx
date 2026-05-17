@@ -50,7 +50,7 @@ function StatCard({ label, value, suffix, loading, format }: {
   return (
     <motion.div
       {...presets.dashboardBlur}
-      className="rounded-xl border border-edge bg-surface-secondary/30 p-4 flex flex-col justify-between"
+      className="rounded-xl border border-edge bg-surface-secondary/30 p-4 flex flex-col justify-between min-h-[80px]"
     >
       <span className="text-2xs font-medium text-content-tertiary uppercase tracking-wide">{label}</span>
       <div className="mt-1">
