@@ -114,6 +114,25 @@ export class IntegrationsService implements IntegrationBridge {
           .where(eq(organizations.id, orgId));
       }
 
+      const reenabledRules = await db
+        .update(rules)
+        .set({ mode: 'live', enabled: true, updatedAt: new Date() })
+        .where(
+          and(
+            eq(rules.orgId, orgId),
+            eq(rules.mode, 'disabled'),
+            or(
+              sql`${rules.conditionConfig}->>'provider' = ${providerName}`,
+              sql`${rules.actionConfig}->>'provider' = ${providerName}`,
+            ),
+          ),
+        )
+        .returning({ id: rules.id, name: rules.name });
+
+      if (reenabledRules.length > 0) {
+        log.info({ orgId, provider: providerName, count: reenabledRules.length }, 'Re-enabled rules after integration reconnect');
+      }
+
       return {
         id: updated.id,
         provider: updated.provider,
@@ -122,6 +141,7 @@ export class IntegrationsService implements IntegrationBridge {
         createdAt: updated.createdAt,
         updatedAt: updated.updatedAt,
         _username: enriched._username,
+        reenabledRules,
       };
     }
 

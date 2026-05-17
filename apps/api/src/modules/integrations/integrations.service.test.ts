@@ -241,10 +241,23 @@ describe('IntegrationsService', () => {
       setQueryResults([
         [{ id: 'int-existing' }], // existing integration found
         [{ id: 'int-existing', provider: 'github', status: 'active' }], // update returning
+        [], // re-enable rules (none found)
       ]);
       const svc = createService();
       const result = await svc.connect('org-1', 'github', { token: 'ghp_test' });
       expect(result.id).toBe('int-existing');
+    });
+
+    it('re-enables disabled rules when reconnecting integration', async () => {
+      setQueryResults([
+        [{ id: 'int-existing' }], // existing integration found
+        [{ id: 'int-existing', provider: 'github', status: 'active' }], // update returning
+        [{ id: 'rule-1', name: 'Stale PR' }, { id: 'rule-2', name: 'Oversized PR' }], // re-enabled rules
+      ]);
+      const svc = createService();
+      const result = await svc.connect('org-1', 'github', { token: 'ghp_test' });
+      expect(result.reenabledRules).toHaveLength(2);
+      expect(result.reenabledRules[0]).toEqual({ id: 'rule-1', name: 'Stale PR' });
     });
 
     it('updates org githubAvatarUrl when connecting github with avatar', async () => {
@@ -253,6 +266,7 @@ describe('IntegrationsService', () => {
         [{ id: 'int-existing' }],
         [{ id: 'int-existing', provider: 'github' }],
         [], // avatar update
+        [], // re-enable rules
       ]);
       const svc = createService();
       await svc.connect('org-1', 'github', { token: 'ghp_test' });

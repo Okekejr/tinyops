@@ -74,9 +74,10 @@ describe('PacksService', () => {
       ).rejects.toThrow(AppException);
     });
 
-    it('generates Vercel rule for cost-guard when Vercel is connected', async () => {
+    it('generates Vercel rule for cost-guard when Vercel and Slack are connected', async () => {
       mockIntegrationsService.listByOrg.mockResolvedValue([
         { provider: 'vercel', status: 'active' },
+        { provider: 'slack', status: 'active' },
       ]);
 
       await service.activatePack('org-1', 'cost-guard', { threshold: 75, channel: '#billing' }, 'free');
@@ -90,9 +91,10 @@ describe('PacksService', () => {
       expect(yamlArray[0]).toContain('#billing');
     });
 
-    it('generates both Vercel and Supabase rules when both are connected', async () => {
+    it('generates both Vercel and Supabase rules when all are connected', async () => {
       mockIntegrationsService.listByOrg.mockResolvedValue([
         { provider: 'vercel', status: 'active' },
+        { provider: 'slack', status: 'active' },
         { provider: 'supabase', status: 'active' },
       ]);
 
@@ -110,9 +112,10 @@ describe('PacksService', () => {
       expect(yamlArray[1]).toContain('table.orders.count');
     });
 
-    it('skips optional Supabase rule when only Vercel is connected', async () => {
+    it('skips optional Supabase rule when only Vercel+Slack are connected', async () => {
       mockIntegrationsService.listByOrg.mockResolvedValue([
         { provider: 'vercel', status: 'active' },
+        { provider: 'slack', status: 'active' },
       ]);
 
       await service.activatePack('org-1', 'cost-guard', { threshold: 50, channel: '#alerts' }, 'free');
@@ -171,6 +174,7 @@ describe('PacksService', () => {
     it('does not count inactive integrations', async () => {
       mockIntegrationsService.listByOrg.mockResolvedValue([
         { provider: 'vercel', status: 'inactive' },
+        { provider: 'slack', status: 'inactive' },
       ]);
 
       await expect(
@@ -178,9 +182,63 @@ describe('PacksService', () => {
       ).rejects.toThrow(HttpException);
     });
 
+    it('cost-guard throws when Vercel connected but Slack missing', async () => {
+      mockIntegrationsService.listByOrg.mockResolvedValue([
+        { provider: 'vercel', status: 'active' },
+      ]);
+
+      await expect(
+        service.activatePack('org-1', 'cost-guard', { threshold: 50, channel: '#alerts' }, 'free'),
+      ).rejects.toThrow('No rules could be created');
+    });
+
+    it('cost-guard throws when Slack connected but Vercel missing', async () => {
+      mockIntegrationsService.listByOrg.mockResolvedValue([
+        { provider: 'slack', status: 'active' },
+      ]);
+
+      await expect(
+        service.activatePack('org-1', 'cost-guard', { threshold: 50, channel: '#alerts' }, 'free'),
+      ).rejects.toThrow('No rules could be created');
+    });
+
+    it('deploy-safety skips postDeployHealthCheck when Slack not connected', async () => {
+      mockIntegrationsService.listByOrg.mockResolvedValue([
+        { provider: 'github', status: 'active' },
+      ]);
+
+      await expect(
+        service.activatePack('org-1', 'deploy-safety', {
+          repo: 'org/app',
+          channel: '#ops',
+          healthUrl: 'https://app.com/health',
+        }, 'free'),
+      ).rejects.toThrow('No rules could be created');
+    });
+
+    it('deploy-safety includes healthCheck when both GitHub and Slack connected', async () => {
+      mockIntegrationsService.listByOrg.mockResolvedValue([
+        { provider: 'github', status: 'active' },
+        { provider: 'slack', status: 'active' },
+      ]);
+
+      await service.activatePack('org-1', 'deploy-safety', {
+        repo: 'org/app',
+        channel: '#ops',
+        healthUrl: 'https://app.com/health',
+        delayMinutes: 5,
+      }, 'free');
+
+      const [, , yamlArray] = mockRulesService.activatePack.mock.calls[0];
+      expect(yamlArray).toHaveLength(2);
+      expect(yamlArray[0]).toContain('Deploy Notification');
+      expect(yamlArray[1]).toContain('Post-Deploy Health Check');
+    });
+
     it('cost-guard YAML includes correct threshold value from config', async () => {
       mockIntegrationsService.listByOrg.mockResolvedValue([
         { provider: 'vercel', status: 'active' },
+        { provider: 'slack', status: 'active' },
       ]);
 
       await service.activatePack('org-1', 'cost-guard', { threshold: 3, channel: '#alerts' }, 'free');
@@ -193,6 +251,7 @@ describe('PacksService', () => {
     it('cost-guard uses default threshold 50 when not provided', async () => {
       mockIntegrationsService.listByOrg.mockResolvedValue([
         { provider: 'vercel', status: 'active' },
+        { provider: 'slack', status: 'active' },
       ]);
 
       await service.activatePack('org-1', 'cost-guard', { channel: '#billing' }, 'free');
@@ -243,6 +302,7 @@ describe('PacksService', () => {
     it('cost-guard YAML is valid parseable rule format', async () => {
       mockIntegrationsService.listByOrg.mockResolvedValue([
         { provider: 'vercel', status: 'active' },
+        { provider: 'slack', status: 'active' },
       ]);
 
       await service.activatePack('org-1', 'cost-guard', { threshold: 10, channel: '#alerts' }, 'free');
@@ -274,6 +334,7 @@ describe('PacksService', () => {
     it('passes orgId and packId correctly to rulesService', async () => {
       mockIntegrationsService.listByOrg.mockResolvedValue([
         { provider: 'vercel', status: 'active' },
+        { provider: 'slack', status: 'active' },
       ]);
 
       await service.activatePack('org-xyz', 'cost-guard', { threshold: 50, channel: '#a' }, 'pro');

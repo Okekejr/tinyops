@@ -36,7 +36,7 @@ export const PACK_REGISTRY: Record<string, PackDefinition> = {
     name: 'Cost Guard',
     category: 'cost',
     description: 'Get alerts before cloud bills surprise you',
-    requiredIntegrations: ['vercel'],
+    requiredIntegrations: ['vercel', 'slack'],
     optionalIntegrations: ['supabase'],
     liveRuleCount: 1,
     optionalRuleCount: 1,
