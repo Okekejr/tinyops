@@ -235,13 +235,13 @@ export default function IntegrationsPage() {
     setFetchError(null);
     apiClient.getIntegrations()
       .then((data) => {
-        const state: Record<string, boolean> = { email: true };
+        const fresh: Record<string, boolean> = Object.fromEntries(providers.map((p) => [p.id, p.id === 'email']));
         const configs: Record<string, Record<string, unknown>> = {};
         for (const integration of data as { provider: string; config?: Record<string, unknown> }[]) {
-          state[integration.provider] = true;
+          fresh[integration.provider] = true;
           if (integration.config) configs[integration.provider] = integration.config;
         }
-        setConnectedState((prev) => ({ ...prev, ...state }));
+        setConnectedState(fresh);
         setIntegrationConfigs(configs);
       })
       .catch(() => {

@@ -9,9 +9,10 @@ interface RuleStatusCardProps {
   status: 'live' | 'coming_soon';
   unit?: string | null;
   defaultThreshold?: number | null;
+  configuredThreshold?: number | null;
 }
 
-export function RuleStatusCard({ name, description, status, unit, defaultThreshold }: RuleStatusCardProps) {
+export function RuleStatusCard({ name, description, status, unit, defaultThreshold, configuredThreshold }: RuleStatusCardProps) {
   const isLive = status === 'live';
 
   return (
@@ -30,9 +31,9 @@ export function RuleStatusCard({ name, description, status, unit, defaultThresho
         <p className="text-sm font-medium text-content-primary">{name}</p>
       </div>
       <p className="text-xs text-content-tertiary mb-2">{description}</p>
-      {isLive && defaultThreshold != null && unit && (
+      {isLive && (configuredThreshold ?? defaultThreshold) != null && unit && (
         <p className="text-2xs text-content-tertiary">
-          Default threshold: {defaultThreshold} {unit}
+          Threshold: {configuredThreshold ?? defaultThreshold} {unit}
         </p>
       )}
       {!isLive && (

@@ -333,6 +333,7 @@ export default function CostGuardPage() {
                     status={rule.status}
                     unit={rule.unit}
                     defaultThreshold={rule.defaultThreshold}
+                    configuredThreshold={rule.name === COST_GUARD_RULES.vercelBudgetAlert.name ? configuredThreshold : undefined}
                   />
                 </StaggerItem>
               ))}
