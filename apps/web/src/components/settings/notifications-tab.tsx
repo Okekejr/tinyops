@@ -202,7 +202,7 @@ export function NotificationsTab() {
       .then((integrations) => {
         const slack = (integrations as Array<{ provider: string; status?: string }>)
           .find((i) => i.provider === 'slack');
-        setSlackConnected(slack?.status === 'connected');
+        setSlackConnected(!!slack);
       })
       .catch(() => { void 0; });
   }, [fetchPreferences, fetchDigestStatus, fetchDeliveryLog]);
