@@ -86,12 +86,6 @@ function SettingsContent() {
     }
   }, [activeTab, showDirtyWarning, setActiveTab]);
 
-  useEffect(() => {
-    if (dirtyTabs.size === 0) return;
-    const handler = (e: BeforeUnloadEvent) => { e.preventDefault(); };
-    window.addEventListener('beforeunload', handler);
-    return () => window.removeEventListener('beforeunload', handler);
-  }, [dirtyTabs.size]);
 
   useEffect(() => {
     const container = mobileTabsRef.current;

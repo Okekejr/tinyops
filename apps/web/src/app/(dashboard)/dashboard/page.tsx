@@ -23,7 +23,6 @@ import { PendingActionsCard } from '@/components/dashboard/pending-actions-card'
 import { UsageBars } from '@/components/dashboard/usage-bars';
 import { PeriodToggle } from '@/components/dashboard/period-toggle';
 import { usePeriod } from '@/hooks/use-period';
-import { ProtectionHeartbeat } from '@/components/dashboard/protection-heartbeat';
 import { usePermissions } from '@/hooks/use-permissions';
 import { usePoll } from '@/hooks/use-poll';
 import { useBillingStatus } from '@/contexts/billing-status-context';
@@ -87,11 +86,6 @@ export default function DashboardPage() {
     () => apiClient.getDashboardAnalytics(period, repoArg),
     [period, repoArg],
   );
-  const heartbeatFn = useCallback(
-    () => apiClient.getHeartbeat(50, repoArg),
-    [repoArg],
-  );
-
   const {
     data: summary,
     loading: summaryLoading,
@@ -110,13 +104,7 @@ export default function DashboardPage() {
     lastSuccessAt: analyticsLastSuccess,
   } = usePoll(analyticsFn, 60_000, isHydrated);
 
-  const {
-    data: heartbeat,
-    loading: heartbeatLoading,
-    refresh: refreshHeartbeat,
-  } = usePoll(heartbeatFn, 60_000);
-
-  const loading = summaryLoading || analyticsLoading || heartbeatLoading;
+  const loading = summaryLoading || analyticsLoading;
   const error = summaryError || analyticsError;
   const isStale = summaryStale || analyticsStale;
   const lastSuccessAt: Date | null = (() => {
@@ -128,8 +116,7 @@ export default function DashboardPage() {
   const refresh = useCallback(() => {
     refreshSummary();
     refreshAnalytics();
-    refreshHeartbeat();
-  }, [refreshSummary, refreshAnalytics, refreshHeartbeat]);
+  }, [refreshSummary, refreshAnalytics]);
 
   const prevPeriodRef = useRef(period);
   const prevRepoRef = useRef(activeRepo);
@@ -366,14 +353,6 @@ export default function DashboardPage() {
 
             <OpsHealthStrip />
 
-            {/* Heartbeat strip */}
-            <div className="col-span-full hidden md:block">
-              <WidgetErrorBoundary>
-                <div className="h-12 relative overflow-hidden rounded-lg border border-edge/50 bg-surface-secondary/50">
-                  <ProtectionHeartbeat events={heartbeat?.events ?? []} loading={loading} />
-                </div>
-              </WidgetErrorBoundary>
-            </div>
 
             {/* Row 1: Score + Quick Stats */}
             <div className="col-span-full xl:col-span-8">
