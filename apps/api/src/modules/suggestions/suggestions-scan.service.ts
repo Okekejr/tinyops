@@ -55,7 +55,7 @@ export class SuggestionsScanService {
     try {
       const integrations = await this.integrationsService.listByOrg(orgId);
       const connectedProviders = integrations
-        .filter((i) => i.status === 'connected')
+        .filter((i) => i.status === 'active')
         .map((i) => i.provider);
 
       if (connectedProviders.length === 0) {
