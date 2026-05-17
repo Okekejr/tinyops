@@ -18,31 +18,31 @@ describe('ExecutionsController', () => {
 
   describe('list', () => {
     it('passes valid pagination to service', async () => {
-      await controller.list(mockReq, undefined, undefined, undefined, '3', '10');
+      await controller.list(mockReq, undefined, undefined, undefined, undefined, '3', '10');
       expect(mockService.findByOrgId).toHaveBeenCalledWith('org-1', expect.objectContaining({ page: 3, pageSize: 10 }));
     });
 
     it('falls back to defaults for page=abc (not NaN)', async () => {
-      await controller.list(mockReq, undefined, undefined, undefined, 'abc', undefined);
+      await controller.list(mockReq, undefined, undefined, undefined, undefined, 'abc', undefined);
       const call = mockService.findByOrgId.mock.calls[0][1];
       expect(call.page).toBe(1);
       expect(call.pageSize).toBe(20);
     });
 
     it('falls back to defaults for page=-1', async () => {
-      await controller.list(mockReq, undefined, undefined, undefined, '-1', undefined);
+      await controller.list(mockReq, undefined, undefined, undefined, undefined, '-1', undefined);
       const call = mockService.findByOrgId.mock.calls[0][1];
       expect(call.page).toBe(1);
     });
 
     it('falls back to defaults for page=0', async () => {
-      await controller.list(mockReq, undefined, undefined, undefined, '0', undefined);
+      await controller.list(mockReq, undefined, undefined, undefined, undefined, '0', undefined);
       const call = mockService.findByOrgId.mock.calls[0][1];
       expect(call.page).toBe(1);
     });
 
     it('clamps pageSize to 100 for over-max values', async () => {
-      await controller.list(mockReq, undefined, undefined, undefined, undefined, '500');
+      await controller.list(mockReq, undefined, undefined, undefined, undefined, undefined, '500');
       const call = mockService.findByOrgId.mock.calls[0][1];
       expect(call.pageSize).toBe(100);
     });
