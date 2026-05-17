@@ -18,7 +18,7 @@ import { PolicyCard } from '@/components/policies/policy-card';
 import { CoverageBar } from '@/components/policies/coverage-bar';
 import { ConnectionBanner } from '@/components/policies/connection-banner';
 import { WebhookSecurityBanner } from '@/components/policies/webhook-security-banner';
-import { GSAPReveal, GSAPStagger } from '@/components/motion/gsap-animations';
+import { GSAPReveal } from '@/components/motion/gsap-animations';
 import { KeyboardHelp } from '@/components/policies/keyboard-help';
 import { PolicyConstellation } from '@/components/policies/policy-constellation';
 import { usePermissions } from '@/hooks/use-permissions';
@@ -1062,12 +1062,6 @@ export default function PoliciesPage() {
               'transition-opacity duration-200',
               visibleTransition && 'opacity-70 pointer-events-none',
             )}>
-              <GSAPStagger
-                key={`${page}-${filter}-${debouncedQuery}`}
-                stagger={0.05}
-                from={{ opacity: 0, y: 12 }}
-                to={{ opacity: 1, y: 0 }}
-              >
                 <div role="list" aria-label="Policies" className="grid grid-cols-1 gap-3">
                   <AnimatePresence mode="popLayout">
                     {policies.map((policy) => {
@@ -1142,7 +1136,6 @@ export default function PoliciesPage() {
                     })}
                   </AnimatePresence>
                 </div>
-              </GSAPStagger>
             </div>
           </div>
         )}

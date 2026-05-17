@@ -122,6 +122,7 @@ export function NotificationsTab() {
   const [showRevokeConfirm, setShowRevokeConfirm] = useState(false);
   const [revoking, setRevoking] = useState(false);
   const [revokeCooldown, setRevokeCooldown] = useState(false);
+  const [slackConnected, setSlackConnected] = useState(false);
 
   const [deliveryLog, setDeliveryLog] = useState<Awaited<ReturnType<typeof apiClient.getDeliveryLog>> | null>(null);
   const [logLoading, setLogLoading] = useState(true);
@@ -197,6 +198,13 @@ export function NotificationsTab() {
     fetchPreferences();
     fetchDigestStatus();
     fetchDeliveryLog();
+    apiClient.getIntegrations()
+      .then((integrations) => {
+        const slack = (integrations as Array<{ provider: string; status?: string }>)
+          .find((i) => i.provider === 'slack');
+        setSlackConnected(slack?.status === 'connected');
+      })
+      .catch(() => { void 0; });
   }, [fetchPreferences, fetchDigestStatus, fetchDeliveryLog]);
 
   useEffect(() => {
@@ -699,7 +707,7 @@ export function NotificationsTab() {
         <div className="flex flex-wrap gap-2">
           {CHANNELS.map((ch) => {
             const state = testState[ch.id] ?? 'idle';
-            const disabled = ch.id === 'slack' || state === 'sending' || testCooldown[ch.id];
+            const disabled = (ch.id === 'slack' && !slackConnected) || state === 'sending' || testCooldown[ch.id];
             return (
               <button
                 key={ch.id}
@@ -715,7 +723,7 @@ export function NotificationsTab() {
                  state === 'error' ? <AlertTriangle className="w-3 h-3 text-danger" /> :
                  <Send className="w-3 h-3" />}
                 {ch.label}
-                {ch.id === 'slack' && <span className="text-2xs">(connect first)</span>}
+                {ch.id === 'slack' && !slackConnected && <span className="text-2xs">(connect first)</span>}
               </button>
             );
           })}

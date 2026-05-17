@@ -115,7 +115,7 @@ export default function SuggestionsPage() {
     return result;
   }, [page, sourceFilter, sort]);
 
-  const { data, setData, loading } = usePoll(fetchSuggestions, 60_000);
+  const { data, setData, loading, refresh } = usePoll(fetchSuggestions, 60_000);
 
   useEffect(() => {
     if (scrollTargetRef.current && data?.data.length) {
@@ -416,6 +416,7 @@ export default function SuggestionsPage() {
       const result = await apiClient.scanSuggestions();
       if (result.count > 0) {
         toast.success(`Found ${result.count} suggestion${result.count > 1 ? 's' : ''}`);
+        await refresh();
       } else {
         toast('No new issues detected');
       }
@@ -424,7 +425,7 @@ export default function SuggestionsPage() {
     } finally {
       setScanning(false);
     }
-  }, [scanning]);
+  }, [scanning, refresh]);
 
   const [customizeSuggestion, setCustomizeSuggestion] = useState<AISuggestion | null>(null);
 
