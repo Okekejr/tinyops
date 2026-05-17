@@ -156,7 +156,8 @@ export default function DeploySafetySettingsPage() {
           setNotifPrefs(prefs as typeof notifPrefs);
         }
       })
-      .catch(() => { /* use defaults */ })
+      .catch(() => { // intentional: notification prefs are optional; fall back to defaults silently
+      })
       .finally(() => setNotifPrefsLoading(false));
     return () => clearTimeout(autoDismissTimer.current);
   }, []);
