@@ -72,14 +72,14 @@ describe('SlackProvider', () => {
   });
 
   describe('executeAction', () => {
-    it('sends a message successfully', async () => {
+    it('sends a message successfully and strips # from channel', async () => {
       mockFetch({ ok: true, ts: '123.456' });
       const result = await provider.executeAction(creds, 'send_message', {
         channel: '#alerts',
         message: 'Test alert',
       });
       expect(result.success).toBe(true);
-      expect(result.data).toEqual({ sent: true, channel: '#alerts' });
+      expect(result.data).toEqual({ sent: true, channel: 'alerts' });
     });
 
     it('handles send_message Slack API error', async () => {
