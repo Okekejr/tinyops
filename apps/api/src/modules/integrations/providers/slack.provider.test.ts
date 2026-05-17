@@ -82,6 +82,18 @@ describe('SlackProvider', () => {
       expect(result.data).toEqual({ sent: true, channel: 'alerts' });
     });
 
+    it('sends to channel without # prefix unchanged', async () => {
+      const spy = mockFetch({ ok: true });
+      const result = await provider.executeAction(creds, 'send_message', {
+        channel: 'dev-alerts',
+        message: 'Test',
+      });
+      expect(result.success).toBe(true);
+      expect(result.data).toEqual({ sent: true, channel: 'dev-alerts' });
+      const body = JSON.parse(spy.mock.calls[0][1].body);
+      expect(body.channel).toBe('dev-alerts');
+    });
+
     it('handles send_message Slack API error', async () => {
       mockFetch({ ok: false, error: 'channel_not_found' });
       const result = await provider.executeAction(creds, 'send_message', {
