@@ -34,6 +34,7 @@ import {
 } from '@tinyops/shared';
 import { validate } from '../../common/validate';
 import { AppException } from '../../common/app-exception';
+import { SkipOrgCheck } from '../auth/decorators/skip-org-check.decorator';
 
 @Controller('api/team')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
@@ -111,6 +112,7 @@ export class TeamController {
   }
 
   @Get('invitations/preview')
+  @SkipOrgCheck()
   async getInvitationPreview(
     @Req() req: AuthenticatedRequest,
     @Query('token') token?: string,
@@ -127,6 +129,7 @@ export class TeamController {
   }
 
   @Post('invitations/accept')
+  @SkipOrgCheck()
   async acceptInvitation(
     @Req() req: AuthenticatedRequest,
     @Body() body: Record<string, unknown>,
