@@ -46,7 +46,10 @@ export class StorageService {
       Key: key,
       ContentType: contentType,
     });
-    return getSignedUrl(this.client, command, { expiresIn: 300 });
+    return getSignedUrl(this.client, command, {
+      expiresIn: 300,
+      signableHeaders: new Set(['content-type']),
+    });
   }
 
   async getObjectSize(key: string): Promise<number> {
