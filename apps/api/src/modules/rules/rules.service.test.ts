@@ -698,7 +698,7 @@ describe('RulesService', () => {
   });
 
   describe('countByOrg', () => {
-    it('counts non-pack rules only', async () => {
+    it('counts all rules for the org (including pack rules)', async () => {
       queryResults = [
         [{ count: 7 }],
       ];
