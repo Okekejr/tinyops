@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
 import { NotificationsController } from './notifications.controller';
 import { UnsubscribeController } from './unsubscribe.controller';
@@ -20,10 +20,12 @@ import { InvitationReminderProcessor } from './invitation-reminder.processor';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
 import { ProcessorHeartbeatService } from './processor-heartbeat.service';
 import { SystemEventListener } from './system-event.listener';
+import { IntegrationsModule } from '../integrations/integrations.module';
 import { QUEUE_NAMES } from '../../common/queue-config';
 
 @Module({
   imports: [
+    forwardRef(() => IntegrationsModule),
     BullModule.registerQueue(
       { name: QUEUE_NAMES.EMAIL_DELIVERY },
       { name: QUEUE_NAMES.DIGEST },

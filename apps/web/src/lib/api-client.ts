@@ -337,10 +337,11 @@ export const apiClient = {
   getShadowLog: (id: string, page = 1, pageSize = 20) =>
     request<{ data: Execution[]; total: number }>(`/api/rules/${id}/shadow-log?page=${page}&pageSize=${pageSize}`),
   getExecution: (id: string) => request<Execution>(`/api/executions/${id}`),
-  getExecutions: (filters?: ExecutionFilters & { repo?: string }) => {
+  getExecutions: (filters?: ExecutionFilters & { repo?: string; mode?: string }) => {
     const params = new URLSearchParams();
     if (filters?.ruleId) params.set('ruleId', filters.ruleId);
     if (filters?.status) params.set('status', filters.status);
+    if (filters?.mode) params.set('mode', filters.mode);
     if (filters?.repo) params.set('repo', filters.repo);
     if (filters?.page) params.set('page', String(filters.page));
     if (filters?.pageSize) params.set('pageSize', String(filters.pageSize));
@@ -1083,9 +1084,15 @@ export const apiClient = {
       { method: 'PATCH', body: JSON.stringify(updates) },
     ),
 
-  sendTestNotification: () =>
+  sendTestNotification: (channel?: string) =>
     request<{ success: boolean }>('/api/notifications/test', {
       method: 'POST',
+    }),
+
+  sendTestSlackNotification: (slackChannel?: string) =>
+    request<{ success: boolean; channel: string }>('/api/notifications/test-slack', {
+      method: 'POST',
+      body: JSON.stringify({ channel: slackChannel }),
     }),
 
   getQuietHours: () =>
@@ -1411,4 +1418,6 @@ export const apiClient = {
     request<{ success: boolean }>(`/api/suggestions/${id}/restore`, { method: 'POST' }),
   getDismissedSuggestions: (page = 1, pageSize = 20) =>
     request<import('@tinyops/shared').SuggestionListResponse>(`/api/suggestions/dismissed?page=${page}&pageSize=${pageSize}`),
+  scanSuggestions: () =>
+    request<{ count: number }>('/api/suggestions/scan', { method: 'POST' }),
 };

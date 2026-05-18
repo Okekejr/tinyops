@@ -96,7 +96,6 @@ export function IntegrationHealthWidget() {
           <div className="flex items-center gap-2">
             <Activity className="h-3.5 w-3.5 text-content-tertiary" />
             <span className="text-xs font-medium text-content-primary">Integrations</span>
-            <FreshnessIndicator lastUpdated={lastSuccessAt} className="ml-auto" />
           </div>
           <p className="text-2xs text-content-secondary mt-0.5 truncate">{statusText}</p>
           {minutesAgo !== null && (
@@ -105,12 +104,15 @@ export function IntegrationHealthWidget() {
             </p>
           )}
         </div>
-        {error && data && (
-          <span className="text-[10px] text-warning ml-auto">refresh failed</span>
-        )}
-        {data.overall !== 'healthy' && (
-          <span className="text-2xs text-accent hover:underline">Check status</span>
-        )}
+        <div className="flex flex-col items-end gap-1 shrink-0">
+          <FreshnessIndicator lastUpdated={lastSuccessAt} />
+          {error && data && (
+            <span className="text-[10px] text-warning">refresh failed</span>
+          )}
+          {data.overall !== 'healthy' && (
+            <span className="text-2xs text-accent hover:underline">Check status</span>
+          )}
+        </div>
       </div>
     </Card>
   );

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { CheckCircle, Lightbulb, RotateCw } from 'lucide-react';
+import { CheckCircle, Lightbulb, RotateCw, Search } from 'lucide-react';
 import { NativeSelect } from '@/components/ui/native-select';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -115,7 +115,7 @@ export default function SuggestionsPage() {
     return result;
   }, [page, sourceFilter, sort]);
 
-  const { data, setData, loading } = usePoll(fetchSuggestions, 60_000);
+  const { data, setData, loading, refresh } = usePoll(fetchSuggestions, 60_000);
 
   useEffect(() => {
     if (scrollTargetRef.current && data?.data.length) {
@@ -407,6 +407,26 @@ export default function SuggestionsPage() {
     }
   }, [setData]);
 
+  const [scanning, setScanning] = useState(false);
+
+  const handleScan = useCallback(async () => {
+    if (scanning) return;
+    setScanning(true);
+    try {
+      const result = await apiClient.scanSuggestions();
+      if (result.count > 0) {
+        toast.success(`Found ${result.count} suggestion${result.count > 1 ? 's' : ''}`);
+        await refresh();
+      } else {
+        toast('No new issues detected');
+      }
+    } catch (error) {
+      showErrorToast(error);
+    } finally {
+      setScanning(false);
+    }
+  }, [scanning, refresh]);
+
   const [customizeSuggestion, setCustomizeSuggestion] = useState<AISuggestion | null>(null);
 
   const handleCustomize = useCallback((suggestion: AISuggestion) => {
@@ -580,9 +600,21 @@ export default function SuggestionsPage() {
               >
                 <Lightbulb className="h-8 w-8 text-content-tertiary mx-auto mb-3" />
                 <p className="text-sm font-medium text-content-primary mb-1">Your setup looks healthy</p>
-                <p className="text-xs text-content-secondary">
+                <p className="text-xs text-content-secondary mb-4">
                   We check periodically and will notify you if we spot something.
                 </p>
+                <button
+                  onClick={handleScan}
+                  disabled={scanning}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-edge px-3 py-1.5 text-xs font-medium text-content-primary hover:bg-surface-secondary transition-colors disabled:opacity-50"
+                >
+                  {scanning ? (
+                    <RotateCw className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Search className="h-3.5 w-3.5" />
+                  )}
+                  {scanning ? 'Scanning...' : 'Scan now'}
+                </button>
               </motion.div>
             )}
           </AnimatePresence>

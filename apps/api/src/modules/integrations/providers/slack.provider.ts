@@ -55,12 +55,13 @@ export class SlackProvider extends BaseProvider {
 
     switch (method) {
       case 'send_message': {
+        const channel = String(params.channel ?? '').replace(/^#/, '');
         const data = await this.httpPost('https://slack.com/api/chat.postMessage', {
-          channel: params.channel,
+          channel,
           text: params.message,
         }, h) as { ok: boolean; error?: string };
         return data.ok
-          ? { success: true, data: { sent: true, channel: params.channel } }
+          ? { success: true, data: { sent: true, channel } }
           : { success: false, error: data.error ?? 'Slack API error' };
       }
       case 'send_dm': {
@@ -106,7 +107,7 @@ export class SlackProvider extends BaseProvider {
 
         const completeRes = await this.httpPost('https://slack.com/api/files.completeUploadExternal', {
           files: [{ id: urlRes.file_id }],
-          channel_id: params.channel,
+          channel_id: String(params.channel ?? '').replace(/^#/, ''),
         }, h) as { ok: boolean; error?: string };
 
         return completeRes.ok
@@ -120,8 +121,23 @@ export class SlackProvider extends BaseProvider {
 
   async validateCredentials(creds: IntegrationCredentials): Promise<ValidateCredentialsResult> {
     try {
-      const data = await this.httpPost('https://slack.com/api/auth.test', {}, this.headers(creds)) as { ok: boolean };
-      return { valid: data.ok === true, enriched: creds };
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10_000);
+      try {
+        const res = await fetch('https://slack.com/api/auth.test', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            Authorization: `Bearer ${creds.botToken}`,
+          },
+          body: '',
+          signal: controller.signal,
+        });
+        const data = (await res.json()) as { ok: boolean };
+        return { valid: data.ok === true, enriched: creds };
+      } finally {
+        clearTimeout(timer);
+      }
     } catch {
       return { valid: false, enriched: creds };
     }

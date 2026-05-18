@@ -18,7 +18,7 @@ import { PolicyCard } from '@/components/policies/policy-card';
 import { CoverageBar } from '@/components/policies/coverage-bar';
 import { ConnectionBanner } from '@/components/policies/connection-banner';
 import { WebhookSecurityBanner } from '@/components/policies/webhook-security-banner';
-import { GSAPReveal, GSAPStagger } from '@/components/motion/gsap-animations';
+import { GSAPReveal } from '@/components/motion/gsap-animations';
 import { KeyboardHelp } from '@/components/policies/keyboard-help';
 import { PolicyConstellation } from '@/components/policies/policy-constellation';
 import { usePermissions } from '@/hooks/use-permissions';
@@ -197,7 +197,7 @@ export default function PoliciesPage() {
     window.history.replaceState(null, '', newUrl);
   }, [filter, debouncedQuery, page]);
 
-  const { activeRepo } = useRepoContext();
+  const { activeRepo, isValidating: repoValidating } = useRepoContext();
 
   // Debounce search
   useEffect(() => {
@@ -212,6 +212,8 @@ export default function PoliciesPage() {
 
   // Fetch policies (server-side pagination)
   useEffect(() => {
+    if (repoValidating) return;
+
     const id = ++fetchIdRef.current;
     const isInitial = policies.length === 0 && loading;
     if (!isInitial) setTransitioning(true);
@@ -241,7 +243,7 @@ export default function PoliciesPage() {
       setLoading(false);
       setTransitioning(false);
     });
-  }, [page, debouncedQuery, filter, activeRepo]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [page, debouncedQuery, filter, activeRepo, repoValidating]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fetch summary (parallel, with retry)
   const fetchSummary = useCallback((retryCount = 0) => {
@@ -813,7 +815,7 @@ export default function PoliciesPage() {
 
         {/* Posture Header */}
         {!loading && (summary?.total ?? 0) > 0 && (
-          <GSAPReveal from={{ opacity: 0, y: 24 }} to={{ opacity: 1, y: 0 }} delay={0}>
+          <GSAPReveal from={{ opacity: 0, y: 24 }} to={{ opacity: 1, y: 0 }} delay={0} className="relative z-10">
             <div className="mb-6 space-y-4">
               {/* Hero Metrics */}
               {summaryError && (
@@ -1060,12 +1062,6 @@ export default function PoliciesPage() {
               'transition-opacity duration-200',
               visibleTransition && 'opacity-70 pointer-events-none',
             )}>
-              <GSAPStagger
-                key={`${page}-${filter}-${debouncedQuery}`}
-                stagger={0.05}
-                from={{ opacity: 0, y: 12 }}
-                to={{ opacity: 1, y: 0 }}
-              >
                 <div role="list" aria-label="Policies" className="grid grid-cols-1 gap-3">
                   <AnimatePresence mode="popLayout">
                     {policies.map((policy) => {
@@ -1140,7 +1136,6 @@ export default function PoliciesPage() {
                     })}
                   </AnimatePresence>
                 </div>
-              </GSAPStagger>
             </div>
           </div>
         )}

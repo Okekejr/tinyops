@@ -10,6 +10,7 @@ import {
   Inject,
   UseGuards,
   HttpStatus,
+  forwardRef,
 } from '@nestjs/common';
 import type IORedis from 'ioredis';
 import { JwtGuard } from '../auth/guards/jwt.guard';
@@ -21,12 +22,13 @@ import { AppException } from '../../common/app-exception';
 import { BoundedMap } from '../../common/bounded-map';
 import { CACHE_NAMES } from '../../common/cache-names';
 import { logger as rootLogger } from '../../common/logger';
-import { getDb, users, notificationDeliveryLog } from '@tinyops/db';
-import { eq, and, desc, gte, sql } from 'drizzle-orm';
+import { getDb, users, notificationDeliveryLog, rules } from '@tinyops/db';
+import { eq, and, desc, gte, sql, isNotNull } from 'drizzle-orm';
 import { NotificationsService } from './notifications.service';
 import { NotificationTriggerProcessor } from './notification-trigger.processor';
 import { ProcessorHeartbeatService } from './processor-heartbeat.service';
 import { SuppressionService } from './suppression.service';
+import { IntegrationsService } from '../integrations/integrations.service';
 import { appConfig } from '../../common/app-config';
 import { validate } from '../../common/validate';
 import { ErrorCode, userNotificationPreferenceSchema, quietHoursSchema, markReadSchema, limitOffsetSchema, NOTIFICATION_UPDATE_SOURCES } from '@tinyops/shared';
@@ -50,6 +52,7 @@ export class NotificationsController {
     private readonly triggerProcessor: NotificationTriggerProcessor,
     private readonly heartbeatService: ProcessorHeartbeatService,
     private readonly suppressionService: SuppressionService,
+    @Inject(forwardRef(() => IntegrationsService)) private readonly integrationsService: IntegrationsService,
     @Inject('REDIS') private readonly redis: IORedis | null,
   ) {}
 
@@ -85,6 +88,57 @@ export class NotificationsController {
     });
 
     return { success: true };
+  }
+
+  @Post('test-slack')
+  async sendTestSlackNotification(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { channel?: string },
+  ) {
+    let channel = body.channel;
+    if (!channel) {
+      const integrations = await this.integrationsService.listByOrg(req.user.orgId);
+      const slack = integrations.find((i) => i.provider === 'slack');
+      channel = (slack?.config as Record<string, unknown> | null)?.channel as string || undefined;
+      if (!channel) {
+        const db = getDb();
+        const packRules = await db
+          .select({ actionConfig: rules.actionConfig })
+          .from(rules)
+          .where(and(eq(rules.orgId, req.user.orgId), isNotNull(rules.packId)))
+          .limit(10);
+        const slackRule = packRules.find((r) => (r.actionConfig as Record<string, unknown>)?.provider === 'slack');
+        const ruleChannel = (slackRule?.actionConfig as Record<string, unknown> | null)?.params as Record<string, unknown> | undefined;
+        channel = (ruleChannel?.channel as string) ?? 'general';
+      }
+    }
+    channel = channel.replace(/^#/, '');
+    try {
+      const result = await this.integrationsService.executeAction(
+        req.user.orgId,
+        'slack',
+        'send_message',
+        {
+          channel,
+          message: '✅ TinyOps test notification — your Slack integration is working!',
+        },
+      );
+      if (!result.success) {
+        throw new AppException({
+          code: 'SERVICE_UNAVAILABLE',
+          message: result.error ?? 'Failed to send Slack message',
+          status: HttpStatus.BAD_GATEWAY,
+        });
+      }
+      return { success: true, channel };
+    } catch (e) {
+      if (e instanceof AppException) throw e;
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'Slack is not connected or the channel was not found',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
   }
 
   @Get('quiet-hours')

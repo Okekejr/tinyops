@@ -28,6 +28,8 @@ export class StorageService {
     this.client = new S3Client({
       endpoint: storage.endpoint || undefined,
       region: 'auto',
+      forcePathStyle: true,
+      requestChecksumCalculation: 'WHEN_REQUIRED',
       credentials: {
         accessKeyId: storage.accessKey,
         secretAccessKey: storage.secretKey,
@@ -39,11 +41,10 @@ export class StorageService {
     return appConfig.isStorageConfigured;
   }
 
-  async generateUploadUrl(key: string, contentType: string): Promise<string> {
+  async generateUploadUrl(key: string, _contentType: string): Promise<string> {
     const command = new PutObjectCommand({
       Bucket: this.bucket,
       Key: key,
-      ContentType: contentType,
     });
     return getSignedUrl(this.client, command, { expiresIn: 300 });
   }

@@ -1,9 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useRef, useCallback } from 'react';
 import { toast } from 'sonner';
 import Link from 'next/link';
-import { Bell, Lock, Mail, MessageSquare, Monitor } from 'lucide-react';
+import { Lock, Mail, MessageSquare, Monitor } from 'lucide-react';
 import { NativeSelect } from '@/components/ui/native-select';
 import { cn } from '@/lib/utils';
 
@@ -48,21 +48,31 @@ export function NotificationPreferences({
 }: NotificationPreferencesProps) {
   const [prefs, setPrefs] = useState<NotificationPrefs>(currentPreferences ?? DEFAULT_PREFS);
   const [saving, setSaving] = useState(false);
+  const debounceRef = useRef<ReturnType<typeof setTimeout>>();
+  const latestPrefsRef = useRef(prefs);
+
+  const persist = useCallback((next: NotificationPrefs) => {
+    latestPrefsRef.current = next;
+    clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(async () => {
+      setSaving(true);
+      try {
+        await onSave(latestPrefsRef.current);
+        toast.success('Notification preferences saved');
+      } catch {
+        toast.error('Failed to save preferences');
+      } finally {
+        setSaving(false);
+      }
+    }, 600);
+  }, [onSave]);
 
   const update = (partial: Partial<NotificationPrefs>) => {
-    setPrefs((prev) => ({ ...prev, ...partial }));
-  };
-
-  const handleSave = async () => {
-    setSaving(true);
-    try {
-      await onSave(prefs);
-      toast.success('Notification preferences saved');
-    } catch {
-      toast.error('Failed to save preferences');
-    } finally {
-      setSaving(false);
-    }
+    setPrefs((prev) => {
+      const next = { ...prev, ...partial };
+      persist(next);
+      return next;
+    });
   };
 
   return (
@@ -75,7 +85,7 @@ export function NotificationPreferences({
         <NativeSelect
           value={prefs.threshold}
           onChange={(e) => update({ threshold: e.target.value as NotificationPrefs['threshold'] })}
-          disabled={readOnly}
+          disabled={readOnly || saving}
           size="md"
           className="w-full"
         >
@@ -105,6 +115,7 @@ export function NotificationPreferences({
           enabled={prefs.emailEnabled}
           onChange={(v) => update({ emailEnabled: v, dashboardOnly: !v && !prefs.slackEnabled })}
           readOnly={readOnly}
+          saving={saving}
         />
 
         {/* Slack */}
@@ -116,6 +127,7 @@ export function NotificationPreferences({
             enabled={prefs.slackEnabled}
             onChange={(v) => update({ slackEnabled: v, dashboardOnly: !v && !prefs.emailEnabled })}
             readOnly={readOnly}
+            saving={saving}
           />
         ) : (
           <div className="flex items-center justify-between rounded-lg border border-edge bg-surface-secondary/50 px-3 py-2.5">
@@ -130,18 +142,13 @@ export function NotificationPreferences({
         )}
       </div>
 
-      {readOnly ? (
+      {readOnly && (
         <p className="text-xs text-content-tertiary flex items-center gap-1.5">
           <Lock className="h-3.5 w-3.5" /> Notification settings are view-only for your role
         </p>
-      ) : (
-        <button
-          onClick={handleSave}
-          disabled={saving}
-          className="text-xs text-accent hover:text-accent-muted transition-colors disabled:opacity-50"
-        >
-          {saving ? 'Saving...' : 'Save preferences'}
-        </button>
+      )}
+      {saving && (
+        <p className="text-2xs text-content-tertiary animate-pulse">Saving...</p>
       )}
     </div>
   );
@@ -155,6 +162,7 @@ function ChannelToggle({
   onChange,
   alwaysOn,
   readOnly,
+  saving,
 }: {
   icon: React.ReactNode;
   label: string;
@@ -163,9 +171,11 @@ function ChannelToggle({
   onChange?: (v: boolean) => void;
   alwaysOn?: boolean;
   readOnly?: boolean;
+  saving?: boolean;
 }) {
+  const disabled = readOnly || saving;
   return (
-    <div className={cn("flex items-center justify-between rounded-lg border border-edge bg-surface-secondary px-3 py-2.5", readOnly && "opacity-60")}>
+    <div className={cn("flex items-center justify-between rounded-lg border border-edge bg-surface-secondary px-3 py-2.5", disabled && "opacity-60")}>
       <div className="flex items-center gap-2">
         <span className="text-content-tertiary">{icon}</span>
         <div>
@@ -177,24 +187,22 @@ function ChannelToggle({
         <span className="text-2xs text-success font-medium">Always on</span>
       ) : (
         <button
-          onClick={() => !readOnly && onChange?.(!enabled)}
-          disabled={readOnly}
+          onClick={() => !disabled && onChange?.(!enabled)}
+          disabled={disabled}
           className={cn(
-            'relative h-5 w-9 rounded-full transition-colors',
+            'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200',
             enabled ? 'bg-accent' : 'bg-surface-tertiary',
-            readOnly && 'cursor-not-allowed',
+            disabled && 'cursor-not-allowed opacity-50',
           )}
           role="switch"
           aria-checked={enabled}
           aria-label={`${label} notifications`}
         >
           <span
-            className={cn(
-              'absolute top-0.5 h-4 w-4 rounded-full bg-white transition-transform shadow-sm',
-              enabled ? 'translate-x-4' : 'translate-x-0.5',
-            )}
-        />
-      </button>
+            className="block h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200"
+            style={{ transform: enabled ? 'translateX(16px)' : 'translateX(2px)' }}
+          />
+        </button>
       )}
     </div>
   );

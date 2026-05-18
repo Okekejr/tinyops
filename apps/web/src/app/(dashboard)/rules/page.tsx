@@ -288,6 +288,10 @@ function RulesPageContent() {
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>(
     (searchParams.get('dir') as 'asc' | 'desc') ?? 'asc',
   );
+  const [modeFilter, setModeFilter] = useState<'all' | 'live' | 'shadow' | 'disabled'>('all');
+  const [triggerFilter, setTriggerFilter] = useState<'all' | 'poll' | 'webhook' | 'schedule'>('all');
+  const [rulesPage, setRulesPage] = useState(1);
+  const RULES_PAGE_SIZE = 20;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkDeleteTarget, setBulkDeleteTarget] = useState<RuleRow[] | null>(null);
   const [members, setMembers] = useState<Map<string, TeamMember>>(new Map());
@@ -580,10 +584,12 @@ function RulesPageContent() {
     if (activeFilter === 'scheduler_pending' && r.schedulerStatus !== 'pending_registration') return false;
     if (activeFilter === 'timeout' && r.lastStatus !== 'timeout') return false;
     if (activeFilter === 'config_issue' && !degradedRuleIds.has(r.id)) return false;
+    if (modeFilter !== 'all' && r.mode !== modeFilter) return false;
+    if (triggerFilter !== 'all' && r.triggerType !== triggerFilter) return false;
     const q = search.toLowerCase();
     const repo = getRuleRepo(r) ?? '';
     const matchesSearch = r.name.toLowerCase().includes(q) || repo.toLowerCase().includes(q);
-    const matchesRepo = !repoFilter || repo === repoFilter;
+    const matchesRepo = !repoFilter || !repo || repo === repoFilter;
     return matchesSearch && matchesRepo;
   });
 
@@ -612,21 +618,26 @@ function RulesPageContent() {
     });
   }, [filtered, sortKey, sortDir]);
 
+  const totalRulesPages = Math.max(1, Math.ceil(sorted.length / RULES_PAGE_SIZE));
+  const paginatedRules = sorted.slice((rulesPage - 1) * RULES_PAGE_SIZE, rulesPage * RULES_PAGE_SIZE);
+
+  useEffect(() => { setRulesPage(1); }, [search, repoFilter, modeFilter, triggerFilter, activeFilter]);
+
   const stats = useMemo(() => {
-    if (rules.length === 0) return [];
-    const failing = rules.filter((r) => r.lastStatus === 'failure' && r.mode !== 'disabled').length;
-    const disabled = rules.filter((r) => r.mode === 'disabled').length;
-    const latest = rules.reduce((acc: string | null, r) => {
+    if (filtered.length === 0) return [];
+    const failing = filtered.filter((r) => r.lastStatus === 'failure' && r.mode !== 'disabled').length;
+    const disabled = filtered.filter((r) => r.mode === 'disabled').length;
+    const latest = filtered.reduce((acc: string | null, r) => {
       if (!r.lastRunAt) return acc;
       return !acc || new Date(r.lastRunAt) > new Date(acc) ? r.lastRunAt : acc;
     }, null);
     return [
-      { label: 'Total', value: rules.length },
+      { label: 'Total', value: filtered.length },
       ...(failing > 0 ? [{ label: 'Failing', value: failing, variant: 'danger' as const }] : []),
       ...(disabled > 0 ? [{ label: 'Disabled', value: disabled }] : []),
       { label: 'Last run', value: latest ? formatRelative(latest) : 'Never' },
     ];
-  }, [rules]);
+  }, [filtered]);
 
   const prevSchedulerStatuses = useRef<Map<string, string>>(new Map());
   const [recentlyRegistered, setRecentlyRegistered] = useState<Map<string, number>>(new Map());
@@ -741,7 +752,7 @@ function RulesPageContent() {
           <div>
             <p className="text-sm font-medium text-content-primary">Welcome to your team&apos;s rules</p>
             <p className="text-xs text-content-tertiary mt-1">
-              Your team has {rules.length} active rule{rules.length !== 1 ? 's' : ''} protecting {repoCount} repo{repoCount !== 1 ? 's' : ''}.
+              Your team has {filtered.length} active rule{filtered.length !== 1 ? 's' : ''} protecting {repoCount} repo{repoCount !== 1 ? 's' : ''}.
               Browse them to understand your automation setup, or create your first rule.
             </p>
           </div>
@@ -781,7 +792,7 @@ function RulesPageContent() {
 
       {stats.length > 0 && !loading && <StatBar stats={stats} className="mb-6" />}
 
-      <div className="relative mb-6">
+      <div className="relative mb-4">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-content-tertiary" />
         <input
           type="text"
@@ -790,6 +801,45 @@ function RulesPageContent() {
           onChange={(e) => setSearch(e.target.value)}
           className="w-full h-9 pl-10 pr-4 rounded-lg bg-surface-secondary border border-edge text-sm text-content-primary placeholder:text-content-tertiary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40 transition-all"
         />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-6">
+        <div className="flex items-center gap-1.5">
+          <span className="text-2xs text-content-tertiary font-medium uppercase tracking-wider mr-1">Mode</span>
+          {(['all', 'live', 'shadow', 'disabled'] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => setModeFilter(mode)}
+              className={cn(
+                'px-2.5 py-1 rounded-full text-xs font-medium border transition-all duration-150',
+                modeFilter === mode
+                  ? 'bg-accent/10 text-accent border-accent/20'
+                  : 'bg-surface-secondary text-content-secondary border-edge hover:bg-surface-tertiary',
+              )}
+            >
+              {mode === 'all' ? 'All' : mode.charAt(0).toUpperCase() + mode.slice(1)}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-1.5">
+          <span className="text-2xs text-content-tertiary font-medium uppercase tracking-wider mr-1">Trigger</span>
+          {(['all', 'poll', 'webhook', 'schedule'] as const).map((trigger) => (
+            <button
+              key={trigger}
+              type="button"
+              onClick={() => setTriggerFilter(trigger)}
+              className={cn(
+                'px-2.5 py-1 rounded-full text-xs font-medium border transition-all duration-150',
+                triggerFilter === trigger
+                  ? 'bg-accent/10 text-accent border-accent/20'
+                  : 'bg-surface-secondary text-content-secondary border-edge hover:bg-surface-tertiary',
+              )}
+            >
+              {trigger === 'all' ? 'All' : trigger.charAt(0).toUpperCase() + trigger.slice(1)}
+            </button>
+          ))}
+        </div>
       </div>
 
       {repoGroups.length >= 2 && (
@@ -916,7 +966,7 @@ function RulesPageContent() {
 
         <div role="rowgroup" aria-busy={loading || deliveriesLoading} aria-label={`Rules list, ${sorted.length} rules`}>
           <AnimatePresence mode="popLayout">
-            {sorted.map((rule, index) => {
+            {paginatedRules.map((rule, index) => {
               const TriggerIcon = triggerIcons[rule.triggerType as keyof typeof triggerIcons];
               const isSelected = selectedIds.has(rule.id);
               const member = rule.createdBy ? members.get(rule.createdBy) : undefined;
@@ -1138,6 +1188,32 @@ function RulesPageContent() {
           </motion.div>
         )}
       </div>
+
+      {totalRulesPages > 1 && (
+        <div className="flex items-center justify-between mt-4 px-1">
+          <span className="text-xs text-content-tertiary">
+            Page {rulesPage} of {totalRulesPages} ({sorted.length} rule{sorted.length !== 1 ? 's' : ''})
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={rulesPage <= 1}
+              onClick={() => setRulesPage((p) => p - 1)}
+            >
+              Previous
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={rulesPage >= totalRulesPages}
+              onClick={() => setRulesPage((p) => p + 1)}
+            >
+              Next
+            </Button>
+          </div>
+        </div>
+      )}
 
       <AnimatePresence>
         {isSelecting && (

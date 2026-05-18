@@ -19,7 +19,6 @@ import { StatusPulse } from '@/components/ui/status-pulse';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { PeriodToggle } from '@/components/dashboard/period-toggle';
 import { usePeriod } from '@/hooks/use-period';
-import { WaitingForDataState } from '@/components/dashboard/waiting-for-data';
 import { SafeToDeployBanner } from '@/components/deploy-safety/safe-to-deploy';
 import { DeployTimeline, type DeployEvent } from '@/components/deploy-safety/deploy-timeline';
 import { RiskHeatmap, type HeatmapCell } from '@/components/deploy-safety/risk-heatmap';
@@ -149,7 +148,9 @@ function buildHeatmapData(analytics: PackAnalytics | null): HeatmapCell[] {
   if (!analytics) return [];
   const cells = new Map<string, HeatmapCell>();
   for (const event of analytics.recentEvents) {
+    if (!event.triggeredAt) continue;
     const d = new Date(event.triggeredAt);
+    if (isNaN(d.getTime())) continue;
     const day = d.getDay();
     const hour = d.getHours();
     const key = `${day}-${hour}`;
@@ -182,21 +183,23 @@ function buildSafetyChecks(analytics: PackAnalytics | null): SafetyCheck[] {
 
 function buildTimelineEvents(analytics: PackAnalytics | null): DeployEvent[] {
   if (!analytics) return [];
-  return analytics.recentEvents.map((e) => {
-    const d = new Date(e.triggeredAt);
-    const isFridayEvening = d.getDay() === 5 && d.getHours() >= 16;
-    const isWeekend = d.getDay() === 0 || d.getDay() === 6;
-    return {
-      id: e.id,
-      ruleId: e.ruleId,
-      ruleName: e.ruleName,
-      status: e.status === 'success' ? 'success' as const : e.status === 'failure' ? 'failure' as const : 'warning' as const,
-      triggeredAt: e.triggeredAt,
-      detail: e.detail,
-      riskLevel: isFridayEvening || isWeekend ? 'high' as const : 'low' as const,
-      riskReason: isFridayEvening ? 'Friday evening deploy' : isWeekend ? 'Weekend deploy' : undefined,
-    };
-  });
+  return analytics.recentEvents
+    .filter((e) => e.triggeredAt && !isNaN(new Date(e.triggeredAt).getTime()))
+    .map((e) => {
+      const d = new Date(e.triggeredAt);
+      const isFridayEvening = d.getDay() === 5 && d.getHours() >= 16;
+      const isWeekend = d.getDay() === 0 || d.getDay() === 6;
+      return {
+        id: e.id,
+        ruleId: e.ruleId,
+        ruleName: e.ruleName,
+        status: e.status === 'success' ? 'success' as const : e.status === 'failure' ? 'failure' as const : 'warning' as const,
+        triggeredAt: e.triggeredAt,
+        detail: e.detail,
+        riskLevel: isFridayEvening || isWeekend ? 'high' as const : 'low' as const,
+        riskReason: isFridayEvening ? 'Friday evening deploy' : isWeekend ? 'Weekend deploy' : undefined,
+      };
+    });
 }
 
 export default function DeploySafetyPage() {
@@ -412,30 +415,6 @@ export default function DeploySafetyPage() {
     );
   }
 
-  // Waiting for data state
-  if (analytics && analytics.totalExecutions === 0) {
-    return (
-      <PageTransition className="space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-xl font-semibold text-content-primary">Deploy Safety</h1>
-            <p className="text-sm text-content-tertiary mt-1">Setting up...</p>
-          </div>
-          <IconButton
-            icon={<Settings className="h-4 w-4" />}
-            label="Deploy Safety settings"
-            variant="ghost"
-            onClick={() => router.push('/dashboard/deploy-safety/settings')}
-          />
-        </div>
-        <WaitingForDataState
-          packName="Deploy Safety"
-          expectedTimeline="Deploy Safety monitors pushes to your main branch via GitHub webhooks. First data arrives after your next push to main."
-          settingsLink="/integrations"
-        />
-      </PageTransition>
-    );
-  }
 
   // Activated dashboard
   const totalExecs = analytics?.totalExecutions ?? 0;

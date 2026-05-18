@@ -3,8 +3,12 @@ const HOUR = 3_600_000;
 const DAY = 86_400_000;
 const WEEK = 604_800_000;
 
-function toDate(date: string | Date): Date {
-  return typeof date === 'string' ? new Date(date) : date;
+function toDate(date: string | number | Date | null | undefined): Date {
+  if (!date) return new Date(0);
+  if (date instanceof Date) return date;
+  if (typeof date === 'number') return new Date(date);
+  if (typeof date === 'string') return new Date(date);
+  return new Date(0);
 }
 
 export function formatRelativeFromEpoch(epochMs: number | null | undefined): string | null {
@@ -12,7 +16,8 @@ export function formatRelativeFromEpoch(epochMs: number | null | undefined): str
   return formatRelative(new Date(epochMs));
 }
 
-export function formatRelative(date: string | Date): string {
+export function formatRelative(date: string | number | Date | null | undefined): string {
+  if (!date) return '—';
   const d = toDate(date);
   if (isNaN(d.getTime())) return '—';
   const now = Date.now();
@@ -26,7 +31,7 @@ export function formatRelative(date: string | Date): string {
   return formatShort(d);
 }
 
-export function formatShort(date: string | Date): string {
+export function formatShort(date: string | number | Date): string {
   const d = toDate(date);
   if (isNaN(d.getTime())) return '—';
   const now = new Date();
@@ -39,7 +44,7 @@ export function formatShort(date: string | Date): string {
   });
 }
 
-export function formatFull(date: string | Date): string {
+export function formatFull(date: string | number | Date): string {
   const d = toDate(date);
   if (isNaN(d.getTime())) return '—';
   return d.toLocaleDateString('en-US', {
@@ -49,7 +54,7 @@ export function formatFull(date: string | Date): string {
   });
 }
 
-export function formatWithTime(date: string | Date): string {
+export function formatWithTime(date: string | number | Date): string {
   const d = toDate(date);
   if (isNaN(d.getTime())) return '—';
   return d.toLocaleDateString('en-US', {
@@ -60,7 +65,7 @@ export function formatWithTime(date: string | Date): string {
   });
 }
 
-export function formatTooltip(date: string | Date): string {
+export function formatTooltip(date: string | number | Date): string {
   const d = toDate(date);
   if (isNaN(d.getTime())) return '—';
   return d.toLocaleDateString('en-US', {
@@ -86,7 +91,7 @@ export function formatFuture(date: Date | null): string {
   return `in ${diffDays}d`;
 }
 
-export function formatGroupLabel(date: string | Date): string {
+export function formatGroupLabel(date: string | number | Date): string {
   const d = toDate(date);
   if (isNaN(d.getTime())) return '—';
   const now = new Date();

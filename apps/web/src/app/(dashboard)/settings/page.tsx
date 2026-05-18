@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect, useRef, Suspense } from 'react';
+import { useCallback, useEffect, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
@@ -46,8 +46,6 @@ function SettingsContent() {
   const exportParam = searchParams.get('export');
 
   const [activeTab, setActiveTab] = useTabSync<TabId>('profile', TAB_IDS, TAB_REDIRECTS);
-  const [dirtyTabs, setDirtyTabs] = useState<Set<string>>(new Set());
-  const [showDirtyWarning, setShowDirtyWarning] = useState<TabId | null>(null);
   const mobileTabsRef = useRef<HTMLDivElement>(null);
 
   // Auto-switch to danger tab when export param is present
@@ -57,41 +55,10 @@ function SettingsContent() {
     }
   }, [exportParam, setActiveTab]);
 
-  const handleDirtyChange = useCallback((tabId: string, dirty: boolean) => {
-    setDirtyTabs((prev) => {
-      const next = new Set(prev);
-      if (dirty) next.add(tabId);
-      else next.delete(tabId);
-      return next;
-    });
-  }, []);
-
   const handleTabSwitch = useCallback((tabId: TabId) => {
-    if (dirtyTabs.has(activeTab)) {
-      setShowDirtyWarning(tabId);
-      return;
-    }
     setActiveTab(tabId);
-  }, [activeTab, dirtyTabs, setActiveTab]);
+  }, [setActiveTab]);
 
-  const confirmSwitch = useCallback(() => {
-    if (showDirtyWarning) {
-      setDirtyTabs((prev) => {
-        const next = new Set(prev);
-        next.delete(activeTab);
-        return next;
-      });
-      setActiveTab(showDirtyWarning);
-      setShowDirtyWarning(null);
-    }
-  }, [activeTab, showDirtyWarning, setActiveTab]);
-
-  useEffect(() => {
-    if (dirtyTabs.size === 0) return;
-    const handler = (e: BeforeUnloadEvent) => { e.preventDefault(); };
-    window.addEventListener('beforeunload', handler);
-    return () => window.removeEventListener('beforeunload', handler);
-  }, [dirtyTabs.size]);
 
   useEffect(() => {
     const container = mobileTabsRef.current;
@@ -180,8 +147,8 @@ function SettingsContent() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.2 }}
           >
-            {activeTab === 'profile' && <ProfileTab onDirtyChange={(d) => handleDirtyChange('profile', d)} />}
-            {activeTab === 'organization' && <OrganizationTab onDirtyChange={(d) => handleDirtyChange('organization', d)} />}
+            {activeTab === 'profile' && <ProfileTab />}
+            {activeTab === 'organization' && <OrganizationTab />}
             {activeTab === 'billing' && <BillingTab />}
             {activeTab === 'notifications' && <NotificationsTab />}
             {activeTab === 'security' && <SecurityTab />}
@@ -191,29 +158,6 @@ function SettingsContent() {
         </div>
       </div>
 
-      {showDirtyWarning && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Unsaved changes warning">
-          <div className="w-full max-w-sm rounded-xl border border-edge bg-surface-secondary p-6 space-y-4">
-            <h3 className="text-sm font-semibold text-content-primary">You have unsaved changes</h3>
-            <p className="text-xs text-content-tertiary">Switching tabs will discard your changes.</p>
-            <div className="flex justify-end gap-2">
-              <button
-                onClick={() => setShowDirtyWarning(null)}
-                className="px-3 py-1.5 rounded-lg text-sm text-content-secondary hover:bg-surface-tertiary transition-colors"
-                autoFocus
-              >
-                Stay
-              </button>
-              <button
-                onClick={confirmSwitch}
-                className="px-3 py-1.5 rounded-lg text-sm bg-danger/10 text-danger hover:bg-danger/20 transition-colors"
-              >
-                Discard
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </PageTransition>
   );
 }

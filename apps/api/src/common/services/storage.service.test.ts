@@ -127,14 +127,13 @@ describe('StorageService', () => {
           params: {
             Bucket: 'test-bucket',
             Key: 'avatars/org-1/123.webp',
-            ContentType: 'image/webp',
           },
         }),
         { expiresIn: 300 },
       );
     });
 
-    it('uses correct content type', async () => {
+    it('does not include ContentType in signed params (allows browser flexibility)', async () => {
       mockGetSignedUrl.mockResolvedValue('https://url.test');
 
       await service.generateUploadUrl('exports/org-1/data.zip', 'application/zip');
@@ -142,11 +141,9 @@ describe('StorageService', () => {
       expect(mockGetSignedUrl).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({
-          params: expect.objectContaining({
-            ContentType: 'application/zip',
-          }),
+          params: { Bucket: 'test-bucket', Key: 'exports/org-1/data.zip' },
         }),
-        expect.anything(),
+        { expiresIn: 300 },
       );
     });
   });

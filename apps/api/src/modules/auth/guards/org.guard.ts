@@ -8,6 +8,7 @@ import { Reflector } from '@nestjs/core';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { AppException } from '../../../common/app-exception';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
+import { SKIP_ORG_CHECK_KEY } from '../decorators/skip-org-check.decorator';
 
 @Injectable()
 export class OrgGuard implements CanActivate {
@@ -19,6 +20,12 @@ export class OrgGuard implements CanActivate {
       context.getClass(),
     ]);
     if (isPublic) return true;
+
+    const skipOrgCheck = this.reflector.getAllAndOverride<boolean>(SKIP_ORG_CHECK_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (skipOrgCheck) return true;
 
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const user = request.user;

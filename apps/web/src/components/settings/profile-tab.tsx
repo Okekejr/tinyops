@@ -142,13 +142,6 @@ export function ProfileTab({ onDirtyChange }: { onDirtyChange?: (dirty: boolean)
     return () => window.removeEventListener('keydown', handler);
   }, [canSave, handleSave]);
 
-  useEffect(() => {
-    const handler = (e: BeforeUnloadEvent) => {
-      if (isDirty) { e.preventDefault(); }
-    };
-    window.addEventListener('beforeunload', handler);
-    return () => window.removeEventListener('beforeunload', handler);
-  }, [isDirty]);
 
 
   if (loading) {

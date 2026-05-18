@@ -20,7 +20,6 @@ import { StatusPulse } from '@/components/ui/status-pulse';
 import { MiniSparkline } from '@/components/ui/mini-sparkline';
 import { PeriodToggle } from '@/components/dashboard/period-toggle';
 import { usePeriod } from '@/hooks/use-period';
-import { WaitingForDataState } from '@/components/dashboard/waiting-for-data';
 import { CostTrendChart } from '@/components/cost-guard/cost-trend-chart';
 import { AlertHistory } from '@/components/cost-guard/alert-history';
 import { RuleStatusCard } from '@/components/cost-guard/rule-status-card';
@@ -211,30 +210,6 @@ export default function CostGuardPage() {
     );
   }
 
-  // Waiting for data state
-  if (analytics && analytics.totalExecutions === 0) {
-    return (
-      <PageTransition className="space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-xl font-semibold text-content-primary">Cost Guard</h1>
-            <p className="text-sm text-content-tertiary mt-1">Setting up...</p>
-          </div>
-          <IconButton
-            icon={<Settings className="h-4 w-4" />}
-            label="Cost Guard settings"
-            variant="ghost"
-            onClick={() => router.push('/dashboard/cost-guard/settings')}
-          />
-        </div>
-        <WaitingForDataState
-          packName="Cost Guard"
-          expectedTimeline="Cost Guard checks run on each push or on a schedule. First data typically arrives within a few minutes of your next code push."
-          settingsLink="/dashboard/cost-guard/settings"
-        />
-      </PageTransition>
-    );
-  }
 
   // Activated dashboard
   const failedEvents = analytics?.recentEvents.filter((e) => e.status === 'failure') ?? [];
@@ -358,6 +333,7 @@ export default function CostGuardPage() {
                     status={rule.status}
                     unit={rule.unit}
                     defaultThreshold={rule.defaultThreshold}
+                    configuredThreshold={rule.name === COST_GUARD_RULES.vercelBudgetAlert.name ? configuredThreshold : undefined}
                   />
                 </StaggerItem>
               ))}

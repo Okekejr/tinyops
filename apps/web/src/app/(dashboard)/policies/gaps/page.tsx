@@ -143,16 +143,16 @@ export default function PolicyGapsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <h1 className="text-lg font-semibold text-content-primary">Coverage gaps</h1>
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 p-0.5 rounded-lg bg-surface-secondary/50 border border-edge">
+          <div className="flex items-center gap-1 p-1 rounded-lg bg-surface-secondary border border-edge">
             {(['24h', '7d', '30d'] as const).map((range) => (
               <button
                 key={range}
                 onClick={() => setTimeRange(range)}
                 className={cn(
-                  'px-3 py-1 text-xs font-medium rounded-md transition-colors',
+                  'px-3 py-1.5 text-xs font-medium rounded-md transition-colors',
                   timeRange === range
-                    ? 'bg-surface-primary text-content-primary shadow-sm'
-                    : 'text-content-tertiary hover:text-content-secondary',
+                    ? 'bg-accent/10 text-accent border border-accent/20'
+                    : 'text-content-tertiary hover:text-content-secondary hover:bg-surface-tertiary',
                 )}
               >
                 {range}

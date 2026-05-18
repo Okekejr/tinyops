@@ -114,6 +114,25 @@ export class IntegrationsService implements IntegrationBridge {
           .where(eq(organizations.id, orgId));
       }
 
+      const reenabledRules = await db
+        .update(rules)
+        .set({ mode: 'live', enabled: true, updatedAt: new Date() })
+        .where(
+          and(
+            eq(rules.orgId, orgId),
+            eq(rules.mode, 'disabled'),
+            or(
+              sql`${rules.conditionConfig}->>'provider' = ${providerName}`,
+              sql`${rules.actionConfig}->>'provider' = ${providerName}`,
+            ),
+          ),
+        )
+        .returning({ id: rules.id, name: rules.name });
+
+      if (reenabledRules.length > 0) {
+        log.info({ orgId, provider: providerName, count: reenabledRules.length }, 'Re-enabled rules after integration reconnect');
+      }
+
       return {
         id: updated.id,
         provider: updated.provider,
@@ -122,6 +141,7 @@ export class IntegrationsService implements IntegrationBridge {
         createdAt: updated.createdAt,
         updatedAt: updated.updatedAt,
         _username: enriched._username,
+        reenabledRules,
       };
     }
 
@@ -686,7 +706,6 @@ export class IntegrationsService implements IntegrationBridge {
       .where(
         and(
           eq(rules.orgId, orgId),
-          sql`${rules.mode} != 'disabled'`,
           or(
             sql`${rules.conditionConfig}->>'provider' = ${providerId}`,
             sql`${rules.actionConfig}->>'provider' = ${providerId}`,
@@ -923,9 +942,17 @@ export class IntegrationsService implements IntegrationBridge {
 
     const segmentDuration = 4 * 3_600_000;
     const segmentCount = Math.ceil((days * 24 * 3_600_000) / segmentDuration);
-    const initialState: 'healthy' | 'degraded' | 'unknown' = priorTransition
+    let initialState: 'healthy' | 'degraded' | 'unknown' = priorTransition
       ? (priorTransition.toHealthy ? 'healthy' : 'degraded')
       : 'unknown';
+
+    if (initialState === 'unknown' && transitions.length === 0) {
+      const cacheKey = `${orgId}:${provider}`;
+      const cached = await this.getCachedHealth(cacheKey);
+      if (cached) {
+        initialState = cached.healthy ? 'healthy' : 'degraded';
+      }
+    }
 
     const segments: Array<'healthy' | 'degraded' | 'unknown'> = Array(segmentCount).fill(initialState);
 
