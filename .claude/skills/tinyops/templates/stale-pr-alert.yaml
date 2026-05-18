@@ -1,0 +1,19 @@
+name: Stale PR Alert
+description: Alert when a PR has no activity for 7+ days
+trigger:
+  type: poll
+  interval: 1h
+condition:
+  provider: github
+  check: pr_age_days
+  operator: gt
+  value: 7
+action:
+  provider: slack-notifications
+  method: send_message
+  params:
+    channel: "#engineering"
+    message: "PR '{{pr_title}}' has been open for {{pr_age_days}} days with no activity."
+schedule_guard:
+  during_business_hours: true
+  days_of_week: [1, 2, 3, 4, 5]
