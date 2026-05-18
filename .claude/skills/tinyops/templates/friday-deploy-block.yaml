@@ -4,11 +4,6 @@ trigger:
   type: webhook
   event: deployment
   source: github
-condition:
-  provider: github
-  check: deploy_day
-  operator: eq
-  value: 5
 action:
   provider: github
   method: create_comment
