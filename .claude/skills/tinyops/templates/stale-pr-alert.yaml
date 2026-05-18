@@ -5,7 +5,7 @@ trigger:
   interval: 1h
 condition:
   provider: github
-  check: pr_age_days
+  check: pr.age
   operator: gt
   value: 7
 action:

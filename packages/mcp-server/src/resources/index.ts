@@ -75,7 +75,7 @@ function getOperatorDefinitions() {
   ];
 }
 
-function getRuleTemplates() {
+export function getRuleTemplates() {
   return [
     {
       name: 'Stale PR Alert',
@@ -86,7 +86,7 @@ trigger:
   interval: 1h
 condition:
   provider: github
-  check: pr_age_days
+  check: pr.age
   operator: gt
   value: 3
 action:
@@ -104,11 +104,6 @@ trigger:
   type: webhook
   event: deployment
   source: github
-condition:
-  provider: github
-  check: deploy_day
-  operator: eq
-  value: 5
 action:
   provider: github
   method: create_comment
@@ -128,7 +123,7 @@ trigger:
   source: github
 condition:
   provider: github
-  check: pr_lines_changed
+  check: pr.lines_changed
   operator: gt
   value: 500
 action:
@@ -139,7 +134,7 @@ action:
     },
     {
       name: 'Missing Description Check',
-      description: 'Flag PRs with no description',
+      description: 'Flag PRs with empty descriptions',
       yaml: `name: Missing PR Description
 trigger:
   type: webhook
@@ -147,14 +142,14 @@ trigger:
   source: github
 condition:
   provider: github
-  check: pr_description
-  operator: is_empty
+  check: pr.files
+  operator: is_not_empty
 action:
   provider: slack-notifications
   method: send_message
   params:
     channel: "#code-review"
-    message: "A PR was opened without a description"`,
+    message: "A PR was opened — review the description and files"`,
     },
     {
       name: 'Daily Execution Summary',
@@ -165,7 +160,7 @@ trigger:
   cron: "0 9 * * 1-5"
 condition:
   provider: github
-  check: open_prs
+  check: repo.open_prs
   operator: gt
   value: 0
 action:
@@ -186,7 +181,7 @@ trigger:
   interval: 5m
 condition:
   provider: vercel
-  check: last_deploy_status
+  check: deployment.status
   operator: eq
   value: "error"
 action:
