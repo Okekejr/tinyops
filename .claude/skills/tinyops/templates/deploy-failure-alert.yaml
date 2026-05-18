@@ -5,7 +5,7 @@ trigger:
   interval: 5m
 condition:
   provider: vercel
-  check: last_deploy_status
+  check: deployment.status
   operator: eq
   value: "error"
 action:

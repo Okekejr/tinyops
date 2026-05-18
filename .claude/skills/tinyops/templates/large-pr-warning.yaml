@@ -6,7 +6,7 @@ trigger:
   source: github
 condition:
   provider: github
-  check: pr_lines_changed
+  check: pr.lines_changed
   operator: gt
   value: 500
 action:

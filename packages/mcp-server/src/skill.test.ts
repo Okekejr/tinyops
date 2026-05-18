@@ -3,6 +3,7 @@ import { readFileSync, existsSync } from 'fs';
 import { resolve } from 'path';
 import { ruleSchema } from '@tinyops/shared';
 import { parse as parseYaml } from 'yaml';
+import { getRuleTemplates } from './resources/index.js';
 
 const SKILL_ROOT = resolve(__dirname, '../../../.claude/skills/tinyops');
 
@@ -192,4 +193,60 @@ describe('friday-deploy-block.yaml (bug fix verification)', () => {
     expect(parsed.trigger.type).toBe('webhook');
     expect(parsed.trigger.event).toBe('deployment');
   });
+});
+
+describe('MCP resource templates (tinyops://rule-templates)', () => {
+  const templates = getRuleTemplates();
+
+  const VALID_CHECKS: Record<string, string[]> = {
+    github: [
+      'pr.files', 'pr.labels', 'pr.review_status', 'repo.open_issues',
+      'repo.open_prs', 'actions.status', 'pr.age', 'pr.lines_changed',
+      'repo.pull_requests', 'actions.latest_run',
+    ],
+    vercel: [
+      'billing.mtd', 'billing.projected', 'deployment.status',
+      'deployment.domain', 'deployment.latest', 'deployment.list',
+      'usage.bandwidth', 'usage.serverless_invocations',
+    ],
+    slack: ['channel.member_count'],
+    supabase: ['table.{name}.count', 'auth.users_count', 'db.size', 'storage.usage', 'edge_functions.invocations'],
+  };
+
+  it('returns 6 templates', () => {
+    expect(templates).toHaveLength(6);
+  });
+
+  for (const template of templates) {
+    describe(`${template.name}`, () => {
+      const parsed = parseYaml(template.yaml);
+
+      it('passes ruleSchema validation', () => {
+        const result = ruleSchema.safeParse(parsed);
+        if (!result.success) {
+          console.error(`${template.name} errors:`, result.error.format());
+        }
+        expect(result.success).toBe(true);
+      });
+
+      it('uses only implemented provider checks', () => {
+        if (!parsed.condition) return;
+
+        const provider = parsed.condition.provider;
+        const check = parsed.condition.check;
+        const validChecks = VALID_CHECKS[provider];
+
+        expect(validChecks, `Unknown provider: ${provider}`).toBeDefined();
+        expect(
+          validChecks,
+          `Check "${check}" is not implemented for provider "${provider}". Valid checks: ${validChecks?.join(', ')}`,
+        ).toContain(check);
+      });
+
+      it('does not use the removed deploy_day check', () => {
+        if (!parsed.condition) return;
+        expect(parsed.condition.check).not.toBe('deploy_day');
+      });
+    });
+  }
 });
