@@ -85,6 +85,7 @@ const SERVICE_ICONS: Record<string, React.ComponentType<{ className?: string }>>
   'PR Health': GitPullRequest,
   'GitHub Integration': Github,
   'Infrastructure': Server,
+  'Session Protection': ShieldCheck,
 };
 
 function buildCards(health: CombinedHealth): ServiceCard[] {
