@@ -116,7 +116,7 @@ export function BillingTab() {
         const r = data.reconciliation;
         setReconciliation(r ? { completedAt: r.completedAt, mismatchCount: r.mismatchCount } : null);
       })
-      .catch(() => {});
+      .catch(() => setReconciliation(null));
   }, []);
 
   const handleManageBilling = async () => {
