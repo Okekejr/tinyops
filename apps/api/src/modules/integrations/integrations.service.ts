@@ -7,7 +7,7 @@ import { QUEUE_NAMES } from '../../common/queue-config';
 
 const log = logger.child({ service: 'IntegrationsService' });
 import { getDb, integrations, rules, organizations, integrationHealthTransitions } from '@tinyops/db';
-import { eq, and, or, sql, inArray, gte, lt, desc } from 'drizzle-orm';
+import { eq, and, or, sql, inArray, gte, lt, desc, isNotNull } from 'drizzle-orm';
 import { PLAN_LIMITS, RULE_MODES, TIME_MS, getIntegrationTier, type Provider, type PlanType, type IntegrationBridge } from '@tinyops/shared';
 import { encryptCredentials, decryptCredentials } from './credential-encryption';
 import { BaseProvider, type ProviderContext } from './base.provider';
@@ -22,6 +22,7 @@ import { RecipientResolver } from '../notifications/recipient-resolver';
 import { appConfig } from '../../common/app-config';
 import { BoundedMap } from '../../common/bounded-map';
 import { CACHE_NAMES } from '../../common/cache-names';
+import { AuditWriterService } from '../../common/services/audit-writer.service';
 
 const HEALTH_CACHE_TTL_MS = 10 * 60 * 1000;
 
@@ -51,6 +52,7 @@ export class IntegrationsService implements IntegrationBridge {
     private readonly recipientResolver: RecipientResolver,
     @Inject('REDIS') private readonly redis: IORedis | null,
     @InjectQueue(QUEUE_NAMES.SUGGESTIONS_SCAN) private readonly suggestionsScanQueue: Queue,
+    private readonly auditWriter: AuditWriterService,
   ) {
     const providerInstances: BaseProvider[] = [
       new GitHubProvider(),
@@ -70,7 +72,7 @@ export class IntegrationsService implements IntegrationBridge {
     return provider;
   }
 
-  async connect(orgId: string, providerName: string, credentials: Record<string, unknown>) {
+  async connect(orgId: string, providerName: string, credentials: Record<string, unknown>, userId?: string) {
     const provider = this.getProvider(providerName);
     const { valid, enriched } = await provider.validateCredentials(credentials);
     if (!valid) throw new AppException({ code: 'VALIDATION_FAILED', message: 'Invalid credentials', status: HttpStatus.BAD_REQUEST });
@@ -114,23 +116,67 @@ export class IntegrationsService implements IntegrationBridge {
           .where(eq(organizations.id, orgId));
       }
 
-      const reenabledRules = await db
-        .update(rules)
-        .set({ mode: 'live', enabled: true, updatedAt: new Date() })
+      const disabledRules = await db
+        .select({ id: rules.id, name: rules.name, previousMode: rules.previousMode })
+        .from(rules)
         .where(
           and(
             eq(rules.orgId, orgId),
-            eq(rules.mode, 'disabled'),
+            eq(rules.mode, RULE_MODES.DISABLED),
+            isNotNull(rules.previousMode),
             or(
               sql`${rules.conditionConfig}->>'provider' = ${providerName}`,
               sql`${rules.actionConfig}->>'provider' = ${providerName}`,
             ),
           ),
         )
-        .returning({ id: rules.id, name: rules.name });
+        .limit(500);
 
-      if (reenabledRules.length > 0) {
+      const reenabledRules: { id: string; name: string; mode: string }[] = [];
+
+      if (disabledRules.length > 0) {
+        const restoreGroups = new Map<string, string[]>();
+        for (const rule of disabledRules) {
+          const targetMode = rule.previousMode ?? RULE_MODES.SHADOW;
+          const group = restoreGroups.get(targetMode) ?? [];
+          group.push(rule.id);
+          restoreGroups.set(targetMode, group);
+        }
+
+        for (const [targetMode, ids] of restoreGroups) {
+          // eslint-disable-next-line tinyops/no-await-in-loop -- batch update grouped by mode, max 3 iterations
+          const updated = await db
+            .update(rules)
+            .set({
+              mode: targetMode,
+              enabled: true,
+              previousMode: null,
+              updatedAt: new Date(),
+            })
+            .where(inArray(rules.id, ids))
+            .returning({ id: rules.id, name: rules.name });
+
+          for (const r of updated) {
+            reenabledRules.push({ ...r, mode: targetMode });
+          }
+        }
+
         log.info({ orgId, provider: providerName, count: reenabledRules.length }, 'Re-enabled rules after integration reconnect');
+
+        if (userId) {
+          this.auditWriter.write({
+            orgId,
+            actorId: userId,
+            action: 'rules.mode_restored',
+            resourceType: 'rule',
+            resourceId: null,
+            resourceName: null,
+            metadata: {
+              provider: providerName,
+              rules: reenabledRules.map(r => ({ id: r.id, name: r.name, restoredMode: r.mode })),
+            },
+          }).catch((err) => log.error({ err, orgId }, 'Failed to write mode restoration audit event'));
+        }
       }
 
       return {
@@ -142,6 +188,7 @@ export class IntegrationsService implements IntegrationBridge {
         updatedAt: updated.updatedAt,
         _username: enriched._username,
         reenabledRules,
+        isReconnect: true,
       };
     }
 
@@ -208,25 +255,39 @@ export class IntegrationsService implements IntegrationBridge {
     if (!integration) throw new AppException({ code: 'NOT_FOUND', message: `Integration ${providerName} not found`, status: HttpStatus.NOT_FOUND, recoverable: false });
 
     const dependentRules = await db
-      .select()
+      .select({ id: rules.id, name: rules.name, mode: rules.mode })
       .from(rules)
       .where(
         and(
           eq(rules.orgId, orgId),
-          sql`${rules.mode} != 'disabled'`,
+          sql`${rules.mode} != ${RULE_MODES.DISABLED}`,
           or(
             sql`${rules.conditionConfig}->>'provider' = ${providerName}`,
             sql`${rules.actionConfig}->>'provider' = ${providerName}`,
           ),
         ),
-      );
+      )
+      .limit(500);
 
     if (dependentRules.length > 0) {
-      const ruleIds = dependentRules.map((r) => r.id);
-      await db
-        .update(rules)
-        .set({ mode: RULE_MODES.DISABLED, enabled: false, updatedAt: new Date() })
-        .where(inArray(rules.id, ruleIds));
+      const modeGroups = new Map<string, string[]>();
+      for (const rule of dependentRules) {
+        const ids = modeGroups.get(rule.mode) ?? [];
+        ids.push(rule.id);
+        modeGroups.set(rule.mode, ids);
+      }
+      for (const [mode, ids] of modeGroups) {
+        // eslint-disable-next-line tinyops/no-await-in-loop -- batch update grouped by mode, max 3 iterations
+        await db
+          .update(rules)
+          .set({
+            previousMode: mode,
+            mode: RULE_MODES.DISABLED,
+            enabled: false,
+            updatedAt: new Date(),
+          })
+          .where(inArray(rules.id, ids));
+      }
     }
 
     await db.delete(integrations).where(eq(integrations.id, integration.id));
@@ -586,7 +647,7 @@ export class IntegrationsService implements IntegrationBridge {
       .where(
         and(
           eq(rules.orgId, orgId),
-          sql`${rules.mode} != 'disabled'`,
+          sql`${rules.mode} != ${RULE_MODES.DISABLED}`,
           or(
             sql`${rules.conditionConfig}->>'provider' = ${providerName}`,
             sql`${rules.actionConfig}->>'provider' = ${providerName}`,

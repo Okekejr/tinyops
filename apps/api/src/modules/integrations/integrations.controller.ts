@@ -75,7 +75,7 @@ export class IntegrationsController {
     @Body() body: Record<string, unknown>,
   ) {
     const credentials = validate(connectIntegrationSchema, body);
-    return this.integrationsService.connect(req.user.orgId, provider, credentials);
+    return this.integrationsService.connect(req.user.orgId, provider, credentials, req.user.userId);
   }
 
   @Post(':provider/disconnect')

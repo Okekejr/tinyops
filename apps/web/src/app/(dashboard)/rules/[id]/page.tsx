@@ -776,7 +776,7 @@ function RuleDetailContent() {
                 </div>
               )}
               {testResult.steps?.map((step: Record<string, unknown>, i: number) => {
-                const condDetail = step.conditionDetail as { check: string; operator: string; expectedValue: unknown; actualValue: unknown; passed: boolean } | undefined;
+                const condDetail = step.conditionDetail as { check: string; operator: string; expectedValue: unknown; actualValue: unknown; passed: boolean; matchedItems?: string[] } | undefined;
                 const actDetail = step.actionDetail as { provider: string; method: string; summary: string } | undefined;
                 return (
                   <div key={i}>
@@ -816,6 +816,29 @@ function RuleDetailContent() {
                             {JSON.stringify(condDetail.expectedValue)}
                           </span>
                         </div>
+                        {condDetail.matchedItems && condDetail.matchedItems.length > 0 && (
+                          <div className="rounded-md bg-surface-secondary/50 p-2 mt-2 space-y-0.5">
+                            <code className="text-2xs font-mono text-content-tertiary block mb-1">
+                              Pattern: {JSON.stringify(condDetail.expectedValue)}
+                            </code>
+                            <span className="text-2xs text-content-tertiary">
+                              {condDetail.passed ? 'Matched' : 'Unexpected matches'} ({condDetail.matchedItems.length}):
+                            </span>
+                            {condDetail.matchedItems.slice(0, 10).map((item, idx) => (
+                              <div key={idx} className="flex items-center gap-1.5 text-2xs font-mono">
+                                <span className={condDetail.passed ? 'text-success' : 'text-danger'}>
+                                  {condDetail.passed ? '✓' : '✗'}
+                                </span>
+                                <span className="text-content-secondary">{item}</span>
+                              </div>
+                            ))}
+                            {condDetail.matchedItems.length > 10 && (
+                              <span className="text-2xs text-content-tertiary block mt-1">
+                                +{condDetail.matchedItems.length - 10} more
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
                     )}
                     {actDetail && (

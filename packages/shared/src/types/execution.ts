@@ -28,6 +28,7 @@ export interface ConditionResult {
     operator: string;
     message: string;
   };
+  matchedItems?: string[];
 }
 
 export interface ExecutionResult {

@@ -1,8 +1,9 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Inject } from '@nestjs/common';
 import { Job } from 'bullmq';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
+import type IORedis from 'ioredis';
 import { HealthCheckService } from './health-check.service';
 import { PackSettingsService, type DeploySafetyConfig } from '../packs/pack-settings.service';
 import { IntegrationsService } from '../integrations/integrations.service';
@@ -29,11 +30,14 @@ export interface DeployHealthCheckJob {
 @Injectable()
 @Processor(QUEUE_NAMES.DEPLOY_HEALTH_CHECKS, { concurrency: 3 })
 export class DeployHealthCheckProcessor extends WorkerHost {
+  private static readonly HEALTH_RESULT_TTL = 86400; // 24 hours
+
   constructor(
     private readonly healthCheckService: HealthCheckService,
     private readonly packSettingsService: PackSettingsService,
     private readonly integrationsService: IntegrationsService,
     @InjectQueue(QUEUE_NAMES.DEPLOY_HEALTH_CHECKS) private readonly healthQueue: Queue,
+    @Inject('REDIS') private readonly redis: IORedis | null,
   ) {
     super();
   }
@@ -62,6 +66,12 @@ export class DeployHealthCheckProcessor extends WorkerHost {
         { orgId: data.orgId, statusCode: result.statusCode, responseTimeMs: result.responseTimeMs },
         'Health check passed',
       );
+      await this.writeHealthResult(data.orgId, {
+        healthy: true,
+        checkedAt: new Date().toISOString(),
+        responseTimeMs: result.responseTimeMs,
+        statusCode: result.statusCode,
+      });
       return;
     }
 
@@ -90,7 +100,29 @@ export class DeployHealthCheckProcessor extends WorkerHost {
       'Health check failed after all attempts',
     );
 
+    await this.writeHealthResult(data.orgId, {
+      healthy: false,
+      checkedAt: new Date().toISOString(),
+      responseTimeMs: result.responseTimeMs,
+      statusCode: result.statusCode,
+      error: result.error ?? `Health check failed with status ${result.statusCode}`,
+    });
+
     await this.sendSlackAlert(data, result);
+  }
+
+  private async writeHealthResult(orgId: string, payload: Record<string, unknown>): Promise<void> {
+    if (!this.redis) return;
+    await this.redis
+      .set(
+        `health-check-result:${orgId}`,
+        JSON.stringify(payload),
+        'EX',
+        DeployHealthCheckProcessor.HEALTH_RESULT_TTL,
+      )
+      .catch((err) => {
+        log.error({ err, orgId }, 'Failed to write health check result to Redis');
+      });
   }
 
   private async sendSlackAlert(
