@@ -1,45 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createGlobMatcher } from '@tinyops/shared';
-
-/**
- * Exercises the worker's compare() logic directly.
- * This test exists because the worker reimplements condition evaluation
- * separately from ConditionService — if the two drift, this catches it.
- * See PR #573 for the bug this prevents from recurring.
- */
-
-// Mirror of worker-main.ts compare() — keep in sync until the engines are unified
-function compare(actual: unknown, operator: string, expected: unknown): boolean {
-  const numericOps = ['gt', 'lt', 'gte', 'lte'];
-  if (numericOps.includes(operator)) {
-    const a = Number(actual);
-    const b = Number(expected);
-    if (isNaN(a) || isNaN(b)) return false;
-    if (operator === 'gt') return a > b;
-    if (operator === 'lt') return a < b;
-    if (operator === 'gte') return a >= b;
-    if (operator === 'lte') return a <= b;
-  }
-  switch (operator) {
-    case 'eq': return String(actual) === String(expected);
-    case 'contains': return String(actual).includes(String(expected));
-    case 'not_contains': return !String(actual).includes(String(expected));
-    case 'is_empty': return actual == null || String(actual).length === 0;
-    case 'is_not_empty': return actual != null && String(actual).length > 0;
-    case 'matches': return createGlobMatcher(String(expected))(String(actual));
-    case 'none_match': {
-      const items = Array.isArray(actual) ? actual : actual == null ? [] : [actual];
-      const matcher = createGlobMatcher(String(expected));
-      return items.every((item) => !matcher(String(item)));
-    }
-    case 'any_match': {
-      const items = Array.isArray(actual) ? actual : actual == null ? [] : [actual];
-      const matcher = createGlobMatcher(String(expected));
-      return items.some((item) => matcher(String(item)));
-    }
-    default: return false;
-  }
-}
+import { compare, evaluateCondition, getNestedValue } from './worker-conditions';
 
 describe('worker compare() — all 12 operators', () => {
   describe('numeric operators', () => {
@@ -87,7 +47,7 @@ describe('worker compare() — all 12 operators', () => {
     it('is_not_empty: null', () => expect(compare(null, 'is_not_empty', '')).toBe(false));
   });
 
-  describe('glob operators (the ones that were missing)', () => {
+  describe('glob operators', () => {
     it('matches: single value against pattern', () => {
       expect(compare('src/auth/login.ts', 'matches', '*.ts')).toBe(true);
       expect(compare('README.md', 'matches', '*.ts')).toBe(false);
@@ -154,5 +114,48 @@ describe('worker compare() — all 12 operators', () => {
       const longPattern = '*'.repeat(201);
       expect(compare('file.ts', 'matches', longPattern)).toBe(false);
     });
+  });
+});
+
+describe('evaluateCondition', () => {
+  it('resolves nested path and evaluates', () => {
+    const result = evaluateCondition(
+      { check: 'pull_request.title', operator: 'contains', value: 'fix' },
+      { pull_request: { title: 'fix: resolve bug' } },
+    );
+    expect(result.passed).toBe(true);
+    expect(result.actualValue).toBe('fix: resolve bug');
+  });
+
+  it('returns typeMismatch for numeric operator on non-numeric data', () => {
+    const result = evaluateCondition(
+      { check: 'count', operator: 'gt', value: 5 },
+      { count: 'not-a-number' },
+    );
+    expect(result.passed).toBe(false);
+    expect(result.typeMismatch).toBeDefined();
+    expect(result.typeMismatch!.message).toContain('not a number');
+  });
+
+  it('handles null data gracefully', () => {
+    const result = evaluateCondition(
+      { check: 'files', operator: 'none_match', value: '*.test.*' },
+      null,
+    );
+    expect(result.passed).toBe(true);
+  });
+});
+
+describe('getNestedValue', () => {
+  it('resolves dot-separated paths', () => {
+    expect(getNestedValue({ a: { b: { c: 42 } } }, 'a.b.c')).toBe(42);
+  });
+
+  it('returns undefined for missing paths', () => {
+    expect(getNestedValue({ a: 1 }, 'b.c')).toBeUndefined();
+  });
+
+  it('returns undefined for null input', () => {
+    expect(getNestedValue(null, 'a')).toBeUndefined();
   });
 });
