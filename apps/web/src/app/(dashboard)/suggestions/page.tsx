@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { CheckCircle, Lightbulb, RotateCw, Search } from 'lucide-react';
+import { CheckCircle, Clock, Lightbulb, RotateCw, Search } from 'lucide-react';
 import { NativeSelect } from '@/components/ui/native-select';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -18,6 +18,43 @@ import type { AISuggestion, SuggestionListResponse, SuggestionSource } from '@ti
 
 type SortOption = 'priority' | 'confidence' | 'newest';
 type ActionType = 'accepting' | 'dismissing' | 'snoozing';
+
+const ACCEPTED_IDS_KEY = 'suggestions_accepted_ids';
+const ACCEPTED_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+interface StoredAcceptedId {
+  id: string;
+  at: number;
+}
+
+function getStoredAcceptedIds(): Set<string> {
+  try {
+    const raw = safeLocalStorage.getItem(ACCEPTED_IDS_KEY);
+    if (!raw) return new Set();
+    const entries = JSON.parse(raw) as StoredAcceptedId[];
+    const now = Date.now();
+    const valid = entries.filter(e => now - e.at < ACCEPTED_TTL_MS);
+    if (valid.length !== entries.length) {
+      safeLocalStorage.setItem(ACCEPTED_IDS_KEY, JSON.stringify(valid));
+    }
+    return new Set(valid.map(e => e.id));
+  } catch {
+    return new Set();
+  }
+}
+
+function addStoredAcceptedId(id: string): void {
+  try {
+    const raw = safeLocalStorage.getItem(ACCEPTED_IDS_KEY);
+    const entries = raw ? (JSON.parse(raw) as StoredAcceptedId[]) : [];
+    entries.push({ id, at: Date.now() });
+    const now = Date.now();
+    const valid = entries.filter(e => now - e.at < ACCEPTED_TTL_MS).slice(-50);
+    safeLocalStorage.setItem(ACCEPTED_IDS_KEY, JSON.stringify(valid));
+  } catch {
+    // localStorage unavailable
+  }
+}
 
 export default function SuggestionsPage() {
   const router = useRouter();
@@ -53,6 +90,21 @@ export default function SuggestionsPage() {
   const [sessionStats, setSessionStats] = useState({ created: 0, dismissed: 0, snoozed: 0 });
   const summaryTimerRef = useRef<ReturnType<typeof setTimeout>>();
   const prefersReducedMotion = useReducedMotion();
+
+  // Budget state: undefined=loading, null=free plan, object=budget data
+  const [budget, setBudget] = useState<{ used: number; limit: number; remaining: number; resetAt: string } | null | undefined>(undefined);
+
+  useEffect(() => {
+    apiClient.getSuggestionsBudget()
+      .then((data) => {
+        if (data && 'used' in data) {
+          setBudget(data as { used: number; limit: number; remaining: number; resetAt: string });
+        } else {
+          setBudget(null);
+        }
+      })
+      .catch(() => setBudget(null));
+  }, []);
 
   const trackTimer = (id: ReturnType<typeof setTimeout>) => {
     pendingTimersRef.current.add(id);
@@ -100,10 +152,11 @@ export default function SuggestionsPage() {
       if (now - ts > REMOVAL_GRACE_PERIOD) recentlyRemovedRef.current.delete(rid);
     }
 
-    // Filter out recently-removed items to prevent flicker during undo window
-    if (recentlyRemovedRef.current.size > 0) {
+    // Filter out recently-removed items and localStorage-accepted items
+    const storedAccepted = getStoredAcceptedIds();
+    if (recentlyRemovedRef.current.size > 0 || storedAccepted.size > 0) {
       const filtered = result.data.filter(
-        (s: AISuggestion) => !recentlyRemovedRef.current.has(s.id)
+        (s: AISuggestion) => !recentlyRemovedRef.current.has(s.id) && !storedAccepted.has(s.id)
       );
       return {
         ...result,
@@ -202,10 +255,18 @@ export default function SuggestionsPage() {
         };
       });
       recentlyRemovedRef.current.set(id, Date.now());
-      sessionStatsRef.current.created++;
-      toast.success('Rule created in observe mode', {
-        action: { label: 'View', onClick: () => router.push(`/rules/${result.ruleId}`) },
-      });
+      addStoredAcceptedId(id);
+      if (result.alreadyAccepted) {
+        toast('A teammate already accepted this suggestion', {
+          action: { label: 'View rule', onClick: () => router.push(`/rules/${result.ruleId}`) },
+        });
+      } else {
+        sessionStatsRef.current.created++;
+        toast.success(`Rule "${result.ruleName ?? 'Rule'}" created in observe mode`, {
+          description: 'Watches for matching events without blocking anything.',
+          action: { label: 'View', onClick: () => router.push(`/rules/${result.ruleId}`) },
+        });
+      }
     } catch (error) {
       clearTimeout(timeoutId);
       pendingTimersRef.current.delete(timeoutId);
@@ -242,6 +303,14 @@ export default function SuggestionsPage() {
         recentlyRemovedRef.current.set(id, Date.now());
         sessionStatsRef.current.gone++;
         toast('This suggestion was already handled');
+      } else if (error instanceof ApiError && error.status === 402) {
+        toast.error('Rule limit reached', {
+          description: 'Upgrade your plan to create more rules.',
+          action: {
+            label: 'Upgrade',
+            onClick: () => router.push('/settings/billing?action=upgrade&returnPath=/suggestions'),
+          },
+        });
       } else {
         showErrorToast(error, { onRetry: () => handleAccept(id) });
       }
@@ -433,8 +502,7 @@ export default function SuggestionsPage() {
     setCustomizeSuggestion(suggestion);
   }, []);
 
-  // handleCustomizeAccepted — FIX stale closure
-  const handleCustomizeAccepted = useCallback((ruleId: string) => {
+  const handleCustomizeAccepted = useCallback((result: { ruleId: string; ruleName: string; alreadyAccepted?: boolean }) => {
     if (customizeSuggestion) {
       const removedId = customizeSuggestion.id;
       exitActionsRef.current.set(removedId, 'accepted');
@@ -445,10 +513,19 @@ export default function SuggestionsPage() {
         total: prev.total - 1,
       } : null);
       recentlyRemovedRef.current.set(removedId, Date.now());
-      sessionStatsRef.current.created++;
-      toast.success('Rule created in observe mode', {
-        action: { label: 'View', onClick: () => router.push(`/rules/${ruleId}`) },
-      });
+      addStoredAcceptedId(removedId);
+
+      if (result.alreadyAccepted) {
+        toast('This suggestion was already accepted', {
+          action: { label: 'View rule', onClick: () => router.push(`/rules/${result.ruleId}`) },
+        });
+      } else {
+        sessionStatsRef.current.created++;
+        toast.success(`Rule "${result.ruleName}" created in observe mode`, {
+          description: 'Watches for matching events without blocking anything.',
+          action: { label: 'View', onClick: () => router.push(`/rules/${result.ruleId}`) },
+        });
+      }
     }
     setCustomizeSuggestion(null);
   }, [customizeSuggestion, setData, router]);
@@ -477,6 +554,28 @@ export default function SuggestionsPage() {
           <p className="text-sm text-content-secondary">
             Issues and opportunities detected in your integrations
           </p>
+          {budget && budget.remaining === 0 && data && data.data.length > 0 && (
+            <div
+              role="status"
+              className="mt-3 flex items-center gap-2 rounded-lg border border-warning/20 bg-warning/5 px-4 py-2.5 text-sm text-content-secondary"
+            >
+              <Clock className="h-3.5 w-3.5 text-warning shrink-0" />
+              <span>
+                Monthly scan limit reached. New AI scans available {new Date(budget.resetAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}.
+              </span>
+              <button
+                onClick={() => router.push('/settings/billing?action=upgrade')}
+                className="ml-auto text-xs font-medium text-accent hover:underline whitespace-nowrap"
+              >
+                Need more?
+              </button>
+            </div>
+          )}
+          <span role="status" className="sr-only" aria-live="polite" aria-atomic="true">
+            {budget && budget.remaining === 0
+              ? `Monthly scan limit reached. New scans available ${new Date(budget.resetAt).toLocaleDateString()}.`
+              : ''}
+          </span>
         </div>
 
         <div className="mb-4 flex flex-wrap items-center gap-3">
@@ -589,6 +688,28 @@ export default function SuggestionsPage() {
                   </button>
                 </div>
               </motion.div>
+            ) : budget && budget.remaining === 0 ? (
+              <motion.div
+                key="budget-exhausted"
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 8, filter: 'blur(8px)' }}
+                animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4, filter: 'blur(4px)' }}
+                transition={{ duration: prefersReducedMotion ? 0 : 0.4, ease: [0.25, 0.46, 0.45, 0.94] }}
+                className="rounded-xl border border-edge bg-surface-secondary/50 p-8 text-center"
+              >
+                <Clock className="h-8 w-8 text-content-tertiary mx-auto mb-3" />
+                <p className="text-sm font-medium text-content-primary mb-1">All suggestions reviewed</p>
+                <p className="text-xs text-content-secondary mb-4">
+                  New AI scans available {new Date(budget.resetAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}.
+                  Your existing rules continue working.
+                </p>
+                <button
+                  onClick={() => router.push('/settings/billing?action=upgrade')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-edge px-3 py-1.5 text-xs font-medium text-content-primary hover:bg-surface-secondary transition-colors"
+                >
+                  Upgrade for more scans
+                </button>
+              </motion.div>
             ) : (
               <motion.div
                 key="healthy-state"
@@ -605,7 +726,7 @@ export default function SuggestionsPage() {
                 </p>
                 <button
                   onClick={handleScan}
-                  disabled={scanning}
+                  disabled={scanning || budget === undefined}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-edge px-3 py-1.5 text-xs font-medium text-content-primary hover:bg-surface-secondary transition-colors disabled:opacity-50"
                 >
                   {scanning ? (
@@ -615,6 +736,11 @@ export default function SuggestionsPage() {
                   )}
                   {scanning ? 'Scanning...' : 'Scan now'}
                 </button>
+                {budget && budget.remaining <= 2 && budget.remaining > 0 && (
+                  <p className="mt-2 text-2xs text-content-tertiary">
+                    {budget.remaining} scan{budget.remaining > 1 ? 's' : ''} remaining this month
+                  </p>
+                )}
               </motion.div>
             )}
           </AnimatePresence>
@@ -623,20 +749,24 @@ export default function SuggestionsPage() {
 
         <div className="space-y-3" aria-live="polite" aria-relevant="removals additions">
           <AnimatePresence mode="popLayout">
-            {data?.data.map((suggestion: AISuggestion) => (
-              <FullSuggestionCard
-                key={suggestion.id}
-                suggestion={suggestion}
-                onAccept={handleAccept}
-                onCustomize={handleCustomize}
-                onDismiss={handleDismiss}
-                onSnooze={handleSnooze}
-                highlighted={scrollTargetRef.current === suggestion.id}
-                actionInProgress={actionsInProgress.get(suggestion.id) ?? null}
-                isRolledBack={rolledBackIds.has(suggestion.id)}
-                exitAction={exitActionsRef.current.get(suggestion.id) ?? null}
-              />
-            ))}
+            {(() => {
+              const globalAcceptInProgress = [...actionsInProgress.values()].some(a => a === 'accepting');
+              return data?.data.map((suggestion: AISuggestion) => (
+                <FullSuggestionCard
+                  key={suggestion.id}
+                  suggestion={suggestion}
+                  onAccept={handleAccept}
+                  onCustomize={handleCustomize}
+                  onDismiss={handleDismiss}
+                  onSnooze={handleSnooze}
+                  highlighted={scrollTargetRef.current === suggestion.id}
+                  actionInProgress={actionsInProgress.get(suggestion.id) ?? null}
+                  isRolledBack={rolledBackIds.has(suggestion.id)}
+                  exitAction={exitActionsRef.current.get(suggestion.id) ?? null}
+                  acceptDisabled={globalAcceptInProgress && !actionsInProgress.has(suggestion.id)}
+                />
+              ));
+            })()}
           </AnimatePresence>
         </div>
 

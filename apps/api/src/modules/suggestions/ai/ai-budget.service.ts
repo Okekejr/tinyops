@@ -1,6 +1,12 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { Inject } from '@nestjs/common';
+import { Injectable, Inject, Logger } from '@nestjs/common';
 import type IORedis from 'ioredis';
+
+const BUDGET_INCR_SCRIPT = `
+local count = redis.call('INCR', KEYS[1])
+local ttl = redis.call('TTL', KEYS[1])
+if ttl == -1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+return count
+`;
 
 const BUDGET_CAPS: Record<string, number> = {
   pro: 100,
@@ -38,12 +44,8 @@ export class AIBudgetService {
 
     try {
       const key = this.getKey(orgId);
-      const exists = await this.redis.exists(key);
-      await this.redis.incr(key);
-      if (!exists) {
-        const daysUntilReset = this.daysUntilMonthEnd();
-        await this.redis.expire(key, daysUntilReset * 86400);
-      }
+      const ttlSeconds = this.daysUntilMonthEnd() * 86400;
+      await this.redis.eval(BUDGET_INCR_SCRIPT, 1, key, String(ttlSeconds));
     } catch (err) {
       this.logger.error({ err }, 'Budget increment failed');
     }

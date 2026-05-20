@@ -18,6 +18,7 @@ interface FullSuggestionCardProps {
   actionInProgress?: 'accepting' | 'dismissing' | 'snoozing' | null;
   isRolledBack?: boolean;
   exitAction?: 'accepted' | 'dismissed' | 'snoozed' | 'gone' | null;
+  acceptDisabled?: boolean;
 }
 
 const sourceLabels: Record<SuggestionSource, string> = {
@@ -38,7 +39,7 @@ const categoryLabels = {
   cleanup: 'Cleanup',
 } as const;
 
-export function FullSuggestionCard({ suggestion, onAccept, onCustomize, onDismiss, onSnooze, highlighted, actionInProgress, isRolledBack, exitAction }: FullSuggestionCardProps) {
+export function FullSuggestionCard({ suggestion, onAccept, onCustomize, onDismiss, onSnooze, highlighted, actionInProgress, isRolledBack, exitAction, acceptDisabled }: FullSuggestionCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [showSnoozeOptions, setShowSnoozeOptions] = useState(false);
   const reducedMotion = useReducedMotion();
@@ -132,13 +133,13 @@ export function FullSuggestionCard({ suggestion, onAccept, onCustomize, onDismis
       <div className="mt-3 flex items-center gap-2 flex-wrap">
         <button
           onClick={() => onAccept(suggestion.id)}
-          disabled={!!actionInProgress}
+          disabled={!!actionInProgress || acceptDisabled}
+          aria-describedby={acceptDisabled ? `accept-guard-${suggestion.id}` : undefined}
           className={cn(
             'inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white transition-all hover:bg-accent/90',
             actionInProgress === 'accepting' && 'bg-accent/80',
-            actionInProgress && actionInProgress !== 'accepting' && 'opacity-50 cursor-not-allowed',
+            (actionInProgress && actionInProgress !== 'accepting') || acceptDisabled ? 'opacity-50 cursor-not-allowed' : '',
           )}
-          title={actionInProgress ? 'Action in progress' : undefined}
           aria-keyshortcuts="Enter"
         >
           {actionInProgress === 'accepting' && (
@@ -150,15 +151,20 @@ export function FullSuggestionCard({ suggestion, onAccept, onCustomize, onDismis
         </button>
         <button
           onClick={() => onCustomize(suggestion)}
-          disabled={!!actionInProgress}
+          disabled={!!actionInProgress || acceptDisabled}
+          aria-describedby={acceptDisabled ? `accept-guard-${suggestion.id}` : undefined}
           className={cn(
             'rounded-md border border-edge px-3 py-1.5 text-xs font-medium text-content-primary transition-colors hover:bg-surface-secondary',
-            actionInProgress && 'opacity-50 cursor-not-allowed',
+            (actionInProgress || acceptDisabled) && 'opacity-50 cursor-not-allowed',
           )}
-          title={actionInProgress ? 'Action in progress' : undefined}
         >
           Customize and create
         </button>
+        {acceptDisabled && (
+          <span id={`accept-guard-${suggestion.id}`} className="sr-only">
+            Another rule is being created. Please wait.
+          </span>
+        )}
         <button
           onClick={() => onDismiss(suggestion.id)}
           disabled={!!actionInProgress}

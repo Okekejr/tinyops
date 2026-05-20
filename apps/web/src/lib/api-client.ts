@@ -1412,10 +1412,15 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ days }),
     }),
-  acceptSuggestion: (id: string) =>
-    request<SuggestionAcceptResponse>(`/api/suggestions/${id}/accept`, { method: 'POST' }),
+  acceptSuggestion: (id: string, body?: { name?: string }) =>
+    request<SuggestionAcceptResponse>(`/api/suggestions/${id}/accept`, {
+      method: 'POST',
+      ...(body && { body: JSON.stringify(body) }),
+    }),
   restoreSuggestion: (id: string) =>
     request<{ success: boolean }>(`/api/suggestions/${id}/restore`, { method: 'POST' }),
+  getSuggestionsBudget: () =>
+    request<{ used: number; limit: number; remaining: number; resetAt: string } | Record<string, never>>('/api/suggestions/budget'),
   getDismissedSuggestions: (page = 1, pageSize = 20) =>
     request<import('@tinyops/shared').SuggestionListResponse>(`/api/suggestions/dismissed?page=${page}&pageSize=${pageSize}`),
   scanSuggestions: () =>
