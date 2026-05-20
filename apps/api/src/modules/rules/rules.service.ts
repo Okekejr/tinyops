@@ -3,7 +3,7 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { AppException } from '../../common/app-exception';
 import { getDb, rules, organizations } from '@tinyops/db';
-import { eq, and, sql, isNull, ne, inArray, not, lt } from 'drizzle-orm';
+import { eq, and, sql, ne, inArray, not, lt } from 'drizzle-orm';
 import { randomBytes } from 'crypto';
 import { PLAN_LIMITS, RULE_MODES, type PlanType, type RuleMode, type RuleInput } from '@tinyops/shared';
 import { RuleParserService } from './rule-parser.service';
@@ -398,7 +398,7 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
     const [{ count }] = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(rules)
-      .where(and(eq(rules.orgId, orgId), isNull(rules.packId)));
+      .where(eq(rules.orgId, orgId));
     return count;
   }
 
