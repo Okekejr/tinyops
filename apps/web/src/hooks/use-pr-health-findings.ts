@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useRef } from 'react';
 import { apiClient } from '@/lib/api-client';
+import { safeLocalStorage } from '@/lib/safe-storage';
 import { toast } from 'sonner';
 import { showErrorToast } from '@/lib/error-toast';
 import { FINDINGS_PAGE_SIZE } from '@/lib/pr-health';
@@ -49,7 +50,7 @@ export function usePrHealthFindings({ canManage }: UsePrHealthFindingsOptions): 
   const [exactCount, setExactCount] = useState<number | null>(null);
   const [loadingExactCount, setLoadingExactCount] = useState(false);
   const [showSnoozed, setShowSnoozed] = useState(() => {
-    if (typeof window !== 'undefined') return localStorage.getItem('tinyops-show-snoozed') === 'true';
+    if (typeof window !== 'undefined') return safeLocalStorage.getItem('tinyops-show-snoozed') === 'true';
     return false;
   });
 
@@ -166,7 +167,7 @@ export function usePrHealthFindings({ canManage }: UsePrHealthFindingsOptions): 
   const toggleSnoozed = useCallback(() => {
     setShowSnoozed((prev) => {
       const next = !prev;
-      localStorage.setItem('tinyops-show-snoozed', String(next));
+      safeLocalStorage.setItem('tinyops-show-snoozed', String(next));
       return next;
     });
   }, []);

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, X, Clock, SkipForward, Activity } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
+import { safeLocalStorage } from '@/lib/safe-storage';
 import { formatRelative } from '@/lib/format-time';
 import { Skeleton } from '@/components/ui/skeleton';
 import { InlineError } from '@/components/ui/inline-error';
@@ -49,9 +50,9 @@ export function RecentActivity({ ruleNames, ruleNamesError, onRetryRuleNames }: 
   const [lastVisit, setLastVisit] = useState<number | null>(null);
 
   useEffect(() => {
-    const stored = localStorage.getItem(LAST_VISIT_KEY);
+    const stored = safeLocalStorage.getItem(LAST_VISIT_KEY);
     if (stored) setLastVisit(Number(stored));
-    localStorage.setItem(LAST_VISIT_KEY, String(Date.now()));
+    safeLocalStorage.setItem(LAST_VISIT_KEY, String(Date.now()));
   }, []);
 
   const fetchActivity = () => {

@@ -273,7 +273,7 @@ export default function CostGuardPage() {
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3" role="status" aria-live="polite" aria-atomic="true">
                     <div className={cn(
                       'h-2 w-2 rounded-full',
                       alertCount === 0 ? 'bg-success' : alertCount >= 5 ? 'bg-danger' : 'bg-warning'
