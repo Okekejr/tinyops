@@ -135,6 +135,43 @@ export class ConditionService {
     return { passed: groupPassed, results };
   }
 
+  evaluateWithDetails(condition: ConditionConfig, data: unknown): ConditionResult & { matchedItems?: string[] } {
+    let value: unknown;
+    if (data != null && typeof data === 'object' && !Array.isArray(data)) {
+      const nested = getNestedValue(data, condition.check);
+      value = nested !== undefined ? nested : data;
+    } else {
+      value = data;
+    }
+    const details = this.compareWithDetails(value, condition.operator, condition.value);
+    const typeMismatch = !details.passed
+      ? this.detectTypeMismatch(value, condition.operator, condition.value)
+      : undefined;
+    return {
+      passed: details.passed,
+      actualValue: value,
+      ...(typeMismatch && { typeMismatch }),
+      ...(details.matchedItems && { matchedItems: details.matchedItems }),
+    };
+  }
+
+  private compareWithDetails(actual: unknown, operator: Operator, expected: unknown): { passed: boolean; matchedItems?: string[] } {
+    const passed = this.compare(actual, operator, expected);
+
+    if (operator === 'any_match' || operator === 'none_match') {
+      const arr = this.asArray(actual);
+      const matcher = createGlobMatcher(String(expected));
+      const matched = arr.filter(item => matcher(String(item))).map(String).slice(0, 50);
+      return { passed, matchedItems: matched };
+    }
+
+    if (operator === 'matches') {
+      return { passed, matchedItems: passed ? [String(actual)] : [] };
+    }
+
+    return { passed };
+  }
+
   private compare(actual: unknown, operator: Operator, expected: unknown): boolean {
     const numericOps: Operator[] = ['gt', 'lt', 'gte', 'lte'];
     if (numericOps.includes(operator)) {

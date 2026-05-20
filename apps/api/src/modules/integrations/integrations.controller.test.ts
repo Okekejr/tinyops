@@ -39,7 +39,7 @@ describe('IntegrationsController', () => {
   describe('connect', () => {
     it('accepts valid GitHub token', async () => {
       await controller.connect(mockReq, 'github', { token: 'ghp_abc123' });
-      expect(mockIntegrationsService.connect).toHaveBeenCalledWith('org-1', 'github', expect.objectContaining({ token: 'ghp_abc123' }));
+      expect(mockIntegrationsService.connect).toHaveBeenCalledWith('org-1', 'github', expect.objectContaining({ token: 'ghp_abc123' }), 'user-1');
     });
 
     it('rejects unknown provider via ParseProviderPipe', () => {

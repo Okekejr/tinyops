@@ -55,6 +55,7 @@ vi.mock('drizzle-orm', () => ({
   or: () => 'or',
   sql: () => 'sql',
   inArray: () => 'inArray',
+  isNotNull: () => 'isNotNull',
 }));
 
 vi.mock('./credential-encryption', () => ({
@@ -252,12 +253,19 @@ describe('IntegrationsService', () => {
       setQueryResults([
         [{ id: 'int-existing' }], // existing integration found
         [{ id: 'int-existing', provider: 'github', status: 'active' }], // update returning
-        [{ id: 'rule-1', name: 'Stale PR' }, { id: 'rule-2', name: 'Oversized PR' }], // re-enabled rules
+        [{ id: 'rule-1', name: 'Stale PR', previousMode: 'live' }, { id: 'rule-2', name: 'Oversized PR', previousMode: 'shadow' }], // select disabled rules
+        [{ id: 'rule-1', name: 'Stale PR' }], // update live rules returning
+        [{ id: 'rule-2', name: 'Oversized PR' }], // update shadow rules returning
       ]);
       const svc = createService();
       const result = await svc.connect('org-1', 'github', { token: 'ghp_test' });
       expect(result.reenabledRules).toHaveLength(2);
-      expect(result.reenabledRules[0]).toEqual({ id: 'rule-1', name: 'Stale PR' });
+      expect(result.reenabledRules).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: 'rule-1', name: 'Stale PR', mode: 'live' }),
+          expect.objectContaining({ id: 'rule-2', name: 'Oversized PR', mode: 'shadow' }),
+        ]),
+      );
     });
 
     it('updates org githubAvatarUrl when connecting github with avatar', async () => {

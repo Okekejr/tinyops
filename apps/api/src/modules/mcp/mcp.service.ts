@@ -5,12 +5,13 @@ import { RuleParserService } from '../rules/rule-parser.service';
 import { ExecutionsService } from '../executions/executions.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { OrgPlanService } from '../../common/services/org-plan.service';
+import { ConditionService } from '../engine/condition.service';
 import { AppException } from '../../common/app-exception';
 import { BoundedMap } from '../../common/bounded-map';
 import { getDb, rules } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
 import { PLAN_LIMITS, RULE_MODES } from '@tinyops/shared';
-import type { PlanType, RuleMode } from '@tinyops/shared';
+import type { PlanType, RuleMode, Operator } from '@tinyops/shared';
 import { randomBytes } from 'crypto';
 import { logger } from '../../common/logger';
 
@@ -29,6 +30,7 @@ export class McpService {
     private readonly executionsService: ExecutionsService,
     private readonly integrationsService: IntegrationsService,
     private readonly orgPlanService: OrgPlanService,
+    private readonly conditionService: ConditionService,
     @Inject('REDIS') private readonly redis: IORedis | null,
   ) {}
 
@@ -141,12 +143,31 @@ export class McpService {
         conditionConfig.check,
         { repo: conditionConfig.repo },
       );
-      const wouldFire = this.evaluateCondition(currentValue, conditionConfig.operator!, conditionConfig.value);
+      const operator: Operator = (conditionConfig.operator as Operator) ?? 'eq';
+      const conditionResult = this.conditionService.evaluateWithDetails(
+        {
+          provider: conditionConfig.provider,
+          check: conditionConfig.check,
+          operator,
+          value: conditionConfig.value as string | number | boolean | undefined,
+        },
+        currentValue,
+      );
+      const wouldFire = conditionResult.passed;
       return {
         ruleId,
         condition: conditionConfig,
         currentValue,
         wouldFire,
+        conditionDetail: {
+          check: conditionConfig.check,
+          operator,
+          expectedValue: conditionConfig.value,
+          actualValue: conditionResult.actualValue,
+          passed: conditionResult.passed,
+          typeMismatch: conditionResult.typeMismatch,
+          matchedItems: conditionResult.matchedItems,
+        },
         actionPayload: wouldFire ? actionConfig : null,
         note: 'Dry run — no action was executed.',
       };
@@ -263,20 +284,4 @@ export class McpService {
     return { plan, limits: PLAN_LIMITS[plan] };
   }
 
-  private evaluateCondition(currentValue: unknown, operator: string, threshold: unknown): boolean {
-    const num = Number(currentValue);
-    const threshNum = Number(threshold);
-    switch (operator) {
-      case 'gt': return num > threshNum;
-      case 'lt': return num < threshNum;
-      case 'eq': return currentValue === threshold || num === threshNum;
-      case 'gte': return num >= threshNum;
-      case 'lte': return num <= threshNum;
-      case 'contains': return String(currentValue).includes(String(threshold));
-      case 'not_contains': return !String(currentValue).includes(String(threshold));
-      case 'is_empty': return currentValue === null || currentValue === '' || currentValue === 0;
-      case 'is_not_empty': return currentValue !== null && currentValue !== '' && currentValue !== 0;
-      default: return false;
-    }
-  }
 }

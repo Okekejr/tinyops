@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { apiClient, ApiError } from '@/lib/api-client';
 import { formatErrorForUser } from '@/lib/format-error';
 import { cn } from '@/lib/utils';
+import { toast } from 'sonner';
 import type { ProviderInfo } from '@/lib/integration-providers';
 
 type Step = 'authorize' | 'configure' | 'verify';
@@ -49,7 +50,28 @@ export function ConnectionWizard({ provider, onClose, onConnect, initialStep }: 
     setError('');
     setFieldErrors({});
     try {
-      const result = await apiClient.connectIntegration(provider.id, values) as { _username?: string };
+      const result = await apiClient.connectIntegration(provider.id, values) as {
+        _username?: string;
+        reenabledRules?: { id: string; name: string; mode: string }[];
+        isReconnect?: boolean;
+      };
+
+      if (result.reenabledRules && result.reenabledRules.length > 0) {
+        const liveCount = result.reenabledRules.filter(r => r.mode === 'live').length;
+        const shadowCount = result.reenabledRules.filter(r => r.mode === 'shadow').length;
+        const modeDetail = [
+          liveCount > 0 && `${liveCount} enforcing`,
+          shadowCount > 0 && `${shadowCount} monitoring`,
+        ].filter(Boolean).join(', ');
+
+        toast.success(
+          `${provider.name} reconnected. ${result.reenabledRules.length} rules re-enabled`,
+          { description: `Modes preserved: ${modeDetail}`, duration: 5000 },
+        );
+      } else if (result.isReconnect) {
+        toast.success(`${provider.name} reconnected. No rules needed restoration.`);
+      }
+
       setSuccess({ username: result._username });
       setStep('configure');
     } catch (e) {
