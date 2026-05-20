@@ -47,6 +47,7 @@ export const rules = pgTable(
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
     source: varchar('source', { length: 20 }),
+    sourceTemplateId: varchar('source_template_id', { length: 255 }),
     disabledByDowngrade: boolean('disabled_by_downgrade').default(false).notNull(),
     webhookRateLimit: integer('webhook_rate_limit'),
     previousMode: varchar('previous_mode', { length: 10 }),
@@ -73,5 +74,8 @@ export const rules = pgTable(
     index('idx_rules_pack_id')
       .on(table.packId)
       .where(sql`pack_id IS NOT NULL`),
+    index('idx_rules_org_source_template')
+      .on(table.orgId, table.sourceTemplateId)
+      .where(sql`source_template_id IS NOT NULL`),
   ],
 );

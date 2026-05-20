@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { CheckCircle, Lightbulb, RotateCw, Search } from 'lucide-react';
+import { AlertTriangle, CheckCircle, Clock, Lightbulb, RotateCw, Search } from 'lucide-react';
 import { NativeSelect } from '@/components/ui/native-select';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -11,13 +11,52 @@ import { usePoll } from '@/hooks/use-poll';
 import { apiClient, ApiError } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
 import { safeLocalStorage } from '@/lib/safe-storage';
+import { cn } from '@/lib/utils';
 import { FullSuggestionCard } from '@/components/suggestions/full-suggestion-card';
+import { getSourceConfig } from '@/components/suggestions/source-config';
 import { CustomizeRuleSheet } from '@/components/suggestions/customize-rule-sheet';
 import { PageTransition } from '@/components/ui/motion';
 import type { AISuggestion, SuggestionListResponse, SuggestionSource } from '@tinyops/shared';
 
 type SortOption = 'priority' | 'confidence' | 'newest';
 type ActionType = 'accepting' | 'dismissing' | 'snoozing';
+
+const ACCEPTED_IDS_KEY = 'suggestions_accepted_ids';
+const ACCEPTED_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+interface StoredAcceptedId {
+  id: string;
+  at: number;
+}
+
+function getStoredAcceptedIds(): Set<string> {
+  try {
+    const raw = safeLocalStorage.getItem(ACCEPTED_IDS_KEY);
+    if (!raw) return new Set();
+    const entries = JSON.parse(raw) as StoredAcceptedId[];
+    const now = Date.now();
+    const valid = entries.filter(e => now - e.at < ACCEPTED_TTL_MS);
+    if (valid.length !== entries.length) {
+      safeLocalStorage.setItem(ACCEPTED_IDS_KEY, JSON.stringify(valid));
+    }
+    return new Set(valid.map(e => e.id));
+  } catch {
+    return new Set();
+  }
+}
+
+function addStoredAcceptedId(id: string): void {
+  try {
+    const raw = safeLocalStorage.getItem(ACCEPTED_IDS_KEY);
+    const entries = raw ? (JSON.parse(raw) as StoredAcceptedId[]) : [];
+    entries.push({ id, at: Date.now() });
+    const now = Date.now();
+    const valid = entries.filter(e => now - e.at < ACCEPTED_TTL_MS).slice(-50);
+    safeLocalStorage.setItem(ACCEPTED_IDS_KEY, JSON.stringify(valid));
+  } catch {
+    // localStorage unavailable
+  }
+}
 
 export default function SuggestionsPage() {
   const router = useRouter();
@@ -53,6 +92,21 @@ export default function SuggestionsPage() {
   const [sessionStats, setSessionStats] = useState({ created: 0, dismissed: 0, snoozed: 0 });
   const summaryTimerRef = useRef<ReturnType<typeof setTimeout>>();
   const prefersReducedMotion = useReducedMotion();
+
+  // Budget state: undefined=loading, null=free plan, object=budget data
+  const [budget, setBudget] = useState<{ used: number; limit: number; remaining: number; resetAt: string } | null | undefined>(undefined);
+
+  useEffect(() => {
+    apiClient.getSuggestionsBudget()
+      .then((data) => {
+        if (data && 'used' in data) {
+          setBudget(data as { used: number; limit: number; remaining: number; resetAt: string });
+        } else {
+          setBudget(null);
+        }
+      })
+      .catch(() => setBudget(null));
+  }, []);
 
   const trackTimer = (id: ReturnType<typeof setTimeout>) => {
     pendingTimersRef.current.add(id);
@@ -91,19 +145,29 @@ export default function SuggestionsPage() {
     };
   }, []);
 
+  // Periodically clean up expired entries from recentlyRemovedRef
+  useEffect(() => {
+    const interval = setInterval(() => {
+      const now = Date.now();
+      let changed = false;
+      for (const [id, ts] of recentlyRemovedRef.current) {
+        if (now - ts > REMOVAL_GRACE_PERIOD) {
+          recentlyRemovedRef.current.delete(id);
+          changed = true;
+        }
+      }
+    }, REMOVAL_GRACE_PERIOD);
+    return () => clearInterval(interval);
+  }, []);
+
   const fetchSuggestions = useCallback(async (): Promise<SuggestionListResponse> => {
     const result = await apiClient.getSuggestions({ page, pageSize: 20, source: sourceFilter, sort });
 
-    // Clean up expired entries
-    const now = Date.now();
-    for (const [rid, ts] of recentlyRemovedRef.current) {
-      if (now - ts > REMOVAL_GRACE_PERIOD) recentlyRemovedRef.current.delete(rid);
-    }
-
-    // Filter out recently-removed items to prevent flicker during undo window
-    if (recentlyRemovedRef.current.size > 0) {
+    // Filter out recently-removed items and localStorage-accepted items
+    const storedAccepted = getStoredAcceptedIds();
+    if (recentlyRemovedRef.current.size > 0 || storedAccepted.size > 0) {
       const filtered = result.data.filter(
-        (s: AISuggestion) => !recentlyRemovedRef.current.has(s.id)
+        (s: AISuggestion) => !recentlyRemovedRef.current.has(s.id) && !storedAccepted.has(s.id)
       );
       return {
         ...result,
@@ -115,7 +179,7 @@ export default function SuggestionsPage() {
     return result;
   }, [page, sourceFilter, sort]);
 
-  const { data, setData, loading, refresh } = usePoll(fetchSuggestions, 60_000);
+  const { data, setData, loading, error, refresh, isStale, isFetching } = usePoll(fetchSuggestions, 60_000);
 
   useEffect(() => {
     if (scrollTargetRef.current && data?.data.length) {
@@ -202,10 +266,18 @@ export default function SuggestionsPage() {
         };
       });
       recentlyRemovedRef.current.set(id, Date.now());
-      sessionStatsRef.current.created++;
-      toast.success('Rule created in observe mode', {
-        action: { label: 'View', onClick: () => router.push(`/rules/${result.ruleId}`) },
-      });
+      addStoredAcceptedId(id);
+      if (result.alreadyAccepted) {
+        toast('A teammate already accepted this suggestion', {
+          action: { label: 'View rule', onClick: () => router.push(`/rules/${result.ruleId}`) },
+        });
+      } else {
+        sessionStatsRef.current.created++;
+        toast.success(`Rule "${result.ruleName ?? 'Rule'}" created in observe mode`, {
+          description: 'Watches for matching events without blocking anything.',
+          action: { label: 'View', onClick: () => router.push(`/rules/${result.ruleId}`) },
+        });
+      }
     } catch (error) {
       clearTimeout(timeoutId);
       pendingTimersRef.current.delete(timeoutId);
@@ -242,6 +314,14 @@ export default function SuggestionsPage() {
         recentlyRemovedRef.current.set(id, Date.now());
         sessionStatsRef.current.gone++;
         toast('This suggestion was already handled');
+      } else if (error instanceof ApiError && error.status === 402) {
+        toast.error('Rule limit reached', {
+          description: 'Upgrade your plan to create more rules.',
+          action: {
+            label: 'Upgrade',
+            onClick: () => router.push('/settings/billing?action=upgrade&returnPath=/suggestions'),
+          },
+        });
       } else {
         showErrorToast(error, { onRetry: () => handleAccept(id) });
       }
@@ -433,8 +513,7 @@ export default function SuggestionsPage() {
     setCustomizeSuggestion(suggestion);
   }, []);
 
-  // handleCustomizeAccepted — FIX stale closure
-  const handleCustomizeAccepted = useCallback((ruleId: string) => {
+  const handleCustomizeAccepted = useCallback((result: { ruleId: string; ruleName: string; alreadyAccepted?: boolean }) => {
     if (customizeSuggestion) {
       const removedId = customizeSuggestion.id;
       exitActionsRef.current.set(removedId, 'accepted');
@@ -445,19 +524,28 @@ export default function SuggestionsPage() {
         total: prev.total - 1,
       } : null);
       recentlyRemovedRef.current.set(removedId, Date.now());
-      sessionStatsRef.current.created++;
-      toast.success('Rule created in observe mode', {
-        action: { label: 'View', onClick: () => router.push(`/rules/${ruleId}`) },
-      });
+      addStoredAcceptedId(removedId);
+
+      if (result.alreadyAccepted) {
+        toast('This suggestion was already accepted', {
+          action: { label: 'View rule', onClick: () => router.push(`/rules/${result.ruleId}`) },
+        });
+      } else {
+        sessionStatsRef.current.created++;
+        toast.success(`Rule "${result.ruleName}" created in observe mode`, {
+          description: 'Watches for matching events without blocking anything.',
+          action: { label: 'View', onClick: () => router.push(`/rules/${result.ruleId}`) },
+        });
+      }
     }
     setCustomizeSuggestion(null);
   }, [customizeSuggestion, setData, router]);
 
-  const sources: { value: SuggestionSource | undefined; label: string }[] = [
-    { value: undefined, label: 'All' },
-    { value: 'github', label: 'GitHub' },
-    { value: 'vercel', label: 'Vercel' },
-    { value: 'supabase', label: 'Supabase' },
+  const sourceFilters: Array<{ key: SuggestionSource | undefined; label: string }> = [
+    { key: undefined, label: 'All' },
+    { key: 'github', label: 'GitHub' },
+    { key: 'vercel', label: 'Vercel' },
+    { key: 'supabase', label: 'Supabase' },
   ];
 
   const sortOptions: { value: SortOption; label: string }[] = [
@@ -477,23 +565,54 @@ export default function SuggestionsPage() {
           <p className="text-sm text-content-secondary">
             Issues and opportunities detected in your integrations
           </p>
+          {budget && budget.remaining === 0 && data && data.data.length > 0 && (
+            <div
+              role="status"
+              className="mt-3 flex items-center gap-2 rounded-lg border border-warning/20 bg-warning/5 px-4 py-2.5 text-sm text-content-secondary"
+            >
+              <Clock className="h-3.5 w-3.5 text-warning shrink-0" />
+              <span>
+                Monthly scan limit reached. New AI scans available {new Date(budget.resetAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}.
+              </span>
+              <button
+                onClick={() => router.push('/settings/billing?action=upgrade')}
+                className="ml-auto text-xs font-medium text-accent hover:underline whitespace-nowrap"
+              >
+                Need more?
+              </button>
+            </div>
+          )}
+          <span role="status" className="sr-only" aria-live="polite" aria-atomic="true">
+            {budget && budget.remaining === 0
+              ? `Monthly scan limit reached. New scans available ${new Date(budget.resetAt).toLocaleDateString()}.`
+              : ''}
+          </span>
         </div>
 
         <div className="mb-4 flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-1">
-            {sources.map((s) => (
-              <button
-                key={s.label}
-                onClick={() => { setSourceFilter(s.value); setPage(1); }}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
-                  sourceFilter === s.value
-                    ? 'bg-accent text-white'
-                    : 'bg-surface-secondary text-content-secondary hover:text-content-primary'
-                }`}
-              >
-                {s.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            {sourceFilters.map(({ key, label }) => {
+              const config = key ? getSourceConfig(key) : null;
+              const isActive = sourceFilter === key;
+              const FilterIcon = config?.icon;
+              return (
+                <button
+                  key={label}
+                  onClick={() => { setSourceFilter(key); setPage(1); }}
+                  className={cn(
+                    'flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-all min-h-[44px]',
+                    isActive
+                      ? config
+                        ? cn(config.tint, config.iconColor, 'border', config.activeBorderClass)
+                        : 'bg-accent/10 text-accent border border-accent/20'
+                      : 'text-content-tertiary hover:text-content-secondary hover:bg-surface-secondary border border-transparent',
+                  )}
+                >
+                  {FilterIcon && <FilterIcon className="h-3.5 w-3.5" aria-hidden="true" />}
+                  {label}
+                </button>
+              );
+            })}
           </div>
           <NativeSelect
             value={sort}
@@ -507,13 +626,30 @@ export default function SuggestionsPage() {
           </NativeSelect>
         </div>
 
+        {!!error && !data && (
+          <div className="rounded-xl border border-edge bg-surface-secondary/50 p-8 text-center">
+            <div className="h-8 w-8 rounded-xl bg-status-warning-subtle flex items-center justify-center mx-auto mb-3">
+              <AlertTriangle className="h-4 w-4 text-status-warning" aria-hidden="true" />
+            </div>
+            <p className="text-sm font-medium text-content-primary mb-1">
+              Suggestions temporarily unavailable
+            </p>
+            <p className="text-xs text-content-secondary mb-4">
+              We are having trouble loading your suggestions. Your rules continue working normally.
+            </p>
+            <button onClick={refresh} className="text-xs font-medium text-accent hover:underline">
+              Try again
+            </button>
+          </div>
+        )}
+
         {loading && !data && (
           <div className="flex items-center justify-center py-16">
             <RotateCw className="h-5 w-5 animate-spin text-content-tertiary" />
           </div>
         )}
 
-        {data && data.data.length === 0 && !data.hasMore && (
+        {data && data.data.length === 0 && !data.hasMore && !sourceFilter && (
           <div aria-live="polite" aria-atomic="true">
           <AnimatePresence mode="wait">
             {showSessionSummary ? (
@@ -589,6 +725,28 @@ export default function SuggestionsPage() {
                   </button>
                 </div>
               </motion.div>
+            ) : budget && budget.remaining === 0 ? (
+              <motion.div
+                key="budget-exhausted"
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 8, filter: 'blur(8px)' }}
+                animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4, filter: 'blur(4px)' }}
+                transition={{ duration: prefersReducedMotion ? 0 : 0.4, ease: [0.25, 0.46, 0.45, 0.94] }}
+                className="rounded-xl border border-edge bg-surface-secondary/50 p-8 text-center"
+              >
+                <Clock className="h-8 w-8 text-content-tertiary mx-auto mb-3" />
+                <p className="text-sm font-medium text-content-primary mb-1">All suggestions reviewed</p>
+                <p className="text-xs text-content-secondary mb-4">
+                  New AI scans available {new Date(budget.resetAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}.
+                  Your existing rules continue working.
+                </p>
+                <button
+                  onClick={() => router.push('/settings/billing?action=upgrade')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-edge px-3 py-1.5 text-xs font-medium text-content-primary hover:bg-surface-secondary transition-colors"
+                >
+                  Upgrade for more scans
+                </button>
+              </motion.div>
             ) : (
               <motion.div
                 key="healthy-state"
@@ -605,7 +763,7 @@ export default function SuggestionsPage() {
                 </p>
                 <button
                   onClick={handleScan}
-                  disabled={scanning}
+                  disabled={scanning || budget === undefined}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-edge px-3 py-1.5 text-xs font-medium text-content-primary hover:bg-surface-secondary transition-colors disabled:opacity-50"
                 >
                   {scanning ? (
@@ -615,28 +773,74 @@ export default function SuggestionsPage() {
                   )}
                   {scanning ? 'Scanning...' : 'Scan now'}
                 </button>
+                {budget && budget.remaining <= 2 && budget.remaining > 0 && (
+                  <p className="mt-2 text-2xs text-content-tertiary">
+                    {budget.remaining} scan{budget.remaining > 1 ? 's' : ''} remaining this month
+                  </p>
+                )}
               </motion.div>
             )}
           </AnimatePresence>
           </div>
         )}
 
-        <div className="space-y-3" aria-live="polite" aria-relevant="removals additions">
+        {data && data.data.length === 0 && sourceFilter && (
+          <div className="text-center py-12">
+            {(() => {
+              const config = getSourceConfig(sourceFilter);
+              const EmptyIcon = config.icon;
+              return (
+                <>
+                  <div className={cn('h-12 w-12 rounded-xl mx-auto mb-3 flex items-center justify-center', config.tint)}>
+                    <EmptyIcon className={cn('h-6 w-6', config.iconColor)} aria-hidden="true" />
+                  </div>
+                  <p className="text-sm font-medium text-content-primary">
+                    No {config.label} suggestions right now
+                  </p>
+                  <p className="text-xs text-content-secondary mt-1">
+                    We surface issues here when detected during scans.
+                  </p>
+                </>
+              );
+            })()}
+          </div>
+        )}
+
+        {isStale && data && (
+          <div className="flex items-center gap-2 rounded-lg border border-status-warning/20 bg-status-warning/5 px-3 py-2 mb-3">
+            <AlertTriangle className="h-3.5 w-3.5 text-status-warning shrink-0" aria-hidden="true" />
+            <p className="text-xs text-content-secondary flex-1">
+              Showing cached data. Having trouble reaching the server.
+            </p>
+            <button onClick={refresh} className="text-xs font-medium text-accent hover:underline shrink-0">
+              Retry
+            </button>
+          </div>
+        )}
+
+        <div className={cn(
+          'space-y-3 transition-opacity duration-150',
+          isFetching && data ? 'opacity-60 pointer-events-none' : 'opacity-100',
+        )} aria-live="polite" aria-relevant="removals additions">
           <AnimatePresence mode="popLayout">
-            {data?.data.map((suggestion: AISuggestion) => (
-              <FullSuggestionCard
-                key={suggestion.id}
-                suggestion={suggestion}
-                onAccept={handleAccept}
-                onCustomize={handleCustomize}
-                onDismiss={handleDismiss}
-                onSnooze={handleSnooze}
-                highlighted={scrollTargetRef.current === suggestion.id}
-                actionInProgress={actionsInProgress.get(suggestion.id) ?? null}
-                isRolledBack={rolledBackIds.has(suggestion.id)}
-                exitAction={exitActionsRef.current.get(suggestion.id) ?? null}
-              />
-            ))}
+            {(() => {
+              const globalAcceptInProgress = [...actionsInProgress.values()].some(a => a === 'accepting');
+              return data?.data.map((suggestion: AISuggestion) => (
+                <FullSuggestionCard
+                  key={suggestion.id}
+                  suggestion={suggestion}
+                  onAccept={handleAccept}
+                  onCustomize={handleCustomize}
+                  onDismiss={handleDismiss}
+                  onSnooze={handleSnooze}
+                  highlighted={scrollTargetRef.current === suggestion.id}
+                  actionInProgress={actionsInProgress.get(suggestion.id) ?? null}
+                  isRolledBack={rolledBackIds.has(suggestion.id)}
+                  exitAction={exitActionsRef.current.get(suggestion.id) ?? null}
+                  acceptDisabled={globalAcceptInProgress && !actionsInProgress.has(suggestion.id)}
+                />
+              ));
+            })()}
           </AnimatePresence>
         </div>
 

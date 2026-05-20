@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { AlertTriangle, Lightbulb } from 'lucide-react';
 import { Sheet } from '@/components/ui/sheet';
 import { apiClient, ApiError } from '@/lib/api-client';
@@ -13,7 +13,7 @@ interface Props {
   suggestion: AISuggestion;
   open: boolean;
   onClose: () => void;
-  onAccepted: (ruleId: string) => void;
+  onAccepted: (result: { ruleId: string; ruleName: string; alreadyAccepted?: boolean }) => void;
 }
 
 export function CustomizeRuleSheet({ suggestion, open, onClose, onAccepted }: Props) {
@@ -25,6 +25,10 @@ export function CustomizeRuleSheet({ suggestion, open, onClose, onAccepted }: Pr
 
   const { upgrade } = useUpgrade();
   const { billingStatus, refresh, isStale } = useBillingStatus();
+
+  useEffect(() => {
+    if (open && isStale) refresh();
+  }, [open, isStale, refresh]);
 
   const rulesUsage = billingStatus?.usage?.rules;
   const nearLimit = rulesUsage && rulesUsage.limit > 0 && rulesUsage.used / rulesUsage.limit >= 0.8;
@@ -42,9 +46,16 @@ export function CustomizeRuleSheet({ suggestion, open, onClose, onAccepted }: Pr
     setLoading(true);
     setSrAnnouncement('');
     try {
-      const result = await apiClient.acceptSuggestion(suggestion.id);
+      const trimmedName = name.trim();
+      const result = await apiClient.acceptSuggestion(suggestion.id, {
+        name: config && trimmedName !== config.name ? trimmedName : undefined,
+      });
       if ('ruleId' in result) {
-        onAccepted(result.ruleId);
+        onAccepted({
+          ruleId: result.ruleId,
+          ruleName: result.ruleName ?? trimmedName,
+          alreadyAccepted: result.alreadyAccepted,
+        });
         onClose();
       }
     } catch (err) {
@@ -82,8 +93,18 @@ export function CustomizeRuleSheet({ suggestion, open, onClose, onAccepted }: Pr
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
+              placeholder={config.name}
               className="mt-1 w-full rounded-lg border border-edge bg-surface-primary px-3 py-2 text-sm text-content-primary placeholder:text-content-tertiary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
             />
+            {name.trim() !== config.name && name.trim().length > 0 && (
+              <button
+                type="button"
+                onClick={() => setName(config.name)}
+                className="mt-1 text-2xs text-content-tertiary hover:text-content-secondary"
+              >
+                Reset to default
+              </button>
+            )}
           </label>
 
           <div>

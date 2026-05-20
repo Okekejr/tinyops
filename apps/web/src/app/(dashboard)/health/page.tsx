@@ -85,6 +85,7 @@ const SERVICE_ICONS: Record<string, React.ComponentType<{ className?: string }>>
   'PR Health': GitPullRequest,
   'GitHub Integration': Github,
   'Infrastructure': Server,
+  'Session Protection': ShieldCheck,
 };
 
 function buildCards(health: CombinedHealth): ServiceCard[] {
@@ -116,8 +117,14 @@ export default function HealthPage() {
   useEffect(() => { fetchHealth(); }, []);
 
   useEffect(() => {
+    setSecondsAgo(0);
     counterRef.current = setInterval(() => setSecondsAgo(s => s + 1), 1000);
-    return () => { if (counterRef.current) clearInterval(counterRef.current); };
+    return () => {
+      if (counterRef.current) {
+        clearInterval(counterRef.current);
+        counterRef.current = null;
+      }
+    };
   }, [lastChecked]);
 
   const overallStatus = getOverallStatus(health);
@@ -149,7 +156,7 @@ export default function HealthPage() {
                 {STATUS_LABELS[overallStatus]}
               </h1>
               <p className="text-xs text-content-tertiary mt-2">
-                Last checked {secondsAgo}s ago
+                Last checked <span aria-hidden="true">{secondsAgo}s ago</span>
               </p>
             </div>
             <Button variant="ghost" size="sm" onClick={fetchHealth} disabled={loading}>

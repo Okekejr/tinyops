@@ -5,12 +5,13 @@ import { RuleParserService } from '../rules/rule-parser.service';
 import { ExecutionsService } from '../executions/executions.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { OrgPlanService } from '../../common/services/org-plan.service';
+import { ConditionService } from '../engine/condition.service';
 import { AppException } from '../../common/app-exception';
 import { BoundedMap } from '../../common/bounded-map';
 import { getDb, rules } from '@tinyops/db';
 import { eq } from 'drizzle-orm';
 import { PLAN_LIMITS, RULE_MODES } from '@tinyops/shared';
-import type { PlanType, RuleMode } from '@tinyops/shared';
+import type { PlanType, RuleMode, Operator } from '@tinyops/shared';
 import { randomBytes } from 'crypto';
 import { logger } from '../../common/logger';
 
@@ -29,6 +30,7 @@ export class McpService {
     private readonly executionsService: ExecutionsService,
     private readonly integrationsService: IntegrationsService,
     private readonly orgPlanService: OrgPlanService,
+    private readonly conditionService: ConditionService,
     @Inject('REDIS') private readonly redis: IORedis | null,
   ) {}
 
@@ -141,12 +143,31 @@ export class McpService {
         conditionConfig.check,
         { repo: conditionConfig.repo },
       );
-      const wouldFire = this.evaluateCondition(currentValue, conditionConfig.operator!, conditionConfig.value);
+      const operator: Operator = (conditionConfig.operator as Operator) ?? 'eq';
+      const conditionResult = this.conditionService.evaluateWithDetails(
+        {
+          provider: conditionConfig.provider,
+          check: conditionConfig.check,
+          operator,
+          value: conditionConfig.value as string | number | boolean | undefined,
+        },
+        currentValue,
+      );
+      const wouldFire = conditionResult.passed;
       return {
         ruleId,
         condition: conditionConfig,
         currentValue,
         wouldFire,
+        conditionDetail: {
+          check: conditionConfig.check,
+          operator,
+          expectedValue: conditionConfig.value,
+          actualValue: conditionResult.actualValue,
+          passed: conditionResult.passed,
+          typeMismatch: conditionResult.typeMismatch,
+          matchedItems: conditionResult.matchedItems,
+        },
         actionPayload: wouldFire ? actionConfig : null,
         note: 'Dry run — no action was executed.',
       };
@@ -198,7 +219,19 @@ export class McpService {
       });
     }
 
-    const tokenData = JSON.parse(raw) as { ruleId: string; orgId: string };
+    let tokenData: { ruleId: string; orgId: string };
+    try {
+      tokenData = JSON.parse(raw);
+    } catch {
+      logger.warn({ raw: raw.slice(0, 100) }, 'Corrupted delete token data in Redis');
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'Confirmation token has expired or is invalid. Request a new token by calling delete_rule without a confirmationToken.',
+        status: HttpStatus.BAD_REQUEST,
+        recoverable: true,
+        details: { action: 'call delete_rule without confirmationToken to get a fresh token' },
+      });
+    }
     if (tokenData.ruleId !== ruleId || tokenData.orgId !== orgId) {
       throw new AppException({ code: 'VALIDATION_FAILED', message: 'Confirmation token does not match this rule.', status: HttpStatus.BAD_REQUEST, recoverable: true });
     }
@@ -263,20 +296,4 @@ export class McpService {
     return { plan, limits: PLAN_LIMITS[plan] };
   }
 
-  private evaluateCondition(currentValue: unknown, operator: string, threshold: unknown): boolean {
-    const num = Number(currentValue);
-    const threshNum = Number(threshold);
-    switch (operator) {
-      case 'gt': return num > threshNum;
-      case 'lt': return num < threshNum;
-      case 'eq': return currentValue === threshold || num === threshNum;
-      case 'gte': return num >= threshNum;
-      case 'lte': return num <= threshNum;
-      case 'contains': return String(currentValue).includes(String(threshold));
-      case 'not_contains': return !String(currentValue).includes(String(threshold));
-      case 'is_empty': return currentValue === null || currentValue === '' || currentValue === 0;
-      case 'is_not_empty': return currentValue !== null && currentValue !== '' && currentValue !== 0;
-      default: return false;
-    }
-  }
 }

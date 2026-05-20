@@ -3,7 +3,8 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, Loader2, Lock, X } from 'lucide-react';
+import { ArrowLeft, Loader2, Lock, ShieldOff, X } from 'lucide-react';
+import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { usePermissions } from '@/hooks/use-permissions';
@@ -55,6 +56,8 @@ export default function DeploySafetySettingsPage() {
   const [initialRuleStates, setInitialRuleStates] = useState<RuleState[]>([]);
   const [hasChanges, setHasChanges] = useState(false);
   const [deactivating, setDeactivating] = useState(false);
+  const [showDeactivateConfirm, setShowDeactivateConfirm] = useState(false);
+  const redirectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [config, setConfig] = useState<DeploySafetyConfig>({});
   const [initialConfig, setInitialConfig] = useState<DeploySafetyConfig>({});
@@ -84,6 +87,10 @@ export default function DeploySafetySettingsPage() {
   const [showSavedPulse, setShowSavedPulse] = useState(false);
 
   useNavigationGuard(configDirty || hasChanges);
+
+  useEffect(() => {
+    return () => { if (redirectTimeoutRef.current) clearTimeout(redirectTimeoutRef.current); };
+  }, []);
 
   const validateHealthUrl = (url: string) => {
     if (!url) { setUrlError(''); return; }
@@ -309,8 +316,19 @@ export default function DeploySafetySettingsPage() {
   const handleDeactivate = async () => {
     setDeactivating(true);
     try {
-      await apiClient.deactivatePack(DEPLOY_SAFETY_PACK_ID);
-      router.push('/dashboard/deploy-safety');
+      const result = await apiClient.deactivatePack(DEPLOY_SAFETY_PACK_ID);
+      const failedCount = result.deactivation?.failed ?? 0;
+      if (failedCount > 0) {
+        toast.warning(
+          `Deploy Safety disabled. ${result.deleted} rules removed. ${failedCount} background tasks are still completing — no action needed.`,
+          { duration: 6000 },
+        );
+      } else {
+        toast.success(`Deploy Safety disabled. ${result.deleted} rules removed.`, { duration: 4000 });
+      }
+      setHasChanges(false);
+      setShowDeactivateConfirm(false);
+      redirectTimeoutRef.current = setTimeout(() => router.push('/dashboard/deploy-safety'), 1200);
     } catch {
       toast.error('Failed to disable pack. Please try again.');
       setDeactivating(false);
@@ -678,14 +696,27 @@ export default function DeploySafetySettingsPage() {
             <Button
               variant="danger"
               size="sm"
-              onClick={handleDeactivate}
+              onClick={() => setShowDeactivateConfirm(true)}
               disabled={deactivating}
             >
-              {deactivating ? 'Disabling...' : 'Disable Deploy Safety Pack'}
+              Disable Deploy Safety Pack
             </Button>
             <p className="text-2xs text-content-tertiary mt-2">
               This will remove all Deploy Safety rules and stop monitoring. Your configuration settings will be preserved.
             </p>
+            <ConfirmationModal
+              open={showDeactivateConfirm}
+              onConfirm={handleDeactivate}
+              onCancel={() => setShowDeactivateConfirm(false)}
+              title="Disable Deploy Safety?"
+              description={`This will remove all ${ruleStates.length || ''} Deploy Safety rules and stop monitoring across your repositories.`}
+              confirmLabel="Disable Pack"
+              confirmingLabel="Disabling..."
+              confirming={deactivating}
+              variant="danger"
+              icon={<ShieldOff className="h-5 w-5 text-danger" />}
+              subtext="You can re-enable Deploy Safety anytime from the Deploy Safety dashboard."
+            />
           </>
         ) : (
           <div className="rounded-xl border border-edge bg-accent/[0.02] p-5">

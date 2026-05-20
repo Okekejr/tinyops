@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { StickyActionBar } from '@/components/ui/sticky-action-bar';
-import { ArrowLeft, Lock } from 'lucide-react';
+import { ArrowLeft, Lock, ShieldOff } from 'lucide-react';
+import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { usePermissions } from '@/hooks/use-permissions';
@@ -41,6 +42,8 @@ export default function CostGuardSettingsPage() {
   const [hasChanges, setHasChanges] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deactivating, setDeactivating] = useState(false);
+  const [showDeactivateConfirm, setShowDeactivateConfirm] = useState(false);
+  const redirectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [notifPrefs, setNotifPrefs] = useState<{
     slackEnabled: boolean;
     slackChannel: string;
@@ -54,6 +57,10 @@ export default function CostGuardSettingsPage() {
   const [slackConnected, setSlackConnected] = useState(false);
 
   useNavigationGuard(hasChanges && !saving);
+
+  useEffect(() => {
+    return () => { if (redirectTimeoutRef.current) clearTimeout(redirectTimeoutRef.current); };
+  }, []);
 
   useEffect(() => {
     loadSettings();
@@ -158,22 +165,40 @@ export default function CostGuardSettingsPage() {
     setHasChanges(false);
   };
 
+  const handleSaveRef = useRef(handleSave);
+  handleSaveRef.current = handleSave;
+  const hasChangesRef = useRef(hasChanges);
+  hasChangesRef.current = hasChanges;
+  const savingRef = useRef(saving);
+  savingRef.current = saving;
+
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 's') {
         e.preventDefault();
-        if (hasChanges && !saving) handleSave();
+        if (hasChangesRef.current && !savingRef.current) handleSaveRef.current();
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleDeactivate = async () => {
     setDeactivating(true);
     try {
-      await apiClient.deactivatePack(COST_GUARD_PACK_ID);
-      router.push('/dashboard/cost-guard');
+      const result = await apiClient.deactivatePack(COST_GUARD_PACK_ID);
+      const failedCount = result.deactivation?.failed ?? 0;
+      if (failedCount > 0) {
+        toast.warning(
+          `Cost Guard disabled. ${result.deleted} rules removed. ${failedCount} background tasks are still completing — no action needed.`,
+          { duration: 6000 },
+        );
+      } else {
+        toast.success(`Cost Guard disabled. ${result.deleted} rules removed.`, { duration: 4000 });
+      }
+      setHasChanges(false);
+      setShowDeactivateConfirm(false);
+      redirectTimeoutRef.current = setTimeout(() => router.push('/dashboard/cost-guard'), 1200);
     } catch {
       toast.error('Failed to deactivate Cost Guard. Cost Guard is still active and protecting your repos.');
       setDeactivating(false);
@@ -308,14 +333,27 @@ export default function CostGuardSettingsPage() {
             <Button
               variant="danger"
               size="sm"
-              onClick={handleDeactivate}
+              onClick={() => setShowDeactivateConfirm(true)}
               disabled={deactivating}
             >
-              {deactivating ? 'Disabling...' : 'Disable Cost Guard Pack'}
+              Disable Cost Guard Pack
             </Button>
             <p className="text-2xs text-content-tertiary mt-2">
               This will remove all Cost Guard rules and stop monitoring.
             </p>
+            <ConfirmationModal
+              open={showDeactivateConfirm}
+              onConfirm={handleDeactivate}
+              onCancel={() => setShowDeactivateConfirm(false)}
+              title="Disable Cost Guard?"
+              description={`This will remove all ${ruleStates.length || ''} Cost Guard rules and stop monitoring across your repositories.`}
+              confirmLabel="Disable Pack"
+              confirmingLabel="Disabling..."
+              confirming={deactivating}
+              variant="danger"
+              icon={<ShieldOff className="h-5 w-5 text-danger" />}
+              subtext="You can re-enable Cost Guard anytime from the Cost Guard dashboard."
+            />
           </>
         ) : (
           <div className="rounded-xl border border-edge bg-accent/[0.02] p-5">

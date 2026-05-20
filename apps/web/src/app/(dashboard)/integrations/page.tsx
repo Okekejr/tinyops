@@ -169,8 +169,9 @@ function DisconnectModal({
               )}
               <div className="rounded-lg bg-warning/5 border border-warning/20 p-3">
                 <p className="text-xs text-warning">
-                  These rules will be disabled immediately. You can re-enable them
-                  after reconnecting {provider.name}.
+                  These rules will be disabled immediately. They will be automatically
+                  restored to their previous mode (including live enforcement) when
+                  you reconnect {provider.name}.
                 </p>
               </div>
             </div>

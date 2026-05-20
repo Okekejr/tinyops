@@ -63,14 +63,14 @@ export class SchedulerService {
         await this.rulesQueue.add(
           'execute',
           { ruleId: rule.id },
-          { repeat: { pattern: rule.trigger.cron, key: `rule_${rule.id}` } },
+          { repeat: { pattern: rule.trigger.cron, key: `rule_${rule.id}` }, attempts: 3, backoff: { type: 'custom' } },
         );
       } else if (rule.trigger.type === 'poll' && rule.trigger.interval) {
         const intervalMs = parseIntervalMs(rule.trigger.interval);
         await this.rulesQueue.add(
           'execute',
           { ruleId: rule.id },
-          { repeat: { every: intervalMs, key: `rule_${rule.id}` } },
+          { repeat: { every: intervalMs, key: `rule_${rule.id}` }, attempts: 3, backoff: { type: 'custom' } },
         );
       }
     } catch (error) {

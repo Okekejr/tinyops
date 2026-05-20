@@ -8,12 +8,14 @@ import { OrgScanService } from './org-scan.service';
 import { IntegrationHealthSweepCron } from './integration-health-sweep.cron';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { QUEUE_NAMES } from '../../common/queue-config';
+import { SuggestionsModule } from '../suggestions/suggestions.module';
 import { validateEncryptionKey } from './credential-encryption';
 import { logger } from '../../common/logger';
 
 @Module({
   imports: [
     forwardRef(() => NotificationsModule),
+    forwardRef(() => SuggestionsModule),
     BullModule.registerQueue({ name: QUEUE_NAMES.SUGGESTIONS_SCAN }),
   ],
   controllers: [IntegrationsController],

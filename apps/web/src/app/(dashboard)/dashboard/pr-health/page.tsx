@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ShieldCheck, ArrowRight, Check, Lock, AlertCircle, AlertTriangle, Settings } from 'lucide-react';
@@ -94,9 +94,38 @@ export default function PrHealthPage() {
     };
   }, []);
 
-  // loadData reference changes on each render — only call on mount
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { loadData(); }, []);
+  const { setFindingsData } = findingsHook;
+  const loadData = useCallback(async () => {
+    try {
+      const status = (await apiClient.getPrHealthStatus()) as PackStatus;
+      setPackStatus(status);
+
+      if (status.activated && status.repo) {
+        const [score, findingsRes, snoozedRes] = await Promise.all([
+          apiClient.getPrHealthScore(status.repo) as Promise<HealthScore>,
+          apiClient.getPrHealthFindings(status.repo, { limit: FINDINGS_PAGE_SIZE, offset: 0 }),
+          apiClient.getSnoozedFindings().catch(() => ({ data: [] as Finding[], total: 0 })),
+        ]);
+        setHealthScore(score);
+        setFindingsData({
+          findings: findingsRes.data,
+          findingsTotal: findingsRes.total,
+          snoozedFindings: snoozedRes.data as Finding[],
+          snoozedTotal: snoozedRes.total,
+        });
+        setConnectionError(null);
+      }
+    } catch (e) {
+      const msg = (e as Error).message ?? '';
+      if (msg.includes('token expired') || msg.includes('401')) {
+        setConnectionError('GitHub connection lost. Please reconnect in Integrations.');
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [setFindingsData]);
+
+  useEffect(() => { loadData(); }, [loadData]);
 
   useEffect(() => {
     if (isHydrated) {
@@ -108,17 +137,13 @@ export default function PrHealthPage() {
     const handler = () => { loadData(); };
     window.addEventListener('tinyops:integrations-changed', handler);
     return () => window.removeEventListener('tinyops:integrations-changed', handler);
-  // Listener attached once on mount; loadData is stable via closure
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [loadData]);
 
   useEffect(() => {
     if (packStatus?.monitoringStatus !== 'broken') return;
     const interval = setInterval(() => loadData(), 60_000);
     return () => clearInterval(interval);
-  // Re-poll only when monitoringStatus changes; loadData is stable
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [packStatus?.monitoringStatus]);
+  }, [packStatus?.monitoringStatus, loadData]);
 
   const prevMonitoringStatusRef = useRef<string | undefined>();
   useEffect(() => {
@@ -145,36 +170,6 @@ export default function PrHealthPage() {
   // Only re-run when search params change or pack activates; other deps are stable refs
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, packStatus?.activated]);
-
-  const loadData = async () => {
-    try {
-      const status = (await apiClient.getPrHealthStatus()) as PackStatus;
-      setPackStatus(status);
-
-      if (status.activated && status.repo) {
-        const [score, findingsRes, snoozedRes] = await Promise.all([
-          apiClient.getPrHealthScore(status.repo) as Promise<HealthScore>,
-          apiClient.getPrHealthFindings(status.repo, { limit: FINDINGS_PAGE_SIZE, offset: 0 }),
-          apiClient.getSnoozedFindings().catch(() => ({ data: [] as Finding[], total: 0 })),
-        ]);
-        setHealthScore(score);
-        findingsHook.setFindingsData({
-          findings: findingsRes.data,
-          findingsTotal: findingsRes.total,
-          snoozedFindings: snoozedRes.data as Finding[],
-          snoozedTotal: snoozedRes.total,
-        });
-        setConnectionError(null);
-      }
-    } catch (e) {
-      const msg = (e as Error).message ?? '';
-      if (msg.includes('token expired') || msg.includes('401')) {
-        setConnectionError('GitHub connection lost. Please reconnect in Integrations.');
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleSwitchComplete = async () => {
     try {

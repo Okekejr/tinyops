@@ -1,0 +1,16 @@
+name: Large PR Warning
+description: Comment on PRs that exceed 500 lines changed
+trigger:
+  type: webhook
+  event: pull_request.opened
+  source: github
+condition:
+  provider: github
+  check: pr.lines_changed
+  operator: gt
+  value: 500
+action:
+  provider: github
+  method: create_comment
+  params:
+    body: "This PR has {{pr_lines_changed}} lines changed. Consider splitting it into smaller, focused PRs for easier review."

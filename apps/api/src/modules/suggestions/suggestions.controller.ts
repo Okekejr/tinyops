@@ -51,6 +51,10 @@ const snoozeBodySchema = z.object({
   days: z.union([z.literal(7), z.literal(14), z.literal(30)]),
 });
 
+const acceptBodySchema = z.object({
+  name: z.string().trim().min(1).max(255).optional(),
+});
+
 @Controller('api/suggestions')
 @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
 export class SuggestionsController {
@@ -76,6 +80,12 @@ export class SuggestionsController {
     const page = parseOrThrow(z.coerce.number().int().min(1).default(1), query.page);
     const pageSize = parseOrThrow(z.coerce.number().int().min(1).max(50).default(20), query.pageSize);
     return this.suggestionsService.listDismissed(req.user.orgId, page, pageSize);
+  }
+
+  @Get('budget')
+  async getBudget(@Req() req: AuthenticatedRequest) {
+    const budget = await this.suggestionsService.getBudget(req.user.orgId);
+    return budget ?? {};
   }
 
   @Get(':id')
@@ -117,16 +127,23 @@ export class SuggestionsController {
 
   @Post(':id/accept')
   @HttpCode(HttpStatus.OK)
-  async accept(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+  async accept(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    const parsed = parseOrThrow(acceptBodySchema, body);
     const result = await this.suggestionsService.accept(
       req.user.orgId,
       id,
       req.user.userId,
+      { name: parsed.name },
     );
 
     if ('error' in result) {
+      const codeMap: Record<number, string> = { 402: 'PLAN_LIMIT_EXCEEDED', 404: 'NOT_FOUND', 409: 'CONFLICT' };
       throw new AppException({
-        code: 'PLAN_LIMIT_EXCEEDED',
+        code: (codeMap[result.code] ?? 'VALIDATION_FAILED') as import('@tinyops/shared').ErrorCode,
         message: result.error,
         status: result.code,
       });

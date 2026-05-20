@@ -2,15 +2,16 @@
 
 import { useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Github, ChevronDown } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { ConfidenceBadge } from './confidence-badge';
+import { getSourceConfig } from './source-config';
 import { cn } from '@/lib/utils';
 import type { AISuggestion, SuggestionSource } from '@tinyops/shared';
 import { SUGGESTION_LIMITS } from '@tinyops/shared';
 
 interface FullSuggestionCardProps {
   suggestion: AISuggestion;
-  onAccept: (id: string) => void;
+  onAccept: (id: string) => void | Promise<void>;
   onCustomize: (suggestion: AISuggestion) => void;
   onDismiss: (id: string, reason?: string) => void;
   onSnooze: (id: string, days: 7 | 14 | 30) => void;
@@ -18,6 +19,7 @@ interface FullSuggestionCardProps {
   actionInProgress?: 'accepting' | 'dismissing' | 'snoozing' | null;
   isRolledBack?: boolean;
   exitAction?: 'accepted' | 'dismissed' | 'snoozed' | 'gone' | null;
+  acceptDisabled?: boolean;
 }
 
 const sourceLabels: Record<SuggestionSource, string> = {
@@ -38,10 +40,13 @@ const categoryLabels = {
   cleanup: 'Cleanup',
 } as const;
 
-export function FullSuggestionCard({ suggestion, onAccept, onCustomize, onDismiss, onSnooze, highlighted, actionInProgress, isRolledBack, exitAction }: FullSuggestionCardProps) {
+export function FullSuggestionCard({ suggestion, onAccept, onCustomize, onDismiss, onSnooze, highlighted, actionInProgress, isRolledBack, exitAction, acceptDisabled }: FullSuggestionCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [showSnoozeOptions, setShowSnoozeOptions] = useState(false);
   const reducedMotion = useReducedMotion();
+
+  const sourceConfig = getSourceConfig(suggestion.source);
+  const SourceIcon = sourceConfig.icon;
 
   const getExitAnimation = () => {
     if (reducedMotion) return { opacity: 0, height: 0 };
@@ -66,7 +71,9 @@ export function FullSuggestionCard({ suggestion, onAccept, onCustomize, onDismis
       aria-busy={!!actionInProgress}
       aria-label={`Suggestion: ${suggestion.title}`}
       className={cn(
-        'rounded-xl border border-edge p-4 transition-all',
+        'group rounded-xl border border-edge p-4 transition-[border-color,box-shadow] duration-200',
+        'hover:border-edge-strong/60',
+        'hover:shadow-[0_2px_12px_-4px_rgb(0_0_0/0.3)]',
         'focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2',
         categoryTints[suggestion.category],
         highlighted && 'ring-2 ring-accent animate-pulse',
@@ -81,12 +88,18 @@ export function FullSuggestionCard({ suggestion, onAccept, onCustomize, onDismis
       }}
     >
       <div className="flex items-start gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-surface-secondary">
-          <Github className="h-5 w-5 text-content-secondary" />
+        <div className={cn(
+          'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg',
+          'border border-edge/50 transition-all duration-200',
+          sourceConfig.tint,
+          sourceConfig.hoverGlowClass,
+        )}>
+          <SourceIcon className={cn('h-5 w-5', sourceConfig.iconColor)} aria-hidden="true" />
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 mb-1">
             <span className="text-2xs font-medium text-content-tertiary">{categoryLabels[suggestion.category]}</span>
+            <span className={cn('h-1.5 w-1.5 rounded-full', sourceConfig.dotColor)} aria-hidden="true" />
             <span className="text-2xs text-content-quaternary">{sourceLabels[suggestion.source]}</span>
           </div>
           <h3 className="text-sm font-semibold text-content-primary">{suggestion.title}</h3>
@@ -132,13 +145,13 @@ export function FullSuggestionCard({ suggestion, onAccept, onCustomize, onDismis
       <div className="mt-3 flex items-center gap-2 flex-wrap">
         <button
           onClick={() => onAccept(suggestion.id)}
-          disabled={!!actionInProgress}
+          disabled={!!actionInProgress || acceptDisabled}
+          aria-describedby={acceptDisabled ? `accept-guard-${suggestion.id}` : undefined}
           className={cn(
             'inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white transition-all hover:bg-accent/90',
             actionInProgress === 'accepting' && 'bg-accent/80',
-            actionInProgress && actionInProgress !== 'accepting' && 'opacity-50 cursor-not-allowed',
+            (actionInProgress && actionInProgress !== 'accepting') || acceptDisabled ? 'opacity-50 cursor-not-allowed' : '',
           )}
-          title={actionInProgress ? 'Action in progress' : undefined}
           aria-keyshortcuts="Enter"
         >
           {actionInProgress === 'accepting' && (
@@ -150,15 +163,20 @@ export function FullSuggestionCard({ suggestion, onAccept, onCustomize, onDismis
         </button>
         <button
           onClick={() => onCustomize(suggestion)}
-          disabled={!!actionInProgress}
+          disabled={!!actionInProgress || acceptDisabled}
+          aria-describedby={acceptDisabled ? `accept-guard-${suggestion.id}` : undefined}
           className={cn(
             'rounded-md border border-edge px-3 py-1.5 text-xs font-medium text-content-primary transition-colors hover:bg-surface-secondary',
-            actionInProgress && 'opacity-50 cursor-not-allowed',
+            (actionInProgress || acceptDisabled) && 'opacity-50 cursor-not-allowed',
           )}
-          title={actionInProgress ? 'Action in progress' : undefined}
         >
           Customize and create
         </button>
+        {acceptDisabled && (
+          <span id={`accept-guard-${suggestion.id}`} className="sr-only">
+            Another rule is being created. Please wait.
+          </span>
+        )}
         <button
           onClick={() => onDismiss(suggestion.id)}
           disabled={!!actionInProgress}
@@ -206,6 +224,7 @@ export function FullSuggestionCard({ suggestion, onAccept, onCustomize, onDismis
           <ChevronDown className={cn('h-3 w-3 transition-transform', expanded && 'rotate-180')} />
         </button>
       </div>
+
     </motion.article>
   );
 }

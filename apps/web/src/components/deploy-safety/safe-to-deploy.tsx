@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { ShieldCheck, AlertTriangle, XCircle, ChevronDown } from 'lucide-react';
+import { ShieldCheck, AlertTriangle, XCircle, ChevronDown, Check, Clock } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { formatRelative } from '@/lib/format-time';
@@ -72,10 +72,11 @@ const ciStatusConfig = {
   pending: { pulseStatus: 'warning' as const, label: 'CI running' },
 } as const;
 
-function HealthCheckPill({ healthCheck, onToggleDetails, detailsOpen }: {
+function HealthCheckPill({ healthCheck, onToggleDetails, detailsOpen, onManualCheck }: {
   healthCheck: HealthCheckStatus | null;
   onToggleDetails: () => void;
   detailsOpen: boolean;
+  onManualCheck?: () => void;
 }) {
   if (!healthCheck) return null;
 
@@ -110,6 +111,26 @@ function HealthCheckPill({ healthCheck, onToggleDetails, detailsOpen }: {
       >
         <StatusPulse status={config.pulse} />
         <span className={`text-xs ${config.color}`}>{config.label}</span>
+        {healthCheck.status === 'healthy' && healthCheck.lastCheckedAt && (
+          <span className="inline-flex items-center gap-1 text-2xs text-content-tertiary ml-1">
+            <Check className="h-2.5 w-2.5 text-success" />
+            Verified {formatRelative(healthCheck.lastCheckedAt)}
+          </span>
+        )}
+        {healthCheck.status === 'checking' && healthCheck.lastCheckedAt && (
+          <span className="inline-flex items-center gap-1 text-2xs text-warning ml-1">
+            <Clock className="h-2.5 w-2.5" />
+            Stale — last verified {formatRelative(healthCheck.lastCheckedAt)}
+            {onManualCheck && (
+              <button
+                onClick={(e) => { e.stopPropagation(); onManualCheck(); }}
+                className="text-accent hover:text-accent-hover ml-1 underline"
+              >
+                Check now
+              </button>
+            )}
+          </span>
+        )}
         {hasDetails && <ChevronDown className={cn('w-3 h-3 text-content-tertiary transition-transform', detailsOpen && 'rotate-180')} />}
       </button>
     </div>
@@ -186,6 +207,7 @@ export function SafeToDeployBanner({
                 healthCheck={healthCheck ?? null}
                 onToggleDetails={() => setHealthDetailsOpen((o) => !o)}
                 detailsOpen={healthDetailsOpen}
+                onManualCheck={onManualCheck}
               />
             </div>
             {vercelConnected && latestDeployUrl && (

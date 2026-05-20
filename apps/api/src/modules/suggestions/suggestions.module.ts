@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
 import { QUEUE_NAMES } from '../../common/queue-config';
 import { IntegrationsModule } from '../integrations/integrations.module';
@@ -16,7 +16,7 @@ import { SuggestionsController } from './suggestions.controller';
 @Module({
   imports: [
     BullModule.registerQueue({ name: QUEUE_NAMES.SUGGESTIONS_SCAN }),
-    IntegrationsModule,
+    forwardRef(() => IntegrationsModule),
   ],
   controllers: [SuggestionsController],
   providers: [

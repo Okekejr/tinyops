@@ -9,6 +9,7 @@ import { cacheRegistry } from './common/cache-registry';
 import { getDb, rules, executions, integrations, webhookDeliveries, businessHours, organizations, freezeWindows, notifications, orgMembers } from '@tinyops/db';
 import { eq, ne, and, isNull, lt, gt, sql, inArray } from 'drizzle-orm';
 import { parseIntervalMs, evaluateScheduleGuard, isInRecurringFreezeWindow, RULE_MODES, EXECUTION_STATUS, EXECUTION_MODES, type ScheduleGuard, type BusinessHoursSchedule } from '@tinyops/shared';
+import { evaluateCondition } from './worker-conditions';
 import { decryptCredentials } from './modules/integrations/credential-encryption';
 import { validateEncryptionKey } from './modules/integrations/credential-encryption';
 import { GitHubProvider } from './modules/integrations/providers/github.provider';
@@ -106,75 +107,6 @@ async function getCredentials(orgId: string, providerName: string): Promise<Reco
   return decryptCredentials(integration.credentials as string);
 }
 
-function detectTypeMismatch(
-  actual: unknown,
-  operator: string,
-  expected: unknown,
-): { actual: string; expected: string; operator: string; message: string } | undefined {
-  const numericOps = ['gt', 'lt', 'gte', 'lte'];
-  if (!numericOps.includes(operator)) return undefined;
-  const a = Number(actual);
-  const b = Number(expected);
-  if (!isNaN(a) && !isNaN(b)) return undefined;
-  const opLabels: Record<string, string> = { gt: 'greater than', lt: 'less than', gte: 'at least', lte: 'at most' };
-  const opLabel = opLabels[operator] ?? operator;
-  return {
-    actual: `${String(actual)} (${isNaN(a) ? 'not a number' : 'number'})`,
-    expected: `${String(expected)} (${isNaN(b) ? 'not a number' : 'number'})`,
-    operator,
-    message: `Rule cannot evaluate: the value "${String(actual)}" from your data source is not a number. Expected a numeric value to check if it is ${opLabel} ${String(expected)}.`,
-  };
-}
-
-function evaluateCondition(
-  condition: { check: string; operator: string; value: unknown },
-  data: unknown,
-): { passed: boolean; actualValue: unknown; typeMismatch?: { actual: string; expected: string; operator: string; message: string } } {
-  let value: unknown;
-  if (data != null && typeof data === 'object' && !Array.isArray(data)) {
-    const nested = getNestedValue(data, condition.check);
-    value = nested !== undefined ? nested : data;
-  } else {
-    value = data;
-  }
-  const passed = compare(value, condition.operator, condition.value);
-  const typeMismatch = !passed
-    ? detectTypeMismatch(value, condition.operator, condition.value)
-    : undefined;
-  return { passed, actualValue: value, typeMismatch };
-}
-
-function getNestedValue(data: unknown, path: string): unknown {
-  if (data == null) return undefined;
-  const keys = path.split('.');
-  let current: unknown = data;
-  for (const key of keys) {
-    if (current == null || typeof current !== 'object') return undefined;
-    current = (current as Record<string, unknown>)[key];
-  }
-  return current;
-}
-
-function compare(actual: unknown, operator: string, expected: unknown): boolean {
-  const numericOps = ['gt', 'lt', 'gte', 'lte'];
-  if (numericOps.includes(operator)) {
-    const a = Number(actual);
-    const b = Number(expected);
-    if (isNaN(a) || isNaN(b)) return false;
-    if (operator === 'gt') return a > b;
-    if (operator === 'lt') return a < b;
-    if (operator === 'gte') return a >= b;
-    if (operator === 'lte') return a <= b;
-  }
-  switch (operator) {
-    case 'eq': return String(actual) === String(expected);
-    case 'contains': return String(actual).includes(String(expected));
-    case 'not_contains': return !String(actual).includes(String(expected));
-    case 'is_empty': return actual == null || String(actual).length === 0;
-    case 'is_not_empty': return actual != null && String(actual).length > 0;
-    default: return false;
-  }
-}
 
 function resolveTemplates(
   params: Record<string, unknown>,
@@ -247,10 +179,14 @@ async function registerAllRulesFromDb() {
         if (triggerConfig.type === 'schedule' && triggerConfig.cron) {
           await rulesQueue.add('execute', { ruleId: rule.id }, {
             repeat: { pattern: triggerConfig.cron, key },
+            attempts: 3,
+            backoff: { type: 'custom' },
           });
         } else if (triggerConfig.type === 'poll' && triggerConfig.interval) {
           await rulesQueue.add('execute', { ruleId: rule.id }, {
             repeat: { every: parseIntervalMs(triggerConfig.interval), key },
+            attempts: 3,
+            backoff: { type: 'custom' },
           });
         }
         totalRegistered++;
@@ -503,11 +439,23 @@ const ruleWorker = new Worker(
       logger.error({ ruleId, error: String(error) }, 'Rule execution failed');
     }
   },
-  { connection, concurrency: 10 },
+  {
+    connection,
+    concurrency: 10,
+    settings: {
+      backoffStrategy: (attemptsMade: number) => Math.min(1000 * 2 ** attemptsMade, 30_000),
+    },
+  },
 );
 
 ruleWorker.on('failed', (job, err) => {
-  logger.error({ jobId: job?.id, error: err.message }, 'Worker job failed');
+  const attempt = job?.attemptsMade ?? 0;
+  const maxAttempts = job?.opts?.attempts ?? 1;
+  if (attempt >= maxAttempts) {
+    logger.error({ jobId: job?.id, error: err.message, attempt, maxAttempts }, 'Rule job permanently failed after all retries');
+  } else {
+    logger.warn({ jobId: job?.id, error: err.message, attempt, maxAttempts }, 'Rule job failed, will retry');
+  }
 });
 
 ruleWorker.on('ready', () => {

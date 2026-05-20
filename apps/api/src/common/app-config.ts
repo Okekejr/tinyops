@@ -152,6 +152,8 @@ export const appConfig = {
     gapWindowMs: parseIntSafe(process.env.DEADLINE_GAP_WINDOW_MS, 20_000),
     rulesAuditMs: parseIntSafe(process.env.DEADLINE_RULES_AUDIT_MS, 60_000),
     packActivationMs: parseIntSafe(process.env.DEADLINE_PACK_ACTIVATION_MS, 30_000),
+    packDeactivationMs: parseIntSafe(process.env.DEADLINE_PACK_DEACTIVATION_MS, 30_000),
+    packRestorationMs: parseIntSafe(process.env.DEADLINE_PACK_RESTORATION_MS, 60_000),
     deletionPerPrefixMs: parseIntSafe(process.env.DEADLINE_DELETION_PREFIX_MS, 120_000),
     exportExpiryMs: parseIntSafe(process.env.DEADLINE_EXPORT_EXPIRY_MS, 30_000),
   }),
@@ -160,6 +162,7 @@ export const appConfig = {
     githubStatus: parseIntSafe(process.env.CONCURRENCY_GITHUB_STATUS, 3),
     gapWindows: parseIntSafe(process.env.CONCURRENCY_GAP_WINDOWS, 5),
     rulesAudit: parseIntSafe(process.env.CONCURRENCY_RULES_AUDIT, 5),
+    packDeactivation: parseIntSafe(process.env.CONCURRENCY_PACK_DEACTIVATION, 5),
     r2Deletion: parseIntSafe(process.env.CONCURRENCY_R2_DELETION, 10),
   }),
 };

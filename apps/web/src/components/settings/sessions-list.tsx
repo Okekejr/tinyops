@@ -6,6 +6,7 @@ import { Monitor, Smartphone, Globe } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
 import { apiClient } from '@/lib/api-client';
+import { toast } from 'sonner';
 
 interface Session {
   id: string;
@@ -108,6 +109,7 @@ export function SessionsList({ onSessionCountChange }: SessionsListProps) {
         onSessionCountChange?.(next.length);
         return next;
       });
+      toast.success('Session revoked. That device will need to sign in again.');
 
       const remaining = sessions.filter(s => s.id !== sessionId && !s.isCurrent);
       const nextSession = remaining[0];

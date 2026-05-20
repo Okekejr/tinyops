@@ -68,4 +68,6 @@ export interface SuggestionSnoozeRequest {
 
 export interface SuggestionAcceptResponse {
   ruleId: string;
+  ruleName?: string;
+  alreadyAccepted?: boolean;
 }

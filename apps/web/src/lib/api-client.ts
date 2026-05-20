@@ -527,7 +527,7 @@ export const apiClient = {
   activatePrHealthPack: (repo: string) =>
     request<unknown>('/api/pr-health/activate', { method: 'POST', body: JSON.stringify({ repo }) }),
   deactivatePrHealthPack: () =>
-    request<{ deleted: number }>('/api/pr-health/deactivate', { method: 'POST' }),
+    request<{ deleted: number; deactivation?: { total: number; succeeded: number; failed: number; abortedByDeadline: number } }>('/api/pr-health/deactivate', { method: 'POST' }),
   getPrHealthStatus: () =>
     request<unknown>('/api/pr-health/status'),
   getPrHealthScore: (repo: string) =>
@@ -576,7 +576,7 @@ export const apiClient = {
       body: JSON.stringify(config),
     }),
   deactivatePack: (packId: string) =>
-    request<{ deleted: number }>(`/api/packs/${packId}/deactivate`, { method: 'POST' }),
+    request<{ deleted: number; deactivation?: { total: number; succeeded: number; failed: number; abortedByDeadline: number } }>(`/api/packs/${packId}/deactivate`, { method: 'POST' }),
   getDashboardSummary: (repo?: string) => {
     const params = repo ? `?repo=${encodeURIComponent(repo)}` : '';
     return request<DashboardSummary>(`/api/analytics/dashboard-summary${params}`);
@@ -1333,7 +1333,7 @@ export const apiClient = {
       suppression?: { status: 'healthy' | 'degraded'; cacheStats: { size: number; fillRatio: number } };
       reliability?: { score: number | null; successCount: number; totalCount: number; periodDays: number };
       schedulerConnected?: boolean;
-      reconciliation?: { status: string; processedCount: number; totalOrgs: number } | null;
+      reconciliation?: { status: string; processedCount: number; totalOrgs: number; mismatchCount?: number; failedCount?: number; elapsedMs?: number; completedAt?: string } | null;
       startedAt?: string;
     }>('/api/system/health/combined'),
 
@@ -1412,10 +1412,15 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ days }),
     }),
-  acceptSuggestion: (id: string) =>
-    request<SuggestionAcceptResponse>(`/api/suggestions/${id}/accept`, { method: 'POST' }),
+  acceptSuggestion: (id: string, body?: { name?: string }) =>
+    request<SuggestionAcceptResponse>(`/api/suggestions/${id}/accept`, {
+      method: 'POST',
+      ...(body && { body: JSON.stringify(body) }),
+    }),
   restoreSuggestion: (id: string) =>
     request<{ success: boolean }>(`/api/suggestions/${id}/restore`, { method: 'POST' }),
+  getSuggestionsBudget: () =>
+    request<{ used: number; limit: number; remaining: number; resetAt: string } | Record<string, never>>('/api/suggestions/budget'),
   getDismissedSuggestions: (page = 1, pageSize = 20) =>
     request<import('@tinyops/shared').SuggestionListResponse>(`/api/suggestions/dismissed?page=${page}&pageSize=${pageSize}`),
   scanSuggestions: () =>

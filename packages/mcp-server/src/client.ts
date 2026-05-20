@@ -6,22 +6,36 @@ export interface McpError {
 }
 
 export class TinyOpsClient {
+  private readonly timeoutMs: number;
+
   constructor(
     private readonly baseUrl: string,
     private readonly apiKey: string,
-  ) {}
+    opts?: { timeoutMs?: number },
+  ) {
+    this.timeoutMs = opts?.timeoutMs ?? 30_000;
+  }
 
   async request<T>(method: string, path: string, body?: unknown): Promise<T> {
     const url = `${this.baseUrl}${path}`;
-    const res = await fetch(url, {
-      method,
-      headers: {
-        'Authorization': `Bearer ${this.apiKey}`,
-        'Content-Type': 'application/json',
-        'X-MCP-Client': 'tinyops-mcp-server/0.1.0',
-      },
-      body: body ? JSON.stringify(body) : undefined,
-    });
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        method,
+        headers: {
+          'Authorization': `Bearer ${this.apiKey}`,
+          'Content-Type': 'application/json',
+          'X-MCP-Client': 'tinyops-mcp-server/0.1.0',
+        },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
+    } catch (err) {
+      if (err instanceof Error && err.name === 'TimeoutError') {
+        throw new McpToolError('TIMEOUT', `Request to ${method} ${path} timed out after ${this.timeoutMs}ms`, 408, { timeoutMs: this.timeoutMs, retryable: true });
+      }
+      throw new McpToolError('NETWORK_ERROR', err instanceof Error ? err.message : 'Network request failed', 0, { retryable: true });
+    }
 
     if (!res.ok) {
       const error = await res.json().catch(() => ({ code: 'UNKNOWN', message: res.statusText }));
@@ -70,6 +84,9 @@ export class McpToolError extends Error {
       case 'API_KEY_INVALID': return 'Check that your API key is valid and not expired or revoked.';
       case 'RATE_LIMITED': return `Try again in ${this.details?.retryAfterSeconds ?? 60} seconds.`;
       case 'SCOPE_INSUFFICIENT': return 'This action requires a higher-scoped API key (write or admin).';
+      case 'VALIDATION_FAILED': return 'Check the parameter format. Use list_rules or list_executions to find valid IDs.';
+      case 'TIMEOUT': return 'The API server took too long to respond. Try again — if the issue persists, the operation may be processing in the background.';
+      case 'NETWORK_ERROR': return 'Could not reach the TinyOps API. Check that the server is running and accessible.';
       default: return 'Check the TinyOps dashboard for more details.';
     }
   }

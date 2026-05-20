@@ -13,7 +13,6 @@ import { usePermissions } from '@/hooks/use-permissions';
 import Link from 'next/link';
 import { PageTransition, StaggerList, StaggerItem } from '@/components/ui/motion';
 import { WidgetErrorBoundary } from '@/components/ui/widget-error-boundary';
-import { BudgetBar } from '@/components/ui/budget-bar';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { TrendDelta } from '@/components/ui/trend-delta';
 import { StatusPulse } from '@/components/ui/status-pulse';
@@ -216,8 +215,7 @@ export default function CostGuardPage() {
   const alertCount = failedEvents.length;
   const totalExecs = analytics?.totalExecutions ?? 0;
   const trendValues = analytics?.trend.map((t) => t.total) ?? [];
-  const alertThreshold = configuredThreshold;
-  const percentUsed = alertThreshold !== null && alertThreshold > 0 ? alertCount / alertThreshold : 0;
+  const budgetThreshold = configuredThreshold;
 
   return (
     <PageTransition className="space-y-6">
@@ -254,10 +252,10 @@ export default function CostGuardPage() {
         {/* Row 1: Budget bar + alerts summary */}
         <div className="lg:col-span-8">
           <WidgetErrorBoundary>
-            <div className="rounded-xl border border-edge bg-surface-secondary p-5">
+            <div className="rounded-xl border border-edge bg-surface-secondary p-5 space-y-4">
               {thresholdLoading ? (
                 <Skeleton className="h-8 w-full" />
-              ) : alertThreshold === null ? (
+              ) : budgetThreshold === null ? (
                 <div className="text-xs text-content-tertiary">
                   No budget threshold configured.{' '}
                   <Link href="/dashboard/cost-guard/settings" className="text-accent hover:underline">
@@ -265,18 +263,64 @@ export default function CostGuardPage() {
                   </Link>
                 </div>
               ) : (
-                <BudgetBar
-                  current={alertCount}
-                  limit={alertThreshold}
-                  label="Cost Alerts This Period"
-                  unit="alerts"
-                  showAmount
-                  statusLabel={
-                    percentUsed < 0.5 ? 'All clear — no cost alerts.'
-                    : percentUsed < 0.8 ? 'Some cost alerts detected. Review below.'
-                    : 'Approaching your alert threshold.'
-                  }
-                />
+                <>
+                  <div className="flex items-center justify-between">
+                    <span className="text-2xs font-medium uppercase tracking-wider text-content-tertiary">
+                      Cost Monitoring
+                    </span>
+                    <span className="text-2xs text-content-tertiary">
+                      Budget threshold: ${budgetThreshold}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-3" role="status" aria-live="polite" aria-atomic="true">
+                    <div className={cn(
+                      'h-2 w-2 rounded-full',
+                      alertCount === 0 ? 'bg-success' : alertCount >= 5 ? 'bg-danger' : 'bg-warning'
+                    )} />
+                    <p className={cn(
+                      'text-2xl font-mono font-semibold',
+                      alertCount === 0 ? 'text-success' : alertCount >= 5 ? 'text-danger' : 'text-warning'
+                    )}>
+                      {alertCount}
+                    </p>
+                    <div className="space-y-0.5">
+                      <span className="text-sm text-content-secondary">
+                        {alertCount === 1 ? 'alert' : 'alerts'} triggered
+                      </span>
+                      <span className="text-2xs text-content-tertiary block">
+                        Rules fired when estimated costs approached ${budgetThreshold}
+                      </span>
+                    </div>
+                  </div>
+
+                  {alertCount === 0 && (
+                    <p className="text-2xs text-success">
+                      All clear — no cost threshold breaches this period.
+                    </p>
+                  )}
+
+                  {alertCount > 0 && (
+                    <div className="flex items-center justify-between">
+                      <p className={cn(
+                        'text-2xs',
+                        alertCount <= 2 ? 'text-content-tertiary'
+                        : alertCount <= 5 ? 'text-warning'
+                        : 'text-danger'
+                      )}>
+                        {alertCount <= 2 ? 'Low alert activity this period.'
+                        : alertCount <= 5 ? 'Moderate alert activity. Review cost trends.'
+                        : 'High alert activity. Investigate cost spikes.'}
+                      </p>
+                      <Link
+                        href="/executions?status=failure"
+                        className="text-2xs text-accent hover:text-accent-hover"
+                      >
+                        View triggered alerts →
+                      </Link>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </WidgetErrorBoundary>

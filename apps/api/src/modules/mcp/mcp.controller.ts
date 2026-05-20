@@ -3,6 +3,14 @@ import { Public } from '../auth/decorators/public.decorator';
 import { ApiKeyGuard, type ApiKeyAuthenticatedRequest } from '../auth/guards/api-key.guard';
 import { Audit } from '../../common/interceptors/audit.interceptor';
 import { AppException } from '../../common/app-exception';
+import { validate } from '../../common/validate';
+import { ruleBodySchema } from '../rules/dto/rule-body.dto';
+import {
+  uuidParamSchema,
+  mcpSetModeBodySchema,
+  mcpDeleteConfirmBodySchema,
+  mcpDeleteRuleBodySchema,
+} from './dto/mcp-body.dto';
 import { McpService } from './mcp.service';
 
 @Controller('api/mcp')
@@ -27,53 +35,65 @@ export class McpController {
     resourceType: 'rule',
     getMetadata: (body, _result) => ({ source: 'mcp', yaml: (body as { yaml?: string }).yaml?.slice(0, 200) }),
   })
-  async createRule(@Req() req: ApiKeyAuthenticatedRequest, @Body() body: { yaml: string }) {
+  async createRule(@Req() req: ApiKeyAuthenticatedRequest, @Body() body: unknown) {
     this.requireScope(req, 'write');
-    return this.mcpService.createRule(req.apiKey.orgId, req.apiKey.id, body.yaml);
+    const { yaml } = validate(ruleBodySchema, body);
+    return this.mcpService.createRule(req.apiKey.orgId, req.apiKey.id, yaml);
   }
 
   @Post('rules/:id/update')
   @Audit({ action: 'mcp.rule.updated', resourceType: 'rule' })
-  async updateRule(@Req() req: ApiKeyAuthenticatedRequest, @Param('id') id: string, @Body() body: { yaml: string }) {
+  async updateRule(@Req() req: ApiKeyAuthenticatedRequest, @Param('id') id: string, @Body() body: unknown) {
     this.requireScope(req, 'write');
-    return this.mcpService.updateRule(req.apiKey.orgId, id, body.yaml);
+    const validId = this.validateId(id);
+    const { yaml } = validate(ruleBodySchema, body);
+    return this.mcpService.updateRule(req.apiKey.orgId, validId, yaml);
   }
 
   @Post('rules/:id/promote')
   @Audit({ action: 'mcp.rule.promoted', resourceType: 'rule' })
   async promoteRule(@Req() req: ApiKeyAuthenticatedRequest, @Param('id') id: string) {
     this.requireScope(req, 'write');
-    return this.mcpService.promoteRule(req.apiKey.orgId, id);
+    const validId = this.validateId(id);
+    return this.mcpService.promoteRule(req.apiKey.orgId, validId);
   }
 
   @Post('rules/:id/mode')
   @Audit({ action: 'mcp.rule.mode_changed', resourceType: 'rule' })
-  async setRuleMode(@Req() req: ApiKeyAuthenticatedRequest, @Param('id') id: string, @Body() body: { mode: string }) {
+  async setRuleMode(@Req() req: ApiKeyAuthenticatedRequest, @Param('id') id: string, @Body() body: unknown) {
     this.requireScope(req, 'write');
-    return this.mcpService.setRuleMode(req.apiKey.orgId, id, body.mode);
+    const validId = this.validateId(id);
+    const { mode } = validate(mcpSetModeBodySchema, body);
+    return this.mcpService.setRuleMode(req.apiKey.orgId, validId, mode);
   }
 
   @Post('rules/validate')
-  async validateRule(@Body() body: { yaml: string }) {
-    return this.mcpService.validateRule(body.yaml);
+  async validateRule(@Req() req: ApiKeyAuthenticatedRequest, @Body() body: unknown) {
+    this.requireScope(req, 'write');
+    const { yaml } = validate(ruleBodySchema, body);
+    return this.mcpService.validateRule(yaml);
   }
 
   @Post('rules/:id/test')
   async testRule(@Req() req: ApiKeyAuthenticatedRequest, @Param('id') id: string) {
-    return this.mcpService.testRule(req.apiKey.orgId, id);
+    this.requireScope(req, 'write');
+    const validId = this.validateId(id);
+    return this.mcpService.testRule(req.apiKey.orgId, validId);
   }
 
   @Post('rules/delete-confirm')
-  async deleteConfirm(@Req() req: ApiKeyAuthenticatedRequest, @Body() body: { ruleId: string }) {
+  async deleteConfirm(@Req() req: ApiKeyAuthenticatedRequest, @Body() body: unknown) {
     this.requireScope(req, 'write');
-    return this.mcpService.generateDeleteToken(req.apiKey.orgId, body.ruleId);
+    const { ruleId } = validate(mcpDeleteConfirmBodySchema, body);
+    return this.mcpService.generateDeleteToken(req.apiKey.orgId, ruleId);
   }
 
   @Post('rules/delete')
   @Audit({ action: 'mcp.rule.deleted', resourceType: 'rule' })
-  async deleteRule(@Req() req: ApiKeyAuthenticatedRequest, @Body() body: { ruleId: string; confirmationToken: string }) {
+  async deleteRule(@Req() req: ApiKeyAuthenticatedRequest, @Body() body: unknown) {
     this.requireScope(req, 'write');
-    return this.mcpService.executeDelete(req.apiKey.orgId, body.ruleId, body.confirmationToken);
+    const { ruleId, confirmationToken } = validate(mcpDeleteRuleBodySchema, body);
+    return this.mcpService.executeDelete(req.apiKey.orgId, ruleId, confirmationToken);
   }
 
   @Get('executions')
@@ -99,6 +119,19 @@ export class McpController {
   @Get('resources/plan-limits')
   async getPlanLimits(@Req() req: ApiKeyAuthenticatedRequest) {
     return this.mcpService.getPlanLimits(req.apiKey.orgId);
+  }
+
+  private validateId(id: string): string {
+    const result = uuidParamSchema.safeParse(id);
+    if (!result.success) {
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'Invalid rule ID format. Must be a valid UUID.',
+        status: HttpStatus.BAD_REQUEST,
+        details: { fields: { id: 'Must be a valid UUID' } },
+      });
+    }
+    return result.data;
   }
 
   private requireScope(req: ApiKeyAuthenticatedRequest, minimum: 'write' | 'admin'): void {

@@ -3,6 +3,8 @@ import type { Queue } from 'bullmq';
 import type { ExecutionsService } from '../modules/executions/executions.service';
 import type { WebhookPayload } from './webhook-processor.worker';
 
+const RETRY_OPTS = { attempts: 3, backoff: { type: 'custom' } };
+
 describe('WebhookProcessor', () => {
   let processWebhook: typeof import('./webhook-processor.worker').processWebhook;
   let mockRulesQueue: Queue;
@@ -41,7 +43,7 @@ describe('WebhookProcessor', () => {
       ruleId: 'rule-1',
       triggerData: { action: 'opened', number: 42 },
       idempotencyKey: 'rule-1:delivery-123',
-    });
+    }, RETRY_OPTS);
   });
 
   it('skips duplicate webhook delivery', async () => {
@@ -84,7 +86,7 @@ describe('WebhookProcessor', () => {
       ruleId: 'rule-abc',
       triggerData: { ref: 'refs/heads/main' },
       idempotencyKey: 'rule-abc:delivery-xyz',
-    });
+    }, RETRY_OPTS);
   });
 
   it('preserves payload structure when queueing', async () => {
@@ -114,7 +116,7 @@ describe('WebhookProcessor', () => {
       ruleId: 'rule-2',
       triggerData: complexPayload,
       idempotencyKey: 'rule-2:delivery-456',
-    });
+    }, RETRY_OPTS);
   });
 
   it('handles webhook with empty payload', async () => {
@@ -134,7 +136,7 @@ describe('WebhookProcessor', () => {
       ruleId: 'rule-3',
       triggerData: {},
       idempotencyKey: 'rule-3:delivery-789',
-    });
+    }, RETRY_OPTS);
   });
 
   it('handles webhook with null payload', async () => {
@@ -154,7 +156,7 @@ describe('WebhookProcessor', () => {
       ruleId: 'rule-4',
       triggerData: null,
       idempotencyKey: 'rule-4:delivery-null',
-    });
+    }, RETRY_OPTS);
   });
 
   it('handles multiple webhooks for same rule but different deliveries', async () => {
@@ -184,12 +186,12 @@ describe('WebhookProcessor', () => {
       ruleId: 'rule-5',
       triggerData: { commit: 'abc' },
       idempotencyKey: 'rule-5:delivery-1',
-    });
+    }, RETRY_OPTS);
     expect(mockRulesQueue.add).toHaveBeenNthCalledWith(2, 'execute', {
       ruleId: 'rule-5',
       triggerData: { commit: 'def' },
       idempotencyKey: 'rule-5:delivery-2',
-    });
+    }, RETRY_OPTS);
   });
 
   it('handles multiple webhooks for different rules but same deliveryId', async () => {
@@ -268,6 +270,6 @@ describe('WebhookProcessor', () => {
       ruleId: 'rule-10',
       triggerData: { custom: 'data' },
       idempotencyKey: 'rule-10:delivery-unknown',
-    });
+    }, RETRY_OPTS);
   });
 });

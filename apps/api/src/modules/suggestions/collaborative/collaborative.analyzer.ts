@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { eq, and, count } from 'drizzle-orm';
-import { getDb, rules } from '@tinyops/db';
+import { eq, and, sql } from 'drizzle-orm';
+import { getDb, rules, suggestions } from '@tinyops/db';
 import { SimilarityService } from './similarity.service';
 import type { AnalyzerResult } from '../analyzers/types';
 
@@ -56,16 +56,32 @@ export class CollaborativeAnalyzer {
 
   private async getExistingRuleTemplates(orgId: string): Promise<Set<string>> {
     const db = getDb();
-    const orgRules = await db
-      .select({ name: rules.name })
-      .from(rules)
-      .where(eq(rules.orgId, orgId))
-      .limit(200);
+
+    const [orgRuleTemplates, acceptedSuggestions] = await Promise.all([
+      db
+        .select({ sourceTemplateId: rules.sourceTemplateId })
+        .from(rules)
+        .where(and(eq(rules.orgId, orgId), sql`${rules.sourceTemplateId} IS NOT NULL`))
+        .limit(200),
+      db
+        .select({ deduplicationKey: suggestions.deduplicationKey })
+        .from(suggestions)
+        .where(
+          and(
+            eq(suggestions.orgId, orgId),
+            eq(suggestions.status, 'accepted'),
+            sql`${suggestions.deduplicationKey} LIKE 'collaborative:%'`,
+          ),
+        )
+        .limit(200),
+    ]);
 
     const templates = new Set<string>();
-    for (const r of orgRules) {
-      const normalized = r.name.toLowerCase().replace(/[^a-z0-9]/g, '-');
-      templates.add(normalized);
+    for (const r of orgRuleTemplates) {
+      if (r.sourceTemplateId) templates.add(r.sourceTemplateId);
+    }
+    for (const s of acceptedSuggestions) {
+      templates.add(s.deduplicationKey.slice('collaborative:'.length));
     }
     return templates;
   }

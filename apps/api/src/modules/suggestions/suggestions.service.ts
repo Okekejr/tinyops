@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Inject, Logger } from '@nestjs/common';
 import { eq, and, inArray, lt, sql, desc, count } from 'drizzle-orm';
 import { getDb, suggestions, organizations, rules } from '@tinyops/db';
 import { PLAN_LIMITS } from '@tinyops/shared';
@@ -14,6 +14,7 @@ import type {
   SuggestedRuleConfig,
   SuggestionAcceptResponse,
 } from '@tinyops/shared';
+import { AIBudgetService } from './ai/ai-budget.service';
 
 interface ListFilters {
   page?: number;
@@ -41,6 +42,8 @@ interface UpsertSuggestion {
 @Injectable()
 export class SuggestionsService {
   private readonly logger = new Logger(SuggestionsService.name);
+
+  constructor(private readonly budgetService: AIBudgetService) {}
 
   async listActive(orgId: string, filters: ListFilters = {}): Promise<SuggestionListResponse> {
     const db = getDb();
@@ -125,7 +128,12 @@ export class SuggestionsService {
       .where(and(eq(suggestions.orgId, orgId), eq(suggestions.id, id), eq(suggestions.status, 'active')));
   }
 
-  async accept(orgId: string, id: string, userId: string): Promise<SuggestionAcceptResponse | { error: string; code: number }> {
+  async accept(
+    orgId: string,
+    id: string,
+    userId: string,
+    overrides?: { name?: string },
+  ): Promise<SuggestionAcceptResponse | { error: string; code: number }> {
     const db = getDb();
 
     const [org] = await db
@@ -141,6 +149,12 @@ export class SuggestionsService {
     }
 
     return await db.transaction(async (tx) => {
+      // Lock the suggestion row to serialize concurrent accepts
+      await tx.execute(
+        sql`SELECT id FROM suggestions WHERE org_id = ${orgId} AND id = ${id} LIMIT 1 FOR UPDATE`,
+      );
+
+      // Re-read with Drizzle to get camelCase mapped fields
       const [suggestion] = await tx
         .select()
         .from(suggestions)
@@ -151,8 +165,17 @@ export class SuggestionsService {
         return { error: 'Suggestion not found', code: 404 };
       }
 
-      if (suggestion.status === 'accepted') {
-        return { error: 'Suggestion already accepted', code: 409 };
+      if (suggestion.status === 'accepted' && suggestion.acceptedRuleId) {
+        const [existingRule] = await tx
+          .select({ name: rules.name })
+          .from(rules)
+          .where(eq(rules.id, suggestion.acceptedRuleId))
+          .limit(1);
+        return {
+          ruleId: suggestion.acceptedRuleId,
+          ruleName: existingRule?.name ?? 'Rule',
+          alreadyAccepted: true,
+        } as SuggestionAcceptResponse;
       }
 
       if (suggestion.status !== 'active') {
@@ -164,10 +187,10 @@ export class SuggestionsService {
       }
 
       if (planLimits.maxRules !== -1) {
-        const [{ count: ruleCount }] = await tx
-          .select({ count: count() })
-          .from(rules)
-          .where(eq(rules.orgId, orgId));
+        const ruleResult = await tx.execute(
+          sql`SELECT id FROM rules WHERE org_id = ${orgId} AND enabled = true LIMIT ${planLimits.maxRules + 1} FOR UPDATE`,
+        );
+        const ruleCount = (ruleResult as unknown as { rows: Array<{ id: string }> }).rows.length;
 
         if (ruleCount >= planLimits.maxRules) {
           return { error: 'Rule quota exceeded. Upgrade your plan to create more rules.', code: 402 };
@@ -175,11 +198,17 @@ export class SuggestionsService {
       }
 
       const ruleConfig = suggestion.suggestedRule as SuggestedRuleConfig;
+      const ruleName = overrides?.name || ruleConfig.name;
+
+      const sourceTemplateId = suggestion.deduplicationKey.startsWith('collaborative:')
+        ? suggestion.deduplicationKey.slice('collaborative:'.length)
+        : null;
+
       const [createdRule] = await tx
         .insert(rules)
         .values({
           orgId,
-          name: ruleConfig.name,
+          name: ruleName,
           description: `Created from suggestion: ${suggestion.title}`,
           yamlSource: JSON.stringify(ruleConfig),
           parsedRule: ruleConfig as unknown as Record<string, unknown>,
@@ -190,6 +219,7 @@ export class SuggestionsService {
           conditionConfig: ruleConfig.conditionConfig,
           actionConfig: ruleConfig.actionConfig,
           createdBy: userId,
+          sourceTemplateId,
         })
         .returning({ id: rules.id });
 
@@ -204,8 +234,30 @@ export class SuggestionsService {
         })
         .where(eq(suggestions.id, id));
 
-      return { ruleId: createdRule.id };
+      return { ruleId: createdRule.id, ruleName };
     });
+  }
+
+  async getBudget(orgId: string): Promise<{ used: number; limit: number; remaining: number; resetAt: string } | null> {
+    const db = getDb();
+    const [org] = await db
+      .select({ plan: organizations.plan })
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1);
+
+    const plan = (org?.plan ?? 'free') as string;
+    if (plan === 'free') return null;
+
+    const budgetInfo = await this.budgetService.getRemaining(orgId, plan);
+    const cap = ({ pro: 100, team: 500, business: 2000 } as Record<string, number>)[plan] ?? 0;
+
+    return {
+      used: cap - budgetInfo.remaining,
+      limit: cap,
+      remaining: budgetInfo.remaining,
+      resetAt: budgetInfo.resetAt,
+    };
   }
 
   async restore(orgId: string, id: string): Promise<void> {

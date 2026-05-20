@@ -1,0 +1,16 @@
+name: Vercel Deploy Failure Alert
+description: Notify when a Vercel deployment fails
+trigger:
+  type: poll
+  interval: 5m
+condition:
+  provider: vercel
+  check: deployment.status
+  operator: eq
+  value: "error"
+action:
+  provider: slack-notifications
+  method: send_message
+  params:
+    channel: "#deploys"
+    message: "Vercel deployment failed. Check the dashboard for details."

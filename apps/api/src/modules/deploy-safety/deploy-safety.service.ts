@@ -242,11 +242,25 @@ export class DeploySafetyService {
     try {
       const result = JSON.parse(lastResult) as Record<string, unknown>;
       const healthy = result.healthy === true;
+      const checkedAt = typeof result.checkedAt === 'string' ? result.checkedAt : null;
+
+      const HEALTH_STALENESS_MS = 600_000; // 10 minutes — accounts for 5-min delay + check time + retries
+      if (checkedAt && Date.now() - new Date(checkedAt).getTime() > HEALTH_STALENESS_MS) {
+        return {
+          status: 'checking',
+          lastCheckedAt: checkedAt,
+          lastHealthyAt: healthy ? checkedAt : (typeof result.lastHealthyAt === 'string' ? result.lastHealthyAt : null),
+          responseTimeMs: null,
+          statusCode: null,
+          endpoint: config.healthUrl,
+        };
+      }
+
       return {
         status: healthy ? 'healthy' : 'unhealthy',
-        lastCheckedAt: typeof result.checkedAt === 'string' ? result.checkedAt : null,
+        lastCheckedAt: checkedAt,
         lastHealthyAt: healthy
-          ? (typeof result.checkedAt === 'string' ? result.checkedAt : null)
+          ? checkedAt
           : (typeof result.lastHealthyAt === 'string' ? result.lastHealthyAt : null),
         responseTimeMs: typeof result.responseTimeMs === 'number' ? result.responseTimeMs : null,
         statusCode: typeof result.statusCode === 'number' ? result.statusCode : null,
