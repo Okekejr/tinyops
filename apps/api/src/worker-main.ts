@@ -258,10 +258,14 @@ async function registerAllRulesFromDb() {
         if (triggerConfig.type === 'schedule' && triggerConfig.cron) {
           await rulesQueue.add('execute', { ruleId: rule.id }, {
             repeat: { pattern: triggerConfig.cron, key },
+            attempts: 3,
+            backoff: { type: 'custom' },
           });
         } else if (triggerConfig.type === 'poll' && triggerConfig.interval) {
           await rulesQueue.add('execute', { ruleId: rule.id }, {
             repeat: { every: parseIntervalMs(triggerConfig.interval), key },
+            attempts: 3,
+            backoff: { type: 'custom' },
           });
         }
         totalRegistered++;
@@ -514,11 +518,23 @@ const ruleWorker = new Worker(
       logger.error({ ruleId, error: String(error) }, 'Rule execution failed');
     }
   },
-  { connection, concurrency: 10 },
+  {
+    connection,
+    concurrency: 10,
+    settings: {
+      backoffStrategy: (attemptsMade: number) => Math.min(1000 * 2 ** attemptsMade, 30_000),
+    },
+  },
 );
 
 ruleWorker.on('failed', (job, err) => {
-  logger.error({ jobId: job?.id, error: err.message }, 'Worker job failed');
+  const attempt = job?.attemptsMade ?? 0;
+  const maxAttempts = job?.opts?.attempts ?? 1;
+  if (attempt >= maxAttempts) {
+    logger.error({ jobId: job?.id, error: err.message, attempt, maxAttempts }, 'Rule job permanently failed after all retries');
+  } else {
+    logger.warn({ jobId: job?.id, error: err.message, attempt, maxAttempts }, 'Rule job failed, will retry');
+  }
 });
 
 ruleWorker.on('ready', () => {
