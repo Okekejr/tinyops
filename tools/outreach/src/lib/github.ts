@@ -21,8 +21,9 @@ export function getOctokit(): OctokitInstance {
         );
         return retryCount < 3;
       },
-      onSecondaryRateLimit: (retryAfter: number, options: Record<string, unknown>) => {
-        console.log(`Secondary rate limit for ${(options as { url?: string }).url}, waiting ${retryAfter}s`);
+      onSecondaryRateLimit: (retryAfter: number, options: Record<string, unknown>, octokit: unknown, retryCount: number) => {
+        console.log(`Secondary rate limit for ${(options as { url?: string }).url}, waiting ${retryAfter}s (attempt ${retryCount + 1})`);
+        if (retryCount >= 5) return false;
         return true;
       },
     },
@@ -61,10 +62,10 @@ export type GitHubRepo = {
 export async function fetchStargazers(
   owner: string,
   repo: string,
-  maxPages: number
+  maxItems: number
 ): Promise<GitHubUser[]> {
   const env = getEnv();
-  const cacheKey = `stargazers:${owner}/${repo}:${maxPages}`;
+  const cacheKey = `stargazers:${owner}/${repo}:${maxItems}`;
   const cached = getCached<GitHubUser[]>(cacheKey, env.GITHUB_CACHE_TTL_DAYS);
   if (cached) {
     console.log(`  [cache hit] ${owner}/${repo} stargazers (${cached.length})`);
@@ -73,7 +74,6 @@ export async function fetchStargazers(
 
   const octokit = getOctokit();
   const perPage = 100;
-  const maxItems = maxPages;
   const totalPages = Math.ceil(maxItems / perPage);
   const users: GitHubUser[] = [];
 

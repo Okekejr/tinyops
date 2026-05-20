@@ -126,18 +126,6 @@ export function scoreCandidate(
     signals.push(`works at ${candidate.company}`);
   }
 
-  // -5 if government
-  if (isGovernment(candidate.company, candidate.bio)) {
-    score -= 5;
-    signals.push("government (disqualifier)");
-  }
-
-  // -5 if direct competitor
-  if (isCompetitor(candidate.company)) {
-    score -= 5;
-    signals.push("competitor (disqualifier)");
-  }
-
   // -3 if solo dev (company = own handle)
   if (isSoloDev(candidate.company, candidate.login)) {
     score -= 3;

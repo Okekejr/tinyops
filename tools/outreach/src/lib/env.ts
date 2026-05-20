@@ -12,7 +12,7 @@ function loadEnvFile(filename: string) {
     const eqIdx = trimmed.indexOf("=");
     if (eqIdx === -1) continue;
     const key = trimmed.slice(0, eqIdx).trim();
-    const value = trimmed.slice(eqIdx + 1).trim();
+    const value = trimmed.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, "");
     if (!process.env[key]) {
       process.env[key] = value;
     }
@@ -38,6 +38,7 @@ const envSchema = z.object({
     ),
   MAX_STARGAZERS_PER_REPO: z.coerce.number().default(1000),
   OPENER_MODEL: z.enum(["sonnet", "opus"]).default("sonnet"),
+  OPENER_CACHE_TTL_DAYS: z.coerce.number().default(30),
   TRACKER_DB_PATH: z.string().default("data/tracker.db"),
   GITHUB_CACHE_TTL_DAYS: z.coerce.number().default(7),
 });
