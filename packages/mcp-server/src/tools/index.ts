@@ -126,6 +126,17 @@ const TOOL_DEFINITIONS = [
       required: ['ruleId'],
     },
   },
+  {
+    name: 'deactivate_pack',
+    description: 'Deactivate an automation pack, removing all its rules and stopping monitoring. This is a destructive action that cannot be undone.',
+    inputSchema: {
+      type: 'object' as const,
+      properties: {
+        packId: { type: 'string', description: 'The ID of the pack to deactivate (e.g., "pr-health", "cost-guard", "deploy-safety")' },
+      },
+      required: ['packId'],
+    },
+  },
 ];
 
 const toolHandlers = new Map<string, ToolHandler>([
@@ -141,6 +152,7 @@ const toolHandlers = new Map<string, ToolHandler>([
   ['validate_rule_yaml', handlers.validateRuleYaml],
   ['test_rule', handlers.testRule],
   ['delete_rule', handlers.deleteRule],
+  ['deactivate_pack', handlers.deactivatePack],
 ]);
 
 export function registerTools(server: Server, client: TinyOpsClient) {

@@ -102,11 +102,14 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
     });
 
     if (auditResult.failed.length > 0) {
-      // eslint-disable-next-line tinyops/no-await-in-loop -- bounded by failed count, sequential status updates
+      const failedIds = auditResult.failed.map(({ item }) => (item as { id: string }).id);
+      await db.update(rules)
+        .set({ schedulerStatus: 'registration_failed' })
+        .where(inArray(rules.id, failedIds));
+
       for (const { item, error } of auditResult.failed) {
         const rule = item as { id: string };
         logger.error({ error, ruleId: rule.id }, 'Audit: re-registration failed');
-        await this.updateSchedulerStatus(rule.id, 'registration_failed');
       }
     }
 
@@ -534,12 +537,25 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
       },
     });
 
-    // eslint-disable-next-line tinyops/no-await-in-loop -- bounded by failed count, sequential for retry dedup
-    for (const { item, error } of activationResult.failed) {
-      const { rule, parsed } = item as { rule: { id: string; name: string }; parsed: { trigger: { type: string; cron?: string; interval?: string } } };
-      logger.error({ error, ruleId: rule.id }, 'Failed to register pack rule with scheduler');
-      await this.updateSchedulerStatus(rule.id, 'registration_failed');
-      await this.scheduleRetryRegistration(rule.id, orgId, parsed.trigger, rule.name);
+    if (activationResult.failed.length > 0) {
+      const failedItems = activationResult.failed.map(({ item }) => item as { rule: { id: string; name: string }; parsed: { trigger: { type: string; cron?: string; interval?: string } } });
+      const failedIds = failedItems.map(({ rule }) => rule.id);
+
+      await db.update(rules)
+        .set({ schedulerStatus: 'registration_failed' })
+        .where(inArray(rules.id, failedIds));
+
+      await parallelBatch({
+        items: failedItems,
+        concurrency: appConfig.concurrency.rulesAudit,
+        deadlineMs: appConfig.deadlines.packActivationMs,
+        label: 'activatePack:retryScheduling',
+        operation: async ({ rule, parsed }) => {
+          logger.error({ ruleId: rule.id }, 'Failed to register pack rule with scheduler');
+          await this.scheduleRetryRegistration(rule.id, orgId, parsed.trigger, rule.name);
+          return rule.id;
+        },
+      });
     }
 
     return {
@@ -561,21 +577,33 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
       .where(and(eq(rules.orgId, orgId), eq(rules.packId, packId)))
       .limit(200);
 
-    for (const rule of packRules) {
-      if (rule.triggerType !== 'webhook') {
-        try {
-          await this.scheduler.removeRuleJob({
-            id: rule.id,
-            trigger: rule.triggerConfig as { type: 'schedule' | 'webhook' | 'poll'; cron?: string; interval?: string },
-          });
-        } catch {
-          // Best-effort cleanup
-        }
-      }
-    }
+    const schedulableRules = packRules.filter(r => r.triggerType !== 'webhook');
+
+    const deactivationResult = await parallelBatch({
+      items: schedulableRules,
+      concurrency: appConfig.concurrency.packDeactivation,
+      deadlineMs: appConfig.deadlines.packDeactivationMs,
+      label: 'deactivatePack',
+      operation: async (rule) => {
+        await this.scheduler.removeRuleJob({
+          id: rule.id,
+          trigger: rule.triggerConfig as { type: 'schedule' | 'webhook' | 'poll'; cron?: string; interval?: string },
+        });
+        return rule.id;
+      },
+    });
 
     await db.delete(rules).where(and(eq(rules.orgId, orgId), eq(rules.packId, packId)));
-    return { deleted: packRules.length };
+
+    return {
+      deleted: packRules.length,
+      deactivation: {
+        total: schedulableRules.length,
+        succeeded: deactivationResult.completed.length,
+        failed: deactivationResult.failed.length,
+        abortedByDeadline: deactivationResult.abortedByDeadline,
+      },
+    };
   }
 
   async retrySchedulerRegistration(ruleId: string, orgId: string) {
@@ -858,9 +886,6 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
       .where(inArray(rules.id, ruleIds))
       .limit(500);
 
-    const registered: string[] = [];
-    const failed: Array<{ id: string; name: string }> = [];
-
     const nonWebhookIds = rulesToRegister.filter(r => r.triggerType !== 'webhook').map(r => r.id);
     if (nonWebhookIds.length > 0) {
       await db.update(rules)
@@ -868,41 +893,81 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
         .where(and(inArray(rules.id, nonWebhookIds), ne(rules.schedulerStatus, 'pending_registration')));
     }
 
-    for (const rule of rulesToRegister) {
-      if (rule.triggerType === 'webhook') continue;
-
+    const schedulableRules = rulesToRegister.filter(rule => {
+      if (rule.triggerType === 'webhook') return false;
       const triggerType = (rule.triggerConfig as { type?: string })?.type;
-      if (!triggerType || (triggerType !== 'schedule' && triggerType !== 'poll')) {
-        logger.warn({ ruleId: rule.id, triggerConfig: rule.triggerConfig }, 'Rule has invalid triggerConfig.type — marking as not_applicable (nothing to schedule)');
-        await this.updateSchedulerStatus(rule.id, 'not_applicable');
-        registered.push(rule.id);
-        continue;
-      }
+      return triggerType === 'schedule' || triggerType === 'poll';
+    });
 
-      try {
+    const invalidRules = rulesToRegister.filter(rule => {
+      if (rule.triggerType === 'webhook') return false;
+      const triggerType = (rule.triggerConfig as { type?: string })?.type;
+      return !triggerType || (triggerType !== 'schedule' && triggerType !== 'poll');
+    });
+    if (invalidRules.length > 0) {
+      const invalidIds = invalidRules.map(r => r.id);
+      await db.update(rules)
+        .set({ schedulerStatus: 'not_applicable' })
+        .where(inArray(rules.id, invalidIds));
+      for (const r of invalidRules) {
+        logger.warn({ ruleId: r.id, triggerConfig: r.triggerConfig }, 'Rule has invalid triggerConfig.type — marking as not_applicable');
+      }
+    }
+
+    const registrationResult = await parallelBatch({
+      items: schedulableRules,
+      concurrency: appConfig.concurrency.rulesAudit,
+      deadlineMs: appConfig.deadlines.packRestorationMs,
+      label: 'registerRestoredRules',
+      operation: async (rule) => {
         await this.scheduler.registerRule({
           id: rule.id,
           trigger: rule.triggerConfig as { type: 'schedule' | 'webhook' | 'poll'; cron?: string; interval?: string },
         });
-        await db.update(rules).set({
-          schedulerStatus: 'registered',
-          schedulerLastVerifiedAt: new Date(),
-        }).where(eq(rules.id, rule.id));
-        registered.push(rule.id);
-      } catch (error) {
-        logger.error({ error: String(error), ruleId: rule.id }, 'Failed to register restored rule with scheduler');
-        await this.updateSchedulerStatus(rule.id, 'registration_failed');
-        await this.scheduleRetryRegistration(
-          rule.id,
-          rule.orgId,
-          rule.triggerConfig as { type: string; cron?: string; interval?: string },
-          rule.name,
-        );
-        failed.push({ id: rule.id, name: rule.name });
-      }
+        return rule.id;
+      },
+    });
+
+    if (registrationResult.completed.length > 0) {
+      await db.update(rules).set({
+        schedulerStatus: 'registered',
+        schedulerLastVerifiedAt: new Date(),
+      }).where(inArray(rules.id, registrationResult.completed));
     }
 
-    return { registered: registered.length, failed };
+    const failedRules = registrationResult.failed.map(({ item, error }) => {
+      const rule = item as typeof schedulableRules[number];
+      logger.error({ error, ruleId: rule.id }, 'Failed to register restored rule with scheduler');
+      return rule;
+    });
+
+    const failed: Array<{ id: string; name: string }> = failedRules.map(r => ({ id: r.id, name: r.name }));
+
+    if (failedRules.length > 0) {
+      const failedIds = failedRules.map(r => r.id);
+      await db.update(rules)
+        .set({ schedulerStatus: 'registration_failed' })
+        .where(inArray(rules.id, failedIds));
+
+      await parallelBatch({
+        items: failedRules,
+        concurrency: appConfig.concurrency.rulesAudit,
+        deadlineMs: appConfig.deadlines.packRestorationMs,
+        label: 'registerRestoredRules:retryScheduling',
+        operation: async (rule) => {
+          await this.scheduleRetryRegistration(
+            rule.id,
+            rule.orgId,
+            rule.triggerConfig as { type: string; cron?: string; interval?: string },
+            rule.name,
+          );
+          return rule.id;
+        },
+      });
+    }
+
+    const registered = registrationResult.completed.length + invalidRules.length;
+    return { registered, failed };
   }
 
   async removeRuleJobs(ruleIds: string[]): Promise<void> {
@@ -915,16 +980,27 @@ export class RulesService implements OnModuleInit, OnModuleDestroy {
       .where(inArray(rules.id, ruleIds))
       .limit(500);
 
-    for (const rule of rulesToRemove) {
-      if (rule.triggerType === 'webhook') continue;
-      try {
+    const schedulableRules = rulesToRemove.filter(r => r.triggerType !== 'webhook');
+
+    const result = await parallelBatch({
+      items: schedulableRules,
+      concurrency: appConfig.concurrency.packDeactivation,
+      deadlineMs: appConfig.deadlines.packDeactivationMs,
+      label: 'removeRuleJobs',
+      operation: async (rule) => {
         await this.scheduler.removeRuleJob({
           id: rule.id,
           trigger: rule.triggerConfig as { type: 'schedule' | 'webhook' | 'poll'; cron?: string; interval?: string },
         });
-      } catch (error) {
-        logger.error({ error: String(error), ruleId: rule.id }, 'Failed to remove rule job during downgrade (best-effort)');
-      }
+        return rule.id;
+      },
+    });
+
+    if (result.failed.length > 0 || result.abortedByDeadline > 0) {
+      logger.warn(
+        { failed: result.failed.length, aborted: result.abortedByDeadline, total: schedulableRules.length },
+        'removeRuleJobs: some jobs could not be removed (best-effort cleanup)',
+      );
     }
   }
 }
