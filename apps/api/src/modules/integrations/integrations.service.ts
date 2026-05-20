@@ -1,4 +1,4 @@
-import { Injectable, HttpStatus, Inject } from '@nestjs/common';
+import { Injectable, HttpStatus, Inject, forwardRef } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import type IORedis from 'ioredis';
@@ -23,6 +23,7 @@ import { appConfig } from '../../common/app-config';
 import { BoundedMap } from '../../common/bounded-map';
 import { CACHE_NAMES } from '../../common/cache-names';
 import { AuditWriterService } from '../../common/services/audit-writer.service';
+import { SuggestionsService } from '../suggestions/suggestions.service';
 
 const HEALTH_CACHE_TTL_MS = 10 * 60 * 1000;
 
@@ -53,6 +54,7 @@ export class IntegrationsService implements IntegrationBridge {
     @Inject('REDIS') private readonly redis: IORedis | null,
     @InjectQueue(QUEUE_NAMES.SUGGESTIONS_SCAN) private readonly suggestionsScanQueue: Queue,
     private readonly auditWriter: AuditWriterService,
+    @Inject(forwardRef(() => SuggestionsService)) private readonly suggestionsService: SuggestionsService,
   ) {
     const providerInstances: BaseProvider[] = [
       new GitHubProvider(),
@@ -301,11 +303,7 @@ export class IntegrationsService implements IntegrationBridge {
   }
 
   private markStaleSuggestions(orgId: string, provider: string): void {
-    const { suggestions } = require('@tinyops/db');
-    const db = getDb();
-    db.update(suggestions)
-      .set({ status: 'expired', updatedAt: new Date() })
-      .where(and(eq(suggestions.orgId, orgId), eq(suggestions.source, provider), eq(suggestions.status, 'active')))
+    this.suggestionsService.markStaleByProvider(orgId, provider)
       .then(() => log.info({ orgId, provider }, 'Marked suggestions stale after disconnect'))
       .catch((err: unknown) => log.error({ err, orgId, provider }, 'Failed to mark suggestions stale'));
   }

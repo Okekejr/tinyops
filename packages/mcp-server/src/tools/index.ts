@@ -23,7 +23,7 @@ const TOOL_DEFINITIONS = [
     description: 'Get full details of a single rule including its YAML source, parsed conditions, actions, schedule guards, and execution history summary.',
     inputSchema: {
       type: 'object' as const,
-      properties: { ruleId: { type: 'string', description: 'The rule UUID' } },
+      properties: { ruleId: { type: 'string', description: 'The rule UUID (e.g., a1b2c3d4-e5f6-7890-abcd-ef1234567890). Use list_rules to find valid IDs.' } },
       required: ['ruleId'],
     },
   },
@@ -33,7 +33,7 @@ const TOOL_DEFINITIONS = [
     inputSchema: {
       type: 'object' as const,
       properties: {
-        ruleId: { type: 'string', description: 'Filter by rule ID' },
+        ruleId: { type: 'string', description: 'Filter by rule UUID (e.g., a1b2c3d4-e5f6-7890-abcd-ef1234567890). Use list_rules to find valid IDs.' },
         status: { type: 'string', enum: ['success', 'failure', 'skipped', 'timeout', 'running'], description: 'Filter by status' },
         page: { type: 'number', description: 'Page number (default: 1)' },
         pageSize: { type: 'number', description: 'Results per page (default: 20, max: 50)' },
@@ -45,7 +45,7 @@ const TOOL_DEFINITIONS = [
     description: 'Get full details of a single execution including trigger data, condition evaluation result, action output, duration, and any error messages.',
     inputSchema: {
       type: 'object' as const,
-      properties: { executionId: { type: 'string', description: 'The execution UUID' } },
+      properties: { executionId: { type: 'string', description: 'The execution UUID (e.g., a1b2c3d4-e5f6-7890-abcd-ef1234567890). Use list_executions to find valid IDs.' } },
       required: ['executionId'],
     },
   },
@@ -69,7 +69,7 @@ const TOOL_DEFINITIONS = [
     inputSchema: {
       type: 'object' as const,
       properties: {
-        ruleId: { type: 'string', description: 'The rule UUID to update' },
+        ruleId: { type: 'string', description: 'The rule UUID to update (e.g., a1b2c3d4-e5f6-7890-abcd-ef1234567890). Use list_rules to find valid IDs.' },
         yaml: { type: 'string', description: 'The updated rule YAML source' },
       },
       required: ['ruleId', 'yaml'],
@@ -80,7 +80,7 @@ const TOOL_DEFINITIONS = [
     description: 'Promote a rule from shadow mode to live. The rule will start executing real actions on the next trigger.',
     inputSchema: {
       type: 'object' as const,
-      properties: { ruleId: { type: 'string', description: 'The rule UUID to promote' } },
+      properties: { ruleId: { type: 'string', description: 'The rule UUID to promote (e.g., a1b2c3d4-e5f6-7890-abcd-ef1234567890). Use list_rules to find valid IDs.' } },
       required: ['ruleId'],
     },
   },
@@ -98,7 +98,7 @@ const TOOL_DEFINITIONS = [
     description: 'Dry-run an existing rule: evaluate its conditions against current data without executing the action.',
     inputSchema: {
       type: 'object' as const,
-      properties: { ruleId: { type: 'string', description: 'The rule UUID to test' } },
+      properties: { ruleId: { type: 'string', description: 'The rule UUID to test (e.g., a1b2c3d4-e5f6-7890-abcd-ef1234567890). Use list_rules to find valid IDs.' } },
       required: ['ruleId'],
     },
   },
@@ -108,7 +108,7 @@ const TOOL_DEFINITIONS = [
     inputSchema: {
       type: 'object' as const,
       properties: {
-        ruleId: { type: 'string', description: 'The rule UUID' },
+        ruleId: { type: 'string', description: 'The rule UUID (e.g., a1b2c3d4-e5f6-7890-abcd-ef1234567890). Use list_rules to find valid IDs.' },
         mode: { type: 'string', enum: ['live', 'shadow', 'disabled'], description: 'Target mode' },
       },
       required: ['ruleId', 'mode'],
@@ -120,7 +120,7 @@ const TOOL_DEFINITIONS = [
     inputSchema: {
       type: 'object' as const,
       properties: {
-        ruleId: { type: 'string', description: 'The rule UUID to delete' },
+        ruleId: { type: 'string', description: 'The rule UUID to delete (e.g., a1b2c3d4-e5f6-7890-abcd-ef1234567890). Use list_rules to find valid IDs.' },
         confirmationToken: { type: 'string', description: 'Confirmation token from the first call. Omit on first call.' },
       },
       required: ['ruleId'],
@@ -132,7 +132,7 @@ const TOOL_DEFINITIONS = [
     inputSchema: {
       type: 'object' as const,
       properties: {
-        packId: { type: 'string', description: 'The ID of the pack to deactivate (e.g., "pr-health", "cost-guard", "deploy-safety")' },
+        packId: { type: 'string', description: 'The pack slug (e.g., pr-health, cost-guard, deploy-safety)' },
       },
       required: ['packId'],
     },

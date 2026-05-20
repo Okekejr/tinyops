@@ -187,6 +187,8 @@ function createService() {
     { resolve: mockResolveRecipients } as never,
     null,
     { add: vi.fn().mockResolvedValue({}) } as never,
+    { write: vi.fn() } as never,
+    { markStaleByProvider: vi.fn().mockResolvedValue(undefined) } as never,
   );
 }
 

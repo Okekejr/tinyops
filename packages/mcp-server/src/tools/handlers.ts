@@ -1,6 +1,35 @@
-import type { TinyOpsClient } from '../client.js';
+import { McpToolError, type TinyOpsClient } from '../client.js';
 import type { ToolHandler } from '../util.js';
 import { formatResult } from '../util.js';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,48}[a-z0-9]$/;
+
+function requireUUID(value: unknown, paramName: string): string {
+  const str = String(value ?? '');
+  if (!UUID_RE.test(str)) {
+    throw new McpToolError(
+      'VALIDATION_FAILED',
+      `${paramName} must be a valid UUID (format: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx). Got: '${str.slice(0, 50)}'`,
+      400,
+      { paramName, expectedFormat: 'UUID v4', suggestedNextTool: paramName === 'executionId' ? 'list_executions' : 'list_rules' },
+    );
+  }
+  return str;
+}
+
+function requireSlug(value: unknown, paramName: string): string {
+  const str = String(value ?? '');
+  if (!SLUG_RE.test(str)) {
+    throw new McpToolError(
+      'VALIDATION_FAILED',
+      `${paramName} must be a valid slug (lowercase alphanumeric + hyphens, 2-50 chars). Got: '${str.slice(0, 50)}'`,
+      400,
+      { paramName, expectedFormat: 'slug' },
+    );
+  }
+  return str;
+}
 
 export const listRules: ToolHandler = async (args, client) => {
   const params = new URLSearchParams();
@@ -12,13 +41,14 @@ export const listRules: ToolHandler = async (args, client) => {
 };
 
 export const getRule: ToolHandler = async (args, client) => {
-  const rule = await client.get(`/api/mcp/rules/${args.ruleId}`);
+  const ruleId = requireUUID(args.ruleId, 'ruleId');
+  const rule = await client.get(`/api/mcp/rules/${ruleId}`);
   return formatResult(rule);
 };
 
 export const listExecutions: ToolHandler = async (args, client) => {
   const params = new URLSearchParams();
-  if (args.ruleId) params.set('ruleId', String(args.ruleId));
+  if (args.ruleId) params.set('ruleId', requireUUID(args.ruleId, 'ruleId'));
   if (args.status) params.set('status', String(args.status));
   if (args.page) params.set('page', String(args.page));
   if (args.pageSize) params.set('pageSize', String(args.pageSize));
@@ -26,7 +56,8 @@ export const listExecutions: ToolHandler = async (args, client) => {
 };
 
 export const getExecution: ToolHandler = async (args, client) => {
-  return formatResult(await client.get(`/api/mcp/executions/${args.executionId}`));
+  const executionId = requireUUID(args.executionId, 'executionId');
+  return formatResult(await client.get(`/api/mcp/executions/${executionId}`));
 };
 
 export const getUsage: ToolHandler = async (_args, client) => {
@@ -42,12 +73,14 @@ export const createRule: ToolHandler = async (args, client) => {
 };
 
 export const updateRule: ToolHandler = async (args, client) => {
-  const result = await client.post(`/api/mcp/rules/${args.ruleId}/update`, { yaml: args.yaml });
+  const ruleId = requireUUID(args.ruleId, 'ruleId');
+  const result = await client.post(`/api/mcp/rules/${ruleId}/update`, { yaml: args.yaml });
   return formatResult(result);
 };
 
 export const promoteRule: ToolHandler = async (args, client) => {
-  const result = await client.post(`/api/mcp/rules/${args.ruleId}/promote`);
+  const ruleId = requireUUID(args.ruleId, 'ruleId');
+  const result = await client.post(`/api/mcp/rules/${ruleId}/promote`);
   return formatResult(result);
 };
 
@@ -56,11 +89,13 @@ export const validateRuleYaml: ToolHandler = async (args, client) => {
 };
 
 export const testRule: ToolHandler = async (args, client) => {
-  return formatResult(await client.post(`/api/mcp/rules/${args.ruleId}/test`));
+  const ruleId = requireUUID(args.ruleId, 'ruleId');
+  return formatResult(await client.post(`/api/mcp/rules/${ruleId}/test`));
 };
 
 export const setRuleMode: ToolHandler = async (args, client) => {
-  const result = await client.post(`/api/mcp/rules/${args.ruleId}/mode`, { mode: args.mode });
+  const ruleId = requireUUID(args.ruleId, 'ruleId');
+  const result = await client.post(`/api/mcp/rules/${ruleId}/mode`, { mode: args.mode });
   return formatResult(result);
 };
 
@@ -75,7 +110,7 @@ interface DeactivatePackResponse {
 }
 
 export const deactivatePack: ToolHandler = async (args, client) => {
-  const { packId } = args as { packId: string };
+  const packId = requireSlug(args.packId, 'packId');
   const result = await client.post<DeactivatePackResponse>(`/api/packs/${packId}/deactivate`);
 
   const deactivation = result.deactivation;
@@ -96,8 +131,9 @@ export const deactivatePack: ToolHandler = async (args, client) => {
 };
 
 export const deleteRule: ToolHandler = async (args, client) => {
+  const ruleId = requireUUID(args.ruleId, 'ruleId');
   if (!args.confirmationToken) {
-    const token = await client.post<{ token: string; expiresInSeconds: number; rule: unknown }>('/api/mcp/rules/delete-confirm', { ruleId: args.ruleId });
+    const token = await client.post<{ token: string; expiresInSeconds: number; rule: unknown }>('/api/mcp/rules/delete-confirm', { ruleId });
     return formatResult({
       status: 'confirmation_required',
       confirmationToken: token.token,
@@ -106,6 +142,6 @@ export const deleteRule: ToolHandler = async (args, client) => {
       message: `Confirm deletion by calling delete_rule again with this confirmationToken. Expires in ${token.expiresInSeconds}s.`,
     });
   }
-  const result = await client.post('/api/mcp/rules/delete', { ruleId: args.ruleId, confirmationToken: args.confirmationToken });
+  const result = await client.post('/api/mcp/rules/delete', { ruleId, confirmationToken: args.confirmationToken });
   return formatResult(result);
 };

@@ -219,7 +219,19 @@ export class McpService {
       });
     }
 
-    const tokenData = JSON.parse(raw) as { ruleId: string; orgId: string };
+    let tokenData: { ruleId: string; orgId: string };
+    try {
+      tokenData = JSON.parse(raw);
+    } catch {
+      logger.warn({ raw: raw.slice(0, 100) }, 'Corrupted delete token data in Redis');
+      throw new AppException({
+        code: 'VALIDATION_FAILED',
+        message: 'Confirmation token has expired or is invalid. Request a new token by calling delete_rule without a confirmationToken.',
+        status: HttpStatus.BAD_REQUEST,
+        recoverable: true,
+        details: { action: 'call delete_rule without confirmationToken to get a fresh token' },
+      });
+    }
     if (tokenData.ruleId !== ruleId || tokenData.orgId !== orgId) {
       throw new AppException({ code: 'VALIDATION_FAILED', message: 'Confirmation token does not match this rule.', status: HttpStatus.BAD_REQUEST, recoverable: true });
     }

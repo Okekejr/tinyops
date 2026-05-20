@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { CheckCircle, Clock, Lightbulb, RotateCw, Search } from 'lucide-react';
+import { AlertTriangle, CheckCircle, Clock, Lightbulb, RotateCw, Search } from 'lucide-react';
 import { NativeSelect } from '@/components/ui/native-select';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -11,7 +11,9 @@ import { usePoll } from '@/hooks/use-poll';
 import { apiClient, ApiError } from '@/lib/api-client';
 import { showErrorToast } from '@/lib/error-toast';
 import { safeLocalStorage } from '@/lib/safe-storage';
+import { cn } from '@/lib/utils';
 import { FullSuggestionCard } from '@/components/suggestions/full-suggestion-card';
+import { getSourceConfig } from '@/components/suggestions/source-config';
 import { CustomizeRuleSheet } from '@/components/suggestions/customize-rule-sheet';
 import { PageTransition } from '@/components/ui/motion';
 import type { AISuggestion, SuggestionListResponse, SuggestionSource } from '@tinyops/shared';
@@ -143,14 +145,23 @@ export default function SuggestionsPage() {
     };
   }, []);
 
+  // Periodically clean up expired entries from recentlyRemovedRef
+  useEffect(() => {
+    const interval = setInterval(() => {
+      const now = Date.now();
+      let changed = false;
+      for (const [id, ts] of recentlyRemovedRef.current) {
+        if (now - ts > REMOVAL_GRACE_PERIOD) {
+          recentlyRemovedRef.current.delete(id);
+          changed = true;
+        }
+      }
+    }, REMOVAL_GRACE_PERIOD);
+    return () => clearInterval(interval);
+  }, []);
+
   const fetchSuggestions = useCallback(async (): Promise<SuggestionListResponse> => {
     const result = await apiClient.getSuggestions({ page, pageSize: 20, source: sourceFilter, sort });
-
-    // Clean up expired entries
-    const now = Date.now();
-    for (const [rid, ts] of recentlyRemovedRef.current) {
-      if (now - ts > REMOVAL_GRACE_PERIOD) recentlyRemovedRef.current.delete(rid);
-    }
 
     // Filter out recently-removed items and localStorage-accepted items
     const storedAccepted = getStoredAcceptedIds();
@@ -168,7 +179,7 @@ export default function SuggestionsPage() {
     return result;
   }, [page, sourceFilter, sort]);
 
-  const { data, setData, loading, refresh } = usePoll(fetchSuggestions, 60_000);
+  const { data, setData, loading, error, refresh, isStale, isFetching } = usePoll(fetchSuggestions, 60_000);
 
   useEffect(() => {
     if (scrollTargetRef.current && data?.data.length) {
@@ -530,11 +541,11 @@ export default function SuggestionsPage() {
     setCustomizeSuggestion(null);
   }, [customizeSuggestion, setData, router]);
 
-  const sources: { value: SuggestionSource | undefined; label: string }[] = [
-    { value: undefined, label: 'All' },
-    { value: 'github', label: 'GitHub' },
-    { value: 'vercel', label: 'Vercel' },
-    { value: 'supabase', label: 'Supabase' },
+  const sourceFilters: Array<{ key: SuggestionSource | undefined; label: string }> = [
+    { key: undefined, label: 'All' },
+    { key: 'github', label: 'GitHub' },
+    { key: 'vercel', label: 'Vercel' },
+    { key: 'supabase', label: 'Supabase' },
   ];
 
   const sortOptions: { value: SortOption; label: string }[] = [
@@ -579,20 +590,29 @@ export default function SuggestionsPage() {
         </div>
 
         <div className="mb-4 flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-1">
-            {sources.map((s) => (
-              <button
-                key={s.label}
-                onClick={() => { setSourceFilter(s.value); setPage(1); }}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
-                  sourceFilter === s.value
-                    ? 'bg-accent text-white'
-                    : 'bg-surface-secondary text-content-secondary hover:text-content-primary'
-                }`}
-              >
-                {s.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            {sourceFilters.map(({ key, label }) => {
+              const config = key ? getSourceConfig(key) : null;
+              const isActive = sourceFilter === key;
+              const FilterIcon = config?.icon;
+              return (
+                <button
+                  key={label}
+                  onClick={() => { setSourceFilter(key); setPage(1); }}
+                  className={cn(
+                    'flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-all min-h-[44px]',
+                    isActive
+                      ? config
+                        ? cn(config.tint, config.iconColor, 'border', config.activeBorderClass)
+                        : 'bg-accent/10 text-accent border border-accent/20'
+                      : 'text-content-tertiary hover:text-content-secondary hover:bg-surface-secondary border border-transparent',
+                  )}
+                >
+                  {FilterIcon && <FilterIcon className="h-3.5 w-3.5" aria-hidden="true" />}
+                  {label}
+                </button>
+              );
+            })}
           </div>
           <NativeSelect
             value={sort}
@@ -606,13 +626,30 @@ export default function SuggestionsPage() {
           </NativeSelect>
         </div>
 
+        {!!error && !data && (
+          <div className="rounded-xl border border-edge bg-surface-secondary/50 p-8 text-center">
+            <div className="h-8 w-8 rounded-xl bg-status-warning-subtle flex items-center justify-center mx-auto mb-3">
+              <AlertTriangle className="h-4 w-4 text-status-warning" aria-hidden="true" />
+            </div>
+            <p className="text-sm font-medium text-content-primary mb-1">
+              Suggestions temporarily unavailable
+            </p>
+            <p className="text-xs text-content-secondary mb-4">
+              We are having trouble loading your suggestions. Your rules continue working normally.
+            </p>
+            <button onClick={refresh} className="text-xs font-medium text-accent hover:underline">
+              Try again
+            </button>
+          </div>
+        )}
+
         {loading && !data && (
           <div className="flex items-center justify-center py-16">
             <RotateCw className="h-5 w-5 animate-spin text-content-tertiary" />
           </div>
         )}
 
-        {data && data.data.length === 0 && !data.hasMore && (
+        {data && data.data.length === 0 && !data.hasMore && !sourceFilter && (
           <div aria-live="polite" aria-atomic="true">
           <AnimatePresence mode="wait">
             {showSessionSummary ? (
@@ -747,7 +784,44 @@ export default function SuggestionsPage() {
           </div>
         )}
 
-        <div className="space-y-3" aria-live="polite" aria-relevant="removals additions">
+        {data && data.data.length === 0 && sourceFilter && (
+          <div className="text-center py-12">
+            {(() => {
+              const config = getSourceConfig(sourceFilter);
+              const EmptyIcon = config.icon;
+              return (
+                <>
+                  <div className={cn('h-12 w-12 rounded-xl mx-auto mb-3 flex items-center justify-center', config.tint)}>
+                    <EmptyIcon className={cn('h-6 w-6', config.iconColor)} aria-hidden="true" />
+                  </div>
+                  <p className="text-sm font-medium text-content-primary">
+                    No {config.label} suggestions right now
+                  </p>
+                  <p className="text-xs text-content-secondary mt-1">
+                    We surface issues here when detected during scans.
+                  </p>
+                </>
+              );
+            })()}
+          </div>
+        )}
+
+        {isStale && data && (
+          <div className="flex items-center gap-2 rounded-lg border border-status-warning/20 bg-status-warning/5 px-3 py-2 mb-3">
+            <AlertTriangle className="h-3.5 w-3.5 text-status-warning shrink-0" aria-hidden="true" />
+            <p className="text-xs text-content-secondary flex-1">
+              Showing cached data. Having trouble reaching the server.
+            </p>
+            <button onClick={refresh} className="text-xs font-medium text-accent hover:underline shrink-0">
+              Retry
+            </button>
+          </div>
+        )}
+
+        <div className={cn(
+          'space-y-3 transition-opacity duration-150',
+          isFetching && data ? 'opacity-60 pointer-events-none' : 'opacity-100',
+        )} aria-live="polite" aria-relevant="removals additions">
           <AnimatePresence mode="popLayout">
             {(() => {
               const globalAcceptInProgress = [...actionsInProgress.values()].some(a => a === 'accepting');
