@@ -175,7 +175,7 @@ describe('BillingService — Reconciliation', () => {
       expect(typeof jobId).toBe('string');
 
       await new Promise((r) => setTimeout(r, 50));
-      const status = service.getReconciliationStatus(jobId);
+      const status = service.getReconciliationStatus(jobId, 'org-1');
       expect(status?.status).toBe('completed');
     });
 
@@ -189,10 +189,10 @@ describe('BillingService — Reconciliation', () => {
       const { jobId } = service.startReconciliation('org-1');
       await vi.advanceTimersByTimeAsync(10);
 
-      expect(service.getReconciliationStatus(jobId)).not.toBeNull();
+      expect(service.getReconciliationStatus(jobId, 'org-1')).not.toBeNull();
 
       await vi.advanceTimersByTimeAsync(90_000);
-      expect(service.getReconciliationStatus(jobId)).toBeNull();
+      expect(service.getReconciliationStatus(jobId, 'org-1')).toBeNull();
     });
 
     it('returns job status as running initially', () => {
@@ -202,13 +202,35 @@ describe('BillingService — Reconciliation', () => {
       ];
 
       const { jobId } = service.startReconciliation('org-1');
-      const status = service.getReconciliationStatus(jobId);
+      const status = service.getReconciliationStatus(jobId, 'org-1');
       expect(status?.status).toBe('running');
     });
 
     it('getReconciliationStatus returns null for expired/unknown jobId', () => {
-      const status = service.getReconciliationStatus('nonexistent-id');
+      const status = service.getReconciliationStatus('nonexistent-id', 'org-1');
       expect(status).toBeNull();
+    });
+
+    it('getReconciliationStatus returns null for cross-org attempt', async () => {
+      mockStripe.subscriptions.retrieve.mockResolvedValue(createStripeSub());
+      queryResults = [[createOrg()]];
+
+      const { jobId } = service.startReconciliation('org-1');
+      await new Promise((r) => setTimeout(r, 50));
+
+      const status = service.getReconciliationStatus(jobId, 'org-2');
+      expect(status).toBeNull();
+    });
+
+    it('getReconciliationStatus does not include orgId in response', async () => {
+      mockStripe.subscriptions.retrieve.mockResolvedValue(createStripeSub());
+      queryResults = [[createOrg()]];
+
+      const { jobId } = service.startReconciliation('org-1');
+      await new Promise((r) => setTimeout(r, 50));
+
+      const status = service.getReconciliationStatus(jobId, 'org-1');
+      expect(status).not.toHaveProperty('orgId');
     });
 
     it('sets total to 1 when org has stripeSubscriptionId', async () => {
@@ -220,7 +242,7 @@ describe('BillingService — Reconciliation', () => {
       const { jobId } = service.startReconciliation('org-1');
       await new Promise((r) => setTimeout(r, 50));
 
-      const status = service.getReconciliationStatus(jobId);
+      const status = service.getReconciliationStatus(jobId, 'org-1');
       expect(status?.total).toBe(1);
       expect(status?.checked).toBe(1);
     });
@@ -238,7 +260,7 @@ describe('BillingService — Reconciliation', () => {
       const { jobId } = service.startReconciliation('org-1');
       await new Promise((r) => setTimeout(r, 50));
 
-      const status = service.getReconciliationStatus(jobId);
+      const status = service.getReconciliationStatus(jobId, 'org-1');
       expect(status?.drifted).toContainEqual(
         expect.objectContaining({ field: 'plan', dbValue: 'pro', stripeValue: 'team' }),
       );
@@ -255,7 +277,7 @@ describe('BillingService — Reconciliation', () => {
       const { jobId } = service.startReconciliation('org-1');
       await new Promise((r) => setTimeout(r, 50));
 
-      const status = service.getReconciliationStatus(jobId);
+      const status = service.getReconciliationStatus(jobId, 'org-1');
       expect(status?.drifted).toContainEqual(
         expect.objectContaining({ field: 'paymentStatus', dbValue: 'active', stripeValue: 'past_due' }),
       );
@@ -270,7 +292,7 @@ describe('BillingService — Reconciliation', () => {
       const { jobId } = service.startReconciliation('org-1');
       await new Promise((r) => setTimeout(r, 50));
 
-      const status = service.getReconciliationStatus(jobId);
+      const status = service.getReconciliationStatus(jobId, 'org-1');
       expect(status?.status).toBe('completed');
       expect(status?.completedAt).toBeDefined();
     });
@@ -284,7 +306,7 @@ describe('BillingService — Reconciliation', () => {
       const { jobId } = service.startReconciliation('org-1');
       await new Promise((r) => setTimeout(r, 50));
 
-      const status = service.getReconciliationStatus(jobId);
+      const status = service.getReconciliationStatus(jobId, 'org-1');
       expect(status?.drifted).toContainEqual(
         expect.objectContaining({ stripeValue: 'free (subscription deleted)' }),
       );
@@ -299,7 +321,7 @@ describe('BillingService — Reconciliation', () => {
       const { jobId } = service.startReconciliation('org-1');
       await new Promise((r) => setTimeout(r, 50));
 
-      const status = service.getReconciliationStatus(jobId);
+      const status = service.getReconciliationStatus(jobId, 'org-1');
       expect(status?.errors).toHaveLength(1);
       expect(status?.errors[0]).toContain('network timeout');
     });
@@ -313,7 +335,7 @@ describe('BillingService — Reconciliation', () => {
       const { jobId } = service.startReconciliation('org-1');
       await new Promise((r) => setTimeout(r, 50));
 
-      const status = service.getReconciliationStatus(jobId);
+      const status = service.getReconciliationStatus(jobId, 'org-1');
       expect(status?.drifted).toContainEqual(
         expect.objectContaining({ field: 'paymentStatus', stripeValue: 'unpaid' }),
       );
@@ -328,7 +350,7 @@ describe('BillingService — Reconciliation', () => {
       const { jobId } = service.startReconciliation('org-1');
       await new Promise((r) => setTimeout(r, 50));
 
-      const status = service.getReconciliationStatus(jobId);
+      const status = service.getReconciliationStatus(jobId, 'org-1');
       expect(status?.drifted).toHaveLength(0);
       expect(status?.status).toBe('completed');
     });

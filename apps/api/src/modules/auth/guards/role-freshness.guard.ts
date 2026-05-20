@@ -57,6 +57,10 @@ export class RoleFreshnessGuard implements CanActivate {
 
     if (!member) {
       membershipCache.delete(cacheKey);
+      log.warn(
+        { userId: user.userId, orgId: user.orgId, method: request.method, path: request.url },
+        'Blocked access from revoked member (security.unauthorized_access_attempt)',
+      );
       throw new AppException({
         code: 'ORG_MEMBERSHIP_REVOKED',
         message: 'Your access to this organization has been revoked',

@@ -31,6 +31,7 @@ import { WebhookRateLimiter } from '../webhooks/webhook-rate-limiter';
 import { AppException } from '../../common/app-exception';
 import { BoundedMap } from '../../common/bounded-map';
 import { CACHE_NAMES } from '../../common/cache-names';
+import { ParseUuidOr404Pipe } from '../../common/pipes/parse-uuid-or-404.pipe';
 import { THROTTLE_INCR_SCRIPT } from '../../common/redis/throttle-incr-script';
 import { ErrorCode } from '@tinyops/shared';
 import { Public } from '../auth/decorators/public.decorator';
@@ -269,9 +270,15 @@ export class BillingController {
   @Get('reconcile/status/:jobId')
   @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
   @Roles('owner')
-  async getReconciliationStatus(@Param('jobId') jobId: string) {
-    const result = this.billingService.getReconciliationStatus(jobId);
-    return result ?? {};
+  async getReconciliationStatus(
+    @Req() req: AuthenticatedRequest,
+    @Param('jobId', new ParseUuidOr404Pipe('Reconciliation job')) jobId: string,
+  ) {
+    const result = this.billingService.getReconciliationStatus(jobId, req.user.orgId);
+    if (!result) {
+      throw new AppException({ code: 'NOT_FOUND', message: 'Reconciliation job not found.', status: HttpStatus.NOT_FOUND, recoverable: false });
+    }
+    return result;
   }
 
   @Post('reconcile/fix')

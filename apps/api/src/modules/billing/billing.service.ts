@@ -962,6 +962,7 @@ export class BillingService implements OnModuleInit {
 
   private reconciliationJobs = new Map<string, {
     status: 'running' | 'completed' | 'failed';
+    orgId: string;
     checked: number;
     total: number;
     drifted: { orgId: string; field: string; dbValue: string; stripeValue: string }[];
@@ -984,6 +985,7 @@ export class BillingService implements OnModuleInit {
     const jobId = crypto.randomUUID();
     const job: {
       status: 'running' | 'completed' | 'failed';
+      orgId: string;
       checked: number;
       total: number;
       drifted: { orgId: string; field: string; dbValue: string; stripeValue: string }[];
@@ -992,6 +994,7 @@ export class BillingService implements OnModuleInit {
       completedAt?: number;
     } = {
       status: 'running',
+      orgId,
       checked: 0,
       total: 0,
       drifted: [],
@@ -1011,8 +1014,11 @@ export class BillingService implements OnModuleInit {
     return { jobId };
   }
 
-  getReconciliationStatus(jobId: string) {
-    return this.reconciliationJobs.get(jobId) ?? null;
+  getReconciliationStatus(jobId: string, callerOrgId: string) {
+    const job = this.reconciliationJobs.get(jobId);
+    if (!job || job.orgId !== callerOrgId) return null;
+    const { orgId: _orgId, ...result } = job;
+    return result;
   }
 
   private async runReconciliation(

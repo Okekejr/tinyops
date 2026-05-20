@@ -489,11 +489,46 @@ export class TeamService {
       .where(eq(orgMembers.id, memberId))
       .returning();
 
+    clearMembershipCache(member.userId, orgId);
+
     await this.auditWriter.write({
       orgId, actorId, action: 'team.member_role_changed', resourceType: 'team',
       resourceId: member.userId, resourceName: null,
       metadata: { before: { role: oldRole }, after: { role: newRole } },
     });
+
+    const isDemotion = this.isRoleDemotion(oldRole, newRole);
+    if (isDemotion) {
+      try {
+        const [actor] = await db
+          .select({ name: users.name, email: users.email })
+          .from(users)
+          .where(eq(users.id, actorId))
+          .limit(1);
+
+        const [recipient] = await db
+          .select({ email: users.email })
+          .from(users)
+          .where(eq(users.id, member.userId))
+          .limit(1);
+
+        const actorLabel = actor?.name ?? actor?.email?.split('@')[0] ?? 'An admin';
+
+        this.notificationsService.notify({
+          orgId,
+          category: 'team_updates',
+          title: `Your role was changed to ${newRole}`,
+          body: `${actorLabel} changed your role from ${oldRole} to ${newRole}. Some features are no longer accessible. Contact the org owner if you have questions.`,
+          actionUrl: '/settings',
+          resourceType: 'team',
+          resourceId: member.userId,
+          severity: 'warning',
+          recipients: [{ userId: member.userId, email: recipient?.email ?? '', role: newRole, reason: 'target' }],
+        }).catch(err => log.error({ err, userId: member.userId }, 'Failed to send role-change notification'));
+      } catch (err) {
+        log.error({ err, userId: member.userId, orgId }, 'Failed to prepare role-change notification');
+      }
+    }
 
     return updated;
   }
@@ -537,6 +572,8 @@ export class TeamService {
       .delete(orgMembers)
       .where(eq(orgMembers.id, memberId));
 
+    clearMembershipCache(member.userId, orgId);
+
     await this.auditWriter.write({
       orgId, actorId, action: 'team.member_removed', resourceType: 'team',
       resourceId: member.userId, resourceName: user?.email ?? null,
@@ -544,6 +581,14 @@ export class TeamService {
     });
 
     return { success: true };
+  }
+
+  private isRoleDemotion(oldRole: string, newRole: string): boolean {
+    const hierarchy = ['owner', 'admin', 'member'];
+    const oldIdx = hierarchy.indexOf(oldRole);
+    const newIdx = hierarchy.indexOf(newRole);
+    if (oldIdx === -1 || newIdx === -1) return false;
+    return newIdx > oldIdx;
   }
 
   async transferOwnership(
