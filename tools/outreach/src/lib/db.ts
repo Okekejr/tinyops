@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { onShutdown } from "./signals.js";
 
 let _db: Database.Database | null = null;
 
@@ -48,6 +49,9 @@ export function getDb(dbPath: string): Database.Database {
       FOREIGN KEY (candidate_id) REFERENCES candidates(id)
     );
   `);
+
+  onShutdown(() => { if (_db) { _db.close(); _db = null; } });
+  process.on("exit", () => { if (_db) { _db.close(); _db = null; } });
 
   return _db;
 }

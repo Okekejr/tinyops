@@ -6,7 +6,9 @@
   "scripts": {
     "mine": "tsx src/mine-github.ts",
     "openers": "tsx src/generate-openers.ts",
-    "tracker": "tsx src/tracker.ts"
+    "tracker": "tsx src/tracker.ts",
+    "check": "tsx src/check-env.ts",
+    "clean": "tsx src/clean.ts"
   },
   "dependencies": {
     "@anthropic-ai/bedrock-sdk": "^0.29.1",

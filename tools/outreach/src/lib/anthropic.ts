@@ -1,5 +1,6 @@
 import AnthropicBedrock from "@anthropic-ai/bedrock-sdk";
 import { getEnv } from "./env.js";
+import { withRetry } from "./retry.js";
 import type { Candidate, OutreachMessages } from "../types.js";
 
 let _client: AnthropicBedrock | null = null;
@@ -122,14 +123,28 @@ export async function generateOpeners(
   const model = getModel();
   const userPrompt = buildUserPrompt(candidate);
 
-  const response = await client.messages.create({
-    model,
-    max_tokens: 1024,
-    system: SYSTEM_PROMPT,
-    tools: [OUTREACH_TOOL],
-    tool_choice: { type: "tool", name: "generate_outreach" },
-    messages: [{ role: "user", content: userPrompt }],
-  });
+  const response = await withRetry(
+    () =>
+      client.messages.create({
+        model,
+        max_tokens: 1024,
+        system: SYSTEM_PROMPT,
+        tools: [OUTREACH_TOOL],
+        tool_choice: { type: "tool", name: "generate_outreach" },
+        messages: [{ role: "user", content: userPrompt }],
+      }),
+    {
+      maxAttempts: 3,
+      baseDelayMs: 1000,
+      shouldRetry: (err) => {
+        const status = (err as { status?: number }).status;
+        return status === 429 || status === 529 || status === 500 || status === 503;
+      },
+      onRetry: (attempt, _err, delayMs) => {
+        console.log(`  [retry] ${candidate.login} — attempt ${attempt + 1}, waiting ${delayMs}ms`);
+      },
+    }
+  );
 
   const toolBlock = response.content.find((b) => b.type === "tool_use");
   if (!toolBlock || toolBlock.type !== "tool_use") {

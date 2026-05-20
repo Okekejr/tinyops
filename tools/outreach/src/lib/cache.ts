@@ -4,6 +4,11 @@ import { join } from "node:path";
 
 const CACHE_DIR = "data/cache";
 
+interface CacheEntry<T> {
+  key: string;
+  data: T;
+}
+
 function ensureCacheDir() {
   if (!existsSync(CACHE_DIR)) {
     mkdirSync(CACHE_DIR, { recursive: true });
@@ -11,7 +16,7 @@ function ensureCacheDir() {
 }
 
 function getCachePath(key: string): string {
-  const hash = createHash("sha256").update(key).digest("hex").slice(0, 16);
+  const hash = createHash("sha256").update(key).digest("hex");
   return join(CACHE_DIR, `${hash}.json`);
 }
 
@@ -27,13 +32,24 @@ export function getCached<T>(key: string, ttlDays: number): T | null {
   if (ageMs > ttlMs) return null;
 
   const content = readFileSync(path, "utf-8");
-  return JSON.parse(content) as T;
+  const parsed = JSON.parse(content);
+
+  // New format: has `key` and `data` fields
+  if (parsed && typeof parsed === "object" && "key" in parsed && "data" in parsed) {
+    const entry = parsed as CacheEntry<T>;
+    if (entry.key !== key) return null;
+    return entry.data;
+  }
+
+  // Legacy format: bare data without key verification
+  return parsed as T;
 }
 
 export function setCache<T>(key: string, data: T): void {
   ensureCacheDir();
   const path = getCachePath(key);
   const tmpPath = path + ".tmp";
-  writeFileSync(tmpPath, JSON.stringify(data), "utf-8");
+  const entry: CacheEntry<T> = { key, data };
+  writeFileSync(tmpPath, JSON.stringify(entry), "utf-8");
   renameSync(tmpPath, path);
 }

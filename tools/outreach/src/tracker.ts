@@ -6,6 +6,7 @@ import { writeFileSync } from "node:fs";
 import Table from "cli-table3";
 import chalk from "chalk";
 import { getDb } from "./lib/db.js";
+import { getEnv } from "./lib/env.js";
 
 const VALID_STATUSES = [
   "queued",
@@ -36,7 +37,14 @@ function colorStatus(status: string): string {
   return colorFn ? colorFn(status) : status;
 }
 
-const DB_PATH = process.env.TRACKER_DB_PATH || "data/tracker.db";
+function parseId(input: string): number {
+  const id = parseInt(input, 10);
+  if (Number.isNaN(id) || id <= 0) {
+    console.error(chalk.red(`Invalid ID: "${input}" — must be a positive integer`));
+    process.exit(1);
+  }
+  return id;
+}
 
 const program = new Command();
 program.name("tracker").description("TinyOps outreach tracker CLI").version("0.1.0");
@@ -45,7 +53,7 @@ program
   .command("import <csv_path>")
   .description("Bulk import candidates from outreach.csv")
   .action((csvPath: string) => {
-    const db = getDb(DB_PATH);
+    const db = getDb(getEnv().TRACKER_DB_PATH);
     const content = readFileSync(csvPath, "utf-8");
     const records = parse(content, { columns: true, skip_empty_lines: true }) as Record<string, string>[];
 
@@ -86,7 +94,7 @@ program
   .description("Show next candidates to outreach")
   .option("--limit <n>", "Number of candidates to show", "20")
   .action((opts: { limit: string }) => {
-    const db = getDb(DB_PATH);
+    const db = getDb(getEnv().TRACKER_DB_PATH);
     const limit = parseInt(opts.limit);
     const rows = db
       .prepare(
@@ -122,8 +130,8 @@ program
   .command("show <id>")
   .description("Show full candidate detail")
   .action((id: string) => {
-    const db = getDb(DB_PATH);
-    const candidate = db.prepare("SELECT * FROM candidates WHERE id = ?").get(parseInt(id)) as Record<string, unknown> | undefined;
+    const db = getDb(getEnv().TRACKER_DB_PATH);
+    const candidate = db.prepare("SELECT * FROM candidates WHERE id = ?").get(parseId(id)) as Record<string, unknown> | undefined;
 
     if (!candidate) {
       console.error(chalk.red(`Candidate #${id} not found`));
@@ -157,7 +165,7 @@ program
 
     const touchpoints = db
       .prepare("SELECT * FROM touchpoints WHERE candidate_id = ? ORDER BY occurred_at DESC")
-      .all(parseInt(id)) as { channel: string; action: string; note: string; occurred_at: string }[];
+      .all(parseId(id)) as { channel: string; action: string; note: string; occurred_at: string }[];
 
     if (touchpoints.length > 0) {
       console.log(chalk.bold("\n  Touchpoints:"));
@@ -179,8 +187,8 @@ program
       process.exit(1);
     }
 
-    const db = getDb(DB_PATH);
-    const candidate = db.prepare("SELECT id, login, status FROM candidates WHERE id = ?").get(parseInt(id)) as { id: number; login: string; status: string } | undefined;
+    const db = getDb(getEnv().TRACKER_DB_PATH);
+    const candidate = db.prepare("SELECT id, login, status FROM candidates WHERE id = ?").get(parseId(id)) as { id: number; login: string; status: string } | undefined;
 
     if (!candidate) {
       console.error(chalk.red(`Candidate #${id} not found`));
@@ -191,7 +199,7 @@ program
 
     db.prepare(
       "UPDATE candidates SET status = ?, last_touch_at = datetime('now'), updated_at = datetime('now'), notes = COALESCE(?, notes) WHERE id = ?"
-    ).run(status, opts.note || null, parseInt(id));
+    ).run(status, opts.note || null, parseId(id));
 
     const channelMap: Record<string, string> = {
       connection_sent: "linkedin_connection",
@@ -215,7 +223,7 @@ program
 
     db.prepare(
       "INSERT INTO touchpoints (candidate_id, channel, action, note) VALUES (?, ?, ?, ?)"
-    ).run(parseInt(id), channelMap[status] || "other", actionMap[status] || status, opts.note || null);
+    ).run(parseId(id), channelMap[status] || "other", actionMap[status] || status, opts.note || null);
 
     console.log(`Marked ${candidate.login} as ${colorStatus(status)} (was: ${colorStatus(oldStatus)})`);
   });
@@ -225,8 +233,8 @@ program
   .description("Add a touchpoint without changing status")
   .option("--note <note>", "Optional note")
   .action((id: string, channel: string, action: string, opts: { note?: string }) => {
-    const db = getDb(DB_PATH);
-    const candidate = db.prepare("SELECT id, login FROM candidates WHERE id = ?").get(parseInt(id)) as { id: number; login: string } | undefined;
+    const db = getDb(getEnv().TRACKER_DB_PATH);
+    const candidate = db.prepare("SELECT id, login FROM candidates WHERE id = ?").get(parseId(id)) as { id: number; login: string } | undefined;
 
     if (!candidate) {
       console.error(chalk.red(`Candidate #${id} not found`));
@@ -235,10 +243,10 @@ program
 
     db.prepare(
       "INSERT INTO touchpoints (candidate_id, channel, action, note) VALUES (?, ?, ?, ?)"
-    ).run(parseInt(id), channel, action, opts.note || null);
+    ).run(parseId(id), channel, action, opts.note || null);
 
     db.prepare("UPDATE candidates SET last_touch_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(
-      parseInt(id)
+      parseId(id)
     );
 
     console.log(`Added touchpoint for ${candidate.login}: ${channel} / ${action}`);
@@ -249,7 +257,7 @@ program
   .description("Show candidates needing follow-up")
   .option("--days <n>", "Days since last touch", "3")
   .action((opts: { days: string }) => {
-    const db = getDb(DB_PATH);
+    const db = getDb(getEnv().TRACKER_DB_PATH);
     const days = parseInt(opts.days);
     const rows = db
       .prepare(
@@ -293,7 +301,7 @@ program
   .command("stats")
   .description("Show outreach funnel metrics")
   .action(() => {
-    const db = getDb(DB_PATH);
+    const db = getDb(getEnv().TRACKER_DB_PATH);
 
     const counts = db
       .prepare("SELECT status, COUNT(*) as count FROM candidates GROUP BY status")
@@ -353,7 +361,7 @@ program
   .command("search <query>")
   .description("Search candidates by name, company, or login")
   .action((query: string) => {
-    const db = getDb(DB_PATH);
+    const db = getDb(getEnv().TRACKER_DB_PATH);
     const rows = db
       .prepare(
         `SELECT id, login, name, company, status, score, github_url
@@ -385,7 +393,7 @@ program
   .command("export <out_path>")
   .description("Export full database to CSV")
   .action((outPath: string) => {
-    const db = getDb(DB_PATH);
+    const db = getDb(getEnv().TRACKER_DB_PATH);
     const rows = db.prepare("SELECT * FROM candidates ORDER BY score DESC").all();
     const csv = stringify(rows as Record<string, unknown>[], { header: true });
     writeFileSync(outPath, csv);
