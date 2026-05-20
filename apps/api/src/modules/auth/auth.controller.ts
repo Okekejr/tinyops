@@ -5,6 +5,7 @@ import { Audit } from '../../common/interceptors/audit.interceptor';
 import { JwtGuard } from './guards/jwt.guard';
 import { OrgGuard } from './guards/org.guard';
 import { RolesGuard } from './guards/roles.guard';
+import { RoleFreshnessGuard } from './guards/role-freshness.guard';
 import { Roles } from './decorators/roles.decorator';
 import { HealthCheckBypass } from './decorators/health-check-bypass.decorator';
 import { SecurityAlertService } from './security-alert.service';
@@ -21,6 +22,7 @@ import { updateProfileSchema, securityConfigSchema } from '@tinyops/shared';
 import type { AuthenticatedRequest } from './guards/jwt.guard';
 import { BoundedMap } from '../../common/bounded-map';
 import { CACHE_NAMES } from '../../common/cache-names';
+import { ParseUuidOr404Pipe } from '../../common/pipes/parse-uuid-or-404.pipe';
 
 const RATE_LIMIT_MAX = 5;
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
@@ -236,11 +238,11 @@ export class AuthController {
   }
 
   @Get('admin/sessions/:userId')
-  @UseGuards(JwtGuard, OrgGuard, RolesGuard)
+  @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
   @Roles('owner', 'admin')
   async adminListSessions(
     @Req() req: AuthenticatedRequest,
-    @Param('userId') userId: string,
+    @Param('userId', new ParseUuidOr404Pipe('User')) userId: string,
   ) {
     await this.verifyOrgMembership(userId, req.user.orgId);
     const sessions = await this.sessionService.listActive(userId);
@@ -248,13 +250,13 @@ export class AuthController {
   }
 
   @Delete('admin/sessions/:userId/:sessionId')
-  @UseGuards(JwtGuard, OrgGuard, RolesGuard)
+  @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
   @Roles('owner', 'admin')
   @Audit({ action: 'security.admin_session_revoked', resourceType: 'auth', getResourceId: () => null, getResourceName: () => null })
   async adminRevokeSession(
     @Req() req: AuthenticatedRequest,
-    @Param('userId') userId: string,
-    @Param('sessionId') sessionId: string,
+    @Param('userId', new ParseUuidOr404Pipe('User')) userId: string,
+    @Param('sessionId', new ParseUuidOr404Pipe('Session')) sessionId: string,
   ) {
     const rateLimitKey = `auth:admin-revoke:${req.user.userId}`;
     await this.checkAdminRateLimit(rateLimitKey, 20);
@@ -265,12 +267,12 @@ export class AuthController {
   }
 
   @Post('admin/invalidate-sessions/:userId')
-  @UseGuards(JwtGuard, OrgGuard, RolesGuard)
+  @UseGuards(JwtGuard, RoleFreshnessGuard, OrgGuard, RolesGuard)
   @Roles('owner', 'admin')
   @Audit({ action: 'security.admin_sessions_cleared', resourceType: 'auth', getResourceId: () => null, getResourceName: () => null })
   async adminInvalidateSessions(
     @Req() req: AuthenticatedRequest,
-    @Param('userId') userId: string,
+    @Param('userId', new ParseUuidOr404Pipe('User')) userId: string,
   ) {
     const rateLimitKey = `auth:admin-invalidate:${req.user.userId}`;
     await this.checkAdminRateLimit(rateLimitKey, 10);

@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, Monitor, Smartphone, Globe, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, ApiError } from '@/lib/api-client';
 
 interface Session {
   id: string;
@@ -47,12 +47,18 @@ export function AdminSessionManagement({ userId, userName, open, onClose }: Admi
   const [sessions, setSessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [permissionDenied, setPermissionDenied] = useState(false);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [invalidating, setInvalidating] = useState(false);
   const [invalidateConfirm, setInvalidateConfirm] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
+  const errorTimeoutRef = useRef<ReturnType<typeof setTimeout>>();
+
+  useEffect(() => {
+    return () => { if (errorTimeoutRef.current) clearTimeout(errorTimeoutRef.current); };
+  }, []);
 
   const fetchSessions = useCallback(async () => {
     if (!userId) return;
@@ -60,8 +66,13 @@ export function AdminSessionManagement({ userId, userName, open, onClose }: Admi
     try {
       const result = await apiClient.adminListSessions(userId);
       setSessions(result);
-    } catch {
-      setError('Unable to load sessions for this user.');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 403) {
+        setPermissionDenied(true);
+        setError('You no longer have admin access to manage sessions.');
+      } else {
+        setError('Unable to load sessions for this user.');
+      }
     } finally {
       setLoading(false);
     }
@@ -100,9 +111,14 @@ export function AdminSessionManagement({ userId, userName, open, onClose }: Admi
     try {
       await apiClient.adminRevokeSession(userId, sessionId);
       setSessions(prev => prev.filter(s => s.id !== sessionId));
-    } catch {
-      setError('Unable to revoke session. Please try again.');
-      setTimeout(() => setError(null), 4000);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 403) {
+        setPermissionDenied(true);
+        setError('You no longer have admin access to manage sessions.');
+      } else {
+        setError('Unable to revoke session. Please try again.');
+        errorTimeoutRef.current = setTimeout(() => setError(null), 4000);
+      }
     } finally {
       setRevokingId(null);
     }
@@ -119,9 +135,14 @@ export function AdminSessionManagement({ userId, userName, open, onClose }: Admi
     try {
       await apiClient.adminInvalidateUserSessions(userId);
       setSessions([]);
-    } catch {
-      setError('Unable to sign out all sessions. Please try again.');
-      setTimeout(() => setError(null), 4000);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 403) {
+        setPermissionDenied(true);
+        setError('You no longer have admin access to manage sessions.');
+      } else {
+        setError('Unable to sign out all sessions. Please try again.');
+        errorTimeoutRef.current = setTimeout(() => setError(null), 4000);
+      }
     } finally {
       setInvalidating(false);
     }
@@ -156,15 +177,23 @@ export function AdminSessionManagement({ userId, userName, open, onClose }: Admi
           </button>
         </div>
 
-        {error && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="text-xs text-status-danger bg-status-danger-subtle rounded-md px-3 py-2 mb-4"
-          >
-            {error}
-          </motion.div>
-        )}
+        <AnimatePresence>
+          {error && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="text-xs text-status-danger bg-status-danger-subtle rounded-md px-3 py-2 mb-4"
+            >
+              {error}
+              {permissionDenied && (
+                <a href="/settings?tab=team" className="block mt-1 text-accent-primary hover:underline">
+                  View team settings
+                </a>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {loading ? (
           <div className="space-y-3">
@@ -178,7 +207,7 @@ export function AdminSessionManagement({ userId, userName, open, onClose }: Admi
               </div>
             ))}
           </div>
-        ) : sessions.length === 0 ? (
+        ) : sessions.length === 0 && !permissionDenied ? (
           <p className="text-xs text-content-tertiary py-4">No active sessions found for this user.</p>
         ) : (
           <div className="space-y-2">
@@ -202,7 +231,7 @@ export function AdminSessionManagement({ userId, userName, open, onClose }: Admi
                   </div>
                   <button
                     onClick={() => handleRevoke(session.id)}
-                    disabled={revokingId === session.id}
+                    disabled={revokingId === session.id || permissionDenied}
                     className="h-7 px-2.5 text-xs font-medium rounded-md border border-line-subtle transition-all duration-150 disabled:opacity-40"
                     style={{
                       color: confirmId === session.id ? 'var(--status-danger)' : 'var(--text-secondary)',
@@ -229,6 +258,7 @@ export function AdminSessionManagement({ userId, userName, open, onClose }: Admi
                   variant="warning"
                   size="sm"
                   loading={invalidating}
+                  disabled={invalidating || permissionDenied}
                   onClick={handleInvalidateAll}
                 >
                   {invalidateConfirm ? 'Confirm Sign Out All?' : 'Sign Out All'}
