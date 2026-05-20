@@ -37,7 +37,7 @@ describe('SchedulerService', () => {
     expect(mockQueue.add).toHaveBeenCalledWith(
       'execute',
       { ruleId: 'r1' },
-      { repeat: { pattern: '0 9 * * *', key: 'rule_r1' } },
+      { repeat: { pattern: '0 9 * * *', key: 'rule_r1' }, attempts: 3, backoff: { type: 'custom' } },
     );
   });
 
@@ -50,7 +50,7 @@ describe('SchedulerService', () => {
     expect(mockQueue.add).toHaveBeenCalledWith(
       'execute',
       { ruleId: 'r2' },
-      { repeat: { every: 3_600_000, key: 'rule_r2' } },
+      { repeat: { every: 3_600_000, key: 'rule_r2' }, attempts: 3, backoff: { type: 'custom' } },
     );
   });
 
@@ -81,7 +81,7 @@ describe('SchedulerService', () => {
     expect(mockQueue.add).toHaveBeenCalledWith(
       'execute',
       { ruleId: 'r1' },
-      { repeat: { pattern: '0 10 * * *', key: 'rule_r1' } },
+      { repeat: { pattern: '0 10 * * *', key: 'rule_r1' }, attempts: 3, backoff: { type: 'custom' } },
     );
   });
 

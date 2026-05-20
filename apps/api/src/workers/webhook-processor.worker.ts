@@ -24,6 +24,9 @@ export async function processWebhook(
     ruleId: webhook.ruleId,
     triggerData: webhook.payload,
     idempotencyKey,
+  }, {
+    attempts: 3,
+    backoff: { type: 'custom' },
   });
 
   return { processed: true };
