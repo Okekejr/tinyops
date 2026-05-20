@@ -2,15 +2,16 @@
 
 import { useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Github, ChevronDown } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { ConfidenceBadge } from './confidence-badge';
+import { getSourceConfig } from './source-config';
 import { cn } from '@/lib/utils';
 import type { AISuggestion, SuggestionSource } from '@tinyops/shared';
 import { SUGGESTION_LIMITS } from '@tinyops/shared';
 
 interface FullSuggestionCardProps {
   suggestion: AISuggestion;
-  onAccept: (id: string) => void;
+  onAccept: (id: string) => void | Promise<void>;
   onCustomize: (suggestion: AISuggestion) => void;
   onDismiss: (id: string, reason?: string) => void;
   onSnooze: (id: string, days: 7 | 14 | 30) => void;
@@ -44,6 +45,9 @@ export function FullSuggestionCard({ suggestion, onAccept, onCustomize, onDismis
   const [showSnoozeOptions, setShowSnoozeOptions] = useState(false);
   const reducedMotion = useReducedMotion();
 
+  const sourceConfig = getSourceConfig(suggestion.source);
+  const SourceIcon = sourceConfig.icon;
+
   const getExitAnimation = () => {
     if (reducedMotion) return { opacity: 0, height: 0 };
     switch (exitAction) {
@@ -67,7 +71,9 @@ export function FullSuggestionCard({ suggestion, onAccept, onCustomize, onDismis
       aria-busy={!!actionInProgress}
       aria-label={`Suggestion: ${suggestion.title}`}
       className={cn(
-        'rounded-xl border border-edge p-4 transition-all',
+        'group rounded-xl border border-edge p-4 transition-[border-color,box-shadow] duration-200',
+        'hover:border-edge-strong/60',
+        'hover:shadow-[0_2px_12px_-4px_rgb(0_0_0/0.3)]',
         'focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2',
         categoryTints[suggestion.category],
         highlighted && 'ring-2 ring-accent animate-pulse',
@@ -82,12 +88,18 @@ export function FullSuggestionCard({ suggestion, onAccept, onCustomize, onDismis
       }}
     >
       <div className="flex items-start gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-surface-secondary">
-          <Github className="h-5 w-5 text-content-secondary" />
+        <div className={cn(
+          'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg',
+          'border border-edge/50 transition-all duration-200',
+          sourceConfig.tint,
+          sourceConfig.hoverGlowClass,
+        )}>
+          <SourceIcon className={cn('h-5 w-5', sourceConfig.iconColor)} aria-hidden="true" />
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 mb-1">
             <span className="text-2xs font-medium text-content-tertiary">{categoryLabels[suggestion.category]}</span>
+            <span className={cn('h-1.5 w-1.5 rounded-full', sourceConfig.dotColor)} aria-hidden="true" />
             <span className="text-2xs text-content-quaternary">{sourceLabels[suggestion.source]}</span>
           </div>
           <h3 className="text-sm font-semibold text-content-primary">{suggestion.title}</h3>
@@ -212,6 +224,7 @@ export function FullSuggestionCard({ suggestion, onAccept, onCustomize, onDismis
           <ChevronDown className={cn('h-3 w-3 transition-transform', expanded && 'rotate-180')} />
         </button>
       </div>
+
     </motion.article>
   );
 }

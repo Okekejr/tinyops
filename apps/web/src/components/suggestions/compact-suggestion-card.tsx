@@ -1,10 +1,10 @@
 'use client';
 
 import { motion, useReducedMotion } from 'framer-motion';
-import { Github } from 'lucide-react';
 import { ConfidenceBadge } from './confidence-badge';
+import { getSourceConfig } from './source-config';
 import { cn } from '@/lib/utils';
-import type { AISuggestion, SuggestionSource } from '@tinyops/shared';
+import type { AISuggestion } from '@tinyops/shared';
 
 interface CompactSuggestionCardProps {
   suggestion: AISuggestion;
@@ -13,12 +13,6 @@ interface CompactSuggestionCardProps {
   actionInProgress?: 'accepting' | 'dismissing' | null;
 }
 
-const sourceIcons: Record<SuggestionSource, { icon: typeof Github; label: string }> = {
-  github: { icon: Github, label: 'GitHub' },
-  vercel: { icon: Github, label: 'Vercel' },
-  supabase: { icon: Github, label: 'Supabase' },
-};
-
 const categoryTints = {
   problem: 'bg-danger/[0.03] dark:bg-danger/[0.08]',
   optimization: 'bg-accent/[0.03] dark:bg-accent/[0.08]',
@@ -26,8 +20,8 @@ const categoryTints = {
 } as const;
 
 export function CompactSuggestionCard({ suggestion, onAccept, onDismiss, actionInProgress }: CompactSuggestionCardProps) {
-  const sourceInfo = sourceIcons[suggestion.source];
-  const Icon = sourceInfo.icon;
+  const sourceConfig = getSourceConfig(suggestion.source);
+  const SourceIcon = sourceConfig.icon;
   const reducedMotion = useReducedMotion();
 
   return (
@@ -53,14 +47,17 @@ export function CompactSuggestionCard({ suggestion, onAccept, onDismiss, actionI
       }}
     >
       <div className="flex items-start gap-2.5">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-secondary">
-          <Icon className="h-4 w-4 text-content-secondary" />
+        <div className={cn(
+          'flex h-8 w-8 shrink-0 items-center justify-center rounded-md',
+          sourceConfig.tint,
+        )}>
+          <SourceIcon className={cn('h-4 w-4', sourceConfig.iconColor)} aria-hidden="true" />
         </div>
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-content-primary line-clamp-2">{suggestion.title}</p>
           <div className="mt-1 flex items-center gap-2">
             <ConfidenceBadge confidence={suggestion.confidence} confidenceReason={suggestion.confidenceReason} />
-            <span className="text-2xs text-content-tertiary">{sourceInfo.label}</span>
+            <span className="text-2xs text-content-tertiary">{sourceConfig.label}</span>
           </div>
         </div>
       </div>

@@ -1362,7 +1362,7 @@ export class BillingService implements OnModuleInit {
           ? and(eq(billingEvents.orgId, orgId), lt(billingEvents.id, cursor))
           : eq(billingEvents.orgId, orgId),
       )
-      .orderBy(desc(billingEvents.createdAt))
+      .orderBy(desc(billingEvents.id))
       .limit(20);
 
     const events = await query;
