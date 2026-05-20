@@ -8,7 +8,7 @@ import { QUEUE_NAMES, CRON_PATTERNS, BATCH_SIZES } from './common/queue-config';
 import { cacheRegistry } from './common/cache-registry';
 import { getDb, rules, executions, integrations, webhookDeliveries, businessHours, organizations, freezeWindows, notifications, orgMembers } from '@tinyops/db';
 import { eq, ne, and, isNull, lt, gt, sql, inArray } from 'drizzle-orm';
-import { parseIntervalMs, evaluateScheduleGuard, isInRecurringFreezeWindow, RULE_MODES, EXECUTION_STATUS, EXECUTION_MODES, type ScheduleGuard, type BusinessHoursSchedule } from '@tinyops/shared';
+import { parseIntervalMs, evaluateScheduleGuard, isInRecurringFreezeWindow, RULE_MODES, EXECUTION_STATUS, EXECUTION_MODES, createGlobMatcher, type ScheduleGuard, type BusinessHoursSchedule } from '@tinyops/shared';
 import { decryptCredentials } from './modules/integrations/credential-encryption';
 import { validateEncryptionKey } from './modules/integrations/credential-encryption';
 import { GitHubProvider } from './modules/integrations/providers/github.provider';
@@ -172,6 +172,17 @@ function compare(actual: unknown, operator: string, expected: unknown): boolean 
     case 'not_contains': return !String(actual).includes(String(expected));
     case 'is_empty': return actual == null || String(actual).length === 0;
     case 'is_not_empty': return actual != null && String(actual).length > 0;
+    case 'matches': return createGlobMatcher(String(expected))(String(actual));
+    case 'none_match': {
+      const items = Array.isArray(actual) ? actual : actual == null ? [] : [actual];
+      const matcher = createGlobMatcher(String(expected));
+      return items.every((item) => !matcher(String(item)));
+    }
+    case 'any_match': {
+      const items = Array.isArray(actual) ? actual : actual == null ? [] : [actual];
+      const matcher = createGlobMatcher(String(expected));
+      return items.some((item) => matcher(String(item)));
+    }
     default: return false;
   }
 }
