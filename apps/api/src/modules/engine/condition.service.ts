@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { createGlobMatcher } from '@tinyops/shared';
 import type { ConditionConfig, Operator, ConditionResult, PolicyConditionGroup, ConditionEvalResult, DataUnavailableBehavior } from '@tinyops/shared';
+import { compare, getNestedValue, detectTypeMismatch, asArray } from '../../worker-conditions';
 
 @Injectable()
 export class ConditionService {
@@ -12,9 +13,9 @@ export class ConditionService {
     } else {
       value = data;
     }
-    const passed = this.compare(value, condition.operator, condition.value);
+    const passed = compare(value, condition.operator, condition.value);
     const typeMismatch = !passed
-      ? this.detectTypeMismatch(value, condition.operator, condition.value)
+      ? detectTypeMismatch(value, condition.operator, condition.value)
       : undefined;
     return { passed, actualValue: value, ...(typeMismatch && { typeMismatch }) };
   }
@@ -145,7 +146,7 @@ export class ConditionService {
     }
     const details = this.compareWithDetails(value, condition.operator, condition.value);
     const typeMismatch = !details.passed
-      ? this.detectTypeMismatch(value, condition.operator, condition.value)
+      ? detectTypeMismatch(value, condition.operator, condition.value)
       : undefined;
     return {
       passed: details.passed,
@@ -156,10 +157,10 @@ export class ConditionService {
   }
 
   private compareWithDetails(actual: unknown, operator: Operator, expected: unknown): { passed: boolean; matchedItems?: string[] } {
-    const passed = this.compare(actual, operator, expected);
+    const passed = compare(actual, operator, expected);
 
     if (operator === 'any_match' || operator === 'none_match') {
-      const arr = this.asArray(actual);
+      const arr = asArray(actual);
       const matcher = createGlobMatcher(String(expected));
       const matched = arr.filter(item => matcher(String(item))).map(String).slice(0, 50);
       return { passed, matchedItems: matched };
@@ -171,99 +172,6 @@ export class ConditionService {
 
     return { passed };
   }
-
-  private compare(actual: unknown, operator: Operator, expected: unknown): boolean {
-    const numericOps: Operator[] = ['gt', 'lt', 'gte', 'lte'];
-    if (numericOps.includes(operator)) {
-      const a = Number(actual);
-      const b = Number(expected);
-      if (isNaN(a) || isNaN(b)) return false;
-      if (operator === 'gt') return a > b;
-      if (operator === 'lt') return a < b;
-      if (operator === 'gte') return a >= b;
-      if (operator === 'lte') return a <= b;
-    }
-    switch (operator) {
-      case 'eq':
-        return this.looseEqual(actual, expected);
-      case 'contains':
-        return String(actual).includes(String(expected));
-      case 'not_contains':
-        return !String(actual).includes(String(expected));
-      case 'matches':
-        return globMatch(String(actual), String(expected));
-      case 'none_match': {
-        const noMatcher = createGlobMatcher(String(expected));
-        return this.asArray(actual).every((item) => !noMatcher(String(item)));
-      }
-      case 'any_match': {
-        const anyMatcher = createGlobMatcher(String(expected));
-        return this.asArray(actual).some((item) => anyMatcher(String(item)));
-      }
-      case 'is_empty':
-        return this.isEmpty(actual);
-      case 'is_not_empty':
-        return !this.isEmpty(actual);
-      default:
-        return false;
-    }
-  }
-
-  private detectTypeMismatch(
-    actual: unknown,
-    operator: Operator,
-    expected: unknown,
-  ): ConditionResult['typeMismatch'] | undefined {
-    const numericOps: Operator[] = ['gt', 'lt', 'gte', 'lte'];
-    if (!numericOps.includes(operator)) return undefined;
-    const a = Number(actual);
-    const b = Number(expected);
-    if (!isNaN(a) && !isNaN(b)) return undefined;
-
-    const opLabels: Record<string, string> = { gt: 'greater than', lt: 'less than', gte: 'at least', lte: 'at most' };
-    const opLabel = opLabels[operator] ?? operator;
-
-    return {
-      actual: `${String(actual)} (${isNaN(a) ? 'not a number' : 'number'})`,
-      expected: `${String(expected)} (${isNaN(b) ? 'not a number' : 'number'})`,
-      operator,
-      message: `Rule cannot evaluate: the value "${String(actual)}" from your data source is not a number. Expected a numeric value to check if it is ${opLabel} ${String(expected)}.`,
-    };
-  }
-
-  private looseEqual(a: unknown, b: unknown): boolean {
-    if (a === b) return true;
-    if (typeof a === 'number' || typeof b === 'number') {
-      return Number(a) === Number(b);
-    }
-    return String(a) === String(b);
-  }
-
-  private isEmpty(value: unknown): boolean {
-    if (value == null) return true;
-    if (typeof value === 'string') return value.length === 0;
-    if (Array.isArray(value)) return value.length === 0;
-    return false;
-  }
-
-  private asArray(value: unknown): unknown[] {
-    if (Array.isArray(value)) return value;
-    if (value == null) return [];
-    return [value];
-  }
 }
 
-export function getNestedValue(data: unknown, path: string): unknown {
-  if (data == null) return undefined;
-  const keys = path.split('.');
-  let current: unknown = data;
-  for (const key of keys) {
-    if (current == null || typeof current !== 'object') return undefined;
-    current = (current as Record<string, unknown>)[key];
-  }
-  return current;
-}
-
-function globMatch(value: string, pattern: string): boolean {
-  return createGlobMatcher(pattern)(value);
-}
+export { getNestedValue } from '../../worker-conditions';

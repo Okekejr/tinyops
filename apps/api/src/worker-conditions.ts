@@ -47,19 +47,19 @@ export function compare(actual: unknown, operator: string, expected: unknown): b
     if (operator === 'lte') return a <= b;
   }
   switch (operator) {
-    case 'eq': return String(actual) === String(expected);
+    case 'eq': return looseEqual(actual, expected);
     case 'contains': return String(actual).includes(String(expected));
     case 'not_contains': return !String(actual).includes(String(expected));
-    case 'is_empty': return actual == null || String(actual).length === 0;
-    case 'is_not_empty': return actual != null && String(actual).length > 0;
+    case 'is_empty': return isEmpty(actual);
+    case 'is_not_empty': return !isEmpty(actual);
     case 'matches': return createGlobMatcher(String(expected))(String(actual));
     case 'none_match': {
-      const items = Array.isArray(actual) ? actual : actual == null ? [] : [actual];
+      const items = asArray(actual);
       const matcher = createGlobMatcher(String(expected));
       return items.every((item) => !matcher(String(item)));
     }
     case 'any_match': {
-      const items = Array.isArray(actual) ? actual : actual == null ? [] : [actual];
+      const items = asArray(actual);
       const matcher = createGlobMatcher(String(expected));
       return items.some((item) => matcher(String(item)));
     }
@@ -67,7 +67,7 @@ export function compare(actual: unknown, operator: string, expected: unknown): b
   }
 }
 
-function detectTypeMismatch(
+export function detectTypeMismatch(
   actual: unknown,
   operator: string,
   expected: unknown,
@@ -85,4 +85,25 @@ function detectTypeMismatch(
     operator,
     message: `Rule cannot evaluate: the value "${String(actual)}" from your data source is not a number. Expected a numeric value to check if it is ${opLabel} ${String(expected)}.`,
   };
+}
+
+export function asArray(value: unknown): unknown[] {
+  if (Array.isArray(value)) return value;
+  if (value == null) return [];
+  return [value];
+}
+
+function looseEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a === 'number' || typeof b === 'number') {
+    return Number(a) === Number(b);
+  }
+  return String(a) === String(b);
+}
+
+function isEmpty(value: unknown): boolean {
+  if (value == null) return true;
+  if (typeof value === 'string') return value.length === 0;
+  if (Array.isArray(value)) return value.length === 0;
+  return false;
 }
