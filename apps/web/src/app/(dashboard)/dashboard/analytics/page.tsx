@@ -16,6 +16,7 @@ import { ExecutionChart } from '@/components/dashboard/execution-chart';
 import { UsageBars } from '@/components/dashboard/usage-bars';
 import { PeriodToggle } from '@/components/dashboard/period-toggle';
 import { usePeriod } from '@/hooks/use-period';
+import { usePollingInterval } from '@/hooks/use-polling-interval';
 import { cn } from '@/lib/utils';
 
 function formatDuration(ms: number): string {
@@ -76,21 +77,17 @@ export default function AnalyticsPage() {
       });
   }, [period, activeRepo]);
 
-  useEffect(() => {
-    if (!isHydrated) return;
-    fetchData(true);
-  }, [fetchData, isHydrated]);
+  usePollingInterval(
+    async () => { fetchData(true); },
+    60_000,
+    { enabled: isHydrated }
+  );
 
   useEffect(() => {
     if (isHydrated) {
       requestAnimationFrame(() => setAnimateReady(true));
     }
   }, [isHydrated]);
-
-  useEffect(() => {
-    const interval = setInterval(() => fetchData(false), 60_000);
-    return () => clearInterval(interval);
-  }, [fetchData]);
 
   useEffect(() => {
     if (updating) {

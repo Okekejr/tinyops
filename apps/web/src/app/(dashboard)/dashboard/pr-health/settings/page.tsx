@@ -218,16 +218,23 @@ export default function PrHealthSettingsPage() {
     setHasChanges(false);
   };
 
+  const handleSaveRef = useRef(handleSave);
+  handleSaveRef.current = handleSave;
+  const hasChangesRef = useRef(hasChanges);
+  hasChangesRef.current = hasChanges;
+  const savingRef = useRef(saving);
+  savingRef.current = saving;
+
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 's') {
         e.preventDefault();
-        if (hasChanges && !saving) handleSave();
+        if (hasChangesRef.current && !savingRef.current) handleSaveRef.current();
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleDeactivate = async () => {
     setDeactivating(true);

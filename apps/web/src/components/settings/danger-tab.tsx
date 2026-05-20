@@ -26,10 +26,10 @@ export function DangerTab({ initialExportId }: DangerTabProps) {
   const router = useRouter();
   const currentUserRole = session?.user?.orgRole ?? 'member';
   const isOwner = currentUserRole === 'owner';
-  const orgSlug = '';
-  const orgName = 'your organization';
 
   const { data: orgProfile } = useApiCall(() => apiClient.getOrgProfile());
+  const orgSlug = orgProfile?.slug ?? '';
+  const orgName = orgProfile?.name ?? 'your organization';
   const { data: deletionStatus, setData: setDeletionStatus, loading: deletionStatusLoading, error: deletionStatusError, retry: retryDeletionStatus } = useApiCall(() => apiClient.getOrgDeletionStatus());
   const { data: accountStatus, setData: setAccountStatus, loading: accountStatusLoading, error: accountStatusError, retry: retryAccountStatus } = useApiCall(() => apiClient.getAccountDeletionStatus());
 
@@ -91,8 +91,8 @@ export function DangerTab({ initialExportId }: DangerTabProps) {
               <p className="text-xs text-content-tertiary mb-3">
                 Transfer this organization to another admin. You will become an admin after the transfer.
               </p>
-              {adminCount === null && !adminFetchError ? (
-                <div className="w-32 h-8 rounded bg-bg-raised animate-pulse" />
+              {(adminCount === null && !adminFetchError) || !orgProfile ? (
+                <div className="w-40 h-8 rounded bg-bg-raised animate-pulse" />
               ) : (
                 <Button
                   variant="danger"
