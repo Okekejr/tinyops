@@ -64,6 +64,37 @@ export const setRuleMode: ToolHandler = async (args, client) => {
   return formatResult(result);
 };
 
+interface DeactivatePackResponse {
+  deleted: number;
+  deactivation?: {
+    total: number;
+    succeeded: number;
+    failed: number;
+    abortedByDeadline: number;
+  };
+}
+
+export const deactivatePack: ToolHandler = async (args, client) => {
+  const { packId } = args as { packId: string };
+  const result = await client.post<DeactivatePackResponse>(`/api/packs/${packId}/deactivate`);
+
+  const deactivation = result.deactivation;
+  if (deactivation && deactivation.failed > 0) {
+    return formatResult({
+      status: 'partial_success',
+      message: `Pack deactivated: ${result.deleted} rules removed. ${deactivation.failed} background cleanup tasks are still completing (no user action needed).`,
+      deleted: result.deleted,
+      deactivation,
+    });
+  }
+
+  return formatResult({
+    status: 'success',
+    message: `Pack deactivated successfully. ${result.deleted} rules removed.`,
+    deleted: result.deleted,
+  });
+};
+
 export const deleteRule: ToolHandler = async (args, client) => {
   if (!args.confirmationToken) {
     const token = await client.post<{ token: string; expiresInSeconds: number; rule: unknown }>('/api/mcp/rules/delete-confirm', { ruleId: args.ruleId });

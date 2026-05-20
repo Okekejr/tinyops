@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { StickyActionBar } from '@/components/ui/sticky-action-bar';
-import { ArrowLeft, Lock } from 'lucide-react';
+import { ArrowLeft, Lock, ShieldOff } from 'lucide-react';
+import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { StatusPulse } from '@/components/ui/status-pulse';
@@ -44,6 +45,8 @@ export default function PrHealthSettingsPage() {
   const [saving, setSaving] = useState(false);
   const [failedRuleIds, setFailedRuleIds] = useState<Set<string>>(new Set());
   const [deactivating, setDeactivating] = useState(false);
+  const [showDeactivateConfirm, setShowDeactivateConfirm] = useState(false);
+  const redirectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [errorKey, setErrorKey] = useState(0);
   const [notifPrefs, setNotifPrefs] = useState<{
@@ -58,6 +61,10 @@ export default function PrHealthSettingsPage() {
   const [notifPrefsError, setNotifPrefsError] = useState(false);
 
   useNavigationGuard(hasChanges && !saving);
+
+  useEffect(() => {
+    return () => { if (redirectTimeoutRef.current) clearTimeout(redirectTimeoutRef.current); };
+  }, []);
 
   useEffect(() => {
     loadSettings();
@@ -225,8 +232,19 @@ export default function PrHealthSettingsPage() {
   const handleDeactivate = async () => {
     setDeactivating(true);
     try {
-      await apiClient.deactivatePrHealthPack();
-      router.push('/dashboard/pr-health');
+      const result = await apiClient.deactivatePrHealthPack();
+      const failedCount = result.deactivation?.failed ?? 0;
+      if (failedCount > 0) {
+        toast.warning(
+          `PR Health disabled. ${result.deleted} rules removed. ${failedCount} background tasks are still completing — no action needed.`,
+          { duration: 6000 },
+        );
+      } else {
+        toast.success(`PR Health disabled. ${result.deleted} rules removed.`, { duration: 4000 });
+      }
+      setHasChanges(false);
+      setShowDeactivateConfirm(false);
+      redirectTimeoutRef.current = setTimeout(() => router.push('/dashboard/pr-health'), 1200);
     } catch {
       toast.error('Failed to deactivate PR Health. Your rules are still active.');
       setDeactivating(false);
@@ -379,14 +397,27 @@ export default function PrHealthSettingsPage() {
             <Button
               variant="danger"
               size="sm"
-              onClick={handleDeactivate}
+              onClick={() => setShowDeactivateConfirm(true)}
               disabled={deactivating}
             >
-              {deactivating ? 'Disabling...' : 'Disable PR Health Pack'}
+              Disable PR Health Pack
             </Button>
             <p className="text-2xs text-content-tertiary mt-2">
               This will remove all PR Health rules and stop monitoring.
             </p>
+            <ConfirmationModal
+              open={showDeactivateConfirm}
+              onConfirm={handleDeactivate}
+              onCancel={() => setShowDeactivateConfirm(false)}
+              title="Disable PR Health?"
+              description={`This will remove all ${ruleStates.length || ''} PR Health rules and stop monitoring across your repositories.`}
+              confirmLabel="Disable Pack"
+              confirmingLabel="Disabling..."
+              confirming={deactivating}
+              variant="danger"
+              icon={<ShieldOff className="h-5 w-5 text-danger" />}
+              subtext="You can re-enable PR Health anytime from the PR Health dashboard."
+            />
           </>
         ) : (
           <div className="rounded-xl border border-edge bg-accent/[0.02] p-5">

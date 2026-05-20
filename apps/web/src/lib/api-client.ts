@@ -527,7 +527,7 @@ export const apiClient = {
   activatePrHealthPack: (repo: string) =>
     request<unknown>('/api/pr-health/activate', { method: 'POST', body: JSON.stringify({ repo }) }),
   deactivatePrHealthPack: () =>
-    request<{ deleted: number }>('/api/pr-health/deactivate', { method: 'POST' }),
+    request<{ deleted: number; deactivation?: { total: number; succeeded: number; failed: number; abortedByDeadline: number } }>('/api/pr-health/deactivate', { method: 'POST' }),
   getPrHealthStatus: () =>
     request<unknown>('/api/pr-health/status'),
   getPrHealthScore: (repo: string) =>
@@ -576,7 +576,7 @@ export const apiClient = {
       body: JSON.stringify(config),
     }),
   deactivatePack: (packId: string) =>
-    request<{ deleted: number }>(`/api/packs/${packId}/deactivate`, { method: 'POST' }),
+    request<{ deleted: number; deactivation?: { total: number; succeeded: number; failed: number; abortedByDeadline: number } }>(`/api/packs/${packId}/deactivate`, { method: 'POST' }),
   getDashboardSummary: (repo?: string) => {
     const params = repo ? `?repo=${encodeURIComponent(repo)}` : '';
     return request<DashboardSummary>(`/api/analytics/dashboard-summary${params}`);
