@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { SystemHealthService } from './system-health.service';
 import type { PoliciesService } from '../policies/policies.service';
 import type { WebhookRateLimiter } from '../webhooks/webhook-rate-limiter';
+import type { RevocationStoreService } from '../auth/revocation-store.service';
 
 vi.mock('../../common/health-registry', () => ({
   healthRegistry: {
@@ -13,6 +14,7 @@ describe('SystemHealthService', () => {
   let service: SystemHealthService;
   let mockPoliciesService: PoliciesService;
   let mockRateLimiter: WebhookRateLimiter;
+  let mockRevocationStore: RevocationStoreService;
   let mockEventEmitter: { on: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
@@ -26,9 +28,13 @@ describe('SystemHealthService', () => {
       getMode: vi.fn(),
     } as unknown as WebhookRateLimiter;
 
+    mockRevocationStore = {
+      getHealthStatus: vi.fn().mockReturnValue({ status: 'healthy', lastDbCheck: new Date().toISOString(), lastRedisCheck: new Date().toISOString() }),
+    } as unknown as RevocationStoreService;
+
     mockEventEmitter = { on: vi.fn() };
 
-    service = new SystemHealthService(null, mockPoliciesService, mockRateLimiter, mockEventEmitter as never);
+    service = new SystemHealthService(null, mockPoliciesService, mockRateLimiter, mockEventEmitter as never, { getRecent: vi.fn().mockReturnValue([]) } as never, mockRevocationStore);
   });
 
   describe('getHealthDetail', () => {
@@ -44,7 +50,7 @@ describe('SystemHealthService', () => {
       const result = await service.getHealthDetail('org-1');
 
       expect(result.overall).toBe('healthy');
-      expect(result.services).toHaveLength(3);
+      expect(result.services).toHaveLength(4);
       expect(result.services[0]).toEqual({
         name: 'Policy Engine',
         status: 'healthy',
@@ -60,6 +66,11 @@ describe('SystemHealthService', () => {
         name: 'Dedup Store',
         status: 'healthy',
         metric: 'Redis (primary)',
+      });
+      expect(result.services[3]).toEqual({
+        name: 'Session Protection',
+        status: 'healthy',
+        metric: 'Revoked sessions blocked within seconds',
       });
     });
 
@@ -309,7 +320,7 @@ describe('SystemHealthService', () => {
   describe('checkRedisDataIntegrity', () => {
     it('returns healthy when all keys are valid numbers', async () => {
       const mockRedis = { get: vi.fn().mockResolvedValue('42') };
-      const svc = new SystemHealthService(mockRedis as never, mockPoliciesService, mockRateLimiter, mockEventEmitter as never);
+      const svc = new SystemHealthService(mockRedis as never, mockPoliciesService, mockRateLimiter, mockEventEmitter as never, { getRecent: vi.fn().mockReturnValue([]) } as never, mockRevocationStore);
 
       const result = await svc.checkRedisDataIntegrity();
       expect(result).toEqual({ status: 'healthy', corruptedKeys: [] });
@@ -317,7 +328,7 @@ describe('SystemHealthService', () => {
 
     it('returns healthy when key does not exist (null)', async () => {
       const mockRedis = { get: vi.fn().mockResolvedValue(null) };
-      const svc = new SystemHealthService(mockRedis as never, mockPoliciesService, mockRateLimiter, mockEventEmitter as never);
+      const svc = new SystemHealthService(mockRedis as never, mockPoliciesService, mockRateLimiter, mockEventEmitter as never, { getRecent: vi.fn().mockReturnValue([]) } as never, mockRevocationStore);
 
       const result = await svc.checkRedisDataIntegrity();
       expect(result).toEqual({ status: 'healthy', corruptedKeys: [] });
@@ -325,7 +336,7 @@ describe('SystemHealthService', () => {
 
     it('returns degraded with key list when value is non-numeric', async () => {
       const mockRedis = { get: vi.fn().mockResolvedValue('not-a-number') };
-      const svc = new SystemHealthService(mockRedis as never, mockPoliciesService, mockRateLimiter, mockEventEmitter as never);
+      const svc = new SystemHealthService(mockRedis as never, mockPoliciesService, mockRateLimiter, mockEventEmitter as never, { getRecent: vi.fn().mockReturnValue([]) } as never, mockRevocationStore);
 
       const result = await svc.checkRedisDataIntegrity();
       expect(result.status).toBe('degraded');
@@ -339,7 +350,7 @@ describe('SystemHealthService', () => {
 
     it('returns healthy when Redis GET throws', async () => {
       const mockRedis = { get: vi.fn().mockRejectedValue(new Error('connection refused')) };
-      const svc = new SystemHealthService(mockRedis as never, mockPoliciesService, mockRateLimiter, mockEventEmitter as never);
+      const svc = new SystemHealthService(mockRedis as never, mockPoliciesService, mockRateLimiter, mockEventEmitter as never, { getRecent: vi.fn().mockReturnValue([]) } as never, mockRevocationStore);
 
       const result = await svc.checkRedisDataIntegrity();
       expect(result).toEqual({ status: 'healthy', corruptedKeys: [] });
@@ -347,7 +358,7 @@ describe('SystemHealthService', () => {
 
     it('returns healthy for value "0" (valid number)', async () => {
       const mockRedis = { get: vi.fn().mockResolvedValue('0') };
-      const svc = new SystemHealthService(mockRedis as never, mockPoliciesService, mockRateLimiter, mockEventEmitter as never);
+      const svc = new SystemHealthService(mockRedis as never, mockPoliciesService, mockRateLimiter, mockEventEmitter as never, { getRecent: vi.fn().mockReturnValue([]) } as never, mockRevocationStore);
 
       const result = await svc.checkRedisDataIntegrity();
       expect(result).toEqual({ status: 'healthy', corruptedKeys: [] });

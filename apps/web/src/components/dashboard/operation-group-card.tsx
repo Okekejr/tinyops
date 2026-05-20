@@ -16,6 +16,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   execution_notification: 'Notification Failed',
   recovery: 'Recovery Blocked',
   security_alert: 'Security Alert Delivery Failed',
+  rate_limiting_fallback: 'Rate Limiting on Backup',
 };
 
 const CATEGORY_DESCRIPTIONS: Record<string, string> = {
@@ -25,6 +26,7 @@ const CATEGORY_DESCRIPTIONS: Record<string, string> = {
   execution_notification: 'Execution limit notification could not be sent.',
   recovery: 'Auto-recovery failed. Manual action may be required.',
   security_alert: 'A security alert email could not reach recipients. The alert is still in your notification center.',
+  rate_limiting_fallback: 'API rate limiting is using a backup system. Your requests are still processed normally, but response times may be slightly longer.',
 };
 
 interface GroupedOps {

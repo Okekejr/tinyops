@@ -99,6 +99,7 @@ export function BillingTab() {
   const [usageCheckStatus, setUsageCheckStatus] = useState<{ lastCheckedAt: string | null } | null>(null);
   const [usageCheckError, setUsageCheckError] = useState(false);
   const [usageRetrying, setUsageRetrying] = useState(false);
+  const [reconciliation, setReconciliation] = useState<{ completedAt?: string; mismatchCount?: number } | null>(null);
   const { billingStatus, loading, refresh } = useBillingStatus();
   const { upgrade, loading: upgradeLoading } = useUpgrade();
   usePostUpgradeReturn();
@@ -107,6 +108,15 @@ export function BillingTab() {
     apiClient.getUsageCheckStatus()
       .then((data) => { setUsageCheckStatus(data); setUsageCheckError(false); })
       .catch((err) => { logger.error('Failed to load billing data', { err }); setUsageCheckError(true); });
+  }, []);
+
+  useEffect(() => {
+    apiClient.getCombinedHealth()
+      .then(data => {
+        const r = data.reconciliation;
+        setReconciliation(r ? { completedAt: r.completedAt, mismatchCount: r.mismatchCount } : null);
+      })
+      .catch(() => {});
   }, []);
 
   const handleManageBilling = async () => {
@@ -252,6 +262,12 @@ export function BillingTab() {
               ? formatRelative(usageCheckStatus.lastCheckedAt)
               : 'Waiting for first check'}
           </p>
+          {reconciliation?.completedAt && (
+            <>
+              <span className="w-px h-3 bg-edge" />
+              <span className="text-2xs text-content-tertiary">Billing verified: {formatRelative(reconciliation.completedAt)}</span>
+            </>
+          )}
           <InfoTooltip text="Usage is checked automatically every 15 minutes during active billing periods." />
         </div>
       )}

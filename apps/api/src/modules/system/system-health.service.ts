@@ -9,6 +9,7 @@ import { processMeta } from '../../common/process-meta';
 import { InfraEventBuffer } from '../../common/infra-event-buffer';
 import { PoliciesService } from '../policies/policies.service';
 import { WebhookRateLimiter } from '../webhooks/webhook-rate-limiter';
+import { RevocationStoreService } from '../auth/revocation-store.service';
 import { logger as rootLogger } from '../../common/logger';
 import type { SystemHealthDetailResponse, ServiceHealthEntry, CriticalAlert, HealthEvent, InfraHealthDetail, RateLimiterDetail, CacheHealthEntry } from '@tinyops/shared';
 
@@ -37,6 +38,7 @@ export class SystemHealthService implements OnModuleInit {
     private readonly rateLimiter: WebhookRateLimiter,
     private readonly eventEmitter: EventEmitter2,
     private readonly infraEventBuffer: InfraEventBuffer,
+    private readonly revocationStore: RevocationStoreService,
   ) {}
 
   onModuleInit() {
@@ -81,6 +83,8 @@ export class SystemHealthService implements OnModuleInit {
       this.getInfraHealth(),
     ]);
 
+    const revHealth = this.revocationStore.getHealthStatus();
+
     const services: ServiceHealthEntry[] = [
       {
         name: 'Policy Engine',
@@ -104,6 +108,13 @@ export class SystemHealthService implements OnModuleInit {
         name: 'Dedup Store',
         status: infraHealth.dedup === 'redis' ? 'healthy' : 'degraded',
         metric: infraHealth.dedup === 'redis' ? 'Redis (primary)' : 'Memory (fallback)',
+      },
+      {
+        name: 'Session Protection',
+        status: revHealth.status,
+        metric: revHealth.status === 'healthy'
+          ? 'Revoked sessions blocked within seconds'
+          : 'Session checks using backup path. Sessions remain protected.',
       },
     ];
 

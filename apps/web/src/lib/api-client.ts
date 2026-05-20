@@ -1333,7 +1333,7 @@ export const apiClient = {
       suppression?: { status: 'healthy' | 'degraded'; cacheStats: { size: number; fillRatio: number } };
       reliability?: { score: number | null; successCount: number; totalCount: number; periodDays: number };
       schedulerConnected?: boolean;
-      reconciliation?: { status: string; processedCount: number; totalOrgs: number } | null;
+      reconciliation?: { status: string; processedCount: number; totalOrgs: number; mismatchCount?: number; failedCount?: number; elapsedMs?: number; completedAt?: string } | null;
       startedAt?: string;
     }>('/api/system/health/combined'),
 
