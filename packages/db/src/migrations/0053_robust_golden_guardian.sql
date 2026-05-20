@@ -1,0 +1,2 @@
+ALTER TABLE "rules" ADD COLUMN "source_template_id" varchar(255);--> statement-breakpoint
+CREATE INDEX "idx_rules_org_source_template" ON "rules" USING btree ("org_id","source_template_id") WHERE source_template_id IS NOT NULL;
