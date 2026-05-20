@@ -6,7 +6,7 @@ import { HttpStatus } from '@nestjs/common';
 const mockMcpService = {
   listRules: vi.fn().mockResolvedValue([]),
   getRule: vi.fn().mockResolvedValue({}),
-  createRule: vi.fn().mockResolvedValue({ id: 'rule-1' }),
+  createRule: vi.fn().mockResolvedValue({ id: '11111111-1111-1111-1111-111111111111' }),
   updateRule: vi.fn().mockResolvedValue({}),
   promoteRule: vi.fn().mockResolvedValue({}),
   setRuleMode: vi.fn().mockResolvedValue({}),
@@ -88,47 +88,47 @@ describe('McpController', () => {
 
     it('updateRule calls requireScope("write") before delegating', async () => {
       const readReq = createReq('read');
-      await expect(controller.updateRule(readReq, 'rule-1', { yaml: 'updated' })).rejects.toThrow(AppException);
+      await expect(controller.updateRule(readReq, '11111111-1111-1111-1111-111111111111', { yaml: 'updated' })).rejects.toThrow(AppException);
 
       const writeReq = createReq('write');
-      await controller.updateRule(writeReq, 'rule-1', { yaml: 'updated' });
-      expect(mockMcpService.updateRule).toHaveBeenCalledWith('org-1', 'rule-1', 'updated');
+      await controller.updateRule(writeReq, '11111111-1111-1111-1111-111111111111', { yaml: 'updated' });
+      expect(mockMcpService.updateRule).toHaveBeenCalledWith('org-1', '11111111-1111-1111-1111-111111111111', 'updated');
     });
 
     it('promoteRule calls requireScope("write") before delegating', async () => {
       const readReq = createReq('read');
-      await expect(controller.promoteRule(readReq, 'rule-1')).rejects.toThrow(AppException);
+      await expect(controller.promoteRule(readReq, '11111111-1111-1111-1111-111111111111')).rejects.toThrow(AppException);
 
       const writeReq = createReq('write');
-      await controller.promoteRule(writeReq, 'rule-1');
-      expect(mockMcpService.promoteRule).toHaveBeenCalledWith('org-1', 'rule-1');
+      await controller.promoteRule(writeReq, '11111111-1111-1111-1111-111111111111');
+      expect(mockMcpService.promoteRule).toHaveBeenCalledWith('org-1', '11111111-1111-1111-1111-111111111111');
     });
 
     it('setRuleMode calls requireScope("write") before delegating', async () => {
       const readReq = createReq('read');
-      await expect(controller.setRuleMode(readReq, 'rule-1', { mode: 'live' })).rejects.toThrow(AppException);
+      await expect(controller.setRuleMode(readReq, '11111111-1111-1111-1111-111111111111', { mode: 'live' })).rejects.toThrow(AppException);
 
       const writeReq = createReq('write');
-      await controller.setRuleMode(writeReq, 'rule-1', { mode: 'live' });
-      expect(mockMcpService.setRuleMode).toHaveBeenCalledWith('org-1', 'rule-1', 'live');
+      await controller.setRuleMode(writeReq, '11111111-1111-1111-1111-111111111111', { mode: 'live' });
+      expect(mockMcpService.setRuleMode).toHaveBeenCalledWith('org-1', '11111111-1111-1111-1111-111111111111', 'live');
     });
 
     it('deleteConfirm calls requireScope("write")', async () => {
       const readReq = createReq('read');
-      await expect(controller.deleteConfirm(readReq, { ruleId: 'rule-1' })).rejects.toThrow(AppException);
+      await expect(controller.deleteConfirm(readReq, { ruleId: '11111111-1111-1111-1111-111111111111' })).rejects.toThrow(AppException);
 
       const writeReq = createReq('write');
-      await controller.deleteConfirm(writeReq, { ruleId: 'rule-1' });
-      expect(mockMcpService.generateDeleteToken).toHaveBeenCalledWith('org-1', 'rule-1');
+      await controller.deleteConfirm(writeReq, { ruleId: '11111111-1111-1111-1111-111111111111' });
+      expect(mockMcpService.generateDeleteToken).toHaveBeenCalledWith('org-1', '11111111-1111-1111-1111-111111111111');
     });
 
     it('deleteRule calls requireScope("write") and passes ruleId + confirmationToken to service', async () => {
       const readReq = createReq('read');
-      await expect(controller.deleteRule(readReq, { ruleId: 'rule-1', confirmationToken: 'tok-abc' })).rejects.toThrow(AppException);
+      await expect(controller.deleteRule(readReq, { ruleId: '11111111-1111-1111-1111-111111111111', confirmationToken: 'tok-abc' })).rejects.toThrow(AppException);
 
       const writeReq = createReq('write');
-      await controller.deleteRule(writeReq, { ruleId: 'rule-1', confirmationToken: 'tok-abc' });
-      expect(mockMcpService.executeDelete).toHaveBeenCalledWith('org-1', 'rule-1', 'tok-abc');
+      await controller.deleteRule(writeReq, { ruleId: '11111111-1111-1111-1111-111111111111', confirmationToken: 'tok-abc' });
+      expect(mockMcpService.executeDelete).toHaveBeenCalledWith('org-1', '11111111-1111-1111-1111-111111111111', 'tok-abc');
     });
   });
 
@@ -146,22 +146,29 @@ describe('McpController', () => {
     });
   });
 
-  describe('route delegation — scope-free endpoints', () => {
-    it('validateRule does NOT require a request object', async () => {
-      await controller.validateRule({ yaml: 'test' });
+  describe('route delegation — write-scoped endpoints (validateRule, testRule)', () => {
+    it('validateRule requires write scope and delegates to service', async () => {
+      const readReq = createReq('read');
+      await expect(controller.validateRule(readReq, { yaml: 'test' })).rejects.toThrow(AppException);
+
+      const writeReq = createReq('write');
+      await controller.validateRule(writeReq, { yaml: 'test' });
       expect(mockMcpService.validateRule).toHaveBeenCalledWith('test');
     });
 
-    it('testRule does NOT call requireScope (read-scoped access allowed)', async () => {
-      const req = createReq('read');
-      await expect(controller.testRule(req, 'rule-1')).resolves.not.toThrow();
+    it('testRule requires write scope and delegates to service', async () => {
+      const readReq = createReq('read');
+      await expect(controller.testRule(readReq, '11111111-1111-1111-1111-111111111111')).rejects.toThrow(AppException);
+
+      const writeReq = createReq('write');
+      await controller.testRule(writeReq, '11111111-1111-1111-1111-111111111111');
       expect(mockMcpService.testRule).toHaveBeenCalled();
     });
 
-    it('testRule still requires authenticated request (passes orgId to service)', async () => {
-      const req = createReq('read', 'org-custom');
-      await controller.testRule(req, 'rule-42');
-      expect(mockMcpService.testRule).toHaveBeenCalledWith('org-custom', 'rule-42');
+    it('testRule passes orgId to service when scope is sufficient', async () => {
+      const req = createReq('write', 'org-custom');
+      await controller.testRule(req, '22222222-2222-2222-2222-222222222222');
+      expect(mockMcpService.testRule).toHaveBeenCalledWith('org-custom', expect.any(String));
     });
   });
 });
