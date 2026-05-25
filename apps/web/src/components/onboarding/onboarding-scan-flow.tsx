@@ -497,11 +497,11 @@ export function OnboardingScanFlow({ onBack, onComplete, onStepChange }: Onboard
               </p>
 
               <div className="space-y-3 pt-2">
-                <Button size="sm" className="w-full" onClick={() => router.push('/policies')}>
+                <Button size="sm" className="w-full" onClick={onComplete}>
                   Create custom policy
                   <ArrowRight className="h-4 w-4" />
                 </Button>
-                <Button size="sm" variant="ghost" className="w-full" onClick={() => router.push('/dashboard')}>
+                <Button size="sm" variant="ghost" className="w-full" onClick={onComplete}>
                   Go to Dashboard
                 </Button>
               </div>
@@ -598,7 +598,7 @@ export function OnboardingScanFlow({ onBack, onComplete, onStepChange }: Onboard
 
                 <div className="space-y-3 pt-4">
                   <MagneticButton className="w-full">
-                    <Button size="lg" className="w-full" onClick={() => router.push('/dashboard')}>
+                    <Button size="lg" className="w-full" onClick={onComplete}>
                       Go to Dashboard
                       <ArrowRight className="h-4 w-4" />
                     </Button>
