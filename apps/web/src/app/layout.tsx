@@ -20,7 +20,7 @@ export const metadata: Metadata = {
     type: 'website',
   },
   twitter: {
-    card: 'summary',
+    card: 'summary_large_image',
     title: 'TinyOps — Enforcement + intelligence layer for your dev stack',
     description: 'Policies as code. AI-powered rule suggestions. TinyOps enforces standards, catches cost spikes, and blocks risky deploys.',
   },
