@@ -89,8 +89,8 @@ export function MarketingNav({ links = DEFAULT_NAV_LINKS }: MarketingNavProps) {
             ))}
           </div>
           <div className="flex items-center gap-3">
-            <Link href="/waitlist" className="hidden md:block">
-              <Button size="sm" className="shadow-sm shadow-accent/10">Join Waitlist</Button>
+            <Link href="/signup" className="hidden md:block">
+              <Button size="sm" className="shadow-sm shadow-accent/10">Get started free</Button>
             </Link>
             <button ref={hamburgerRef} onClick={() => setMobileMenuOpen(true)} className="md:hidden flex h-9 w-9 items-center justify-center rounded-md hover:bg-surface-tertiary transition-colors" aria-label="Open navigation menu" aria-expanded={mobileMenuOpen}>
               <Menu className="h-4 w-4 text-content-primary" />
@@ -114,7 +114,7 @@ export function MarketingNav({ links = DEFAULT_NAV_LINKS }: MarketingNavProps) {
                 ))}
               </div>
               <div className="flex flex-col gap-3 pt-6 border-t border-edge">
-                <Link href="/waitlist"><Button className="w-full">Join Waitlist</Button></Link>
+                <Link href="/signup"><Button className="w-full">Get started free</Button></Link>
               </div>
             </motion.nav>
           </>

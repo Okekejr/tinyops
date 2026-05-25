@@ -12,6 +12,7 @@ declare module 'next-auth' {
     id: string;
     defaultOrgId?: string;
     orgRole?: string;
+    needsOnboarding?: boolean;
   }
 
   interface Session {
@@ -33,6 +34,7 @@ declare module 'next-auth/jwt' {
     orgId: string;
     orgRole: string;
     name?: string | null;
+    needsOnboarding?: boolean;
   }
 }
 
@@ -141,7 +143,7 @@ export const authOptions: AuthOptions = {
             })
             .returning();
           const { orgId, orgRole } = await findOrCreateOrgForUser(user.id, user.email);
-          return { id: user.id, email: user.email, name: user.name, defaultOrgId: orgId, orgRole };
+          return { id: user.id, email: user.email, name: user.name, defaultOrgId: orgId, orgRole, needsOnboarding: true };
         }
 
         if (existing && !existing.passwordHash && existing.githubId) {
@@ -158,6 +160,7 @@ export const authOptions: AuthOptions = {
           name: existing.name,
           defaultOrgId: orgId,
           orgRole,
+          needsOnboarding: !existing.onboardedAt,
         };
       },
     }),
@@ -176,6 +179,9 @@ export const authOptions: AuthOptions = {
         if (user.defaultOrgId) {
           token.orgId = user.defaultOrgId;
           token.orgRole = user.orgRole ?? 'member';
+        }
+        if (user.needsOnboarding) {
+          token.needsOnboarding = true;
         }
       }
 
@@ -197,6 +203,9 @@ export const authOptions: AuthOptions = {
               avatarUrl: token.picture ?? undefined,
             })
             .returning();
+          token.needsOnboarding = true;
+        } else {
+          token.needsOnboarding = !existingUser.onboardedAt;
         }
 
         token.userId = existingUser.id;
@@ -208,8 +217,9 @@ export const authOptions: AuthOptions = {
         token.orgRole = orgRole;
       }
 
-      if (trigger === 'update' && session?.name) {
-        token.name = session.name;
+      if (trigger === 'update') {
+        if (session?.name) token.name = session.name;
+        if (session?.onboardingComplete) token.needsOnboarding = false;
       }
 
       return token;

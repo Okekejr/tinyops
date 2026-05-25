@@ -30,9 +30,9 @@ export function CTABanner() {
           Set up your first enforcement rule in under 3 minutes. No configuration headaches.
         </p>
         <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-          <Link href="/waitlist">
+          <Link href="/signup">
             <Button size="lg" className="text-base px-8 h-12 shadow-xl shadow-accent/15">
-              Join Waitlist
+              Get started free
               <ArrowRight className="h-4 w-4" />
             </Button>
           </Link>
