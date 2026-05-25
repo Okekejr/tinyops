@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { sanitizeCallbackUrl } from '@/lib/sanitize-callback-url';
 
 const AUTH_PAGES = new Set(['/login', '/signup', '/forgot-password', '/reset-password']);
-const PUBLIC_PAGES = new Set(['/', '/pricing', '/docs', '/terms', '/privacy', '/waitlist']);
+const PUBLIC_PAGES = new Set(['/', '/pricing', '/docs', '/terms', '/privacy']);
 const PUBLIC_PREFIXES = ['/changelog'];
 
 function isPublicPage(pathname: string) {
