@@ -81,9 +81,9 @@ function OnboardingContent() {
       safeLocalStorage.setItem('tinyops_free_summary_shown', '1');
       setView('free-summary');
     } else {
-      router.push('/dashboard');
+      window.location.href = '/dashboard';
     }
-  }, [billingStatus, router, markOnboardingDone]);
+  }, [billingStatus, markOnboardingDone]);
 
   const [view, setView] = useState<View>(preselectedPack ? 'pack' : 'picker');
   const [selectedPackId, setSelectedPackId] = useState<string | null>(preselectedPack);
@@ -207,7 +207,7 @@ function OnboardingContent() {
     sessionStorage.setItem('tinyops_just_onboarded', 'true');
     sessionStorage.setItem('tinyops_onboarding_path', 'skip');
     await markOnboardingDone();
-    router.push('/dashboard');
+    window.location.href = '/dashboard';
   };
 
   const stepsForView = (): StepConfig[] | undefined => {
@@ -296,7 +296,7 @@ function OnboardingContent() {
       )}
 
       {view === 'free-summary' && (
-        <FreePlanSummary onContinue={() => router.push('/dashboard')} />
+        <FreePlanSummary onContinue={() => { window.location.href = '/dashboard'; }} />
       )}
     </OnboardingShell>
   );
