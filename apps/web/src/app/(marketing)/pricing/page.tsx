@@ -159,7 +159,7 @@ export default function PricingPage() {
                           Current Plan
                         </Button>
                       ) : !currentPlan ? (
-                        <Link href="/waitlist">
+                        <Link href="/signup">
                           <Button variant="primary" size="lg" className="text-base px-8 h-12 shadow-xl shadow-accent/15">
                             Get started free
                           </Button>
