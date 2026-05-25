@@ -31,6 +31,14 @@ export class AccountService {
     private readonly auditWriter: AuditWriterService,
   ) {}
 
+  async markOnboardingComplete(userId: string): Promise<void> {
+    const db = getDb();
+    await db
+      .update(users)
+      .set({ onboardedAt: new Date() })
+      .where(eq(users.id, userId));
+  }
+
   private async getUserPrimaryOrgId(userId: string): Promise<string | null> {
     const db = getDb();
     const [membership] = await db

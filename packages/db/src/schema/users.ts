@@ -18,6 +18,7 @@ export const users = pgTable(
     deletionConfirmToken: varchar('deletion_confirm_token', { length: 64 }),
     deletionConfirmTokenExpiresAt: timestamp('deletion_confirm_token_expires_at', { withTimezone: true }),
     tokenInvalidatedAt: timestamp('token_invalidated_at', { withTimezone: true }),
+    onboardedAt: timestamp('onboarded_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
   },

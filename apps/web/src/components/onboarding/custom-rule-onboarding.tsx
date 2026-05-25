@@ -116,7 +116,7 @@ export function CustomRuleOnboarding({ onBack, initialState, onStepChange }: Cus
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
   const router = useRouter();
 
-  const { data: session } = useSession();
+  const { data: session, update: updateSession } = useSession();
   const orgId = (session as { user?: { orgId?: string } })?.user?.orgId ?? '';
   const highWaterStepRef = useRef(hydratedStep);
 
@@ -215,6 +215,10 @@ export function CustomRuleOnboarding({ onBack, initialState, onStepChange }: Cus
       }
       setTestStatus('success');
       clearOnboardingProgress();
+      sessionStorage.setItem('tinyops_just_onboarded', 'true');
+      sessionStorage.setItem('tinyops_onboarding_path', 'custom');
+      await apiClient.completeOnboarding().catch(() => { void 0; });
+      await updateSession({ onboardingComplete: true });
       setTimeout(() => router.push('/dashboard'), 2000);
     } catch (e) {
       setTestError((e as Error).message || 'Failed to create rule');
@@ -470,7 +474,11 @@ export function CustomRuleOnboarding({ onBack, initialState, onStepChange }: Cus
                   <p className="text-sm text-danger mb-6">{testError}</p>
                   <div className="flex items-center justify-center gap-3">
                     <Button size="sm" onClick={handleRunTest}>Try again</Button>
-                    <Button size="sm" variant="ghost" onClick={() => router.push('/dashboard')}>Skip to dashboard</Button>
+                    <Button size="sm" variant="ghost" onClick={async () => {
+                      await apiClient.completeOnboarding().catch(() => { void 0; });
+                      await updateSession({ onboardingComplete: true });
+                      router.push('/dashboard');
+                    }}>Skip to dashboard</Button>
                   </div>
                 </motion.div>
               )}

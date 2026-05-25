@@ -66,10 +66,16 @@ function OnboardingContent() {
   const preselectedPack = searchParams.get('pack');
   const { billingStatus } = useBillingStatus();
 
-  const { data: session, status: sessionStatus } = useSession();
+  const { data: session, status: sessionStatus, update: updateSession } = useSession();
   const orgId = (session as { user?: { orgId?: string } })?.user?.orgId;
 
-  const handleOnboardingComplete = useCallback(() => {
+  const markOnboardingDone = useCallback(async () => {
+    await apiClient.completeOnboarding().catch(() => { void 0; });
+    await updateSession({ onboardingComplete: true });
+  }, [updateSession]);
+
+  const handleOnboardingComplete = useCallback(async () => {
+    await markOnboardingDone();
     const shown = safeLocalStorage.getItem('tinyops_free_summary_shown');
     if (billingStatus?.plan === 'free' && shown !== '1') {
       safeLocalStorage.setItem('tinyops_free_summary_shown', '1');
@@ -77,7 +83,7 @@ function OnboardingContent() {
     } else {
       router.push('/dashboard');
     }
-  }, [billingStatus, router]);
+  }, [billingStatus, router, markOnboardingDone]);
 
   const [view, setView] = useState<View>(preselectedPack ? 'pack' : 'picker');
   const [selectedPackId, setSelectedPackId] = useState<string | null>(preselectedPack);
@@ -196,10 +202,11 @@ function OnboardingContent() {
     setSavedProgress(null);
   };
 
-  const handleSkipSetup = () => {
+  const handleSkipSetup = async () => {
     clearOnboardingProgress();
     sessionStorage.setItem('tinyops_just_onboarded', 'true');
     sessionStorage.setItem('tinyops_onboarding_path', 'skip');
+    await markOnboardingDone();
     router.push('/dashboard');
   };
 
@@ -267,10 +274,10 @@ function OnboardingContent() {
       {view === 'scan' && (
         <OnboardingScanFlow
           onBack={handleBack}
-          onComplete={() => {
+          onComplete={async () => {
             sessionStorage.setItem('tinyops_just_onboarded', 'true');
             sessionStorage.setItem('tinyops_onboarding_path', 'scan');
-            handleOnboardingComplete();
+            await handleOnboardingComplete();
           }}
           onStepChange={handleStepChange}
         />
@@ -279,10 +286,10 @@ function OnboardingContent() {
       {view === 'quick-start' && (
         <QuickStartFlow
           onBack={handleBack}
-          onComplete={() => {
+          onComplete={async () => {
             sessionStorage.setItem('tinyops_just_onboarded', 'true');
             sessionStorage.setItem('tinyops_onboarding_path', 'quick-start');
-            handleOnboardingComplete();
+            await handleOnboardingComplete();
           }}
           onStepChange={handleStepChange}
         />

@@ -17,6 +17,11 @@ export async function middleware(request: NextRequest) {
   const isAuthenticated = !!token;
 
   if (isAuthenticated) {
+    // New users who haven't onboarded → force onboarding (skip public/auth/invite pages)
+    if (token.needsOnboarding && !pathname.startsWith('/onboarding') && !pathname.startsWith('/invite/') && !isPublicPage(pathname) && !AUTH_PAGES.has(pathname)) {
+      return NextResponse.redirect(new URL('/onboarding', request.url));
+    }
+
     // Authenticated user on home page → dashboard
     if (pathname === '/') {
       return NextResponse.redirect(new URL('/dashboard', request.url));
