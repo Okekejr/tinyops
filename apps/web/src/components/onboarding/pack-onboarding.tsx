@@ -53,7 +53,7 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
   const pack = PACK_REGISTRY[packId];
   const { canManagePacks } = usePermissions();
 
-  const { data: session } = useSession();
+  const { data: session, update: updateSession } = useSession();
   const orgId = (session as { user?: { orgId?: string } })?.user?.orgId ?? '';
 
   const hydratedStep = initialState && typeof initialState.step === 'number' ? initialState.step : 1;
@@ -279,6 +279,8 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
     clearOnboardingProgress();
     sessionStorage.setItem('tinyops_just_onboarded', 'true');
     sessionStorage.setItem('tinyops_onboarding_path', 'pack');
+    await apiClient.completeOnboarding().catch(() => {});
+    await updateSession({ onboardingComplete: true });
 
     const packDashboardRoutes: Record<string, string> = {
       'pr-health': '/dashboard/pr-health',

@@ -10,6 +10,13 @@ import { AccountDeletionThrottleGuard } from '../../common/guards/account-deleti
 export class AccountController {
   constructor(private readonly accountService: AccountService) {}
 
+  @Post('complete-onboarding')
+  @UseGuards(JwtGuard)
+  async completeOnboarding(@Req() req: AuthenticatedRequest) {
+    await this.accountService.markOnboardingComplete(req.user.userId);
+    return { success: true };
+  }
+
   @Get('deletion-status')
   @UseGuards(JwtGuard)
   async getDeletionStatus(@Req() req: AuthenticatedRequest) {

@@ -30,7 +30,7 @@ type InviteState =
 export default function InvitePage() {
   const { token } = useParams<{ token: string }>();
   const router = useRouter();
-  const { data: session, status: sessionStatus } = useSession();
+  const { data: session, status: sessionStatus, update: updateSession } = useSession();
 
   const [state, setState] = useState<InviteState>({ step: 'loading' });
   const [accepting, setAccepting] = useState(false);
@@ -67,6 +67,8 @@ export default function InvitePage() {
     setState({ step: 'accepting' });
     try {
       await apiClient.acceptInvitation(token);
+      await apiClient.completeOnboarding().catch(() => {});
+      await updateSession({ onboardingComplete: true });
       setState({ step: 'accepted' });
       toast.success(`Welcome to ${orgName}!`);
       setTimeout(() => router.push('/dashboard'), 2000);

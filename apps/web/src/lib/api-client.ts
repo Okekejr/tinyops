@@ -172,6 +172,11 @@ export const apiClient = {
       tokenExpiresAt: string | null;
     }>('/api/auth/account/deletion-status'),
 
+  completeOnboarding: () =>
+    request<{ success: boolean }>('/api/auth/account/complete-onboarding', {
+      method: 'POST',
+    }),
+
   requestAccountDeletion: (reasons?: { slug: string; detail?: string }) =>
     request<{ email: string }>('/api/auth/account/request-deletion', {
       method: 'POST',
