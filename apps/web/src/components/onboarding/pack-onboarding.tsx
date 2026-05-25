@@ -279,7 +279,7 @@ export function PackOnboarding({ packId, onBack, initialState, isResuming: isRes
     clearOnboardingProgress();
     sessionStorage.setItem('tinyops_just_onboarded', 'true');
     sessionStorage.setItem('tinyops_onboarding_path', 'pack');
-    await apiClient.completeOnboarding().catch(() => {});
+    await apiClient.completeOnboarding().catch(() => { void 0; });
     await updateSession({ onboardingComplete: true });
 
     const packDashboardRoutes: Record<string, string> = {

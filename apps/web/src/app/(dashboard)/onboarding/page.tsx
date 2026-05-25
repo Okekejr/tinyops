@@ -70,7 +70,7 @@ function OnboardingContent() {
   const orgId = (session as { user?: { orgId?: string } })?.user?.orgId;
 
   const markOnboardingDone = useCallback(async () => {
-    await apiClient.completeOnboarding().catch(() => {});
+    await apiClient.completeOnboarding().catch(() => { void 0; });
     await updateSession({ onboardingComplete: true });
   }, [updateSession]);
 

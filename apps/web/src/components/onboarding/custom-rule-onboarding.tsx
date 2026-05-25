@@ -217,7 +217,7 @@ export function CustomRuleOnboarding({ onBack, initialState, onStepChange }: Cus
       clearOnboardingProgress();
       sessionStorage.setItem('tinyops_just_onboarded', 'true');
       sessionStorage.setItem('tinyops_onboarding_path', 'custom');
-      await apiClient.completeOnboarding().catch(() => {});
+      await apiClient.completeOnboarding().catch(() => { void 0; });
       await updateSession({ onboardingComplete: true });
       setTimeout(() => router.push('/dashboard'), 2000);
     } catch (e) {
@@ -475,7 +475,7 @@ export function CustomRuleOnboarding({ onBack, initialState, onStepChange }: Cus
                   <div className="flex items-center justify-center gap-3">
                     <Button size="sm" onClick={handleRunTest}>Try again</Button>
                     <Button size="sm" variant="ghost" onClick={async () => {
-                      await apiClient.completeOnboarding().catch(() => {});
+                      await apiClient.completeOnboarding().catch(() => { void 0; });
                       await updateSession({ onboardingComplete: true });
                       router.push('/dashboard');
                     }}>Skip to dashboard</Button>

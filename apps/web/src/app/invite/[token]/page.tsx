@@ -67,7 +67,7 @@ export default function InvitePage() {
     setState({ step: 'accepting' });
     try {
       await apiClient.acceptInvitation(token);
-      await apiClient.completeOnboarding().catch(() => {});
+      await apiClient.completeOnboarding().catch(() => { void 0; });
       await updateSession({ onboardingComplete: true });
       setState({ step: 'accepted' });
       toast.success(`Welcome to ${orgName}!`);
