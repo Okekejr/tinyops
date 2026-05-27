@@ -25,10 +25,17 @@ params:
 | Variable | Type | Description | Example Value |
 |----------|------|-------------|---------------|
 | `{{condition.result}}` | string or number | The value returned by the condition check | `"72"`, `"3"`, `"1024"` |
+| `{{condition.pr.title}}` | string | Title of the PR that triggered the condition | `"feat: add user auth"` |
+| `{{condition.pr.number}}` | number | PR number that triggered the condition | `"42"` |
+| `{{condition.pr.url}}` | string | Direct link to the PR on GitHub | `"https://github.com/org/repo/pull/42"` |
 | `{{org.owner.email}}` | string | Email address of the organization owner | `"admin@acme.com"` |
 | `{{rule.name}}` | string | The name of the currently executing rule | `"cost-alert"` |
 | `{{now}}` | string (ISO 8601) | Current UTC timestamp at execution time | `"2026-04-28T09:00:00Z"` |
-| `{{trigger.data}}` | string (JSON) | Raw event data from the trigger | `{"action":"opened","number":42}` |
+| `{{trigger.data}}` | string (JSON) | Raw event data from the trigger (webhook only) | `{"action":"opened","number":42}` |
+
+<Callout type="info">
+The `{{condition.pr.*}}` variables are only available when your condition check is `pr.age`, `pr.age_hours`, or `pr.lines_changed`. They provide metadata about the specific PR that matched the condition.
+</Callout>
 
 ---
 
@@ -44,6 +51,16 @@ Contains the value that was evaluated by the condition check. This is the actual
 <Callout type="info">
 If the rule has no condition block, `{{condition.result}}` will be empty. Only use this variable in rules that have a condition defined.
 </Callout>
+
+### `{{condition.pr.title}}`, `{{condition.pr.number}}`, `{{condition.pr.url}}`
+
+When the condition check is a PR-specific check (`pr.age`, `pr.age_hours`, or `pr.lines_changed`), these variables provide metadata about the PR that was evaluated:
+
+- `{{condition.pr.title}}` — The PR title, e.g. "feat: add user authentication"
+- `{{condition.pr.number}}` — The PR number, e.g. "42"
+- `{{condition.pr.url}}` — A clickable link to the PR on GitHub
+
+These are especially useful in Slack messages where you want the recipient to quickly identify and navigate to the problematic PR.
 
 ### `{{org.owner.email}}`
 
@@ -94,10 +111,9 @@ action:
     channel: "#engineering"
     text: |
       *Stale PR Alert*
-      Rule: {{rule.name}}
-      Oldest PR age: {{condition.result}} days
-      Checked at: {{now}}
-      Owner: {{org.owner.email}}
+      PR #{{condition.pr.number}} "{{condition.pr.title}}" has been open for {{condition.result}} days.
+      {{condition.pr.url}}
+      Rule: {{rule.name}} | {{now}}
 ```
 
 ### Email Example
@@ -139,15 +155,15 @@ action:
 name: large-pr-warning
 
 trigger:
-  type: webhook
-  event: github.pull_request.opened
-  source: github
+  type: poll
+  interval: 15m
 
 condition:
   provider: github
   check: pr.lines_changed
   operator: gt
   value: 500
+  repo: acme/webapp
 
 action:
   provider: github
@@ -157,8 +173,7 @@ action:
       ## Large PR Detected
 
       This PR has **{{condition.result}}** lines changed (threshold: 500).
-
-      Please consider splitting this into smaller pull requests for easier review.
+      Consider splitting into smaller PRs for easier review.
 
       _Automated by {{rule.name}} at {{now}}_
 ```
@@ -196,13 +211,16 @@ params:
 
 ## Variables by Provider Context
 
-| Variable | Works with condition? | Works without condition? |
-|----------|----------------------|--------------------------|
-| `{{condition.result}}` | Yes | No (empty) |
-| `{{org.owner.email}}` | Yes | Yes |
-| `{{rule.name}}` | Yes | Yes |
-| `{{now}}` | Yes | Yes |
-| `{{trigger.data}}` | Yes | Yes |
+| Variable | Availability |
+|----------|-------------|
+| `{{condition.result}}` | Any rule with a condition |
+| `{{condition.pr.title}}` | PR checks only (`pr.age`, `pr.age_hours`, `pr.lines_changed`) |
+| `{{condition.pr.number}}` | PR checks only |
+| `{{condition.pr.url}}` | PR checks only |
+| `{{org.owner.email}}` | Always |
+| `{{rule.name}}` | Always |
+| `{{now}}` | Always |
+| `{{trigger.data}}` | Webhook triggers only |
 
 ## Next Steps
 

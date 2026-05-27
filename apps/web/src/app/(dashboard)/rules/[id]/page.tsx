@@ -118,6 +118,7 @@ function formatTimeAgoNullable(dateStr: string | null): string {
 
 const checkUnits: Record<string, string> = {
   'pr.age': 'days',
+  'pr.age_hours': 'hours',
   'pr.lines_changed': 'lines',
   'repo.open_issues': 'issues',
   'repo.open_prs': 'PRs',

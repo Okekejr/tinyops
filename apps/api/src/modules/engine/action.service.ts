@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 export interface TemplateContext {
-  condition?: { result: unknown };
+  condition?: { result: unknown; pr?: { title: string; number: number; url: string } };
   trigger?: { data: unknown };
   org?: { owner: { email: string } };
   rule?: { name: string };
@@ -58,6 +58,9 @@ export class ActionService {
       if (value === undefined) {
         unresolvedVars.push(path.trim());
         return '[unavailable]';
+      }
+      if (value !== null && typeof value === 'object') {
+        return JSON.stringify(value);
       }
       return String(value);
     });

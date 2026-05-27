@@ -196,7 +196,12 @@ export function RuleFlowBuilder({
             onToggle={() => handleExpandCard('then')}
             onContinue={() => setExpandedCard(null)}
           >
-            <ActionPicker action={action} onChange={onActionChange} />
+            <ActionPicker
+              action={action}
+              onChange={onActionChange}
+              conditionCheck={skipCondition ? undefined : condition.check}
+              triggerType={triggerType}
+            />
           </FlowCard>
         </motion.div>
       </div>

@@ -201,8 +201,8 @@ describe('MCP resource templates (tinyops://rule-templates)', () => {
   const VALID_CHECKS: Record<string, string[]> = {
     github: [
       'pr.files', 'pr.labels', 'pr.review_status', 'repo.open_issues',
-      'repo.open_prs', 'actions.status', 'pr.age', 'pr.lines_changed',
-      'repo.pull_requests', 'actions.latest_run',
+      'repo.open_prs', 'actions.status', 'pr.age', 'pr.age_hours',
+      'pr.lines_changed', 'repo.pull_requests', 'actions.latest_run',
     ],
     vercel: [
       'billing.mtd', 'billing.projected', 'deployment.status',

@@ -8,8 +8,13 @@ export class ConditionService {
   evaluate(condition: ConditionConfig, data: unknown): ConditionResult {
     let value: unknown;
     if (data != null && typeof data === 'object' && !Array.isArray(data)) {
-      const nested = getNestedValue(data, condition.check);
-      value = nested !== undefined ? nested : data;
+      const obj = data as Record<string, unknown>;
+      if ('value' in obj && obj.value !== undefined) {
+        value = obj.value;
+      } else {
+        const nested = getNestedValue(data, condition.check);
+        value = nested !== undefined ? nested : data;
+      }
     } else {
       value = data;
     }
@@ -139,8 +144,13 @@ export class ConditionService {
   evaluateWithDetails(condition: ConditionConfig, data: unknown): ConditionResult & { matchedItems?: string[] } {
     let value: unknown;
     if (data != null && typeof data === 'object' && !Array.isArray(data)) {
-      const nested = getNestedValue(data, condition.check);
-      value = nested !== undefined ? nested : data;
+      const obj = data as Record<string, unknown>;
+      if ('value' in obj && obj.value !== undefined) {
+        value = obj.value;
+      } else {
+        const nested = getNestedValue(data, condition.check);
+        value = nested !== undefined ? nested : data;
+      }
     } else {
       value = data;
     }
@@ -174,4 +184,4 @@ export class ConditionService {
   }
 }
 
-export { getNestedValue } from '../../worker-conditions';
+export { getNestedValue, unwrapConditionData } from '../../worker-conditions';

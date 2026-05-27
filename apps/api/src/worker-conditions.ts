@@ -12,8 +12,13 @@ export function evaluateCondition(
 ): ConditionEvalResult {
   let value: unknown;
   if (data != null && typeof data === 'object' && !Array.isArray(data)) {
-    const nested = getNestedValue(data, condition.check);
-    value = nested !== undefined ? nested : data;
+    const obj = data as Record<string, unknown>;
+    if ('value' in obj && obj.value !== undefined) {
+      value = obj.value;
+    } else {
+      const nested = getNestedValue(data, condition.check);
+      value = nested !== undefined ? nested : data;
+    }
   } else {
     value = data;
   }
@@ -106,4 +111,20 @@ function isEmpty(value: unknown): boolean {
   if (typeof value === 'string') return value.length === 0;
   if (Array.isArray(value)) return value.length === 0;
   return false;
+}
+
+export interface UnwrappedConditionData {
+  result: unknown;
+  meta?: { pr?: { title: string; number: number; url: string } };
+}
+
+export function unwrapConditionData(conditionData: unknown): UnwrappedConditionData {
+  if (conditionData != null && typeof conditionData === 'object' && !Array.isArray(conditionData)) {
+    const obj = conditionData as Record<string, unknown>;
+    if ('value' in obj && obj.value !== undefined) {
+      const pr = 'pr' in obj ? obj.pr as { title: string; number: number; url: string } : undefined;
+      return { result: obj.value, meta: pr ? { pr } : undefined };
+    }
+  }
+  return { result: conditionData };
 }

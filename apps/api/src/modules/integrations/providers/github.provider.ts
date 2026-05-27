@@ -14,6 +14,7 @@ export class GitHubProvider extends BaseProvider {
     { name: 'repo.open_prs', description: 'Count of open PRs', returnType: 'number' },
     { name: 'actions.status', description: 'Latest workflow run status', returnType: 'string' },
     { name: 'pr.age', description: 'Days since PR was opened', returnType: 'number' },
+    { name: 'pr.age_hours', description: 'Hours since PR was opened', returnType: 'number' },
     { name: 'pr.lines_changed', description: 'Total lines added + deleted in PR', returnType: 'number' },
     { name: 'repo.pull_requests', description: 'List of open PRs with metadata', returnType: 'array' },
     { name: 'actions.latest_run', description: 'Latest workflow run with metadata', returnType: 'object' },
@@ -136,15 +137,31 @@ export class GitHubProvider extends BaseProvider {
           const repo = this.resolveRepo(creds, context);
           const prNumber = context?.prNumber ?? (await this.getLatestPrNumber(creds, repo));
           if (prNumber === null) return 0;
-          const pr = await this.httpGet(`https://api.github.com/repos/${repo}/pulls/${prNumber}`, h) as { created_at: string };
-          return Math.floor((Date.now() - new Date(pr.created_at).getTime()) / (1000 * 60 * 60 * 24));
+          const pr = await this.httpGet(`https://api.github.com/repos/${repo}/pulls/${prNumber}`, h) as { created_at: string; title: string; html_url: string; number: number };
+          return {
+            value: Math.floor((Date.now() - new Date(pr.created_at).getTime()) / (1000 * 60 * 60 * 24)),
+            pr: { title: pr.title, number: pr.number, url: pr.html_url },
+          };
+        }
+        case 'pr.age_hours': {
+          const repo = this.resolveRepo(creds, context);
+          const prNumber = context?.prNumber ?? (await this.getLatestPrNumber(creds, repo));
+          if (prNumber === null) return 0;
+          const pr = await this.httpGet(`https://api.github.com/repos/${repo}/pulls/${prNumber}`, h) as { created_at: string; title: string; html_url: string; number: number };
+          return {
+            value: Math.floor((Date.now() - new Date(pr.created_at).getTime()) / (1000 * 60 * 60)),
+            pr: { title: pr.title, number: pr.number, url: pr.html_url },
+          };
         }
         case 'pr.lines_changed': {
           const repo = this.resolveRepo(creds, context);
           const prNumber = context?.prNumber ?? (await this.getLatestPrNumber(creds, repo));
           if (prNumber === null) return 0;
-          const pr = await this.httpGet(`https://api.github.com/repos/${repo}/pulls/${prNumber}`, h) as { additions: number; deletions: number };
-          return (pr.additions ?? 0) + (pr.deletions ?? 0);
+          const pr = await this.httpGet(`https://api.github.com/repos/${repo}/pulls/${prNumber}`, h) as { additions: number; deletions: number; title: string; html_url: string; number: number };
+          return {
+            value: (pr.additions ?? 0) + (pr.deletions ?? 0),
+            pr: { title: pr.title, number: pr.number, url: pr.html_url },
+          };
         }
         case 'repo.pull_requests': {
           const repo = this.resolveRepo(creds, context);
