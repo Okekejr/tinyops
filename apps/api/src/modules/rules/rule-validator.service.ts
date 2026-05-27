@@ -2,7 +2,7 @@ import { Injectable, HttpStatus } from '@nestjs/common';
 import { type RuleInput, PLAN_LIMITS, parseIntervalMinutes, type PlanType, GLOB_PATTERN_MAX_LENGTH, isGlobOperator, validateGlobSyntax } from '@tinyops/shared';
 import { AppException } from '../../common/app-exception';
 
-const WEBHOOK_ONLY_CHECKS = ['pr.files', 'pr.labels', 'pr.review_status'];
+const WEBHOOK_ONLY_CHECKS: string[] = [];
 
 @Injectable()
 export class RuleValidatorService {

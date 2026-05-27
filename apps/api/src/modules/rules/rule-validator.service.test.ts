@@ -16,19 +16,27 @@ function makeRule(overrides: Partial<RuleInput> = {}): RuleInput {
 
 describe('RuleValidatorService', () => {
   describe('trigger-condition compatibility', () => {
-    it('rejects pr.files check with schedule trigger', () => {
+    it('allows pr.files check with schedule trigger', () => {
       const rule = makeRule({
-        condition: { provider: 'github', check: 'pr.files', operator: 'none_match', value: '*.test.*' },
+        condition: { provider: 'github', check: 'pr.files', operator: 'none_match', value: '*.test.*', repo: 'user/repo' },
       });
-      expect(() => validator.validate(rule, 'free')).toThrow(AppException);
+      expect(() => validator.validate(rule, 'free')).not.toThrow();
     });
 
-    it('rejects pr.labels check with poll trigger', () => {
+    it('allows pr.labels check with poll trigger', () => {
       const rule = makeRule({
         trigger: { type: 'poll', interval: '1h' },
-        condition: { provider: 'github', check: 'pr.labels', operator: 'any_match', value: 'urgent' },
+        condition: { provider: 'github', check: 'pr.labels', operator: 'any_match', value: 'urgent', repo: 'user/repo' },
       });
-      expect(() => validator.validate(rule, 'free')).toThrow(AppException);
+      expect(() => validator.validate(rule, 'free')).not.toThrow();
+    });
+
+    it('allows pr.review_status check with poll trigger', () => {
+      const rule = makeRule({
+        trigger: { type: 'poll', interval: '15m' },
+        condition: { provider: 'github', check: 'pr.review_status', operator: 'eq', value: 'pending', repo: 'user/repo' },
+      });
+      expect(() => validator.validate(rule, 'free')).not.toThrow();
     });
 
     it('allows pr.files check with webhook trigger', () => {
