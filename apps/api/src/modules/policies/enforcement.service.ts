@@ -696,6 +696,7 @@ export class EnforcementService {
       'pr.lines_changed': 'PR size',
       'pr.files': 'Files changed',
       'pr.age': 'PR age (days)',
+      'pr.age_hours': 'PR age (hours)',
       'pr.labels': 'Labels',
       'pr.review_status': 'Review status',
       'pr.reviewers': 'Reviewers',

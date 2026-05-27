@@ -9,7 +9,7 @@ import { cacheRegistry } from './common/cache-registry';
 import { getDb, rules, executions, integrations, webhookDeliveries, businessHours, organizations, freezeWindows, notifications, orgMembers } from '@tinyops/db';
 import { eq, ne, and, isNull, lt, gt, sql, inArray } from 'drizzle-orm';
 import { parseIntervalMs, evaluateScheduleGuard, isInRecurringFreezeWindow, RULE_MODES, EXECUTION_STATUS, EXECUTION_MODES, type ScheduleGuard, type BusinessHoursSchedule } from '@tinyops/shared';
-import { evaluateCondition } from './worker-conditions';
+import { evaluateCondition, unwrapConditionData } from './worker-conditions';
 import { decryptCredentials } from './modules/integrations/credential-encryption';
 import { validateEncryptionKey } from './modules/integrations/credential-encryption';
 import { GitHubProvider } from './modules/integrations/providers/github.provider';
@@ -129,6 +129,9 @@ function resolveTemplates(
         if (current === undefined) {
           unresolvedVars.push(path.trim());
           return '[unavailable]';
+        }
+        if (current !== null && typeof current === 'object') {
+          return JSON.stringify(current);
         }
         return String(current);
       });
@@ -372,8 +375,9 @@ const ruleWorker = new Worker(
         return;
       }
 
+      const { result: conditionResult, meta: conditionMeta } = unwrapConditionData(conditionData);
       const templateContext = {
-        condition: { result: conditionData },
+        condition: { result: conditionResult, ...(conditionMeta?.pr && { pr: conditionMeta.pr }) },
         trigger: { data: triggerData ?? {} },
         rule: { name: rule.name },
         now: new Date().toISOString(),

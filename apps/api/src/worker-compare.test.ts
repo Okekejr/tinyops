@@ -144,6 +144,24 @@ describe('evaluateCondition', () => {
     );
     expect(result.passed).toBe(true);
   });
+
+  it('unwraps enriched data with value property', () => {
+    const result = evaluateCondition(
+      { check: 'pr.lines_changed', operator: 'gt', value: 50 },
+      { value: 53, pr: { title: 'feat: add auth', number: 5, url: 'https://github.com/org/repo/pull/5' } },
+    );
+    expect(result.passed).toBe(true);
+    expect(result.actualValue).toBe(53);
+  });
+
+  it('unwraps enriched data for pr.age_hours', () => {
+    const result = evaluateCondition(
+      { check: 'pr.age_hours', operator: 'gt', value: 24 },
+      { value: 48, pr: { title: 'old PR', number: 1, url: 'https://github.com/org/repo/pull/1' } },
+    );
+    expect(result.passed).toBe(true);
+    expect(result.actualValue).toBe(48);
+  });
 });
 
 describe('getNestedValue', () => {
