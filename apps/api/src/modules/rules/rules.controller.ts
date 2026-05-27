@@ -517,20 +517,32 @@ export class RulesController {
             return { message: 'Test failed at condition check', steps, success: false };
           }
 
-          const result = this.conditionService.evaluate(conditionResult.data, conditionData);
-          const conditionDetail = {
-            check,
-            operator: conditionResult.data.operator,
-            expectedValue: conditionResult.data.value,
-            actualValue: result.actualValue,
-            passed: result.passed,
-          };
-          if (result.passed) {
-            steps.push({ type: 'condition_eval', label: `Condition passed`, status: 'success', conditionDetail });
+          let evaluationData = conditionData;
+          if (Array.isArray(conditionData)) {
+            const matchingItems = conditionData.filter((item) => this.conditionService.evaluate(conditionResult.data, item).passed);
+            if (matchingItems.length === 0) {
+              steps.push({ type: 'condition_eval', label: `Condition failed — 0 of ${conditionData.length} PRs matched`, status: 'skip', conditionDetail: { check, operator: conditionResult.data.operator, expectedValue: conditionResult.data.value, actualValue: conditionData.length + ' PRs evaluated, none matched', passed: false } });
+              return { message: 'Condition did not pass', steps, success: false };
+            }
+            steps.push({ type: 'condition_eval', label: `Condition passed — ${matchingItems.length} of ${conditionData.length} PRs matched`, status: 'success', conditionDetail: { check, operator: conditionResult.data.operator, expectedValue: conditionResult.data.value, actualValue: matchingItems.length + ' PRs matched', passed: true } });
+            evaluationData = matchingItems[0];
           } else {
-            steps.push({ type: 'condition_eval', label: `Condition failed — action skipped`, status: 'skip', conditionDetail });
-            return { message: 'Condition did not pass', steps, success: false };
+            const result = this.conditionService.evaluate(conditionResult.data, evaluationData);
+            const conditionDetail = {
+              check,
+              operator: conditionResult.data.operator,
+              expectedValue: conditionResult.data.value,
+              actualValue: result.actualValue,
+              passed: result.passed,
+            };
+            if (result.passed) {
+              steps.push({ type: 'condition_eval', label: `Condition passed`, status: 'success', conditionDetail });
+            } else {
+              steps.push({ type: 'condition_eval', label: `Condition failed — action skipped`, status: 'skip', conditionDetail });
+              return { message: 'Condition did not pass', steps, success: false };
+            }
           }
+          conditionData = evaluationData;
         }
       } else {
         steps.push({ type: 'trigger', label: 'No condition configured', status: 'info' });
@@ -548,6 +560,9 @@ export class RulesController {
         actionConfig.params,
         templateContext,
       );
+      if (conditionMeta?.pr?.number) {
+        resolvedParams.pr_number = conditionMeta.pr.number;
+      }
       steps.push({ type: 'action', label: `Calling ${actionConfig.provider}.${actionConfig.method}`, status: 'info' });
 
       const actionResult = await this.integrationsService.executeAction(

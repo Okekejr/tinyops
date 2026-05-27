@@ -278,7 +278,7 @@ export class McpService {
 
   async getProviders(orgId: string) {
     const integrations = await this.integrationsService.listByOrg(orgId);
-    const providers = ['github', 'vercel', 'slack-notifications', 'email'];
+    const providers = ['github', 'vercel', 'slack', 'supabase', 'email'];
     const result = [];
 
     for (const provider of providers) {

@@ -20,8 +20,14 @@ export class RuleValidatorService {
     if (rule.condition?.provider === 'github' && !rule.condition.repo) {
       throw new AppException({ code: 'VALIDATION_FAILED', message: 'GitHub conditions require a repository to be specified', status: HttpStatus.BAD_REQUEST });
     }
+    if (rule.condition?.provider === 'github' && rule.condition.repo && !rule.condition.repo.includes('/')) {
+      throw new AppException({ code: 'VALIDATION_FAILED', message: `Repository must be in "owner/repo" format (e.g. "Okekejr/tinyops-mcp-server"). Got: "${rule.condition.repo}"`, status: HttpStatus.BAD_REQUEST });
+    }
     if (rule.action.provider === 'github' && !rule.action.repo) {
       throw new AppException({ code: 'VALIDATION_FAILED', message: 'GitHub actions require a repository to be specified', status: HttpStatus.BAD_REQUEST });
+    }
+    if (rule.action.provider === 'github' && rule.action.repo && !rule.action.repo.includes('/')) {
+      throw new AppException({ code: 'VALIDATION_FAILED', message: `Repository must be in "owner/repo" format (e.g. "Okekejr/tinyops-mcp-server"). Got: "${rule.action.repo}"`, status: HttpStatus.BAD_REQUEST });
     }
   }
 

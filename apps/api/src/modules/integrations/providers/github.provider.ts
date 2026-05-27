@@ -135,33 +135,33 @@ export class GitHubProvider extends BaseProvider {
       switch (check) {
         case 'pr.age': {
           const repo = this.resolveRepo(creds, context);
-          const prNumber = context?.prNumber ?? (await this.getLatestPrNumber(creds, repo));
-          if (prNumber === null) return 0;
-          const pr = await this.httpGet(`https://api.github.com/repos/${repo}/pulls/${prNumber}`, h) as { created_at: string; title: string; html_url: string; number: number };
-          return {
-            value: Math.floor((Date.now() - new Date(pr.created_at).getTime()) / (1000 * 60 * 60 * 24)),
-            pr: { title: pr.title, number: pr.number, url: pr.html_url },
-          };
+          if (context?.prNumber) {
+            const pr = await this.httpGet(`https://api.github.com/repos/${repo}/pulls/${context.prNumber}`, h) as { created_at: string; title: string; html_url: string; number: number };
+            return { value: Math.floor((Date.now() - new Date(pr.created_at).getTime()) / (1000 * 60 * 60 * 24)), pr: { title: pr.title, number: pr.number, url: pr.html_url } };
+          }
+          const prs = await this.getOpenPrsWithAge(creds, repo, 'days');
+          if (prs.length === 0) return 0;
+          return prs;
         }
         case 'pr.age_hours': {
           const repo = this.resolveRepo(creds, context);
-          const prNumber = context?.prNumber ?? (await this.getLatestPrNumber(creds, repo));
-          if (prNumber === null) return 0;
-          const pr = await this.httpGet(`https://api.github.com/repos/${repo}/pulls/${prNumber}`, h) as { created_at: string; title: string; html_url: string; number: number };
-          return {
-            value: Math.floor((Date.now() - new Date(pr.created_at).getTime()) / (1000 * 60 * 60)),
-            pr: { title: pr.title, number: pr.number, url: pr.html_url },
-          };
+          if (context?.prNumber) {
+            const pr = await this.httpGet(`https://api.github.com/repos/${repo}/pulls/${context.prNumber}`, h) as { created_at: string; title: string; html_url: string; number: number };
+            return { value: Math.floor((Date.now() - new Date(pr.created_at).getTime()) / (1000 * 60 * 60)), pr: { title: pr.title, number: pr.number, url: pr.html_url } };
+          }
+          const prs = await this.getOpenPrsWithAge(creds, repo, 'hours');
+          if (prs.length === 0) return 0;
+          return prs;
         }
         case 'pr.lines_changed': {
           const repo = this.resolveRepo(creds, context);
-          const prNumber = context?.prNumber ?? (await this.getLatestPrNumber(creds, repo));
-          if (prNumber === null) return 0;
-          const pr = await this.httpGet(`https://api.github.com/repos/${repo}/pulls/${prNumber}`, h) as { additions: number; deletions: number; title: string; html_url: string; number: number };
-          return {
-            value: (pr.additions ?? 0) + (pr.deletions ?? 0),
-            pr: { title: pr.title, number: pr.number, url: pr.html_url },
-          };
+          if (context?.prNumber) {
+            const pr = await this.httpGet(`https://api.github.com/repos/${repo}/pulls/${context.prNumber}`, h) as { additions: number; deletions: number; title: string; html_url: string; number: number };
+            return { value: (pr.additions ?? 0) + (pr.deletions ?? 0), pr: { title: pr.title, number: pr.number, url: pr.html_url } };
+          }
+          const prs = await this.getOpenPrsWithLines(creds, repo);
+          if (prs.length === 0) return 0;
+          return prs;
         }
         case 'repo.pull_requests': {
           const repo = this.resolveRepo(creds, context);
@@ -271,15 +271,15 @@ export class GitHubProvider extends BaseProvider {
         }
         case 'pr.review_status': {
           const repo = this.resolveRepo(creds, context);
-          let targetPr: number | null = context?.prNumber ?? null;
-          if (!targetPr) {
-            const prs = await this.httpGet(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=1&sort=updated`, h) as { number: number }[];
-            if (!prs.length) return 'none';
-            targetPr = prs[0].number;
+          if (context?.prNumber) {
+            const reviews = await this.httpGet(`https://api.github.com/repos/${repo}/pulls/${context.prNumber}/reviews`, h) as { state: string }[];
+            const approved = reviews.some((r) => r.state === 'APPROVED');
+            const pr = await this.httpGet(`https://api.github.com/repos/${repo}/pulls/${context.prNumber}`, h) as { title: string; html_url: string; number: number };
+            return { value: approved ? 'approved' : 'pending', pr: { title: pr.title, number: pr.number, url: pr.html_url } };
           }
-          const reviews = await this.httpGet(`https://api.github.com/repos/${repo}/pulls/${targetPr}/reviews`, h) as { state: string }[];
-          const approved = reviews.some((r) => r.state === 'APPROVED');
-          return approved ? 'approved' : 'pending';
+          const prs = await this.getOpenPrsWithReviewStatus(creds, repo);
+          if (prs.length === 0) return 'none';
+          return prs;
         }
         default:
           throw new Error(`Unsupported check: ${check}`);
@@ -290,6 +290,58 @@ export class GitHubProvider extends BaseProvider {
       }
       throw err;
     }
+  }
+
+  private async getOpenPrsWithAge(creds: IntegrationCredentials, repo: string, unit: 'days' | 'hours') {
+    const h = this.headers(creds);
+    const prs = await this.httpGet(
+      `https://api.github.com/repos/${repo}/pulls?state=open&per_page=100&sort=created&direction=asc`,
+      h,
+    ) as Array<{ number: number; title: string; html_url: string; created_at: string; draft: boolean }>;
+    const divisor = unit === 'days' ? (1000 * 60 * 60 * 24) : (1000 * 60 * 60);
+    return prs
+      .filter((pr) => !pr.draft)
+      .map((pr) => ({
+        value: Math.floor((Date.now() - new Date(pr.created_at).getTime()) / divisor),
+        pr: { title: pr.title, number: pr.number, url: pr.html_url },
+      }));
+  }
+
+  private async getOpenPrsWithLines(creds: IntegrationCredentials, repo: string) {
+    const h = this.headers(creds);
+    const prs = await this.httpGet(
+      `https://api.github.com/repos/${repo}/pulls?state=open&per_page=100`,
+      h,
+    ) as Array<{ number: number; title: string; html_url: string; draft: boolean }>;
+    const nonDraft = prs.filter((pr) => !pr.draft);
+    const results: Array<{ value: number; pr: { title: string; number: number; url: string } }> = [];
+    for (const pr of nonDraft.slice(0, 20)) {
+      const detail = await this.httpGet(`https://api.github.com/repos/${repo}/pulls/${pr.number}`, h) as { additions: number; deletions: number };
+      results.push({
+        value: (detail.additions ?? 0) + (detail.deletions ?? 0),
+        pr: { title: pr.title, number: pr.number, url: pr.html_url },
+      });
+    }
+    return results;
+  }
+
+  private async getOpenPrsWithReviewStatus(creds: IntegrationCredentials, repo: string) {
+    const h = this.headers(creds);
+    const prs = await this.httpGet(
+      `https://api.github.com/repos/${repo}/pulls?state=open&per_page=100`,
+      h,
+    ) as Array<{ number: number; title: string; html_url: string; draft: boolean }>;
+    const nonDraft = prs.filter((pr) => !pr.draft);
+    const results: Array<{ value: string; pr: { title: string; number: number; url: string } }> = [];
+    for (const pr of nonDraft.slice(0, 20)) {
+      const reviews = await this.httpGet(`https://api.github.com/repos/${repo}/pulls/${pr.number}/reviews`, h) as { state: string }[];
+      const approved = reviews.some((r) => r.state === 'APPROVED');
+      results.push({
+        value: approved ? 'approved' : 'pending',
+        pr: { title: pr.title, number: pr.number, url: pr.html_url },
+      });
+    }
+    return results;
   }
 
   private async getLatestPrNumber(creds: IntegrationCredentials, repo: string): Promise<number | null> {
