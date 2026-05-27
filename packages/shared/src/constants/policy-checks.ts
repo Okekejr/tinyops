@@ -3,6 +3,7 @@ export type CheckCategory = 'numeric' | 'string' | 'list' | 'boolean';
 export const CHECK_CATEGORIES: Record<string, CheckCategory> = {
   'pr.lines_changed': 'numeric',
   'pr.age': 'numeric',
+  'pr.age_hours': 'numeric',
   'repo.open_prs': 'numeric',
   'billing.mtd': 'numeric',
   'billing.projected': 'numeric',
@@ -28,6 +29,7 @@ export const ALL_OPERATORS = [
 export const VALUE_HINTS: Record<string, string> = {
   'pr.lines_changed': '500',
   'pr.age': '3',
+  'pr.age_hours': '24',
   'repo.open_prs': '10',
   'billing.mtd': '500',
   'billing.projected': '1000',

@@ -24,8 +24,8 @@ describe('GitHubProvider', () => {
     expect(provider.name).toBe('github');
   });
 
-  it('has 10 checks and 4 actions', () => {
-    expect(provider.checks).toHaveLength(10);
+  it('has 11 checks and 4 actions', () => {
+    expect(provider.checks).toHaveLength(11);
     expect(provider.actions).toHaveLength(4);
   });
 

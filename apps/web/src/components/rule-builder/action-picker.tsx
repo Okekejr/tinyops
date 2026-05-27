@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { Link2 } from 'lucide-react';
 import Link from 'next/link';
@@ -8,7 +8,7 @@ import { RepoPickerCombobox } from './repo-picker';
 import { TemplateVarPill } from './template-var-pill';
 import { InlineStatusBanner } from '@/components/ui/status-banner';
 import { NativeSelect } from '@/components/ui/native-select';
-import { templateVariables } from '@/lib/template-variables';
+import { getAvailableTemplateVariables } from '@/lib/template-variables';
 
 const BLOCKED_TEMPLATE_PATTERNS = /\{\{[^}]*(?:__proto__|constructor|prototype|__defineGetter__|__defineSetter__|__lookupGetter__|__lookupSetter__|toString|valueOf)[^}]*\}\}/gi;
 
@@ -59,6 +59,8 @@ interface ActionPickerProps {
     repo?: string;
   };
   onChange: (action: { provider: string; method: string; params: Record<string, string>; repo?: string }) => void;
+  conditionCheck?: string;
+  triggerType?: string;
 }
 
 const inputClass =
@@ -97,7 +99,7 @@ const paramFields: Record<string, { name: string; placeholder: string }[]> = {
   ],
 };
 
-export function ActionPicker({ action, onChange }: ActionPickerProps) {
+export function ActionPicker({ action, onChange, conditionCheck, triggerType }: ActionPickerProps) {
   const availableActions = action.provider ? providerActions[action.provider] ?? [] : [];
   const fields = action.method ? paramFields[action.method] ?? [] : [];
   const isGitHub = action.provider === 'github';
@@ -109,6 +111,11 @@ export function ActionPicker({ action, onChange }: ActionPickerProps) {
 
   const messageFields = fields.filter((f) => ['message', 'body'].includes(f.name));
   const hasMessageFields = messageFields.length > 0;
+
+  const availableVars = useMemo(
+    () => getAvailableTemplateVariables(conditionCheck, triggerType),
+    [conditionCheck, triggerType],
+  );
 
   const handleInsert = useCallback((varValue: string): boolean => {
     const input = lastFocusedInputRef.current;
@@ -243,7 +250,7 @@ export function ActionPicker({ action, onChange }: ActionPickerProps) {
             const raw = action.params[field.name] ?? '';
             if (!raw) return null;
             let resolved = raw;
-            for (const v of templateVariables) {
+            for (const v of availableVars) {
               resolved = resolved.replaceAll(v.value, v.example);
             }
             return (
@@ -259,7 +266,7 @@ export function ActionPicker({ action, onChange }: ActionPickerProps) {
       <div className="pt-2">
         <p className="text-2xs text-content-tertiary mb-2">Available template variables (click to insert into focused field, or copy):</p>
         <div className="flex flex-wrap gap-1.5">
-          {templateVariables.map((v) => (
+          {availableVars.map((v) => (
             <TemplateVarPill
               key={v.value}
               value={v.value}

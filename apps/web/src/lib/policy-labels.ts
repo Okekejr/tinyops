@@ -28,6 +28,11 @@ export const CHECK_LABELS: Record<string, {
     description: 'How long the PR has been open in days',
     example: 'e.g. warns when a PR has been open for more than 3 days',
   },
+  'pr.age_hours': {
+    label: 'PR age (hours)',
+    description: 'How long the PR has been open in hours',
+    example: 'e.g. alerts when a PR has been open for more than 24 hours',
+  },
   'repo.open_prs': {
     label: 'Open PR count',
     description: 'Number of open pull requests in the repository',

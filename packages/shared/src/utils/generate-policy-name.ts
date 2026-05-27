@@ -11,6 +11,7 @@ const CHECK_SHORT_NAMES: Record<string, string> = {
   'pr.labels': 'labels',
   'pr.review_status': 'review',
   'pr.age': 'age',
+  'pr.age_hours': 'age-hours',
   'repo.open_prs': 'open-prs',
   'billing.mtd': 'spend',
   'billing.projected': 'projected-spend',

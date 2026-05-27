@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { OnEvent } from '@nestjs/event-emitter';
-import { ConditionService } from './condition.service';
+import { ConditionService, unwrapConditionData } from './condition.service';
 import { ActionService, type TemplateContext } from './action.service';
 import { ExecutionGuardService, TimeoutError } from './execution-guard.service';
 import { ScheduleGuardService } from './schedule-guard.service';
@@ -227,8 +227,9 @@ export class ExecutorService {
 
         const { provider: actionProvider, method: actionMethod, params: actionParams, repo: actionRepo } = actionParseResult.data;
 
+        const { result: conditionResult, meta: conditionMeta } = unwrapConditionData(conditionData);
         const templateContext: TemplateContext = {
-          condition: { result: conditionData },
+          condition: { result: conditionResult, ...(conditionMeta?.pr && { pr: conditionMeta.pr }) },
           trigger: { data: triggerData },
           org: org ? { owner: { email: org.owner.email } } : undefined,
           rule: { name: actualRule.name },

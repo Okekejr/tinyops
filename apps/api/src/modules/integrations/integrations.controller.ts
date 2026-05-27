@@ -131,12 +131,15 @@ export class IntegrationsController {
       throw new BadRequestException('Preview not supported for webhook payload triggers');
     }
     try {
-      const value = await this.integrationsService.fetchData(
+      const raw = await this.integrationsService.fetchData(
         req.user.orgId,
         provider,
         check,
         { repo, channel },
       );
+      const value = (raw != null && typeof raw === 'object' && 'value' in (raw as Record<string, unknown>))
+        ? (raw as Record<string, unknown>).value
+        : raw;
       return { value, fetchedAt: new Date().toISOString() };
     } catch (error) {
       logger.warn({ err: error, provider, check, orgId: req.user.orgId }, 'Preview check failed');

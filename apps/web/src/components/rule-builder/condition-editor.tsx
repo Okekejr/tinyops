@@ -54,6 +54,7 @@ const operatorLabels: Record<string, string> = {
 
 const checkLabels: Record<string, string> = {
   'pr.age': 'PR age',
+  'pr.age_hours': 'PR age (hours)',
   'pr.lines_changed': 'lines changed',
   'repo.open_issues': 'open issues',
   'repo.open_prs': 'open PRs',
