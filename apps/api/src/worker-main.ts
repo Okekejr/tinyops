@@ -312,7 +312,73 @@ const ruleWorker = new Worker(
           if (conditionConfig.channel) condContext.channel = conditionConfig.channel;
           conditionData = await provider.fetchData(creds, conditionConfig.check, condContext as { repo?: string; channel?: string });
         }
-        logger.info({ ruleId, provider: conditionConfig.provider, check: conditionConfig.check, value: conditionData }, 'Fetched condition data');
+        logger.info({ ruleId, provider: conditionConfig.provider, check: conditionConfig.check, itemCount: Array.isArray(conditionData) ? conditionData.length : 1 }, 'Fetched condition data');
+
+        if (Array.isArray(conditionData)) {
+          const matchingItems = conditionData.filter((item) => evaluateCondition(conditionConfig as { check: string; operator: string; value: unknown }, item).passed);
+          logger.info({ ruleId, total: conditionData.length, matching: matchingItems.length }, 'Multi-PR evaluation');
+
+          if (matchingItems.length === 0) {
+            await db.update(executions).set({
+              status: EXECUTION_STATUS.SKIPPED,
+              conditionResult: false,
+              conditionData: { total: conditionData.length, matching: 0 },
+              completedAt: new Date(),
+              durationMs: Date.now() - startTime,
+            }).where(and(eq(executions.id, execution.id), isNull(executions.completedAt)));
+            const skipUpdates: Record<string, unknown> = { lastRunAt: new Date(), lastStatus: EXECUTION_STATUS.SKIPPED, runCount: sql`run_count + 1` };
+            if (rule.mode === RULE_MODES.SHADOW) skipUpdates.shadowEvaluationCount = sql`shadow_evaluation_count + 1`;
+            await db.update(rules).set(skipUpdates).where(eq(rules.id, rule.id));
+            return;
+          }
+
+          if (rule.mode === RULE_MODES.SHADOW) {
+            await db.update(executions).set({
+              status: EXECUTION_STATUS.SUCCESS,
+              conditionResult: true,
+              conditionData: { total: conditionData.length, matching: matchingItems.length, items: matchingItems.slice(0, 10) },
+              actionResult: { shadow: true, wouldExecute: { provider: actionConfig.provider, method: actionConfig.method, count: matchingItems.length } },
+              completedAt: new Date(),
+              durationMs: Date.now() - startTime,
+            }).where(and(eq(executions.id, execution.id), isNull(executions.completedAt)));
+            await db.update(rules).set({ lastRunAt: new Date(), lastStatus: EXECUTION_STATUS.SUCCESS, runCount: sql`run_count + 1`, shadowSuccessCount: sql`shadow_success_count + 1`, shadowEvaluationCount: sql`shadow_evaluation_count + 1` }).where(eq(rules.id, rule.id));
+            return;
+          }
+
+          const actionProvider = providers.get(actionConfig.provider);
+          if (!actionProvider) throw new Error(`Unknown provider: ${actionConfig.provider}`);
+          const actionCreds = await getCredentials(rule.orgId, actionConfig.provider);
+          const actionRepo = (actionConfig as Record<string, unknown>).repo as string | undefined;
+          const actionResults: Array<{ pr: number; success: boolean }> = [];
+
+          for (const item of matchingItems) {
+            const { result: itemResult, meta: itemMeta } = unwrapConditionData(item);
+            const templateContext = {
+              condition: { result: itemResult, ...(itemMeta?.pr && { pr: itemMeta.pr }) },
+              trigger: { data: triggerData ?? {} },
+              rule: { name: rule.name },
+              now: new Date().toISOString(),
+            };
+            const { resolved: resolvedParams } = resolveTemplates(actionConfig.params, templateContext);
+            if (itemMeta?.pr?.number) {
+              resolvedParams.pr_number = itemMeta.pr.number;
+            }
+            const result = await actionProvider.executeAction(actionCreds, actionConfig.method, resolvedParams, actionRepo ? { repo: actionRepo } : undefined);
+            actionResults.push({ pr: itemMeta?.pr?.number ?? 0, success: (result as { success?: boolean }).success ?? false });
+          }
+
+          logger.info({ ruleId, executionId: execution.id, actionResults }, 'Multi-PR actions executed');
+          await db.update(executions).set({
+            status: EXECUTION_STATUS.SUCCESS,
+            conditionResult: true,
+            conditionData: { total: conditionData.length, matching: matchingItems.length },
+            actionResult: { multiPr: true, results: actionResults },
+            completedAt: new Date(),
+            durationMs: Date.now() - startTime,
+          }).where(and(eq(executions.id, execution.id), isNull(executions.completedAt)));
+          await db.update(rules).set({ lastRunAt: new Date(), lastStatus: EXECUTION_STATUS.SUCCESS, runCount: sql`run_count + 1` }).where(eq(rules.id, rule.id));
+          return;
+        }
 
         const result = evaluateCondition(conditionConfig as { check: string; operator: string; value: unknown }, conditionData);
         conditionPassed = result.passed;
