@@ -80,7 +80,7 @@ export function buildYaml(state: RuleFormState): string {
     if (state.action.repo) yaml += `  repo: ${state.action.repo}\n`;
     yaml += `  params:\n`;
     for (const [k, v] of Object.entries(state.action.params)) {
-      if (v) yaml += `    ${k}: "${v}"\n`;
+      if (v) yaml += `    ${k}: "${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"\n`;
     }
   }
   return yaml;

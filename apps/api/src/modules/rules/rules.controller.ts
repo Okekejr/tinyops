@@ -21,7 +21,7 @@ import { Audit } from '../../common/interceptors/audit.interceptor';
 import { RulesService } from './rules.service';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { IntegrationsService } from '../integrations/integrations.service';
-import { ConditionService } from '../engine/condition.service';
+import { ConditionService, unwrapConditionData } from '../engine/condition.service';
 import { ActionService } from '../engine/action.service';
 import { ExecutionsService } from '../executions/executions.service';
 import { WebhookDeliveriesService } from '../webhooks/webhook-deliveries.service';
@@ -536,8 +536,9 @@ export class RulesController {
         steps.push({ type: 'trigger', label: 'No condition configured', status: 'info' });
       }
 
+      const { result: conditionResult_, meta: conditionMeta } = unwrapConditionData(conditionData);
       const templateContext = {
-        condition: { result: conditionData },
+        condition: { result: conditionResult_, ...(conditionMeta?.pr && { pr: conditionMeta.pr }) },
         trigger: { data: {} },
         org: org ? { owner: { email: org.owner.email } } : undefined,
         rule: { name: rule.name },
