@@ -137,9 +137,22 @@ export class IntegrationsController {
         check,
         { repo, channel },
       );
-      const value = (raw != null && typeof raw === 'object' && 'value' in (raw as Record<string, unknown>))
-        ? (raw as Record<string, unknown>).value
-        : raw;
+      let value: unknown;
+      if (Array.isArray(raw)) {
+        if (raw.length === 0) {
+          value = 0;
+        } else if ('value' in raw[0] && typeof raw[0].value === 'number') {
+          value = Math.max(...raw.map((item: { value: number }) => item.value));
+        } else if ('value' in raw[0] && typeof raw[0].value === 'string') {
+          value = raw[0].value;
+        } else {
+          value = raw.length;
+        }
+      } else if (raw != null && typeof raw === 'object' && 'value' in (raw as Record<string, unknown>)) {
+        value = (raw as Record<string, unknown>).value;
+      } else {
+        value = raw;
+      }
       return { value, fetchedAt: new Date().toISOString() };
     } catch (error) {
       logger.warn({ err: error, provider, check, orgId: req.user.orgId }, 'Preview check failed');
