@@ -13,6 +13,7 @@ import { IntegrationGrid } from '@/components/marketing/integration-grid';
 import { SecuritySection } from '@/components/marketing/security-section';
 import { LandingUpdates } from '@/components/marketing/landing-updates';
 import { FaqSection } from '@/components/marketing/faq-section';
+import { DemoVideo } from '@/components/marketing/demo-video';
 import { CTABanner } from '@/components/marketing/cta-banner';
 
 export const metadata: Metadata = {
@@ -63,6 +64,7 @@ export default function HomePage() {
 
       {/* Close */}
       <FaqSection />
+      <DemoVideo />
       <CTABanner />
       <MarketingFooter />
     </main>
